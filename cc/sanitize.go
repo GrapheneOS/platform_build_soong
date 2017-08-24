@@ -844,8 +844,22 @@ func (s *sanitize) flags(ctx ModuleContext, flags Flags) Flags {
 	}
 
 	if !s.Properties.SanitizerEnabled && !s.Properties.UbsanRuntimeDep {
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps("-fwrapv")
 		return flags
 	}
+
+	wrapv := true
+	for _, san := range s.Properties.Sanitizers {
+		if san == "signed-integer-overflow" || san == "integer" || san == "undefined" {
+			wrapv = false
+			break
+		}
+	}
+
+	if wrapv {
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps("-fwrapv")
+	}
+
 	sanProps := &s.Properties.SanitizeMutated
 
 	if Bool(sanProps.Address) {
