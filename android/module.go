@@ -3274,6 +3274,8 @@ func (e configurationEvalutor) EvaluateConfiguration(condition proptools.Configu
 			return proptools.ConfigurableValueBool(ctx.Config().UnbundledBuild())
 		case "always_use_prebuilt_sdks":
 			return proptools.ConfigurableValueBool(ctx.Config().AlwaysUsePrebuiltSdks())
+		case "device_has_arm_mte":
+			return proptools.ConfigurableValueBool(proptools.Bool(ctx.Config().productVariables.Device_has_arm_mte))
 		case "device_primary_arch":
 			return proptools.ConfigurableValueString(ctx.Config().DevicePrimaryArchType().String())
 		default:
