@@ -2163,21 +2163,6 @@ func crossVersionAbiDiff(ctx android.ModuleContext,
 		isLlndk, true /* allowExtensions */, sourceVersion, errorMessage)
 }
 
-func sameVersionAbiDiff(ctx android.ModuleContext,
-	sourceDump, referenceDump android.Path,
-	baseName, nameExt string, isLlndk bool, lsdumpTagName string) {
-
-	libName := strings.TrimSuffix(baseName, filepath.Ext(baseName))
-	errorMessage := "error: Please update ABI references with: $$ANDROID_BUILD_TOP/development/vndk/tools/header-checker/utils/create_reference_dumps.py --lib " + libName + " --lib-variant " + lsdumpTagName
-
-	targetRelease := ctx.Config().Getenv("TARGET_RELEASE")
-	if targetRelease != "" {
-		errorMessage += " --release " + targetRelease
-	}
-
-	sourceAbiDiff(ctx, sourceDump, referenceDump, baseName, nameExt,
-		isLlndk, false /* allowExtensions */, "current", errorMessage)
-}
 
 func optInAbiDiff(ctx android.ModuleContext,
 	sourceDump, referenceDump android.Path,
@@ -2303,26 +2288,6 @@ func LinkSAbiDumpFiles(ctx android.ModuleContext, llndkIncludeDirs, llndkSystemI
 			if prevDumpFile.Valid() {
 				crossVersionAbiDiff(ctx, sourceDump, prevDumpFile.Path(),
 					fileName, nameExt+prevVersion, isLlndk, currVersion, prevDumpDir)
-			}
-			// Check against the current version.
-			sourceDump = implDump
-			if isLlndk && currVendorVersion != "" {
-				currVersion = currVendorVersion
-				if android.IsTrunkStableVendorApiLevel(currVersion) {
-					sourceDump = llndkDump
-				}
-			} else {
-				currVersion = currSdkVersion
-				if isApex && (!ctx.Config().PlatformSdkFinal() ||
-					ctx.Config().PlatformSdkVersion().FinalInt() > 34) {
-					sourceDump = apexVariantDump
-				}
-			}
-			currDumpDir := filepath.Join(dumpDir, currVersion, binderBitness)
-			currDumpFile := getRefAbiDumpFile(ctx, currDumpDir, fileName)
-			if currDumpFile.Valid() {
-				sameVersionAbiDiff(ctx, sourceDump, currDumpFile.Path(),
-					fileName, nameExt, isLlndk, string(tag))
 			}
 		}
 
