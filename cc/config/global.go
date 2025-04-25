@@ -427,7 +427,7 @@ var (
 	CStdVersion               = "gnu23"
 	CppDefaultStdVersion      = "gnu++20"
 	ExperimentalCStdVersion   = "gnu2y"
-	ExperimentalCppStdVersion = "gnu++2b"
+	ExperimentalCppStdVersion = "gnu++2c"
 
 	// prebuilts/clang default settings.
 	ClangDefaultBase = "prebuilts/clang/host"
