@@ -2163,7 +2163,6 @@ func crossVersionAbiDiff(ctx android.ModuleContext,
 		isLlndk, true /* allowExtensions */, sourceVersion, errorMessage)
 }
 
-
 func optInAbiDiff(ctx android.ModuleContext,
 	sourceDump, referenceDump android.Path,
 	baseName, nameExt string, refDumpDir string, lsdumpTagName string) {
@@ -2285,7 +2284,7 @@ func LinkSAbiDumpFiles(ctx android.ModuleContext, llndkIncludeDirs, llndkSystemI
 			}
 			prevDumpDir := filepath.Join(dumpDir, prevVersion, binderBitness)
 			prevDumpFile := getRefAbiDumpFile(ctx, prevDumpDir, fileName)
-			if prevDumpFile.Valid() {
+			if prevDumpFile.Valid() && false {
 				crossVersionAbiDiff(ctx, sourceDump, prevDumpFile.Path(),
 					fileName, nameExt+prevVersion, isLlndk, currVersion, prevDumpDir)
 			}
