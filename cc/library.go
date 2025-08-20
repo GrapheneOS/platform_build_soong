@@ -486,7 +486,7 @@ func (bundle *bundleLibraryDecorator) link(ctx ModuleContext,
 	var cleanRemainingStaticLibs android.Paths
 	for _, lib := range remainingStaticLibs {
 		name := lib.Base()
-		if name == "libc++_static.a" || name == "libunwind.a" || name == "libgcc.a" || name == "libgcc_stripped.a" {
+		if name == "libc++_static.a" || name == "libunwind.a" {
 			continue
 		}
 		cleanRemainingStaticLibs = append(cleanRemainingStaticLibs, lib)

@@ -1113,8 +1113,7 @@ func ClangToolchainDepsPhonyForLdRules(ctx android.ModuleContext) android.Path {
 	return ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
 		Name: "clangToolchainDepsPhonyForLdRules",
 		Globs: []string{
-			filepath.Join(clangPath, "lib/clang/*/lib/**/*"),
-			filepath.Join(clangPath, "lib/libxml2.so*"),
+			filepath.Join(clangPath, "lib/**/*"),
 			filepath.Join(clangPath, "bin/*"),
 		},
 	})
