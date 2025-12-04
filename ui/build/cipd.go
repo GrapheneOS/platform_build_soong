@@ -144,10 +144,8 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 		log.Fatal(err)
 	}
 	cp := cipdProxy{cmd: cmd, unixsock: unixsock}
-	cp.wg.Add(1)
-	go func() {
+	cp.wg.Go(func() {
 		// Log any error output from cipd until it exits.
-		defer cp.wg.Done()
 
 		bufReader := bufio.NewReader(stderr)
 		for {
@@ -164,7 +162,7 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 			}
 			ctx.Printf("cipd: %v", l)
 		}
-	}()
+	})
 
 	bufReader := bufio.NewReader(stdout)
 	for {

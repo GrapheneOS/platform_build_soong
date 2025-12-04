@@ -291,18 +291,14 @@ func (s *soongDist) parseDistContributions(allDistContributions []distContributi
 	wg := sync.WaitGroup{}
 
 	// Collect all the dist goals and sort them.
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		s.goals = slices.Grow(s.goals, len(s.goalToDests))
 		s.goals = slices.AppendSeq(s.goals, maps.Keys(s.goalToDests))
 		slices.Sort(s.goals)
-	}()
+	})
 
 	// Sort the copy rules and detect duplicates.
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		slices.SortFunc(s.copies, func(a, b distCopy) int {
 			return cmp.Or(cmp.Compare(a.dest, b.dest), cmp.Compare(a.from.String(), b.from.String()))
 		})
@@ -315,7 +311,7 @@ func (s *soongDist) parseDistContributions(allDistContributions []distContributi
 			}
 			return false
 		})
-	}()
+	})
 
 	// Wait for the parallel work to finish.  distGoals, distCopies and ctx.Errorf must not be used
 	// until the parallel work finishes.
@@ -481,26 +477,22 @@ func (wg *WaitGroupWithErrorCollector) Error(err error) {
 
 // Go runs a task, calling Add, Done and Error as necessary.
 func (wg *WaitGroupWithErrorCollector) Go(f func() error) {
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.WaitGroup.Go(func() {
 		err := f()
 		if err != nil {
 			wg.Error(err)
 		}
-	}()
+	})
 }
 
 // GoWithMultipleErrors runs a task, calling Add, Done and Error as necessary.
 func (wg *WaitGroupWithErrorCollector) GoWithMultipleErrors(f func() []error) {
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.WaitGroup.Go(func() {
 		errs := f()
 		for _, err := range errs {
 			wg.Error(err)
 		}
-	}()
+	})
 }
 
 // Wait waits for all parallel tasks to finish and makes any errors visible to Errors.

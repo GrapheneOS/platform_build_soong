@@ -430,15 +430,13 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 
 	for _, bid := range allBids {
 		apks := appsByBucket[bid] // This will be safely nil/empty if no apps
-		wg.Add(1)
-		go func(bucketID string, bucketApks []appInfo) {
-			defer wg.Done()
+		wg.Go(func() {
 			semaphore <- struct{}{}
 			defer func() { <-semaphore }()
 			if err := processor.processBucket(bid, apks); err != nil {
 				errChan <- err
 			}
-		}(bid, apks)
+		})
 	}
 	wg.Wait()
 	close(errChan)

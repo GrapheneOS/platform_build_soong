@@ -210,9 +210,7 @@ func main() {
 	var errSummary error
 	var errWg sync.WaitGroup
 	errCh := make(chan error, 40)
-	errWg.Add(1)
-	go func() {
-		defer errWg.Done()
+	errWg.Go(func() {
 		errMap := make(map[string]bool)
 		var errs []error
 		for e := range errCh {
@@ -226,7 +224,7 @@ func main() {
 			errs = append(errs, fmt.Errorf("Total errors: %d", len(errs)))
 		}
 		errSummary = errors.Join(errs...)
-	}()
+	})
 
 	mapsInfo := GenerateProductConfigs(flags, errCh)
 	GenerateReleaseConfigs(flags, mapsInfo, errCh)
@@ -334,10 +332,8 @@ func GenerateProductConfigs(flags Flags, errCh chan error) (mapsInfo MapsInfo) {
 	mapsInfo = make(MapsInfo)
 	mapsCh := make(chan *ProductMaps, flags.NumJob)
 	var mapsWg sync.WaitGroup
-	mapsWg.Add(1)
-	// Gather the products by their value of PRODUCT_RELEASE_CONFIG_MAPS.
-	go func() {
-		defer mapsWg.Done()
+	mapsWg.Go(func() {
+		// Gather the products by their value of PRODUCT_RELEASE_CONFIG_MAPS.
 		var count int
 		for info := range mapsCh {
 			count += 1
@@ -353,13 +349,12 @@ func GenerateProductConfigs(flags Flags, errCh chan error) (mapsInfo MapsInfo) {
 			}
 		}
 		log.Printf("Fetched PRODUCT_RELEASE_CONFIG_MAPS for %d products\n", count)
-	}()
+	})
 
 	// Run product config for every flags.Products.
 	batchCh := make(chan string, min(len(flags.Products), flags.NumJob*2))
 	var batchWg sync.WaitGroup
 	batchHandler := func() {
-		defer batchWg.Done()
 		for product := range batchCh {
 			tmpDir := filepath.Join(flags.WorkDir, ".temp", product)
 			os.MkdirAll(tmpDir, 0755)
@@ -392,8 +387,7 @@ func GenerateProductConfigs(flags Flags, errCh chan error) (mapsInfo MapsInfo) {
 		}
 	}
 	for i := 0; i < flags.NumJob; i++ {
-		batchWg.Add(1)
-		go batchHandler()
+		batchWg.Go(batchHandler)
 	}
 
 	skipMap := make(map[string]bool)
@@ -435,9 +429,7 @@ func GenerateReleaseConfigs(flags Flags, mapsInfo MapsInfo, errCh chan error) {
 	var rcGenWg sync.WaitGroup
 	rcRespCh := make(chan *RcGenResp, rcGenJobs)
 	var rcRespWg sync.WaitGroup
-	rcRespWg.Add(1)
-	go func() {
-		defer rcRespWg.Done()
+	rcRespWg.Go(func() {
 		for resp := range rcRespCh {
 			k := resp.req.Product
 			tag := resp.req.ArtifactTag
@@ -462,10 +454,9 @@ func GenerateReleaseConfigs(flags Flags, mapsInfo MapsInfo, errCh chan error) {
 				}
 			}
 		}
-	}()
+	})
 
 	rcGenHandler := func() {
-		defer rcGenWg.Done()
 		for req := range rcGenCh {
 			var err error
 			product := req.Product
@@ -504,9 +495,7 @@ func GenerateReleaseConfigs(flags Flags, mapsInfo MapsInfo, errCh chan error) {
 				}
 				if idx == 0 {
 					// We only need this for one of the variants since flag declarations are global.
-					loadWg.Add(1)
-					go func() {
-						defer loadWg.Done()
+					loadWg.Go(func() {
 						resp.DuplicateFlagsArtifact = &rc_proto.DuplicateFlagsArtifact{}
 						src := artifactPath("duplicate_flags-", product, ".pb", variantDir)
 						fUsage := rc_lib.FileUsageFactory()
@@ -515,7 +504,7 @@ func GenerateReleaseConfigs(flags Flags, mapsInfo MapsInfo, errCh chan error) {
 							errCh <- fmt.Errorf("Could not load %q: %v", src, err)
 						}
 
-					}()
+					})
 				}
 				if flags.Dist {
 					var dst string
@@ -567,8 +556,7 @@ func GenerateReleaseConfigs(flags Flags, mapsInfo MapsInfo, errCh chan error) {
 		}
 	}
 	for i := 0; i < rcGenJobs; i++ {
-		rcGenWg.Add(1)
-		go rcGenHandler()
+		rcGenWg.Go(rcGenHandler)
 	}
 
 	// Run release-config for each set of product maps.
