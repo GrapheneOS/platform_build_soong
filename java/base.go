@@ -290,6 +290,11 @@ type CommonProperties struct {
 	// If true, enable the "ApiMapper" tool on the output jar. "ApiMapper" is a tool to inject
 	// bytecode to log API calls.
 	ApiMapper bool `blueprint:"mutated"`
+
+	// Structured optimization requirements for any downstream installed dependencies
+	// (that statically link this module) must enable in their `optimize`
+	// block. Failure to do so will result in a build error.
+	Required_downstream_optimization RequiredDownstreamOptimization
 }
 
 // Properties that are specific to device modules. Host module factories should not add these when
@@ -1306,6 +1311,9 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 
 	deps := j.collectDeps(ctx)
 	j.directClasspath = deps.directClasspath
+
+	j.dexer.activeOptimizationRequirements = GetTransitiveOptimizationRequirements(ctx, j.properties.Required_downstream_optimization)
+
 	j.kSnapshotFiles = deps.kSnapshotFiles
 	j.skipKSnapshotFiles = make(map[string]bool)
 	if j.extraClasspathJars != nil {
@@ -1487,6 +1495,7 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 			HasOverrideMinSdkVersion:            overridableMinSdkVersion.IsPresent(),
 			Installable:                         BoolDefault(j.properties.Installable, true),
 			KSnapshotFiles:                      j.kSnapshotFiles,
+			TransitiveOptimizationRequirements:  j.dexer.activeOptimizationRequirements,
 		}
 	}
 
@@ -2320,6 +2329,7 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 		OutputFile:                          j.outputFile,
 		HasOverrideMinSdkVersion:            overridableMinSdkVersion.IsPresent(),
 		Installable:                         BoolDefault(j.properties.Installable, true),
+		TransitiveOptimizationRequirements:  j.dexer.activeOptimizationRequirements,
 	}
 }
 

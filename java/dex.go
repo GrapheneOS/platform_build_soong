@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/google/blueprint"
+	"github.com/google/blueprint/depset"
 	"github.com/google/blueprint/proptools"
 
 	"android/soong/android"
@@ -233,6 +234,9 @@ type dexer struct {
 	// the deps stage (before any R8 dependencies may be added), because it needs
 	// to take the is_stubs_module property into account.
 	optimizeForceDisabled bool
+
+	// Optimization requirements collected from the module and its static dependencies.
+	activeOptimizationRequirements depset.DepSet[OptimizationRequirement]
 }
 
 func (d *dexer) setOptimizeForceDisabled(isStub bool) {
@@ -963,6 +967,16 @@ func (d *dexer) addArtProfile(ctx android.ModuleContext, dexParams *compileDexPa
 
 }
 
+func (d *dexer) DexOptimizationInfo(ctx android.ModuleContext) DexOptimizationInfo {
+	return DexOptimizationInfo{
+		Enabled:            d.effectiveOptimizeEnabled(ctx),
+		Shrink:             d.shrinkEnabled(ctx),
+		Optimize:           d.dexProperties.Optimize.Optimize.GetOrDefault(ctx, d.dexProperties.Optimize.OptimizeByDefault),
+		Obfuscate:          d.dexProperties.Optimize.Obfuscate.GetOrDefault(ctx, false),
+		InstallInTestcases: ctx.Module().InstallInTestcases(),
+	}
+}
+
 // Return the compiled dex jar and (optional) profile _after_ r8 optimization
 func (d *dexer) compileDex(ctx android.ModuleContext, dexParams *compileDexParams) (android.Path, android.Path) {
 
@@ -1279,3 +1293,122 @@ type ProguardInfo struct {
 type ProguardInfos []ProguardInfo
 
 var ProguardProvider = blueprint.NewProvider[ProguardInfos]()
+
+func GetTransitiveOptimizationRequirements(ctx android.ModuleContext, localReqs RequiredDownstreamOptimization) depset.DepSet[OptimizationRequirement] {
+	hasLocalReqs := proptools.Bool(localReqs.Enabled) || proptools.Bool(localReqs.Shrink) || proptools.Bool(localReqs.Optimize) || proptools.Bool(localReqs.Obfuscate)
+
+	// Default empty set, used as an optimization.
+	var emptyDepSet depset.DepSet[OptimizationRequirement]
+
+	var depReqs []depset.DepSet[OptimizationRequirement]
+	ctx.VisitDirectDepsProxyWithTag(staticLibTag, func(m android.ModuleProxy) {
+		if dep, ok := android.OtherModuleProvider(ctx, m, JavaInfoProvider); ok {
+			if dep.TransitiveOptimizationRequirements != emptyDepSet {
+				depReqs = append(depReqs, dep.TransitiveOptimizationRequirements)
+			}
+		}
+	})
+
+	// As an optimization for the common case, skip new DepSet creation if unnecessary.
+	if !hasLocalReqs {
+		if len(depReqs) == 0 {
+			return emptyDepSet
+		}
+		if len(depReqs) == 1 {
+			return depReqs[0]
+		}
+	}
+
+	builder := depset.NewBuilder[OptimizationRequirement](depset.PREORDER)
+
+	if proptools.Bool(localReqs.Enabled) {
+		builder.Direct(OptimizationRequirement{Type: "enabled", Origin: ctx.ModuleName()})
+	}
+	if proptools.Bool(localReqs.Shrink) {
+		builder.Direct(OptimizationRequirement{Type: "shrink", Origin: ctx.ModuleName()})
+	}
+	if proptools.Bool(localReqs.Optimize) {
+		builder.Direct(OptimizationRequirement{Type: "optimize", Origin: ctx.ModuleName()})
+	}
+	if proptools.Bool(localReqs.Obfuscate) {
+		builder.Direct(OptimizationRequirement{Type: "obfuscate", Origin: ctx.ModuleName()})
+	}
+
+	for _, dr := range depReqs {
+		builder.Transitive(dr)
+	}
+
+	return builder.Build()
+}
+
+func CheckOptimizationRequirements(ctx android.ModuleContext, modules []android.ModuleProxy) {
+	if !ctx.Device() || ctx.Config().Eng() {
+		return
+	}
+
+	for _, module := range modules {
+		// If we're not generating any dex, skip any optimization requirement checks.
+		optInfo, ok := android.OtherModuleProvider(ctx, module, DexOptimizationInfoProvider)
+		if !ok {
+			continue
+		}
+
+		javaInfo, ok := android.OtherModuleProvider(ctx, module, JavaInfoProvider)
+		if !ok {
+			continue
+		}
+
+		reqs := javaInfo.TransitiveOptimizationRequirements.ToList()
+		if len(reqs) == 0 {
+			continue
+		}
+
+		unmetReqs := make(map[string][]string) // feature -> origins
+		for _, req := range reqs {
+			var met bool
+			switch req.Type {
+			case "enabled":
+				met = optInfo.Enabled
+			case "shrink":
+				met = optInfo.Shrink
+			case "optimize":
+				met = optInfo.Optimize
+			case "obfuscate":
+				met = optInfo.Obfuscate
+			default:
+				ctx.ModuleErrorf("Unknown downstream optimization requirement '%s' from module '%s' to '%s'.", req.Type, req.Origin, ctx.OtherModuleName(module))
+				continue
+			}
+
+			if !met {
+				unmetReqs[req.Type] = append(unmetReqs[req.Type], req.Origin)
+			}
+		}
+
+		if len(unmetReqs) > 0 {
+			var features []string
+			for feat := range unmetReqs {
+				features = append(features, fmt.Sprintf("%s: true", feat))
+			}
+			slices.Sort(features)
+
+			allOrigins := make(map[string]bool)
+			for _, orgs := range unmetReqs {
+				for _, o := range orgs {
+					allOrigins[o] = true
+				}
+			}
+			var originList []string
+			for o := range allOrigins {
+				originList = append(originList, o)
+			}
+			slices.Sort(originList)
+
+			msg := fmt.Sprintf("Module '%s' should set `optimize: { %s }` due to its static dependency on %s and associated optimization requirements. Please fix.",
+				ctx.OtherModuleName(module),
+				strings.Join(features, ", "),
+				strings.Join(originList, ", "))
+			ctx.ModuleErrorf(msg)
+		}
+	}
+}
