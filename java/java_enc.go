@@ -3117,12 +3117,16 @@ func (r StubsInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 	if err = gobtools.EncodeInterface(ctx, buf, r.RemovedApiFile); err != nil {
 		return err
 	}
+
+	if err = gobtools.EncodeInterface(ctx, buf, r.ProguardFlagsFile); err != nil {
+		return err
+	}
 	return err
 }
 
 func (r StubsInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":java.StubsInfo")
-	hasher.WriteInt(4)
+	hasher.WriteInt(5)
 	hasher.WriteString(":java.android.Path")
 	val1 := r.ApiVersionsXml == nil
 	if val1 {
@@ -3221,6 +3225,31 @@ func (r StubsInfo) CustomHash(hasher *proptools.Hasher) error {
 			r.RemovedApiFile.(proptools.CustomHash).CustomHash(hasher)
 		}
 	}
+	hasher.WriteString(":java.android.Path")
+	val13 := r.ProguardFlagsFile == nil
+	if val13 {
+		hasher.WriteByte(0)
+	} else {
+		if v := reflect.ValueOf(r.ProguardFlagsFile); v.Kind() == reflect.Ptr {
+			if v.IsNil() {
+				panic(fmt.Errorf("nil pointer is not supported in interface"))
+			} else {
+				val14 := r.ProguardFlagsFile == nil
+				if val14 {
+					hasher.WriteByte(0)
+				} else {
+					val15 := func(hasher *proptools.Hasher) error {
+						return r.ProguardFlagsFile.(proptools.CustomHash).CustomHash(hasher)
+					}
+					if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val15); err != nil {
+						return err
+					}
+				}
+			}
+		} else {
+			r.ProguardFlagsFile.(proptools.CustomHash).CustomHash(hasher)
+		}
+	}
 	return nil
 }
 
@@ -3257,6 +3286,14 @@ func (r *StubsInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		r.RemovedApiFile = nil
 	} else {
 		r.RemovedApiFile = val8.(android.Path)
+	}
+
+	if val10, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+		return err
+	} else if val10 == nil {
+		r.ProguardFlagsFile = nil
+	} else {
+		r.ProguardFlagsFile = val10.(android.Path)
 	}
 
 	return err
