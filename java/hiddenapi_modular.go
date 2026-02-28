@@ -20,6 +20,7 @@ import (
 
 	"android/soong/android"
 	"android/soong/dexpreopt"
+	"android/soong/java/config"
 
 	"github.com/google/blueprint"
 )
@@ -1263,8 +1264,9 @@ func buildRuleToGenerateRemovedDexSignatures(ctx android.ModuleContext, suffix s
 
 	output := android.PathForModuleOut(ctx, "module-hiddenapi"+suffix, "removed-dex-signatures.txt")
 
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 	rule.Command().
+		Text(fmt.Sprintf("PATH=%s:$PATH", config.JavaToolchain(ctx))).
 		BuiltTool("metalava").
 		Text("signature-to-dex").
 		Inputs(removedTxtFiles).
