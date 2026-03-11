@@ -85,9 +85,7 @@ type cipdPackageProperties struct {
 	// For packages with no variants, this should contain the full name of the CIPD
 	// package, like "android/prebuilts/MyPrebuiltApp". For a package with
 	// variants, leave this unset, and use package_prefix and package_suffix instead.
-	// TODO(b/482841429): Change to non-configurable once all dynamic packages are
-	// migrated to use package_prefix and package_suffix.
-	Package proptools.Configurable[string]
+	Package string
 
 	// For a package with variants, this should contain the static prefix for
 	// the package name -- that is, the part that does not depend on any variables.
@@ -131,11 +129,7 @@ type cipdPackageModule struct {
 //     which is put into an ErrorRule.
 
 func (p *cipdPackageModule) computePackageNoVariant(ctx android.ModuleContext) (pkg string, err error) {
-	packageProp, err := p.properties.Package.GetOrErr(ctx)
-	if err != nil {
-		return pkg, err
-	}
-	pkg = packageProp.GetOrDefault("")
+	pkg = p.properties.Package
 	if len(pkg) == 0 {
 		return pkg, errors.New("package property is empty")
 	}
@@ -154,7 +148,7 @@ func (p *cipdPackageModule) computePackage(ctx android.ModuleContext) (pkg strin
 		ctx.PropertyErrorf("package_prefix", "must not be empty")
 	}
 
-	if pkgProp, err := p.properties.Package.GetOrErr(ctx); err != nil || pkgProp.IsPresent() {
+	if len(p.properties.Package) > 0 {
 		ctx.PropertyErrorf("package", "cannot be specified together with package_prefix")
 	}
 
