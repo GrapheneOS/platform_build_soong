@@ -126,7 +126,7 @@ func (test *testDecorator) compilerProps() []any {
 }
 
 func (test *testDecorator) install(ctx ModuleContext) {
-	// TODO: (b/167308193) Switch to /data/local/tests/unrestricted as the default install base.
+	// /data/local/tmp is used as the default install base for backward compatibility. See b/167308193 for context.
 	testInstallBase := "/data/local/tmp"
 	if ctx.RustModule().InVendorOrProduct() {
 		testInstallBase = "/data/local/tests/vendor"
