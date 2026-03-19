@@ -524,16 +524,19 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 		// compatibility issues when pushed to hardware which does not support these instructions.
 		// Similarly, enabling stack-protector alongside PAC/BTI does not present any compatibility
 		// issues.
-		//
-		// LFI has a minimal libc that does not include __stack_chk_fail so it cannot use
-		// '-fstack-protector'. We already forced the LFI target to enable PAC/BTI for all LFI
-		// modules.
-		if ctx.Arch().ArchType == android.Arm64 && !ctx.Target().LFI {
+		if ctx.Arch().ArchType == android.Arm64 {
 			// Some of these flags are intentionally duplicated from globals as some
 			// targets disable them. Duplicating them here ensures that no matter the
 			// build target for APEXes, these flags are enabled.
 			flags.Global.CFlags = append(flags.Global.CFlags, "-fstack-protector-strong")
 			flags.Global.CFlags = append(flags.Global.CFlags, "-mbranch-protection=standard")
+
+			// -fstack-protector uses the TLS register but LFI does not support TLS for now. We
+			// force stack-protector to use global variable rather than the TLS register which is
+			// a good solution since every sandbox has their own global region allowing it.
+			if ctx.Target().LFI {
+				flags.Global.CFlags = append(flags.Global.CFlags, "-mstack-protector-guard=global")
+			}
 		}
 	}
 
