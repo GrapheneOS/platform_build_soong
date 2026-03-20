@@ -26,6 +26,7 @@ import (
 
 	"android/soong/android"
 	"android/soong/cc"
+	"android/soong/dexpreopt"
 	"android/soong/java"
 	"android/soong/linkerconfig"
 
@@ -807,6 +808,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	f.buildFsverityMetadataFiles(ctx, builder, specs, rootDir, rebasedDir, &fullInstallPaths, &platformGeneratedFiles)
 	f.buildEventLogtagsFile(ctx, builder, rebasedDir, &fullInstallPaths, &platformGeneratedFiles)
 	f.buildAconfigFlagsFiles(ctx, builder, specs, rebasedDir, &fullInstallPaths, &platformGeneratedFiles)
+	f.buildDexpreoptExcludeList(ctx, builder, specs, rebasedDir, &fullInstallPaths, &platformGeneratedFiles)
 	f.filesystemBuilder.BuildLinkerConfigFile(ctx, builder, rebasedDir, &fullInstallPaths, &platformGeneratedFiles)
 	f.assembleVintfs(ctx, builder, rebasedDir, &fullInstallPaths, &platformGeneratedFiles)
 	checkVintfLog := f.checkVintf(ctx, rebasedDir)
@@ -987,6 +989,130 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		}
 	})
 	complianceMetadataInfo.SetKernelModuleCopyFiles(kernelModuleSrcDestPairs)
+}
+
+func (f *filesystem) buildDexpreoptExcludeList(
+	ctx android.ModuleContext,
+	builder *android.RuleBuilder,
+	specs map[string]android.PackagingSpec,
+	dir android.OutputPath,
+	fullInstallPaths *[]FullInstallPathInfo,
+	platformGeneratedFiles *[]string,
+) {
+	var excluded []string
+	var stayInPartition []string
+
+	type packagedModuleKey struct {
+		name       string
+		isPrebuilt bool
+	}
+
+	// We only care about modules that are actually packaged in this filesystem
+	packagedModules := make(map[packagedModuleKey]bool)
+	packagedPathsByModule := make(map[packagedModuleKey][]string)
+	for _, ps := range specs {
+		owner := android.RemoveOptionalPrebuiltPrefix(ps.Owner())
+		key := packagedModuleKey{
+			name:       owner,
+			isPrebuilt: ps.Prebuilt(),
+		}
+		packagedModules[key] = true
+		packagedPathsByModule[key] = append(packagedPathsByModule[key], ps.RelPathInPackage())
+	}
+
+	// Use WalkDeps to find all transitive modules and check those that are packaged.
+	ctx.WalkDepsProxy(func(child, parent android.ModuleProxy) bool {
+		name := android.RemoveOptionalPrebuiltPrefix(child.Name())
+		isPrebuilt := android.IsModulePrebuilt(ctx, child)
+		key := packagedModuleKey{name, isPrebuilt}
+
+		if !packagedModules[key] {
+			return true
+		}
+
+		if info, ok := android.OtherModuleProvider(ctx, child, java.DexpreoptInfoProvider); ok {
+			if info.OutputFileName != "" {
+				for _, relPath := range packagedPathsByModule[key] {
+					if filepath.Base(relPath) == info.OutputFileName {
+						// e.g. "/priv-app/DocumentsUIGoogle/DocumentsUIGoogle.apk"
+						path := "/" + relPath
+						if info.DexpreoptDisabled {
+							excluded = append(excluded, path)
+						} else if !info.OdexOnSystemOther {
+							stayInPartition = append(stayInPartition, path)
+						}
+					}
+				}
+			}
+		}
+		return true
+	})
+
+	global := dexpreopt.GetGlobalConfig(ctx)
+	var speedApps []string
+	var systemServerApps []string
+
+	for _, app := range global.SpeedApps {
+		key := packagedModuleKey{name: app, isPrebuilt: false}
+		prebuiltKey := packagedModuleKey{name: app, isPrebuilt: true}
+		if packagedModules[key] || packagedModules[prebuiltKey] {
+			speedApps = append(speedApps, app)
+		}
+	}
+	for _, app := range global.SystemServerApps {
+		key := packagedModuleKey{name: app, isPrebuilt: false}
+		prebuiltKey := packagedModuleKey{name: app, isPrebuilt: true}
+		if packagedModules[key] || packagedModules[prebuiltKey] {
+			systemServerApps = append(systemServerApps, app)
+		}
+	}
+
+	if len(excluded) == 0 && len(stayInPartition) == 0 && len(speedApps) == 0 && len(systemServerApps) == 0 {
+		return
+	}
+
+	var content strings.Builder
+	if len(excluded) > 0 {
+		excluded = android.FirstUniqueStrings(excluded)
+		slices.Sort(excluded)
+		content.WriteString("[EXCLUDED]\n")
+		content.WriteString(strings.Join(excluded, "\n"))
+		content.WriteString("\n")
+	}
+	if len(stayInPartition) > 0 {
+		stayInPartition = android.FirstUniqueStrings(stayInPartition)
+		slices.Sort(stayInPartition)
+		content.WriteString("[STAY_IN_PARTITION]\n")
+		content.WriteString(strings.Join(stayInPartition, "\n"))
+		content.WriteString("\n")
+	}
+	if len(speedApps) > 0 {
+		content.WriteString("[SPEED_APPS]\n")
+		content.WriteString(strings.Join(speedApps, "\n"))
+		content.WriteString("\n")
+	}
+	if len(systemServerApps) > 0 {
+		content.WriteString("[SYSTEM_SERVER_APPS]\n")
+		content.WriteString(strings.Join(systemServerApps, "\n"))
+		content.WriteString("\n")
+	}
+
+	excludeFile := android.PathForModuleOut(ctx, "dexpreopt_exclude.txt")
+	android.WriteFileRule(ctx, excludeFile, content.String())
+
+	installEtcDir := dir.Join(ctx, "etc")
+	installExcludePath := installEtcDir.Join(ctx, "dexpreopt_exclude.txt")
+	builder.Command().Text("mkdir -p").Text(installEtcDir.String())
+	builder.Command().Text("cp").Input(excludeFile).Text(installExcludePath.String())
+
+	partition := f.PartitionType()
+	fullInstallPath := android.PathForModuleInPartitionInstall(ctx, partition).Join(ctx, "etc/dexpreopt_exclude.txt")
+	*fullInstallPaths = append(*fullInstallPaths, FullInstallPathInfo{
+		FullInstallPath: fullInstallPath,
+		SourcePath:      excludeFile,
+	})
+	f.appendToEntry(ctx, installExcludePath)
+	*platformGeneratedFiles = append(*platformGeneratedFiles, fullInstallPath.String())
 }
 
 func (f *filesystem) fileystemStagingDirTimestamp(ctx android.ModuleContext) android.WritablePath {

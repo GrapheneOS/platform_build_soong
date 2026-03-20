@@ -1,4 +1,4 @@
-// Copyright (C) 2024 The Android Open Source Project
+// Copyright (C) 2026 The Android Open Source Project
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -349,10 +349,42 @@ func (f *filesystemCreator) createInternalModules(ctx android.LoadHookContext) {
 		}
 	}
 
-	var systemOtherImageName string
-	if buildingSystemOtherImage(partitionVars) {
+	if ctx.Config().UseBuildTimeDexopt() {
+		f.createBuildTimeDexoptModule(ctx, validPartitions)
+
+		// When build-time dexopt is enabled, we intercept the standard partition
+		// image generation and insert a "dexopt merger" module. This merger
+		// takes the original image and injects the compilation artifacts
+		// (from system_other) back into it before finalizing.
+		// TODO: skip packaging modules twice. add intermediate modules that don't package into .img.
+		for _, partitionType := range []string{"system", "system_ext", "product", "vendor", "odm"} {
+			if moduleName := validPartitions.nameForType(partitionType); moduleName != "" {
+				mergerModuleName := generatedModuleNameForPartition(ctx.Config(), partitionType) + "_dexopt"
+				mergerProps := &filesystem.DexoptMergerProperties{
+					Base_image: proptools.StringPtr(moduleName),
+					Dexopt_zip: proptools.StringPtr(fmt.Sprintf(":%s{.%s_dexopt_zip}", generatedModuleNameForPartition(ctx.Config(), "system_other"), partitionType)),
+				}
+				mergerBaseProps := generateBaseProps(proptools.StringPtr(mergerModuleName), ctx.Config())
+				mergerModule := ctx.CreateModule(filesystem.DexoptMergerFactory, mergerBaseProps, mergerProps)
+				mergerModule.HideFromMake()
+
+				// Update validPartitions to reflect the intermediate module, and add the final merger module.
+				for i, p := range validPartitions {
+					if p.partitionType == partitionType && p.moduleName == moduleName {
+						validPartitions[i] = generatedPartitionData{
+							partitionType: partitionType,
+							moduleName:    mergerModuleName,
+							supported:     true,
+							handwritten:   false,
+							diffRef:       false,
+						}
+						break
+					}
+				}
+			}
+		}
+	} else if buildingSystemOtherImage(partitionVars) {
 		systemModule := validPartitions.nameForType("system")
-		systemOtherImageName = generatedModuleNameForPartition(ctx.Config(), "system_other")
 		ctx.CreateModule(
 			filesystem.SystemOtherImageFactory,
 			&filesystem.SystemOtherImageProperties{
@@ -362,7 +394,7 @@ func (f *filesystemCreator) createInternalModules(ctx android.LoadHookContext) {
 			&struct {
 				Name *string
 			}{
-				Name: proptools.StringPtr(systemOtherImageName),
+				Name: proptools.StringPtr(generatedModuleNameForPartition(ctx.Config(), "system_other")),
 			},
 		)
 	}
@@ -403,6 +435,11 @@ func (f *filesystemCreator) createInternalModules(ctx android.LoadHookContext) {
 	for _, x := range f.createVbmetaPartitions(ctx, validPartitions) {
 		f.properties.Vbmeta_module_names = append(f.properties.Vbmeta_module_names, x.moduleName)
 		f.properties.Vbmeta_partition_names = append(f.properties.Vbmeta_partition_names, x.partitionName)
+	}
+
+	var systemOtherImageName string
+	if buildingSystemOtherImage(partitionVars) {
+		systemOtherImageName = generatedModuleNameForPartition(ctx.Config(), "system_other")
 	}
 
 	var superImageSubpartitions []string
@@ -1103,7 +1140,9 @@ func (f *filesystemCreator) createPartition(ctx android.LoadHookContext, partiti
 		return
 	}
 
-	baseProps := generateBaseProps(proptools.StringPtr(partition.moduleName), ctx.Config())
+	moduleName := partition.moduleName
+
+	baseProps := generateBaseProps(proptools.StringPtr(moduleName), ctx.Config())
 
 	fsProps, supported := generateFsProps(ctx, partitions, partition.partitionType)
 	if !supported {
@@ -1135,9 +1174,31 @@ func (f *filesystemCreator) createPartition(ctx android.LoadHookContext, partiti
 		module = ctx.CreateModule(filesystem.FilesystemFactory, baseProps, fsProps)
 	}
 	module.HideFromMake()
+
 	if partitionType == "vendor" {
 		f.createVendorBuildProp(ctx)
 	}
+}
+
+func (f *filesystemCreator) createBuildTimeDexoptModule(ctx android.LoadHookContext, partitions allGeneratedPartitionData) {
+	if !ctx.Config().UseBuildTimeDexopt() {
+		return
+	}
+
+	moduleName := generatedModuleNameForPartition(ctx.Config(), "system_other")
+	baseProps := generateBaseProps(proptools.StringPtr(moduleName), ctx.Config())
+
+	props := &filesystem.SystemOtherDex2oatImageProperties{}
+
+	props.System_image = proptools.StringPtr(partitions.nameForType("system"))
+	props.System_ext_image = proptools.StringPtr(partitions.nameForType("system_ext"))
+	props.Product_image = proptools.StringPtr(partitions.nameForType("product"))
+	props.Vendor_image = proptools.StringPtr(partitions.nameForType("vendor"))
+	props.Odm_image = proptools.StringPtr(partitions.nameForType("odm"))
+
+	props.Apex_manifest_proto = proptools.StringPtr(":apex_manifest_proto_file")
+
+	ctx.CreateModule(filesystem.SystemOtherDex2oatImageFactory, baseProps, props)
 }
 
 // Creates filegroups for the files specified in BOARD_(partition_)AVB_KEY_PATH
