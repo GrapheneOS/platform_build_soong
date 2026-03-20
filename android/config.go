@@ -2808,3 +2808,7 @@ func (c *config) SELinuxTrebleLabelingTrackingListFile(ctx PathContext) Path {
 func (c *config) BuildOTAPackage() bool {
 	return Bool(c.productVariables.BuildOTAPackage)
 }
+
+func (c *config) UseBuildTimeDexopt() bool {
+	return Bool(c.productVariables.UseBuildTimeDexopt)
+}

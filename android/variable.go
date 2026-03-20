@@ -563,6 +563,8 @@ type ProductVariables struct {
 	BuildOTAPackage *bool `json:",omitempty"`
 
 	RestrictsAshmemUsage bool `json:",omitempty"`
+
+	UseBuildTimeDexopt *bool `json:",omitempty"`
 }
 
 type CompatibilityTestcaseJSON struct {
