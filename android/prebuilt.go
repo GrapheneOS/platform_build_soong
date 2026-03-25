@@ -29,7 +29,7 @@ import (
 // source, or both.
 
 func RegisterPrebuiltMutators(ctx RegistrationContext) {
-	ctx.PrePartialMutators(RegisterPrebuiltsPreArchMutators)
+	ctx.PreArchMutators(RegisterPrebuiltsPreArchMutators)
 	ctx.PreDepsMutators(RegisterPrebuiltsPreDepsMutators)
 	ctx.PostDepsMutators(RegisterPrebuiltsPostDepsMutators)
 }

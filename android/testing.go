@@ -75,7 +75,7 @@ var PrepareForTestWithDefaults = FixtureRegisterWithContext(func(ctx Registratio
 })
 
 var PrepareForTestWithComponentsMutator = FixtureRegisterWithContext(func(ctx RegistrationContext) {
-	ctx.PrePartialMutators(RegisterComponentsMutator)
+	ctx.PreArchMutators(RegisterComponentsMutator)
 })
 
 var PrepareForTestWithPrebuilts = FixtureRegisterWithContext(RegisterPrebuiltMutators)
