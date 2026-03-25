@@ -701,11 +701,11 @@ func (a *apexBundle) buildApex(ctx android.ModuleContext) {
 	// TODO(jiyong): use the RuleBuilder
 	var copyCommands []string
 	var implicitInputs []android.Path
-	rmCmd, _, _ := android.Rm.GetValueAndDeps(ctx.Config())
-	mkdirCmd, _, _ := android.Mkdir.GetValueAndDeps(ctx.Config())
-	lnCmd, _, _ := android.Ln.GetValueAndDeps(ctx.Config())
-	cpCmd, _, _ := android.Cp.GetValueAndDeps(ctx.Config())
-	zipSyncCmd, _, _ := android.ZipSync.GetValueAndDeps(ctx.Config())
+	rmCmd, _, _, _ := android.Rm.GetValueAndDeps(ctx.Config())
+	mkdirCmd, _, _, _ := android.Mkdir.GetValueAndDeps(ctx.Config())
+	lnCmd, _, _, _ := android.Ln.GetValueAndDeps(ctx.Config())
+	cpCmd, _, _, _ := android.Cp.GetValueAndDeps(ctx.Config())
+	zipSyncCmd, _, _, _ := android.ZipSync.GetValueAndDeps(ctx.Config())
 	apexDir := android.PathForModuleInPartitionInstall(ctx, "apex", apexName)
 	for _, fi := range a.filesInfo {
 		destPath := imageDir.Join(ctx, fi.path()).String()

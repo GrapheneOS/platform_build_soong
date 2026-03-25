@@ -1021,8 +1021,10 @@ func (c *config) HostToolPath(ctx PathContext, tool string) Path {
 	return path
 }
 
-func (c *config) HostToolAndDepsPathsFromHostTool(ctx PathContext, tool blueprint.HostTool) Paths {
-	_, deps, _ := tool.GetValueAndDeps(ctx.Config())
+// HostToolAndDepsPathsFromHostTool returns the paths of the host tool and its dependencies and order-only dependencies.
+// The first Paths is for the host tool and its dependencies, and the second Paths is for order-only dependencies.
+func (c *config) HostToolAndDepsPathsFromHostTool(ctx PathContext, tool blueprint.HostTool) (paths Paths, orderOnlyPaths Paths) {
+	_, deps, orderOnlys, _ := tool.GetValueAndDeps(ctx.Config())
 
 	getPath := func(path string) Path {
 		if relPath, err := filepath.Rel(ctx.Config().OutDir(), path); err == nil && !strings.HasPrefix(relPath, "../") {
@@ -1034,11 +1036,13 @@ func (c *config) HostToolAndDepsPathsFromHostTool(ctx PathContext, tool blueprin
 		return PathForSource(ctx, path)
 	}
 
-	var paths Paths
 	for _, dep := range deps {
 		paths = append(paths, getPath(dep))
 	}
-	return paths
+	for _, orderOnly := range orderOnlys {
+		orderOnlyPaths = append(orderOnlyPaths, getPath(orderOnly))
+	}
+	return paths, orderOnlyPaths
 }
 
 func (c *config) HostJNIToolPath(ctx PathContext, lib string) Path {

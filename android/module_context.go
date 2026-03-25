@@ -294,6 +294,8 @@ type ModuleContext interface {
 
 	AddRuntimeDeps(deps ...Path)
 
+	AddRuntimeOrderOnlys(orderOnlys ...Path)
+
 	AddRuntimeHostToolDeps(deps ...blueprint.HostTool)
 }
 
@@ -372,7 +374,8 @@ type moduleContext struct {
 
 	ninjaPhonies map[string]NinjaPhoniesGlobsInfo
 
-	runtimeHostToolDeps Paths
+	runtimeHostToolDeps       Paths
+	runtimeHostToolOrderOnlys Paths
 }
 
 var _ ModuleContext = &moduleContext{}
@@ -1152,13 +1155,22 @@ func (c *moduleContext) AddRuntimeDeps(deps ...Path) {
 	c.runtimeHostToolDeps = append(c.runtimeHostToolDeps, deps...)
 }
 
+func (c *moduleContext) AddRuntimeOrderOnlys(orderOnlys ...Path) {
+	if !c.Host() {
+		return
+	}
+
+	c.runtimeHostToolOrderOnlys = append(c.runtimeHostToolOrderOnlys, orderOnlys...)
+}
+
 func (c *moduleContext) AddRuntimeHostToolDeps(deps ...blueprint.HostTool) {
 	if !c.Host() {
 		return
 	}
 
 	for _, tool := range deps {
-		paths := c.Config().HostToolAndDepsPathsFromHostTool(c, tool)
+		paths, orderOnlys := c.Config().HostToolAndDepsPathsFromHostTool(c, tool)
 		c.AddRuntimeDeps(paths...)
+		c.AddRuntimeOrderOnlys(orderOnlys...)
 	}
 }
