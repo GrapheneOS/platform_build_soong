@@ -949,7 +949,7 @@ func (j *Module) deps(ctx android.BottomUpMutatorContext) {
 
 		compileDex := proptools.Bool(j.properties.Installable) || proptools.Bool(j.dexProperties.Compile_dex)
 		addR8DexDeps := compileDex && !j.dexer.isOptimizeForceDisabled(ctx)
-		sdkDeps(ctx, android.SdkContext(j), addR8DexDeps)
+		sdkDeps(ctx, android.SdkContext(j), addR8DexDeps, j.dexer.protectApiSurface())
 
 		if j.deviceProperties.SyspropPublicStub != "" {
 			// This is a sysprop implementation library that has a corresponding sysprop public

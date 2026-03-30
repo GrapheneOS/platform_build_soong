@@ -641,6 +641,9 @@ var (
 	composeEmbeddablePluginTag = dependencyTag{name: "compose-embeddable-plugin", toolchain: true}
 	composePluginTag           = dependencyTag{name: "compose-plugin", toolchain: true}
 	proguardRaiseTag           = dependencyTag{name: "proguard-raise"}
+	// Note: SDK-specific Proguard modules are intentionally locked down for visibility, and usage
+	// should only be allowed via explicit tags orchestrated by the build system.
+	sdkDepProguardTag = excludeFromVisibilityEnforcementDependencyTag{dependencyTag{name: "sdk-dep-proguard"}}
 	//TODO(b/465840743): Enable the visibility enforcement for certificateTag dependency.
 	certificateTag          = excludeFromVisibilityEnforcementDependencyTag{dependencyTag{name: "certificate"}}
 	headerJarOverrideTag    = dependencyTag{name: "header-jar-override"}
@@ -683,6 +686,7 @@ var (
 		syspropPublicStubDepTag,
 		instrumentationForTag,
 		traceReferencesTag,
+		sdkDepProguardTag,
 	}
 )
 
@@ -734,6 +738,9 @@ type sdkDep struct {
 	aidl android.OptionalPath
 
 	noStandardLibs, noFrameworksLibs bool
+
+	// Custom Proguard file modules to apply based on the target SDK.
+	proguardFlags []string
 }
 
 func (s sdkDep) hasStandardLibs() bool {
@@ -755,7 +762,7 @@ type jniLib struct {
 	installPaths   android.InstallPaths
 }
 
-func sdkDeps(ctx android.BottomUpMutatorContext, sdkContext android.SdkContext, addR8DexDeps bool) {
+func sdkDeps(ctx android.BottomUpMutatorContext, sdkContext android.SdkContext, addR8DexDeps bool, protectApiSurface bool) {
 	sdkDep := decodeSdkDep(ctx, sdkContext)
 	if sdkDep.useModule {
 		ctx.AddVariationDependencies(nil, bootClasspathTag, sdkDep.bootclasspath...)
@@ -768,6 +775,12 @@ func sdkDeps(ctx android.BottomUpMutatorContext, sdkContext android.SdkContext, 
 		}
 		if addR8DexDeps && sdkDep.hasFrameworkLibs() {
 			ctx.AddVariationDependencies(nil, proguardRaiseTag, config.FrameworkLibraries...)
+		}
+		// For libraries with protected API surfaces (e.g., in the bootclasspath), we cannot
+		// always safely apply opportunistic, SDK-specific proguard flags. For now, such targets
+		// need to manually add such flags if desired.
+		if addR8DexDeps && !protectApiSurface {
+			ctx.AddVariationDependencies(nil, sdkDepProguardTag, sdkDep.proguardFlags...)
 		}
 	}
 	if sdkDep.systemModules != "" {
@@ -3204,7 +3217,7 @@ func (j *Import) DepsMutator(ctx android.BottomUpMutatorContext) {
 
 	if ctx.Device() && Bool(j.dexProperties.Compile_dex) {
 		addR8DexDeps := !j.isOptimizeForceDisabled(ctx)
-		sdkDeps(ctx, android.SdkContext(j), addR8DexDeps)
+		sdkDeps(ctx, android.SdkContext(j), addR8DexDeps, j.protectApiSurface())
 	}
 
 	j.EmbeddableSdkLibraryComponent.setComponentDependencyInfoProvider(ctx)

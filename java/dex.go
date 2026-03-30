@@ -251,6 +251,10 @@ func (d *dexer) isOptimizeForceDisabled(ctx android.EarlyModuleContext) bool {
 	return proptools.Bool(d.dexProperties.Optimize.Force_disabled_with_source_stubs) && !ctx.Config().BuildFromTextStub()
 }
 
+func (d *dexer) protectApiSurface() bool {
+	return BoolDefault(d.dexProperties.Optimize.Protect_api_surface, false)
+}
+
 func (d *dexer) effectiveOptimizeEnabled(ctx android.ModuleContext) bool {
 	// For eng builds, if Optimize.D8_on_eng is true, then disable optimization.
 	if ctx.Config().Eng() && proptools.Bool(d.dexProperties.Optimize.D8_on_eng) {
@@ -804,6 +808,13 @@ func (d *dexer) r8Flags(ctx android.ModuleContext, dexParams *compileDexParams, 
 	flagFiles = append(flagFiles, proguardFlagsFiles.files...)
 	r8Deps = append(r8Deps, proguardFlagsFiles.included...)
 
+	// Note: This is a special case where we explicitly don't want SDK-injected
+	// proguard rules to propagate to other targets or cross library boundaries,
+	// otherwise we'd reuse existing propagation with ProguardSpecInfoProvider.
+	ctx.VisitDirectDepsProxyWithTag(sdkDepProguardTag, func(m android.ModuleProxy) {
+		flagFiles = append(flagFiles, android.OutputFilesForModule(ctx, m, "")...)
+	})
+
 	traceReferencesSources := android.Paths{}
 	ctx.VisitDirectDepsProxyWithTag(traceReferencesTag, func(m android.ModuleProxy) {
 		if dep, ok := android.OtherModuleProvider(ctx, m, JavaInfoProvider); ok {
@@ -843,7 +854,7 @@ func (d *dexer) r8Flags(ctx android.ModuleContext, dexParams *compileDexParams, 
 		r8Flags = append(r8Flags, "--force-proguard-compatibility")
 	}
 
-	if BoolDefault(opt.Protect_api_surface, false) {
+	if d.protectApiSurface() {
 		r8Flags = append(r8Flags, "--protect-api-surface")
 	}
 
