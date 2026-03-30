@@ -53,8 +53,8 @@ type FlagArtifact struct {
 // Key is flag name.
 type FlagArtifacts map[string]*FlagArtifact
 
-func FlagArtifactFactory(declPath string, dirIndex int) (fa *FlagArtifact, err error) {
-	fd, err := FlagDeclarationFactory(declPath)
+func FlagArtifactFactory(fUsage *FileUsageContext, declPath string, dirIndex int) (fa *FlagArtifact, err error) {
+	fd, err := FlagDeclarationFactory(fUsage, declPath)
 	if err != nil {
 		return nil, err
 	}
@@ -72,11 +72,11 @@ func FlagArtifactFactory(declPath string, dirIndex int) (fa *FlagArtifact, err e
 	return fa, nil
 }
 
-func FlagArtifactsFactory(artifactsPath string) *FlagArtifacts {
+func FlagArtifactsFactory(fUsage *FileUsageContext, artifactsPath string) *FlagArtifacts {
 	ret := make(FlagArtifacts)
 	if artifactsPath != "" {
 		fas := &rc_proto.FlagArtifacts{}
-		LoadMessage(artifactsPath, fas)
+		LoadMessage(fUsage, artifactsPath, fas)
 		for _, fa_pb := range fas.Flags {
 			fa := &FlagArtifact{}
 			fa.FlagDeclaration = fa_pb.GetFlagDeclaration()
@@ -126,10 +126,10 @@ func (fa *FlagArtifact) GenerateFlagDeclarationArtifact() *rc_proto.FlagDeclarat
 	return ret
 }
 
-func FlagDeclarationArtifactsFactory(path string) *rc_proto.FlagDeclarationArtifacts {
+func FlagDeclarationArtifactsFactory(fUsage *FileUsageContext, path string) *rc_proto.FlagDeclarationArtifacts {
 	ret := &rc_proto.FlagDeclarationArtifacts{}
 	if path != "" {
-		LoadMessage(path, ret)
+		LoadMessage(fUsage, path, ret)
 	} else {
 		ret.FlagDeclarationArtifactList = []*rc_proto.FlagDeclarationArtifact{}
 	}
