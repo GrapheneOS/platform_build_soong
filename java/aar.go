@@ -1145,6 +1145,7 @@ func (a *AndroidLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) 
 			prebuiltJniPackages = append(prebuiltJniPackages, info.JniPackages...)
 		}
 	})
+	prebuiltJniPackages = android.FirstUniquePaths(prebuiltJniPackages)
 	if len(prebuiltJniPackages) > 0 {
 		android.SetProvider(ctx, JniPackageProvider, JniPackageInfo{
 			JniPackages: prebuiltJniPackages,
