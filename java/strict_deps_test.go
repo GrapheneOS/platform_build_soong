@@ -162,6 +162,7 @@ func TestStrictDeps(t *testing.T) {
 				fooKotlinRule := result.ModuleForTests(t, "foo_kotlin", "android_common").Rule("kotlinc")
 				fooKotlinRspPath := result.ModuleForTests(t, "foo_kotlin", "android_common").Output("strict_deps.rsp").Output.String()
 				android.AssertStringDoesContain(t, "foo_kotlin kotlinc flags (-Xplugin)", fooKotlinRule.Args["kotlincFlags"], "-Xplugin=")
+				android.AssertStringDoesContain(t, "foo_kotlin kotlinc flags contains plugin name", fooKotlinRule.Args["kotlincFlags"], "soong_kotlin_strict_deps_plugin")
 				android.AssertStringDoesContain(t, "foo_kotlin kotlinc flags (-P rsp)", fooKotlinRule.Args["kotlincFlags"], "-P plugin:com.android.strictdeps:rsp="+fooKotlinRspPath)
 				android.AssertStringDoesContain(t, "foo_kotlin kotlinc flags (-P level)", fooKotlinRule.Args["kotlincFlags"], "-P plugin:com.android.strictdeps:level="+tc.value)
 
@@ -192,6 +193,13 @@ func TestStrictDepsWrapper(t *testing.T) {
 		java_library {
 			name: "foo",
 			srcs: ["foo.java"],
+			libs: ["bar_wrapper"],
+			strict_deps: "error",
+		}
+
+		java_library {
+			name: "foo_kotlin",
+			srcs: ["a.kt"],
 			libs: ["bar_wrapper"],
 			strict_deps: "error",
 		}
@@ -228,4 +236,8 @@ func TestStrictDepsWrapper(t *testing.T) {
 	exemptionsPathInc := result.ModuleForTests(t, "foo", "android_common").Output("javac/strict_deps.exemptions.rsp").Output.String()
 	expectedPluginFlagInc := "-Xplugin:\"JavaStrictDeps rsp=" + fooIncRspPath + " level=error exemptions=" + exemptionsPathInc + "\""
 	android.AssertStringDoesContain(t, "foo javac flags for wrapper test", fooIncRule.Args["javacFlags"], expectedPluginFlagInc)
+
+	fooKotlinRule := result.ModuleForTests(t, "foo_kotlin", "android_common").Rule("kotlinc")
+	android.AssertStringDoesContain(t, "foo_kotlin kotlinc flags (-Xplugin) for wrapper test", fooKotlinRule.Args["kotlincFlags"], "-Xplugin=")
+	android.AssertStringDoesContain(t, "foo_kotlin kotlinc flags contains plugin name for wrapper test", fooKotlinRule.Args["kotlincFlags"], "soong_kotlin_strict_deps_plugin")
 }

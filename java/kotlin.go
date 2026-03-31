@@ -272,7 +272,7 @@ func (j *Module) kotlinCompile(ctx android.ModuleContext, outputFile, headerOutp
 	android.WriteFileRule(ctx, classpathRspFile, strings.Join(flags.kotlincClasspath.Strings(), " "))
 	deps = append(deps, classpathRspFile)
 
-	if flags.strictDepsLevel != "" && len(flags.directClasspath) > 0 {
+	if flags.strictDepsLevel != "" {
 		var allowedDirectDeps android.Paths
 		allowedDirectDeps = append(allowedDirectDeps, flags.directClasspath...)
 
@@ -298,7 +298,6 @@ func (j *Module) kotlinCompile(ctx android.ModuleContext, outputFile, headerOutp
 		for _, jar := range flags.bootClasspath {
 			allowedDirectDeps = append(allowedDirectDeps, jar)
 		}
-
 		rspFile := android.PathForModuleOut(ctx, "strict_deps.rsp")
 		android.WriteFileRule(ctx, rspFile, strings.Join(allowedDirectDeps.Strings(), "\n"))
 		deps = append(deps, rspFile)
