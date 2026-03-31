@@ -26,6 +26,7 @@ import (
 	"github.com/google/blueprint/proptools"
 
 	"android/soong/android"
+	"android/soong/dexpreopt"
 	"android/soong/java/config"
 	"android/soong/remoteexec"
 )
@@ -949,12 +950,13 @@ func (d *dexer) r8Flags(ctx android.ModuleContext, dexParams *compileDexParams, 
 }
 
 type compileDexParams struct {
-	flags           javaBuilderFlags
-	sdkVersion      android.SdkSpec
-	minSdkVersion   android.ApiLevel
-	classesJar      android.Path
-	jarName         string
-	artProfileInput *string
+	flags                   javaBuilderFlags
+	sdkVersion              android.SdkSpec
+	minSdkVersion           android.ApiLevel
+	classesJar              android.Path
+	jarName                 string
+	artProfileInput         *string
+	artProfileForValidation *string
 }
 
 // Adds --art-profile to r8/d8 command.
@@ -974,6 +976,23 @@ func (d *dexer) addArtProfile(ctx android.ModuleContext, dexParams *compileDexPa
 	deps = append(deps, artProfileInputPath)
 	return flags, deps, artProfileOutputPath
 
+}
+
+func (d *dexer) profileCheckRule(ctx android.ModuleContext, profilePath android.Path, validationJar android.Path) android.ModuleOutPath {
+	stampFile := android.PathForModuleOut(ctx, "profile_check.stamp")
+	globalSoong := dexpreopt.GetGlobalSoongConfig(ctx)
+
+	rule := android.NewRuleBuilder(pctx, ctx)
+	rule.Command().BuiltTool("rm").Flag("-f").Output(stampFile)
+	rule.Command().
+		BuiltTool("check_profile").
+		Flag("--profman ").Tool(globalSoong.Profman).
+		FlagWithInput("--apk ", validationJar).
+		FlagWithInput("--profile ", profilePath)
+	rule.Command().BuiltTool("touch").Output(stampFile)
+	rule.Build("check_profile_symbols", "Checks that the generated profile is valid")
+
+	return stampFile
 }
 
 func (d *dexer) DexOptimizationInfo(ctx android.ModuleContext) DexOptimizationInfo {
@@ -1163,6 +1182,46 @@ func (d *dexer) compileDex(ctx android.ModuleContext, dexParams *compileDexParam
 		android.DepfileVerifierRule(ctx, depfileVerifier, depfile, append(deps, dexParams.classesJar))
 	}
 
+	var validations android.Paths
+	if depfileVerifier != nil {
+		validations = append(validations, depfileVerifier)
+	}
+
+	if dexParams.artProfileForValidation != nil {
+		var validationJar android.Path
+		profilePath := android.PathForModuleSrc(ctx, *dexParams.artProfileForValidation)
+
+		if useR8 {
+			// The main compile was optimized. We need to compile an extra
+			// unoptimized DEX for the validation check.
+			unoptimizedDexer := *d
+			// Disable optimization on the cloned dexer
+			unoptimizedDexer.dexProperties.Optimize.Enabled = proptools.NewSimpleConfigurable(false)
+			unoptimizedJarName := strings.TrimSuffix(dexParams.jarName, ".jar") + "_unoptimized.jar"
+
+			unoptimizedParams := &compileDexParams{
+				flags:                   dexParams.flags,
+				sdkVersion:              dexParams.sdkVersion,
+				minSdkVersion:           dexParams.minSdkVersion,
+				classesJar:              dexParams.classesJar,
+				jarName:                 unoptimizedJarName,
+				artProfileInput:         nil,
+				artProfileForValidation: nil,
+			}
+
+			// Compile unoptimized DEX
+			unoptimizedDexFile, _ := unoptimizedDexer.compileDex(ctx, unoptimizedParams)
+			validationJar = unoptimizedDexFile
+		} else {
+			// The main compile was already unoptimized (D8). We can run the check
+			// directly on its output.
+			validationJar = javalibJar
+		}
+
+		profileCheckStamp := d.profileCheckRule(ctx, profilePath, validationJar)
+		validations = append(validations, profileCheckStamp)
+	}
+
 	ctx.Build(pctx, android.BuildParams{
 		Rule:            rule,
 		Description:     description,
@@ -1171,7 +1230,7 @@ func (d *dexer) compileDex(ctx android.ModuleContext, dexParams *compileDexParam
 		Input:           dexParams.classesJar,
 		Implicits:       deps,
 		Args:            args,
-		Validation:      depfileVerifier,
+		Validations:     validations,
 	})
 	// Run cleanup when d8r8 was used
 	if cleanupD8R8 {

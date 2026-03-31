@@ -1529,3 +1529,124 @@ func TestRequiredDownstreamOptimization(t *testing.T) {
 		`)
 	})
 }
+
+func TestProfileValidationOptimized(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		PrepareForTestWithJavaDefaultModules,
+		android.FixtureMergeMockFs(android.MockFS{
+			"profile.txt.prof": nil,
+		}),
+	).RunTestWithBp(t, `
+		android_app {
+			name: "foo",
+			srcs: ["a.java"],
+			platform_apis: true,
+			optimize: {
+				enabled: true,
+				optimize: true,
+			},
+			dex_preopt: {
+				profile_guided: true,
+				profile: "profile.txt.prof",
+				enable_profile_rewriting: true,
+			},
+		}
+	`)
+
+	foo := result.ModuleForTests(t, "foo", "android_common")
+
+	// Check that foo has the check_profile_symbols rule
+	rule := foo.Rule("check_profile_symbols")
+
+	// The input to the check_profile_symbols rule should be the unoptimized DEX jar:
+	// out/soong/.intermediates/foo/android_common/dex/foo_unoptimized.jar
+	foundInput := false
+	for _, input := range rule.Implicits {
+		if strings.HasSuffix(input.String(), "foo_unoptimized.jar") {
+			foundInput = true
+			break
+		}
+	}
+	if !foundInput {
+		t.Errorf("Expected check_profile_symbols rule to have foo_unoptimized.jar as input, but it didn't. Implicits: %v", rule.Implicits)
+	}
+
+	// Check that the validation is attached to the DEX jar
+	outputBuildParams := foo.Output("dex/foo.jar").BuildParams
+	if len(outputBuildParams.Validations) == 0 {
+		t.Errorf("Expected validation rules on dex/foo.jar, but none were found")
+	}
+	foundValidation := false
+	for _, val := range outputBuildParams.Validations {
+		if strings.HasSuffix(val.String(), "profile_check.stamp") {
+			foundValidation = true
+			break
+		}
+	}
+	if !foundValidation {
+		t.Errorf("Expected validation to include profile_check.stamp, but got %v", outputBuildParams.Validations)
+	}
+}
+
+func TestProfileValidationUnoptimized(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		PrepareForTestWithJavaDefaultModules,
+		android.FixtureMergeMockFs(android.MockFS{
+			"profile.txt.prof": nil,
+		}),
+	).RunTestWithBp(t, `
+		android_app {
+			name: "foo",
+			srcs: ["a.java"],
+			platform_apis: true,
+			optimize: {
+				enabled: false,
+			},
+			dex_preopt: {
+				profile_guided: true,
+				profile: "profile.txt.prof",
+				enable_profile_rewriting: true,
+			},
+		}
+	`)
+
+	foo := result.ModuleForTests(t, "foo", "android_common")
+
+	// Check that foo has the check_profile_symbols rule
+	rule := foo.Rule("check_profile_symbols")
+
+	// The input to the check_profile_symbols rule should be the main DEX jar
+	// It should NOT contain "foo_unoptimized.jar".
+	foundUnoptimized := false
+	for _, input := range rule.Implicits {
+		if strings.HasSuffix(input.String(), "foo_unoptimized.jar") {
+			foundUnoptimized = true
+			break
+		}
+	}
+	if foundUnoptimized {
+		t.Errorf("Expected check_profile_symbols rule to NOT have foo_unoptimized.jar as input, but it did. Implicits: %v", rule.Implicits)
+	}
+
+	if len(rule.Implicits) == 0 {
+		t.Errorf("Expected check_profile_symbols rule to have implicits, but it had none")
+	}
+
+	// Check that the validation is attached to the DEX jar
+	outputBuildParams := foo.Output("dex/foo.jar").BuildParams
+	if len(outputBuildParams.Validations) == 0 {
+		t.Errorf("Expected validation rules on dex/foo.jar, but none were found")
+	}
+	foundValidation := false
+	for _, val := range outputBuildParams.Validations {
+		if strings.HasSuffix(val.String(), "profile_check.stamp") {
+			foundValidation = true
+			break
+		}
+	}
+	if !foundValidation {
+		t.Errorf("Expected validation to include profile_check.stamp, but got %v", outputBuildParams.Validations)
+	}
+}

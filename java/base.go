@@ -1076,6 +1076,7 @@ func (j *Module) deps(ctx android.BottomUpMutatorContext) {
 	ctx.AddHostToolDependencies(
 		"aidl",
 		"aprotoc",
+		"check_profile",
 		"cp_if_changed",
 		"dep_fixer",
 		"soong_zip",
@@ -2389,6 +2390,10 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 				}
 				params.artProfileInput = &profile
 			}
+			// For now this is not nil when enable profile rewriting is on, but in the future we might
+			// want to run the profile validation for all apps that have a profile
+			params.artProfileForValidation = params.artProfileInput
+
 			dexOutputFile, dexArtProfileOutput := j.dexer.compileDex(ctx, params)
 			if ctx.Failed() {
 				return nil
