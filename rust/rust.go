@@ -1576,7 +1576,11 @@ func (mod *Module) Prebuilt() *android.Prebuilt {
 }
 
 func (mod *Module) Symlinks() []string {
-	// TODO update this to return the list of symlinks when Rust supports defining symlinks
+	if p, ok := mod.compiler.(interface {
+		symlinkList() []string
+	}); ok {
+		return p.symlinkList()
+	}
 	return nil
 }
 
