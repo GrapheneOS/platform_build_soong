@@ -173,7 +173,7 @@ func (j *GenruleCombiner) GenerateAndroidBuildActions(ctx android.ModuleContext)
 		SrcJarArgs:                             j.srcJarArgs,
 		SrcJarDeps:                             j.srcJarDeps,
 		StubsLinkType:                          stubsLinkType,
-		AconfigIntermediateCacheOutputPaths:    j.aconfigProtoFiles,
+		AconfigIntermediateCacheOutputPaths:    android.FirstUniquePaths(j.aconfigProtoFiles),
 		KSnapshotFiles:                         kSnapshotFiles,
 	}
 	setExtraJavaInfo(ctx, j, javaInfo)
