@@ -1447,6 +1447,8 @@ func collectJniDeps(ctx android.ModuleContext,
 		return false
 	})
 
+	prebuiltJniPackages = android.FirstUniquePaths(prebuiltJniPackages)
+
 	return jniLibs, prebuiltJniPackages
 }
 
