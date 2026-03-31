@@ -16,6 +16,7 @@ bootstrap_go_package {
         "soong-aconfig-codegen",
         "soong-android",
         "soong-bpf",
+        "soong-libbpf",
         "soong-cc",
         "soong-dexpreopt",
         "soong-etc",

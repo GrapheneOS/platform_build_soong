@@ -31,6 +31,7 @@ import (
 
 	"android/soong/android"
 	"android/soong/bpf"
+	"android/soong/bpf/libbpf"
 	"android/soong/cc"
 	"android/soong/dexpreopt"
 	prebuilt_etc "android/soong/etc"
@@ -213,6 +214,9 @@ type ApexNativeDependencies struct {
 	// List of native executables that are embedded inside this APEX.
 	Binaries proptools.Configurable[[]string]
 
+	// List of libbpf programs that are embedded inside this APEX.
+	Libbpf_progs proptools.Configurable[[]string]
+
 	// List of native tests that are embedded inside this APEX.
 	Tests []string
 
@@ -236,6 +240,9 @@ type ApexNativeDependencies struct {
 
 	// List of native executables to exclude from this APEX.
 	Exclude_binaries []string
+
+	// List of libbpf programs to exclude from this APEX.
+	Exclude_libbpf_progs []string
 
 	// List of native tests to exclude from this APEX.
 	Exclude_tests []string
@@ -263,6 +270,9 @@ type ResolvedApexNativeDependencies struct {
 	// List of native executables that are embedded inside this APEX.
 	Binaries []string
 
+	// List of libbpf programs that are embedded inside this APEX.
+	Libbpf_progs []string
+
 	// List of native tests that are embedded inside this APEX.
 	Tests []string
 
@@ -287,6 +297,9 @@ type ResolvedApexNativeDependencies struct {
 	// List of native executables to exclude from this APEX.
 	Exclude_binaries []string
 
+	// List of libbpf programs to exclude from this APEX.
+	Exclude_libbpf_progs []string
+
 	// List of native tests to exclude from this APEX.
 	Exclude_tests []string
 
@@ -306,6 +319,7 @@ func (a *ResolvedApexNativeDependencies) Merge(ctx android.BaseModuleContext, b 
 	a.Jni_libs = append(a.Jni_libs, b.Jni_libs.GetOrDefault(ctx, nil)...)
 	a.Rust_dyn_libs = append(a.Rust_dyn_libs, b.Rust_dyn_libs...)
 	a.Binaries = append(a.Binaries, b.Binaries.GetOrDefault(ctx, nil)...)
+	a.Libbpf_progs = append(a.Libbpf_progs, b.Libbpf_progs.GetOrDefault(ctx, nil)...)
 	a.Tests = append(a.Tests, b.Tests...)
 	a.Filesystems = append(a.Filesystems, b.Filesystems...)
 	a.Prebuilts = append(a.Prebuilts, b.Prebuilts.GetOrDefault(ctx, nil)...)
@@ -810,6 +824,7 @@ var (
 	bpfTag         = &dependencyTag{name: "bpf", payload: true}
 	certificateTag = &dependencyTag{name: "certificate"}
 	executableTag  = &dependencyTag{name: "executable", payload: true}
+	libbpfProgTag  = &dependencyTag{name: "libbpf_prog", payload: true}
 	fsTag          = &dependencyTag{name: "filesystem", payload: true}
 	bcpfTag        = &dependencyTag{name: "bootclasspathFragment", payload: true, sourceOnly: true, memberType: java.BootclasspathFragmentSdkMemberType}
 	// The dexpreopt artifacts of apex system server jars are installed onto system image.
@@ -858,6 +873,8 @@ func addDependenciesForNativeModules(ctx android.BottomUpMutatorContext, nativeM
 	// 'arm' or 'arm64' for native shared libs.
 	ctx.AddFarVariationDependencies(binVariations, executableTag,
 		android.RemoveListFromList(nativeModules.Binaries, nativeModules.Exclude_binaries)...)
+	ctx.AddFarVariationDependencies(binVariations, libbpfProgTag,
+		android.RemoveListFromList(nativeModules.Libbpf_progs, nativeModules.Exclude_libbpf_progs)...)
 	ctx.AddFarVariationDependencies(binVariations, testTag,
 		android.RemoveListFromList(nativeModules.Tests, nativeModules.Exclude_tests)...)
 	ctx.AddFarVariationDependencies(libVariations, jniLibTag,
@@ -945,6 +962,7 @@ func (a *apexBundle) DepsMutator(ctx android.BottomUpMutatorContext) {
 				Tests:              nil,
 				Jni_libs:           proptools.NewConfigurable[[]string](nil, nil),
 				Binaries:           a.properties.Binaries,
+				Libbpf_progs:       a.properties.Libbpf_progs,
 			})
 		}
 
@@ -2034,6 +2052,16 @@ func (a *apexBundle) depVisitor(vctx *visitorContext, ctx android.ModuleContext,
 				}
 			} else {
 				ctx.PropertyErrorf("bpfs", "%q is not a bpf module", depName)
+			}
+		case libbpfProgTag:
+			if bpfProgram, ok := android.OtherModuleProvider(ctx, child, libbpf_prog.LibbpfProgInfoProvider); ok {
+				filesToCopy := android.OutputFilesForModule(ctx, child, "")
+				apex_sub_dir := bpfProgram.SubDir
+				for _, bpfFile := range filesToCopy {
+					vctx.filesInfo = append(vctx.filesInfo, apexFileForBpfProgram(ctx, bpfFile, apex_sub_dir, child))
+				}
+			} else {
+				ctx.PropertyErrorf("libbpf_progs", "%q is not a libbpf_prog module", depName)
 			}
 		case fsTag:
 			if fs, ok := android.OtherModuleProvider(ctx, child, filesystem.FilesystemProvider); ok {
