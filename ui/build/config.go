@@ -114,23 +114,23 @@ type configImpl struct {
 	// Either the user or product config requested that we skip soong (for the banner). The other
 	// skip flags tell whether *this* soong_ui invocation will skip kati - which will be true
 	// during lunch.
-	soongOnlyRequested                  bool
-	skipKati                            bool
-	skipKatiControlledByFlags           bool
-	skipKatiNinja                       bool
-	skipSoong                           bool
-	skipNinja                           bool
-	skipSoongTests                      bool
-	skipMetricsUpload                   bool
-	buildStartedTime                    int64 // For metrics-upload-only - manually specify a build-started time
-	buildFromSourceStub                 bool
-	incrementalBuildActions             bool
-	incrementalBuildActionsSetInEnv     bool
-	incrementalProviderTest             bool
-	partialAnalysisTargets              string
-	ensureAllowlistIntegrity            bool // For CI builds - make sure modules are mixed-built
-	runCIPDProxyServer                  bool
-	runCIPDProxyServerControlledByFlags bool
+	soongOnlyRequested                   bool
+	skipKati                             bool
+	skipKatiControlledByFlags            bool
+	skipKatiNinja                        bool
+	skipSoong                            bool
+	skipNinja                            bool
+	skipSoongTests                       bool
+	skipMetricsUpload                    bool
+	buildStartedTime                     int64 // For metrics-upload-only - manually specify a build-started time
+	buildFromSourceStub                  bool
+	incrementalBuildActions              bool
+	incrementalBuildActionsExplicitlySet bool
+	incrementalProviderTest              bool
+	partialAnalysisTargets               string
+	ensureAllowlistIntegrity             bool // For CI builds - make sure modules are mixed-built
+	runCIPDProxyServer                   bool
+	runCIPDProxyServerControlledByFlags  bool
 
 	// From the product config
 	katiArgs        []string
@@ -358,10 +358,15 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 
 	if ret.environ.IsEnvTrue("SOONG_INCREMENTAL_ANALYSIS") {
 		ret.incrementalBuildActions = true
-		ret.incrementalBuildActionsSetInEnv = true
+		ret.incrementalBuildActionsExplicitlySet = true
 	} else if ret.environ.IsFalse("SOONG_INCREMENTAL_ANALYSIS") {
 		ret.incrementalBuildActions = false
-		ret.incrementalBuildActionsSetInEnv = true
+		ret.incrementalBuildActionsExplicitlySet = true
+	}
+
+	if ret.ninjaCommand == NINJA_NINJAGO {
+		ret.incrementalBuildActions = false
+		ret.incrementalBuildActionsExplicitlySet = true
 	}
 
 	if value, ok := ret.environ.Get("SOONG_PARTIAL_ANALYSIS"); ok {
