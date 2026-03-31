@@ -123,7 +123,7 @@ var ReleaseConfigInheritanceDenyMap = map[rc_proto.ReleaseConfigType]bool{
 	rc_proto.ReleaseConfigType_BUILD_VARIANT: true,
 }
 
-func ReleaseConfigContributionFactory(protoPath string, dirIndex int) (rcc *ReleaseConfigContribution, err error) {
+func ReleaseConfigContributionFactory(fUsage *FileUsageContext, protoPath string, dirIndex int) (rcc *ReleaseConfigContribution, err error) {
 	rcc = &ReleaseConfigContribution{
 		path:             protoPath,
 		DeclarationIndex: dirIndex,
@@ -132,7 +132,7 @@ func ReleaseConfigContributionFactory(protoPath string, dirIndex int) (rcc *Rele
 	if protoPath == "" {
 		return rcc, nil
 	}
-	LoadMessage(protoPath, &rcc.proto)
+	LoadMessage(fUsage, protoPath, &rcc.proto)
 
 	switch {
 	case rcc.proto.Name == nil:

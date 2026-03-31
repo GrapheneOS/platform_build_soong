@@ -30,12 +30,12 @@ type FlagValue struct {
 	proto rc_proto.FlagValue
 }
 
-func FlagValueFactory(protoPath string) (fv *FlagValue, err error) {
+func FlagValueFactory(fUsage *FileUsageContext, protoPath string) (fv *FlagValue, err error) {
 	fv = &FlagValue{path: protoPath}
 	if protoPath == "" {
 		return fv, nil
 	}
-	LoadMessage(protoPath, &fv.proto)
+	LoadMessage(fUsage, protoPath, &fv.proto)
 
 	if fv.proto.Name == nil {
 		return nil, fmt.Errorf("%s does not set name", protoPath)

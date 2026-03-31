@@ -508,9 +508,12 @@ func GenerateReleaseConfigs(flags Flags, mapsInfo MapsInfo, errCh chan error) {
 						defer loadWg.Done()
 						resp.DuplicateFlagsArtifact = &rc_proto.DuplicateFlagsArtifact{}
 						src := artifactPath("duplicate_flags-", product, ".pb", variantDir)
-						if err := rc_lib.LoadMessage(src, resp.DuplicateFlagsArtifact); err != nil {
+						fUsage := rc_lib.FileUsageFactory()
+						defer fUsage.Finish()
+						if err := rc_lib.LoadMessage(fUsage, src, resp.DuplicateFlagsArtifact); err != nil {
 							errCh <- fmt.Errorf("Could not load %q: %v", src, err)
 						}
+
 					}()
 				}
 				if flags.Dist {
