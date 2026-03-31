@@ -44,16 +44,14 @@ func init() {
 var (
 	modifyAllowlist = pctx.AndroidStaticRule("modifyAllowlist",
 		blueprint.RuleParams{
-			Command:         "${ModifyAllowlistCmd} $in $packageName $out",
-			CommandDeps:     []string{"${ModifyAllowlistCmd}"},
-			SandboxDisabled: true,
+			Command:     "${ModifyAllowlistCmd} $in $packageName $out",
+			CommandDeps: []string{"${ModifyAllowlistCmd}"},
 		}, "packageName")
 
 	modifyPreinstallAllowlist = pctx.AndroidStaticRule("modifyPreinstallAllowlist",
 		blueprint.RuleParams{
-			Command:         "${ModifyPreinstallAllowlistCmd} $in $packageName $out",
-			CommandDeps:     []string{"${ModifyPreinstallAllowlistCmd}"},
-			SandboxDisabled: true,
+			Command:     "${ModifyPreinstallAllowlistCmd} $in $packageName $out",
+			CommandDeps: []string{"${ModifyPreinstallAllowlistCmd}"},
 		}, "packageName")
 )
 
