@@ -27,6 +27,7 @@ import (
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/proptools"
 
+	"android/soong/aconfig"
 	"android/soong/android"
 	"android/soong/remoteexec"
 )
@@ -39,6 +40,9 @@ var (
 	rm              = android.Rm
 	mkdir           = android.Mkdir
 	touch           = android.Touch
+	cp              = android.Cp
+	zip2zip         = android.Zip2zip
+	soongZip        = android.SoongZip
 	splitZips       = pctx.HostTool("split_zips")
 	extractApks     = pctx.HostTool("extract_apks")
 	packageCheckCmd = pctx.HostTool("package_check")
@@ -318,11 +322,11 @@ var (
 
 	zip, zipRE = pctx.RemoteStaticRules("zip",
 		blueprint.RuleParams{
-			Command:         `${config.SoongZipCmd} -o $out @$out.rsp`,
-			CommandDeps:     []string{"${config.SoongZipCmd}"},
-			Rspfile:         "$out.rsp",
-			RspfileContent:  "$jarArgs",
-			SandboxDisabled: true,
+			Command2: blueprint.NewCommand(
+				android.SoongZip, ` -o $out @$out.rsp`,
+			),
+			Rspfile:        "$out.rsp",
+			RspfileContent: "$jarArgs",
 		},
 		&remoteexec.REParams{
 			ExecStrategy: "${config.REZipExecStrategy}",
@@ -421,9 +425,9 @@ var (
 
 	convertImplementationJarToHeaderJarRule = pctx.AndroidStaticRule("convertImplementationJarToHeaderJar",
 		blueprint.RuleParams{
-			Command:         `${config.Zip2ZipCmd} -i ${in} -o ${out} -x 'META-INF/services/**/*'`,
-			CommandDeps:     []string{"${config.Zip2ZipCmd}"},
-			SandboxDisabled: true,
+			Command2: blueprint.NewCommand(
+				zip2zip, ` -i ${in} -o ${out} -x 'META-INF/services/**/*'`,
+			),
 		})
 
 	writeCombinedProguardFlagsFileRule = pctx.AndroidStaticRule("writeCombinedProguardFlagsFileRule",
@@ -440,15 +444,15 @@ var (
 
 	gatherReleasedFlaggedApisRule = pctx.AndroidStaticRule("gatherReleasedFlaggedApisRule",
 		blueprint.RuleParams{
-			Command: `${aconfig} dump-cache --dedup --format=protobuf ` +
-				`--out ${out} ` +
-				`@$out.rsp ` +
+			Command2: blueprint.NewCommand(
+				aconfig.Aconfig, ` dump-cache --dedup --format=protobuf `,
+				`--out ${out} `,
+				`@$out.rsp `,
 				`${filter_args} `,
-			CommandDeps:     []string{"${aconfig}"},
-			Description:     "aconfig_bool",
-			Rspfile:         "$out.rsp",
-			RspfileContent:  "${flags_path}",
-			SandboxDisabled: true,
+			),
+			Description:    "aconfig_bool",
+			Rspfile:        "$out.rsp",
+			RspfileContent: "${flags_path}",
 		}, "flags_path", "filter_args")
 
 	generateMetalavaFlagConfigRule = pctx.AndroidStaticRule("generateMetalavaFlagConfigRule",
@@ -471,7 +475,6 @@ func init() {
 	pctx.Import("android/soong/android")
 	pctx.Import("android/soong/java/config")
 
-	pctx.HostBinToolVariable("aconfig", "aconfig")
 	pctx.HostBinToolVariable("ravenizer", "ravenizer")
 	pctx.HostBinToolVariable("apimapper", "apimapper")
 	pctx.HostBinToolVariable("aconfig-to-metalava-flags", "aconfig-to-metalava-flags")
