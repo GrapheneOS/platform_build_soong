@@ -29,16 +29,18 @@ var manifestFixerRule = pctx.AndroidStaticRule("manifestFixer",
 	blueprint.RuleParams{
 		Command: `${config.ManifestFixerCmd} ` +
 			`$args $in $out`,
-		CommandDeps:     []string{"${config.ManifestFixerCmd}"},
-		SandboxDisabled: true,
+		CommandDeps: []string{"${config.ManifestFixerCmd}"},
 	},
 	"args")
 
+var manifestMergerCmd = pctx.HostTool("manifest-merger")
+
 var manifestMergerRule = pctx.AndroidStaticRule("manifestMerger",
 	blueprint.RuleParams{
-		Command:         `${config.ManifestMergerCmd} $args --main $in $libs --out $out`,
-		CommandDeps:     []string{"${config.ManifestMergerCmd}"},
-		SandboxDisabled: true,
+		Command2: blueprint.NewCommand(
+			`PATH=${config.JavaToolchain}:$$PATH `,
+			manifestMergerCmd, ` $args --main $in $libs --out $out`,
+		),
 	},
 	"args", "libs")
 
