@@ -66,10 +66,13 @@ var (
 	})
 
 	checkPresignedApkRule = pctx.AndroidStaticRule("check-presigned-apk", blueprint.RuleParams{
-		Command:         "build/soong/scripts/check_prebuilt_presigned_apk.py --aapt2 ${config.Aapt2Cmd} --zipalign ${config.ZipAlign} $extraArgs $in $out",
-		CommandDeps:     []string{"build/soong/scripts/check_prebuilt_presigned_apk.py", "${config.Aapt2Cmd}", "${config.ZipAlign}"},
-		Description:     "Check presigned apk",
-		SandboxDisabled: true,
+		Command2: blueprint.NewCommand(
+			android.Python3, ` build/soong/scripts/check_prebuilt_presigned_apk.py `,
+			`--aapt2 ${config.Aapt2Cmd} --zipalign ${config.ZipAlign} $extraArgs $in $out`,
+		),
+		CommandDeps:      []string{"build/soong/scripts/check_prebuilt_presigned_apk.py", "${config.Aapt2Cmd}", "${config.ZipAlign}"},
+		CommandDepsTools: []blueprint.HostTool{android.Touch},
+		Description:      "Check presigned apk",
 	}, "extraArgs")
 
 	extractApkRule = pctx.AndroidStaticRule("extract-apk", blueprint.RuleParams{
