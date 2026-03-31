@@ -273,9 +273,44 @@ func (j *Module) kotlinCompile(ctx android.ModuleContext, outputFile, headerOutp
 	deps = append(deps, classpathRspFile)
 
 	if flags.strictDepsLevel != "" && len(flags.directClasspath) > 0 {
+		var allowedDirectDeps android.Paths
+		allowedDirectDeps = append(allowedDirectDeps, flags.directClasspath...)
+
+		for _, jar := range flags.kotlincClasspath {
+			base := jar.Base()
+			// We allowlist framework.jar and Jetpack annotations so developers don't have to
+			// explicitly add them to Android.bp for every single module. These are effectively
+			// part of the environment. Without this, using standard Android types like Context
+			// or View would fail the build.
+			if base == "framework.jar" || strings.Contains(base, "androidx.annotation_annotation") {
+				allowedDirectDeps = append(allowedDirectDeps, jar)
+			}
+		}
+
+		// For Kotlin, the StrictDeps plugin itself might trigger false-positives for standard types (like kotlin.Unit)
+		// if the embeddable compiler resolves them through the plugin's own jar. We add the plugin jars
+		// to the allowed list to bypass this, which is not a problem for Java's javac-based plugin.
+		allowedDirectDeps = append(allowedDirectDeps, flags.kotlinStrictDepsPluginJars...)
+
+		// Treat standard Java SDK classes (bootClasspath) as implicit direct dependencies.
+		// This avoids forcing developers to declare standard runtime libraries explicitly
+		// in Android.bp files for every module.
+		for _, jar := range flags.bootClasspath {
+			allowedDirectDeps = append(allowedDirectDeps, jar)
+		}
+
 		rspFile := android.PathForModuleOut(ctx, "strict_deps.rsp")
-		android.WriteFileRule(ctx, rspFile, strings.Join(flags.directClasspath.Strings(), "\n"))
+		android.WriteFileRule(ctx, rspFile, strings.Join(allowedDirectDeps.Strings(), "\n"))
 		deps = append(deps, rspFile)
+
+		// Exempt active Annotation Processors (e.g., AutoValue, Dagger).
+		// When a processor class name is passed to the exemptions list, the plugin
+		// automatically ignores all violations in files annotated with @Generated
+		// by that processor. This allows ignoring generated scaffolding without
+		// manual whitelisting of the generated file names.
+		exemptionsFile := rspFile.ReplaceExtension(ctx, "exemptions.rsp")
+		android.WriteFileRule(ctx, exemptionsFile, strings.Join(flags.strictDepsProcessors, "\n"))
+		deps = append(deps, exemptionsFile)
 
 		for _, pluginJar := range flags.kotlinStrictDepsPluginJars {
 			flags.kotlincFlags += " -Xplugin=" + pluginJar.String()
@@ -283,6 +318,7 @@ func (j *Module) kotlinCompile(ctx android.ModuleContext, outputFile, headerOutp
 		}
 		flags.kotlincFlags += " -P plugin:com.android.strictdeps:rsp=" + rspFile.String()
 		flags.kotlincFlags += " -P plugin:com.android.strictdeps:level=" + flags.strictDepsLevel
+		flags.kotlincFlags += " -P plugin:com.android.strictdeps:exempt=" + exemptionsFile.String()
 	}
 
 	if incremental {
