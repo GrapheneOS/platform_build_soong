@@ -813,15 +813,20 @@ func (a *aapt) compileResInDir(ctx android.ModuleContext, dirs android.Paths, co
 
 var resourceProcessorBusyBox = pctx.AndroidStaticRule("resourceProcessorBusyBox",
 	blueprint.RuleParams{
-		Command: "${config.JavaCmd} ${config.ResourceProcessorBusyBoxSuppressJDKWarnings} " +
-			"-cp ${config.ResourceProcessorBusyBox} " +
-			"com.google.devtools.build.android.ResourceProcessorBusyBox --tool=GENERATE_BINARY_R -- @${out}.args && " +
-			"if cmp -s ${out}.tmp ${out} ; then rm ${out}.tmp ; else mv ${out}.tmp ${out}; fi",
-		CommandDeps:     []string{"${config.ResourceProcessorBusyBox}"},
-		Rspfile:         "${out}.args",
-		RspfileContent:  "--primaryRTxt ${rTxt} --primaryManifest ${manifest} --classJarOutput ${out}.tmp ${args}",
-		Restat:          true,
-		SandboxDisabled: true,
+		Command2: blueprint.NewCommand(
+			`${config.JavaCmd} ${config.ResourceProcessorBusyBoxSuppressJDKWarnings} `,
+			`-cp ${config.ResourceProcessorBusyBox} `,
+			`com.google.devtools.build.android.ResourceProcessorBusyBox --tool=GENERATE_BINARY_R -- @${out}.args && `,
+			`if `, android.Cmp, ` -s ${out}.tmp ${out} ; then `, android.Rm, ` ${out}.tmp ; `,
+			`else `, android.Mv, ` ${out}.tmp ${out}; fi`,
+		),
+		CommandDeps: []string{
+			"${config.JavaCmd}",
+			"${config.ResourceProcessorBusyBox}",
+		},
+		Rspfile:        "${out}.args",
+		RspfileContent: "--primaryRTxt ${rTxt} --primaryManifest ${manifest} --classJarOutput ${out}.tmp ${args}",
+		Restat:         true,
 	}, "rTxt", "manifest", "args")
 
 // resourceProcessorBusyBoxGenerateBinaryR converts the R.txt file produced by aapt2 into R.class files
