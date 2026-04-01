@@ -1204,6 +1204,7 @@ func (a *aapt) IDEInfo(ctx android.BaseModuleContext, dpInfo *android.IdeInfo) {
 	if a.originalManifestPath != nil {
 		dpInfo.Manifest = a.originalManifestPath.String()
 	}
+	dpInfo.Additional_manifests = append(dpInfo.Additional_manifests, android.PathsForModuleSrc(ctx, a.aaptProperties.Additional_manifests).Strings()...)
 	if a.aaptProperties.Dont_merge_manifests != nil {
 		dpInfo.Dont_merge_manifests = a.aaptProperties.Dont_merge_manifests
 	}
