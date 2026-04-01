@@ -20,6 +20,7 @@ import (
 	"testing"
 )
 
+// TODO(b/450668092): Break this test into smaller ones.
 func TestStrictDeps(t *testing.T) {
 	t.Parallel()
 
@@ -58,14 +59,26 @@ func TestStrictDeps(t *testing.T) {
 			).RunTestWithBp(t, `
 				java_library {
 					name: "foo",
-					srcs: ["a.java"],
-					libs: ["bar"],
+					srcs: ["foo.java"],
+					libs: ["bar", "R"],
+					plugins: ["foo_plugin"],
 					`+strictDepsStr+`
+				}
+
+				java_plugin {
+					name: "foo_plugin",
+					srcs: ["foo_plugin.java"],
+					processor_class: "com.example.FooProcessor",
+				}
+
+				java_library {
+					name: "R",
+					srcs: ["R.java"],
 				}
 
 				java_library {
 					name: "foo_sharded",
-					srcs: ["a.java", "b.java"],
+					srcs: ["foo_sharded_a.java", "foo_sharded_b.java"],
 					libs: ["bar"],
 					javac_shard_size: 1,
 					`+strictDepsStr+`
@@ -73,30 +86,35 @@ func TestStrictDeps(t *testing.T) {
 
 				java_library {
 					name: "foo_kotlin",
-					srcs: ["a.kt"],
-					libs: ["bar"],
+					srcs: ["foo_kotlin.kt"],
+					libs: ["bar", "R"],
 					`+strictDepsStr+`
 				}
 
 				java_library {
 					name: "bar",
-					srcs: ["b.java"],
-					static_libs: ["baz"],
+					srcs: ["bar.java"],
+					static_libs: ["baz", "androidx.annotation_annotation"],
+				}
+
+				java_library {
+					name: "androidx.annotation_annotation",
+					srcs: ["androidx_annotation.java"],
 				}
 
 				java_library {
 					name: "baz",
-					srcs: ["c.java"],
+					srcs: ["baz.java"],
 				}
 
 				java_plugin {
 					name: "soong_java_strict_deps_plugin",
-					srcs: ["plugin.java"],
+					srcs: ["soong_java_strict_deps_plugin.java"],
 				}
 
 				kotlin_plugin {
 					name: "soong_kotlin_strict_deps_plugin",
-					srcs: ["plugin.java"],
+					srcs: ["soong_kotlin_strict_deps_plugin.java"],
 				}
 			`)
 
@@ -119,34 +137,38 @@ func TestStrictDeps(t *testing.T) {
 				android.AssertBoolEquals(t, "soong_kotlin_strict_deps_plugin dependency", true, hasKotlinPlugin)
 			}
 
-			fooLib := foo.(*Library)
-			classpathStrings := fooLib.directClasspath.Strings()
-
 			if strictDepsEnabled {
 				// Verify both compilation pathways (incremental and sharded/full) generate the JavaStrictDeps plugin flag
 				fooIncRule := result.ModuleForTests(t, "foo", "android_common").Rule("javac")
 				fooShardedRule := result.ModuleForTests(t, "foo_sharded", "android_common").Rule("javac")
 
 				fooIncRspPath := result.ModuleForTests(t, "foo", "android_common").Output("javac/strict_deps.rsp").Output.String()
-				android.AssertStringDoesContain(t, "foo (incremental) javac flags", fooIncRule.Args["javacFlags"], "-Xplugin:\"JavaStrictDeps "+fooIncRspPath+" "+tc.value+"\"")
+				exemptionsPathInc := result.ModuleForTests(t, "foo", "android_common").Output("javac/strict_deps.exemptions.rsp").Output.String()
+				expectedPluginFlagInc := "-Xplugin:\"JavaStrictDeps rsp=" + fooIncRspPath + " level=" + tc.value + " exemptions=" + exemptionsPathInc + "\""
+				android.AssertStringDoesContain(t, "foo (incremental) javac flags", fooIncRule.Args["javacFlags"], expectedPluginFlagInc)
 
 				fooShardedRspPath := result.ModuleForTests(t, "foo_sharded", "android_common").Output("javac/shard0/strict_deps.rsp").Output.String()
-				android.AssertStringDoesContain(t, "foo_sharded (full/sharded) javac flags", fooShardedRule.Args["javacFlags"], "-Xplugin:\"JavaStrictDeps "+fooShardedRspPath+" "+tc.value+"\"")
+				exemptionsPathSharded := result.ModuleForTests(t, "foo_sharded", "android_common").Output("javac/shard0/strict_deps.exemptions.rsp").Output.String()
+				expectedPluginFlagSharded := "-Xplugin:\"JavaStrictDeps rsp=" + fooShardedRspPath + " level=" + tc.value + " exemptions=" + exemptionsPathSharded + "\""
+				android.AssertStringDoesContain(t, "foo_sharded (full/sharded) javac flags", fooShardedRule.Args["javacFlags"], expectedPluginFlagSharded)
 
 				fooIncRsp := android.ContentFromFileRuleForTests(t, result.TestContext, result.ModuleForTests(t, "foo", "android_common").Output("javac/strict_deps.rsp"))
 				android.AssertStringDoesContain(t, "foo (incremental) rsp file contents include bar", fooIncRsp, "bar.jar")
 				android.AssertStringDoesNotContain(t, "foo (incremental) rsp file contents EXCLUDE baz", fooIncRsp, "baz.jar")
+
+				fooIncExemptionsRsp := android.ContentFromFileRuleForTests(t, result.TestContext, result.ModuleForTests(t, "foo", "android_common").Output("javac/strict_deps.exemptions.rsp"))
+				android.AssertStringDoesContain(t, "foo (incremental) exemptions include FooProcessor", fooIncExemptionsRsp, "com.example.FooProcessor")
 
 				fooKotlinRule := result.ModuleForTests(t, "foo_kotlin", "android_common").Rule("kotlinc")
 				fooKotlinRspPath := result.ModuleForTests(t, "foo_kotlin", "android_common").Output("strict_deps.rsp").Output.String()
 				android.AssertStringDoesContain(t, "foo_kotlin kotlinc flags (-Xplugin)", fooKotlinRule.Args["kotlincFlags"], "-Xplugin=")
 				android.AssertStringDoesContain(t, "foo_kotlin kotlinc flags (-P rsp)", fooKotlinRule.Args["kotlincFlags"], "-P plugin:com.android.strictdeps:rsp="+fooKotlinRspPath)
 				android.AssertStringDoesContain(t, "foo_kotlin kotlinc flags (-P level)", fooKotlinRule.Args["kotlincFlags"], "-P plugin:com.android.strictdeps:level="+tc.value)
+
+				fooKotlinRsp := android.ContentFromFileRuleForTests(t, result.TestContext, result.ModuleForTests(t, "foo_kotlin", "android_common").Output("strict_deps.rsp"))
+				android.AssertStringDoesContain(t, "foo_kotlin rsp file contents include bar", fooKotlinRsp, "bar.jar")
+				android.AssertStringDoesNotContain(t, "foo_kotlin rsp file contents EXCLUDE baz", fooKotlinRsp, "baz.jar")
 			} else {
-				// When strict_deps is off, directClasspath shouldn't be populated for injection whitelisting
-				if len(classpathStrings) > 0 {
-					t.Errorf("Expected directClasspath to be empty when strict_deps is off/omitted, but got: %v", classpathStrings)
-				}
 
 				fooIncRule := result.ModuleForTests(t, "foo", "android_common").Rule("javac")
 				fooShardedRule := result.ModuleForTests(t, "foo_sharded", "android_common").Rule("javac")
@@ -169,7 +191,7 @@ func TestStrictDepsWrapper(t *testing.T) {
 	).RunTestWithBp(t, `
 		java_library {
 			name: "foo",
-			srcs: ["a.java"],
+			srcs: ["foo.java"],
 			libs: ["bar_wrapper"],
 			strict_deps: "error",
 		}
@@ -181,27 +203,29 @@ func TestStrictDepsWrapper(t *testing.T) {
 
 		java_library {
 			name: "bar",
-			srcs: ["b.java"],
+			srcs: ["bar.java"],
 			static_libs: ["baz"],
 		}
 
 		java_library {
 			name: "baz",
-			srcs: ["c.java"],
+			srcs: ["baz.java"],
 		}
 
 		java_plugin {
 			name: "soong_java_strict_deps_plugin",
-			srcs: ["plugin.java"],
+			srcs: ["soong_java_strict_deps_plugin.java"],
 		}
 
 		kotlin_plugin {
 			name: "soong_kotlin_strict_deps_plugin",
-			srcs: ["plugin.java"],
+			srcs: ["soong_kotlin_strict_deps_plugin.java"],
 		}
 	`)
 
 	fooIncRule := result.ModuleForTests(t, "foo", "android_common").Rule("javac")
 	fooIncRspPath := result.ModuleForTests(t, "foo", "android_common").Output("javac/strict_deps.rsp").Output.String()
-	android.AssertStringDoesContain(t, "foo javac flags for wrapper test", fooIncRule.Args["javacFlags"], "-Xplugin:\"JavaStrictDeps "+fooIncRspPath+" error\"")
+	exemptionsPathInc := result.ModuleForTests(t, "foo", "android_common").Output("javac/strict_deps.exemptions.rsp").Output.String()
+	expectedPluginFlagInc := "-Xplugin:\"JavaStrictDeps rsp=" + fooIncRspPath + " level=error exemptions=" + exemptionsPathInc + "\""
+	android.AssertStringDoesContain(t, "foo javac flags for wrapper test", fooIncRule.Args["javacFlags"], expectedPluginFlagInc)
 }
