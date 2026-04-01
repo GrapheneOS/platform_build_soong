@@ -72,6 +72,7 @@ var PrepareForTestWithJavaBuildComponents = android.GroupFixturePreparers(
 				},
 			}
 			`),
+		"prebuilts/build-tools/linux-x86/bin/ziptool": nil,
 		// Needed for the global lint checks provided from tools/lint_checks
 		"tools/lint_checks/global/Android.bp": []byte(`
 			java_library_host {
