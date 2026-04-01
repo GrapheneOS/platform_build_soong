@@ -37,18 +37,18 @@ func init() {
 
 var (
 	jacoco = pctx.AndroidStaticRule("jacoco", blueprint.RuleParams{
-		Command: `rm -rf $tmpDir && mkdir -p $tmpDir && ` +
-			`${config.Zip2ZipCmd} -i $in -o $strippedJar $stripSpec && ` +
-			`${config.JavaCmd} ${config.JavaVmFlags} -jar ${config.JacocoCLIJar} ` +
-			`  instrument --quiet --dest $tmpDir $strippedJar && ` +
-			`${config.MergeZipsCmd} --ignore-duplicates -j $out $tmpJar $in`,
+		Command2: blueprint.NewCommand(
+			android.Rm, ` -rf $tmpDir && `,
+			android.Mkdir, ` -p $tmpDir && `,
+			android.Zip2zip, ` -i $in -o $strippedJar $stripSpec && `,
+			`${config.JavaCmd} ${config.JavaVmFlags} -jar ${config.JacocoCLIJar} `,
+			`  instrument --quiet --dest $tmpDir $strippedJar && `,
+			android.MergeZips, ` --ignore-duplicates -j $out $tmpJar $in`,
+		),
 		CommandDeps: []string{
-			"${config.Zip2ZipCmd}",
 			"${config.JavaCmd}",
 			"${config.JacocoCLIJar}",
-			"${config.MergeZipsCmd}",
 		},
-		SandboxDisabled: true,
 	},
 		"strippedJar", "stripSpec", "tmpDir", "tmpJar")
 )
