@@ -36,6 +36,7 @@ import (
 	"android/soong/dexpreopt"
 	prebuilt_etc "android/soong/etc"
 	"android/soong/filesystem"
+	"android/soong/fsverity"
 	"android/soong/java"
 	"android/soong/rust"
 	"android/soong/sh"
@@ -199,6 +200,9 @@ type apexBundleProperties struct {
 
 	// Variant version of the mainline module. Must be an integer between 0-9
 	Variant_version *string
+
+	// List of files for fsverity metadata generation.
+	Fsverity fsverity.FsverityProperties
 }
 
 type ApexNativeDependencies struct {
@@ -2329,6 +2333,8 @@ func (a *apexBundle) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	a.setSystemLibLink(ctx)
 	a.compatSymlinks = makeCompatSymlinks(a.BaseModuleName(), ctx)
 
+	a.buildFsverityMetadataFiles(ctx)
+
 	////////////////////////////////////////////////////////////////////////////////////////////
 	// 3.a) some artifacts are generated from the collected files
 	aconfigFiles := a.buildAconfigFiles(ctx)
@@ -2399,6 +2405,32 @@ func (a *apexBundle) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		complianceMetadataInfo.SetFilesContained(filesContained)
 		complianceMetadataInfo.SetBuildOutputPathsOfFilesContained(buildOutputPaths)
 		complianceMetadataInfo.AddBuiltFiles(builtFiles...)
+	}
+}
+
+func (a *apexBundle) buildFsverityMetadataFiles(ctx android.ModuleContext) {
+	// If an apex's `fsverity{ inputs:}`` is non empty.
+	if a.properties.Fsverity.FsverityEnabled(ctx) {
+		var inputs []fsverity.FsverityInput
+		for _, f := range a.filesInfo {
+			inputs = append(inputs, fsverity.FsverityInput{
+				SrcPath:          f.builtFile,
+				SymlinkTarget:    "", // apexFile doesn't support symlinks in this way yet
+				RelPathInPackage: f.path(),
+			})
+		}
+		outDir := android.PathForModuleOut(ctx, "image"+imageApexSuffix)
+		destFiles, fileSpecs := fsverity.BuildFsverityMetadataFiles(ctx, nil, inputs, outDir.OutputPath, a.properties.Fsverity)
+
+		for i, metadataFile := range destFiles {
+			spec := fileSpecs[i]
+			a.filesInfo = append(a.filesInfo, apexFile{
+				builtFile:  metadataFile,
+				installDir: filepath.Dir(spec.Dest),
+				customStem: filepath.Base(spec.Dest) + ".fsv_meta",
+				class:      etc,
+			})
+		}
 	}
 }
 

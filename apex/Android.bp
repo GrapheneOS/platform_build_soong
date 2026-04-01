@@ -20,6 +20,7 @@ bootstrap_go_package {
         "soong-cc",
         "soong-dexpreopt",
         "soong-etc",
+        "soong-fsverity",
         "soong-filesystem",
         "soong-genrule",
         "soong-kernel",
@@ -44,6 +45,7 @@ bootstrap_go_package {
     ],
     testSrcs: [
         "aconfig_test.go",
+        "apex_fsv_test.go",
         "apex_test.go",
         "bootclasspath_fragment_test.go",
         "bootstrap_test.go",
