@@ -16,6 +16,10 @@ func init() {
 func (r CipdPackageInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 	var err error
 
+	if err = gobtools.EncodeString(buf, r.PackagePrefix); err != nil {
+		return err
+	}
+
 	if err = gobtools.EncodeString(buf, r.FullPackageName); err != nil {
 		return err
 	}
@@ -28,7 +32,9 @@ func (r CipdPackageInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) erro
 
 func (r CipdPackageInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":cipd.CipdPackageInfo")
-	hasher.WriteInt(2)
+	hasher.WriteInt(3)
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.PackagePrefix)
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.FullPackageName)
 	hasher.WriteString(":.string")
@@ -38,6 +44,11 @@ func (r CipdPackageInfo) CustomHash(hasher *proptools.Hasher) error {
 
 func (r *CipdPackageInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 	var err error
+
+	err = gobtools.DecodeString(buf, &r.PackagePrefix)
+	if err != nil {
+		return err
+	}
 
 	err = gobtools.DecodeString(buf, &r.FullPackageName)
 	if err != nil {
