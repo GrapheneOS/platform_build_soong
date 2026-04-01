@@ -9461,35 +9461,45 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		return err
 	}
 
-	if err = gobtools.EncodeString(buf, r.PackageName); err != nil {
-		return err
-	}
-
-	val1 := r.Aconfig == nil
+	val1 := r.Dont_merge_manifests == nil
 	if err = gobtools.EncodeBool(buf, val1); err != nil {
 		return err
 	}
 	if !val1 {
+		if err = gobtools.EncodeBool(buf, (*r.Dont_merge_manifests)); err != nil {
+			return err
+		}
+	}
+
+	if err = gobtools.EncodeString(buf, r.PackageName); err != nil {
+		return err
+	}
+
+	val2 := r.Aconfig == nil
+	if err = gobtools.EncodeBool(buf, val2); err != nil {
+		return err
+	}
+	if !val2 {
 		if err = (*r.Aconfig).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val2 := r.Proto == nil
-	if err = gobtools.EncodeBool(buf, val2); err != nil {
+	val3 := r.Proto == nil
+	if err = gobtools.EncodeBool(buf, val3); err != nil {
 		return err
 	}
-	if !val2 {
+	if !val3 {
 		if err = (*r.Proto).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val3 := r.Aidl == nil
-	if err = gobtools.EncodeBool(buf, val3); err != nil {
+	val4 := r.Aidl == nil
+	if err = gobtools.EncodeBool(buf, val4); err != nil {
 		return err
 	}
-	if !val3 {
+	if !val4 {
 		if err = (*r.Aidl).Encode(ctx, buf); err != nil {
 			return err
 		}
@@ -9503,8 +9513,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.Deps)); err != nil {
 			return err
 		}
-		for val4 := 0; val4 < len(r.Deps); val4++ {
-			if err = gobtools.EncodeString(buf, r.Deps[val4]); err != nil {
+		for val5 := 0; val5 < len(r.Deps); val5++ {
+			if err = gobtools.EncodeString(buf, r.Deps[val5]); err != nil {
 				return err
 			}
 		}
@@ -9518,8 +9528,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.Srcs)); err != nil {
 			return err
 		}
-		for val5 := 0; val5 < len(r.Srcs); val5++ {
-			if err = gobtools.EncodeString(buf, r.Srcs[val5]); err != nil {
+		for val6 := 0; val6 < len(r.Srcs); val6++ {
+			if err = gobtools.EncodeString(buf, r.Srcs[val6]); err != nil {
 				return err
 			}
 		}
@@ -9533,8 +9543,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.Aidl_include_dirs)); err != nil {
 			return err
 		}
-		for val6 := 0; val6 < len(r.Aidl_include_dirs); val6++ {
-			if err = gobtools.EncodeString(buf, r.Aidl_include_dirs[val6]); err != nil {
+		for val7 := 0; val7 < len(r.Aidl_include_dirs); val7++ {
+			if err = gobtools.EncodeString(buf, r.Aidl_include_dirs[val7]); err != nil {
 				return err
 			}
 		}
@@ -9548,8 +9558,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.Jarjar_rules)); err != nil {
 			return err
 		}
-		for val7 := 0; val7 < len(r.Jarjar_rules); val7++ {
-			if err = gobtools.EncodeString(buf, r.Jarjar_rules[val7]); err != nil {
+		for val8 := 0; val8 < len(r.Jarjar_rules); val8++ {
+			if err = gobtools.EncodeString(buf, r.Jarjar_rules[val8]); err != nil {
 				return err
 			}
 		}
@@ -9563,8 +9573,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.Jars)); err != nil {
 			return err
 		}
-		for val8 := 0; val8 < len(r.Jars); val8++ {
-			if err = gobtools.EncodeString(buf, r.Jars[val8]); err != nil {
+		for val9 := 0; val9 < len(r.Jars); val9++ {
+			if err = gobtools.EncodeString(buf, r.Jars[val9]); err != nil {
 				return err
 			}
 		}
@@ -9578,8 +9588,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.Imported_jars)); err != nil {
 			return err
 		}
-		for val9 := 0; val9 < len(r.Imported_jars); val9++ {
-			if err = gobtools.EncodeString(buf, r.Imported_jars[val9]); err != nil {
+		for val10 := 0; val10 < len(r.Imported_jars); val10++ {
+			if err = gobtools.EncodeString(buf, r.Imported_jars[val10]); err != nil {
 				return err
 			}
 		}
@@ -9593,8 +9603,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.Imported_aars)); err != nil {
 			return err
 		}
-		for val10 := 0; val10 < len(r.Imported_aars); val10++ {
-			if err = gobtools.EncodeString(buf, r.Imported_aars[val10]); err != nil {
+		for val11 := 0; val11 < len(r.Imported_aars); val11++ {
+			if err = gobtools.EncodeString(buf, r.Imported_aars[val11]); err != nil {
 				return err
 			}
 		}
@@ -9608,8 +9618,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.Classes)); err != nil {
 			return err
 		}
-		for val11 := 0; val11 < len(r.Classes); val11++ {
-			if err = gobtools.EncodeString(buf, r.Classes[val11]); err != nil {
+		for val12 := 0; val12 < len(r.Classes); val12++ {
+			if err = gobtools.EncodeString(buf, r.Classes[val12]); err != nil {
 				return err
 			}
 		}
@@ -9623,8 +9633,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.Installed_paths)); err != nil {
 			return err
 		}
-		for val12 := 0; val12 < len(r.Installed_paths); val12++ {
-			if err = gobtools.EncodeString(buf, r.Installed_paths[val12]); err != nil {
+		for val13 := 0; val13 < len(r.Installed_paths); val13++ {
+			if err = gobtools.EncodeString(buf, r.Installed_paths[val13]); err != nil {
 				return err
 			}
 		}
@@ -9638,8 +9648,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.SrcJars)); err != nil {
 			return err
 		}
-		for val13 := 0; val13 < len(r.SrcJars); val13++ {
-			if err = gobtools.EncodeString(buf, r.SrcJars[val13]); err != nil {
+		for val14 := 0; val14 < len(r.SrcJars); val14++ {
+			if err = gobtools.EncodeString(buf, r.SrcJars[val14]); err != nil {
 				return err
 			}
 		}
@@ -9653,8 +9663,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.Paths)); err != nil {
 			return err
 		}
-		for val14 := 0; val14 < len(r.Paths); val14++ {
-			if err = gobtools.EncodeString(buf, r.Paths[val14]); err != nil {
+		for val15 := 0; val15 < len(r.Paths); val15++ {
+			if err = gobtools.EncodeString(buf, r.Paths[val15]); err != nil {
 				return err
 			}
 		}
@@ -9668,8 +9678,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.Static_libs)); err != nil {
 			return err
 		}
-		for val15 := 0; val15 < len(r.Static_libs); val15++ {
-			if err = gobtools.EncodeString(buf, r.Static_libs[val15]); err != nil {
+		for val16 := 0; val16 < len(r.Static_libs); val16++ {
+			if err = gobtools.EncodeString(buf, r.Static_libs[val16]); err != nil {
 				return err
 			}
 		}
@@ -9683,8 +9693,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.Libs)); err != nil {
 			return err
 		}
-		for val16 := 0; val16 < len(r.Libs); val16++ {
-			if err = gobtools.EncodeString(buf, r.Libs[val16]); err != nil {
+		for val17 := 0; val17 < len(r.Libs); val17++ {
+			if err = gobtools.EncodeString(buf, r.Libs[val17]); err != nil {
 				return err
 			}
 		}
@@ -9698,8 +9708,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.Asset_dirs)); err != nil {
 			return err
 		}
-		for val17 := 0; val17 < len(r.Asset_dirs); val17++ {
-			if err = gobtools.EncodeString(buf, r.Asset_dirs[val17]); err != nil {
+		for val18 := 0; val18 < len(r.Asset_dirs); val18++ {
+			if err = gobtools.EncodeString(buf, r.Asset_dirs[val18]); err != nil {
 				return err
 			}
 		}
@@ -9713,8 +9723,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.Resource_dirs)); err != nil {
 			return err
 		}
-		for val18 := 0; val18 < len(r.Resource_dirs); val18++ {
-			if err = gobtools.EncodeString(buf, r.Resource_dirs[val18]); err != nil {
+		for val19 := 0; val19 < len(r.Resource_dirs); val19++ {
+			if err = gobtools.EncodeString(buf, r.Resource_dirs[val19]); err != nil {
 				return err
 			}
 		}
@@ -9728,8 +9738,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.Associates)); err != nil {
 			return err
 		}
-		for val19 := 0; val19 < len(r.Associates); val19++ {
-			if err = gobtools.EncodeString(buf, r.Associates[val19]); err != nil {
+		for val20 := 0; val20 < len(r.Associates); val20++ {
+			if err = gobtools.EncodeString(buf, r.Associates[val20]); err != nil {
 				return err
 			}
 		}
@@ -9743,8 +9753,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.Kotlincflags)); err != nil {
 			return err
 		}
-		for val20 := 0; val20 < len(r.Kotlincflags); val20++ {
-			if err = gobtools.EncodeString(buf, r.Kotlincflags[val20]); err != nil {
+		for val21 := 0; val21 < len(r.Kotlincflags); val21++ {
+			if err = gobtools.EncodeString(buf, r.Kotlincflags[val21]); err != nil {
 				return err
 			}
 		}
@@ -9758,8 +9768,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.Javacflags)); err != nil {
 			return err
 		}
-		for val21 := 0; val21 < len(r.Javacflags); val21++ {
-			if err = gobtools.EncodeString(buf, r.Javacflags[val21]); err != nil {
+		for val22 := 0; val22 < len(r.Javacflags); val22++ {
+			if err = gobtools.EncodeString(buf, r.Javacflags[val22]); err != nil {
 				return err
 			}
 		}
@@ -9773,8 +9783,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.Annotation_processor_flags)); err != nil {
 			return err
 		}
-		for val22 := 0; val22 < len(r.Annotation_processor_flags); val22++ {
-			if err = gobtools.EncodeString(buf, r.Annotation_processor_flags[val22]); err != nil {
+		for val23 := 0; val23 < len(r.Annotation_processor_flags); val23++ {
+			if err = gobtools.EncodeString(buf, r.Annotation_processor_flags[val23]); err != nil {
 				return err
 			}
 		}
@@ -9788,8 +9798,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.Plugins)); err != nil {
 			return err
 		}
-		for val23 := 0; val23 < len(r.Plugins); val23++ {
-			if err = gobtools.EncodeString(buf, r.Plugins[val23]); err != nil {
+		for val24 := 0; val24 < len(r.Plugins); val24++ {
+			if err = gobtools.EncodeString(buf, r.Plugins[val24]); err != nil {
 				return err
 			}
 		}
@@ -9799,11 +9809,11 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		return err
 	}
 
-	val24 := r.RavenTargetSdkVersionInt == nil
-	if err = gobtools.EncodeBool(buf, val24); err != nil {
+	val25 := r.RavenTargetSdkVersionInt == nil
+	if err = gobtools.EncodeBool(buf, val25); err != nil {
 		return err
 	}
-	if !val24 {
+	if !val25 {
 		if err = gobtools.EncodeInt64(buf, (*r.RavenTargetSdkVersionInt)); err != nil {
 			return err
 		}
@@ -9817,8 +9827,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.RavenData)); err != nil {
 			return err
 		}
-		for val25 := 0; val25 < len(r.RavenData); val25++ {
-			if err = gobtools.EncodeString(buf, r.RavenData[val25]); err != nil {
+		for val26 := 0; val26 < len(r.RavenData); val26++ {
+			if err = gobtools.EncodeString(buf, r.RavenData[val26]); err != nil {
 				return err
 			}
 		}
@@ -9832,201 +9842,219 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 
 func (r IdeInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":android.IdeInfo")
-	hasher.WriteInt(31)
+	hasher.WriteInt(32)
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.BaseModuleName)
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.ModuleType)
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.Manifest)
-	hasher.WriteString(":.string")
-	hasher.WriteString(r.PackageName)
-	hasher.WriteString(":.*AconfigIdeInfo")
-	val1 := r.Aconfig == nil
+	hasher.WriteString(":.*bool")
+	val1 := r.Dont_merge_manifests == nil
 	if val1 {
 		hasher.WriteByte(0)
 	} else {
 		val2 := func(hasher *proptools.Hasher) error {
+			hasher.WriteString(":.bool")
+			if *r.Dont_merge_manifests {
+				hasher.WriteByte(1)
+			} else {
+				hasher.WriteByte(0)
+			}
+			return nil
+		}
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Dont_merge_manifests)), val2); err != nil {
+			return err
+		}
+	}
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.PackageName)
+	hasher.WriteString(":.*AconfigIdeInfo")
+	val3 := r.Aconfig == nil
+	if val3 {
+		hasher.WriteByte(0)
+	} else {
+		val4 := func(hasher *proptools.Hasher) error {
 			if err := (*r.Aconfig).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Aconfig)), val2); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Aconfig)), val4); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*ProtoIdeInfo")
-	val3 := r.Proto == nil
-	if val3 {
+	val5 := r.Proto == nil
+	if val5 {
 		hasher.WriteByte(0)
 	} else {
-		val4 := func(hasher *proptools.Hasher) error {
+		val6 := func(hasher *proptools.Hasher) error {
 			if err := (*r.Proto).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Proto)), val4); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Proto)), val6); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*AidlIdeInfo")
-	val5 := r.Aidl == nil
-	if val5 {
+	val7 := r.Aidl == nil
+	if val7 {
 		hasher.WriteByte(0)
 	} else {
-		val6 := func(hasher *proptools.Hasher) error {
+		val8 := func(hasher *proptools.Hasher) error {
 			if err := (*r.Aidl).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Aidl)), val6); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Aidl)), val8); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.Deps))
-	for val7 := 0; val7 < len(r.Deps); val7++ {
+	for val9 := 0; val9 < len(r.Deps); val9++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.Deps[val7])
+		hasher.WriteString(r.Deps[val9])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.Srcs))
-	for val8 := 0; val8 < len(r.Srcs); val8++ {
+	for val10 := 0; val10 < len(r.Srcs); val10++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.Srcs[val8])
+		hasher.WriteString(r.Srcs[val10])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.Aidl_include_dirs))
-	for val9 := 0; val9 < len(r.Aidl_include_dirs); val9++ {
+	for val11 := 0; val11 < len(r.Aidl_include_dirs); val11++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.Aidl_include_dirs[val9])
+		hasher.WriteString(r.Aidl_include_dirs[val11])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.Jarjar_rules))
-	for val10 := 0; val10 < len(r.Jarjar_rules); val10++ {
+	for val12 := 0; val12 < len(r.Jarjar_rules); val12++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.Jarjar_rules[val10])
+		hasher.WriteString(r.Jarjar_rules[val12])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.Jars))
-	for val11 := 0; val11 < len(r.Jars); val11++ {
+	for val13 := 0; val13 < len(r.Jars); val13++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.Jars[val11])
+		hasher.WriteString(r.Jars[val13])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.Imported_jars))
-	for val12 := 0; val12 < len(r.Imported_jars); val12++ {
+	for val14 := 0; val14 < len(r.Imported_jars); val14++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.Imported_jars[val12])
+		hasher.WriteString(r.Imported_jars[val14])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.Imported_aars))
-	for val13 := 0; val13 < len(r.Imported_aars); val13++ {
+	for val15 := 0; val15 < len(r.Imported_aars); val15++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.Imported_aars[val13])
+		hasher.WriteString(r.Imported_aars[val15])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.Classes))
-	for val14 := 0; val14 < len(r.Classes); val14++ {
+	for val16 := 0; val16 < len(r.Classes); val16++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.Classes[val14])
+		hasher.WriteString(r.Classes[val16])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.Installed_paths))
-	for val15 := 0; val15 < len(r.Installed_paths); val15++ {
+	for val17 := 0; val17 < len(r.Installed_paths); val17++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.Installed_paths[val15])
+		hasher.WriteString(r.Installed_paths[val17])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.SrcJars))
-	for val16 := 0; val16 < len(r.SrcJars); val16++ {
+	for val18 := 0; val18 < len(r.SrcJars); val18++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.SrcJars[val16])
+		hasher.WriteString(r.SrcJars[val18])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.Paths))
-	for val17 := 0; val17 < len(r.Paths); val17++ {
+	for val19 := 0; val19 < len(r.Paths); val19++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.Paths[val17])
+		hasher.WriteString(r.Paths[val19])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.Static_libs))
-	for val18 := 0; val18 < len(r.Static_libs); val18++ {
+	for val20 := 0; val20 < len(r.Static_libs); val20++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.Static_libs[val18])
+		hasher.WriteString(r.Static_libs[val20])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.Libs))
-	for val19 := 0; val19 < len(r.Libs); val19++ {
+	for val21 := 0; val21 < len(r.Libs); val21++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.Libs[val19])
+		hasher.WriteString(r.Libs[val21])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.Asset_dirs))
-	for val20 := 0; val20 < len(r.Asset_dirs); val20++ {
+	for val22 := 0; val22 < len(r.Asset_dirs); val22++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.Asset_dirs[val20])
+		hasher.WriteString(r.Asset_dirs[val22])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.Resource_dirs))
-	for val21 := 0; val21 < len(r.Resource_dirs); val21++ {
+	for val23 := 0; val23 < len(r.Resource_dirs); val23++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.Resource_dirs[val21])
+		hasher.WriteString(r.Resource_dirs[val23])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.Associates))
-	for val22 := 0; val22 < len(r.Associates); val22++ {
+	for val24 := 0; val24 < len(r.Associates); val24++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.Associates[val22])
+		hasher.WriteString(r.Associates[val24])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.Kotlincflags))
-	for val23 := 0; val23 < len(r.Kotlincflags); val23++ {
+	for val25 := 0; val25 < len(r.Kotlincflags); val25++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.Kotlincflags[val23])
+		hasher.WriteString(r.Kotlincflags[val25])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.Javacflags))
-	for val24 := 0; val24 < len(r.Javacflags); val24++ {
+	for val26 := 0; val26 < len(r.Javacflags); val26++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.Javacflags[val24])
+		hasher.WriteString(r.Javacflags[val26])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.Annotation_processor_flags))
-	for val25 := 0; val25 < len(r.Annotation_processor_flags); val25++ {
+	for val27 := 0; val27 < len(r.Annotation_processor_flags); val27++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.Annotation_processor_flags[val25])
+		hasher.WriteString(r.Annotation_processor_flags[val27])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.Plugins))
-	for val26 := 0; val26 < len(r.Plugins); val26++ {
+	for val28 := 0; val28 < len(r.Plugins); val28++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.Plugins[val26])
+		hasher.WriteString(r.Plugins[val28])
 	}
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.RavenTargetSdkVersion)
 	hasher.WriteString(":.*int64")
-	val27 := r.RavenTargetSdkVersionInt == nil
-	if val27 {
+	val29 := r.RavenTargetSdkVersionInt == nil
+	if val29 {
 		hasher.WriteByte(0)
 	} else {
-		val28 := func(hasher *proptools.Hasher) error {
+		val30 := func(hasher *proptools.Hasher) error {
 			hasher.WriteString(":.int64")
 			hasher.WriteUint64(uint64((*r.RavenTargetSdkVersionInt)))
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.RavenTargetSdkVersionInt)), val28); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.RavenTargetSdkVersionInt)), val30); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.RavenData))
-	for val29 := 0; val29 < len(r.RavenData); val29++ {
+	for val31 := 0; val31 < len(r.RavenData); val31++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.RavenData[val29])
+		hasher.WriteString(r.RavenData[val31])
 	}
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.RavenTargetPackageName)
@@ -10051,21 +10079,22 @@ func (r *IdeInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 
+	var val5 bool
+	if err = gobtools.DecodeBool(buf, &val5); err != nil {
+		return err
+	}
+	if !val5 {
+		var val4 bool
+		err = gobtools.DecodeBool(buf, &val4)
+		if err != nil {
+			return err
+		}
+		r.Dont_merge_manifests = &val4
+	}
+
 	err = gobtools.DecodeString(buf, &r.PackageName)
 	if err != nil {
 		return err
-	}
-
-	var val6 bool
-	if err = gobtools.DecodeBool(buf, &val6); err != nil {
-		return err
-	}
-	if !val6 {
-		var val5 AconfigIdeInfo
-		if err = val5.Decode(ctx, buf); err != nil {
-			return err
-		}
-		r.Aconfig = &val5
 	}
 
 	var val9 bool
@@ -10073,11 +10102,11 @@ func (r *IdeInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 	if !val9 {
-		var val8 ProtoIdeInfo
+		var val8 AconfigIdeInfo
 		if err = val8.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.Proto = &val8
+		r.Aconfig = &val8
 	}
 
 	var val12 bool
@@ -10085,307 +10114,319 @@ func (r *IdeInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 	if !val12 {
-		var val11 AidlIdeInfo
+		var val11 ProtoIdeInfo
 		if err = val11.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.Aidl = &val11
+		r.Proto = &val11
 	}
 
-	var val15 int
-	err = gobtools.DecodeInt(buf, &val15)
+	var val15 bool
+	if err = gobtools.DecodeBool(buf, &val15); err != nil {
+		return err
+	}
+	if !val15 {
+		var val14 AidlIdeInfo
+		if err = val14.Decode(ctx, buf); err != nil {
+			return err
+		}
+		r.Aidl = &val14
+	}
+
+	var val18 int
+	err = gobtools.DecodeInt(buf, &val18)
 	if err != nil {
 		return err
 	}
-	if val15 != -1 {
-		r.Deps = make([]string, val15)
-		for val16 := 0; val16 < int(val15); val16++ {
-			err = gobtools.DecodeString(buf, &r.Deps[val16])
+	if val18 != -1 {
+		r.Deps = make([]string, val18)
+		for val19 := 0; val19 < int(val18); val19++ {
+			err = gobtools.DecodeString(buf, &r.Deps[val19])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val19 int
-	err = gobtools.DecodeInt(buf, &val19)
+	var val22 int
+	err = gobtools.DecodeInt(buf, &val22)
 	if err != nil {
 		return err
 	}
-	if val19 != -1 {
-		r.Srcs = make([]string, val19)
-		for val20 := 0; val20 < int(val19); val20++ {
-			err = gobtools.DecodeString(buf, &r.Srcs[val20])
+	if val22 != -1 {
+		r.Srcs = make([]string, val22)
+		for val23 := 0; val23 < int(val22); val23++ {
+			err = gobtools.DecodeString(buf, &r.Srcs[val23])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val23 int
-	err = gobtools.DecodeInt(buf, &val23)
+	var val26 int
+	err = gobtools.DecodeInt(buf, &val26)
 	if err != nil {
 		return err
 	}
-	if val23 != -1 {
-		r.Aidl_include_dirs = make([]string, val23)
-		for val24 := 0; val24 < int(val23); val24++ {
-			err = gobtools.DecodeString(buf, &r.Aidl_include_dirs[val24])
+	if val26 != -1 {
+		r.Aidl_include_dirs = make([]string, val26)
+		for val27 := 0; val27 < int(val26); val27++ {
+			err = gobtools.DecodeString(buf, &r.Aidl_include_dirs[val27])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val27 int
-	err = gobtools.DecodeInt(buf, &val27)
+	var val30 int
+	err = gobtools.DecodeInt(buf, &val30)
 	if err != nil {
 		return err
 	}
-	if val27 != -1 {
-		r.Jarjar_rules = make([]string, val27)
-		for val28 := 0; val28 < int(val27); val28++ {
-			err = gobtools.DecodeString(buf, &r.Jarjar_rules[val28])
+	if val30 != -1 {
+		r.Jarjar_rules = make([]string, val30)
+		for val31 := 0; val31 < int(val30); val31++ {
+			err = gobtools.DecodeString(buf, &r.Jarjar_rules[val31])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val31 int
-	err = gobtools.DecodeInt(buf, &val31)
+	var val34 int
+	err = gobtools.DecodeInt(buf, &val34)
 	if err != nil {
 		return err
 	}
-	if val31 != -1 {
-		r.Jars = make([]string, val31)
-		for val32 := 0; val32 < int(val31); val32++ {
-			err = gobtools.DecodeString(buf, &r.Jars[val32])
+	if val34 != -1 {
+		r.Jars = make([]string, val34)
+		for val35 := 0; val35 < int(val34); val35++ {
+			err = gobtools.DecodeString(buf, &r.Jars[val35])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val35 int
-	err = gobtools.DecodeInt(buf, &val35)
+	var val38 int
+	err = gobtools.DecodeInt(buf, &val38)
 	if err != nil {
 		return err
 	}
-	if val35 != -1 {
-		r.Imported_jars = make([]string, val35)
-		for val36 := 0; val36 < int(val35); val36++ {
-			err = gobtools.DecodeString(buf, &r.Imported_jars[val36])
+	if val38 != -1 {
+		r.Imported_jars = make([]string, val38)
+		for val39 := 0; val39 < int(val38); val39++ {
+			err = gobtools.DecodeString(buf, &r.Imported_jars[val39])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val39 int
-	err = gobtools.DecodeInt(buf, &val39)
+	var val42 int
+	err = gobtools.DecodeInt(buf, &val42)
 	if err != nil {
 		return err
 	}
-	if val39 != -1 {
-		r.Imported_aars = make([]string, val39)
-		for val40 := 0; val40 < int(val39); val40++ {
-			err = gobtools.DecodeString(buf, &r.Imported_aars[val40])
+	if val42 != -1 {
+		r.Imported_aars = make([]string, val42)
+		for val43 := 0; val43 < int(val42); val43++ {
+			err = gobtools.DecodeString(buf, &r.Imported_aars[val43])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val43 int
-	err = gobtools.DecodeInt(buf, &val43)
+	var val46 int
+	err = gobtools.DecodeInt(buf, &val46)
 	if err != nil {
 		return err
 	}
-	if val43 != -1 {
-		r.Classes = make([]string, val43)
-		for val44 := 0; val44 < int(val43); val44++ {
-			err = gobtools.DecodeString(buf, &r.Classes[val44])
+	if val46 != -1 {
+		r.Classes = make([]string, val46)
+		for val47 := 0; val47 < int(val46); val47++ {
+			err = gobtools.DecodeString(buf, &r.Classes[val47])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val47 int
-	err = gobtools.DecodeInt(buf, &val47)
+	var val50 int
+	err = gobtools.DecodeInt(buf, &val50)
 	if err != nil {
 		return err
 	}
-	if val47 != -1 {
-		r.Installed_paths = make([]string, val47)
-		for val48 := 0; val48 < int(val47); val48++ {
-			err = gobtools.DecodeString(buf, &r.Installed_paths[val48])
+	if val50 != -1 {
+		r.Installed_paths = make([]string, val50)
+		for val51 := 0; val51 < int(val50); val51++ {
+			err = gobtools.DecodeString(buf, &r.Installed_paths[val51])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val51 int
-	err = gobtools.DecodeInt(buf, &val51)
+	var val54 int
+	err = gobtools.DecodeInt(buf, &val54)
 	if err != nil {
 		return err
 	}
-	if val51 != -1 {
-		r.SrcJars = make([]string, val51)
-		for val52 := 0; val52 < int(val51); val52++ {
-			err = gobtools.DecodeString(buf, &r.SrcJars[val52])
+	if val54 != -1 {
+		r.SrcJars = make([]string, val54)
+		for val55 := 0; val55 < int(val54); val55++ {
+			err = gobtools.DecodeString(buf, &r.SrcJars[val55])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val55 int
-	err = gobtools.DecodeInt(buf, &val55)
+	var val58 int
+	err = gobtools.DecodeInt(buf, &val58)
 	if err != nil {
 		return err
 	}
-	if val55 != -1 {
-		r.Paths = make([]string, val55)
-		for val56 := 0; val56 < int(val55); val56++ {
-			err = gobtools.DecodeString(buf, &r.Paths[val56])
+	if val58 != -1 {
+		r.Paths = make([]string, val58)
+		for val59 := 0; val59 < int(val58); val59++ {
+			err = gobtools.DecodeString(buf, &r.Paths[val59])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val59 int
-	err = gobtools.DecodeInt(buf, &val59)
+	var val62 int
+	err = gobtools.DecodeInt(buf, &val62)
 	if err != nil {
 		return err
 	}
-	if val59 != -1 {
-		r.Static_libs = make([]string, val59)
-		for val60 := 0; val60 < int(val59); val60++ {
-			err = gobtools.DecodeString(buf, &r.Static_libs[val60])
+	if val62 != -1 {
+		r.Static_libs = make([]string, val62)
+		for val63 := 0; val63 < int(val62); val63++ {
+			err = gobtools.DecodeString(buf, &r.Static_libs[val63])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val63 int
-	err = gobtools.DecodeInt(buf, &val63)
+	var val66 int
+	err = gobtools.DecodeInt(buf, &val66)
 	if err != nil {
 		return err
 	}
-	if val63 != -1 {
-		r.Libs = make([]string, val63)
-		for val64 := 0; val64 < int(val63); val64++ {
-			err = gobtools.DecodeString(buf, &r.Libs[val64])
+	if val66 != -1 {
+		r.Libs = make([]string, val66)
+		for val67 := 0; val67 < int(val66); val67++ {
+			err = gobtools.DecodeString(buf, &r.Libs[val67])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val67 int
-	err = gobtools.DecodeInt(buf, &val67)
+	var val70 int
+	err = gobtools.DecodeInt(buf, &val70)
 	if err != nil {
 		return err
 	}
-	if val67 != -1 {
-		r.Asset_dirs = make([]string, val67)
-		for val68 := 0; val68 < int(val67); val68++ {
-			err = gobtools.DecodeString(buf, &r.Asset_dirs[val68])
+	if val70 != -1 {
+		r.Asset_dirs = make([]string, val70)
+		for val71 := 0; val71 < int(val70); val71++ {
+			err = gobtools.DecodeString(buf, &r.Asset_dirs[val71])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val71 int
-	err = gobtools.DecodeInt(buf, &val71)
+	var val74 int
+	err = gobtools.DecodeInt(buf, &val74)
 	if err != nil {
 		return err
 	}
-	if val71 != -1 {
-		r.Resource_dirs = make([]string, val71)
-		for val72 := 0; val72 < int(val71); val72++ {
-			err = gobtools.DecodeString(buf, &r.Resource_dirs[val72])
+	if val74 != -1 {
+		r.Resource_dirs = make([]string, val74)
+		for val75 := 0; val75 < int(val74); val75++ {
+			err = gobtools.DecodeString(buf, &r.Resource_dirs[val75])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val75 int
-	err = gobtools.DecodeInt(buf, &val75)
+	var val78 int
+	err = gobtools.DecodeInt(buf, &val78)
 	if err != nil {
 		return err
 	}
-	if val75 != -1 {
-		r.Associates = make([]string, val75)
-		for val76 := 0; val76 < int(val75); val76++ {
-			err = gobtools.DecodeString(buf, &r.Associates[val76])
+	if val78 != -1 {
+		r.Associates = make([]string, val78)
+		for val79 := 0; val79 < int(val78); val79++ {
+			err = gobtools.DecodeString(buf, &r.Associates[val79])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val79 int
-	err = gobtools.DecodeInt(buf, &val79)
+	var val82 int
+	err = gobtools.DecodeInt(buf, &val82)
 	if err != nil {
 		return err
 	}
-	if val79 != -1 {
-		r.Kotlincflags = make([]string, val79)
-		for val80 := 0; val80 < int(val79); val80++ {
-			err = gobtools.DecodeString(buf, &r.Kotlincflags[val80])
+	if val82 != -1 {
+		r.Kotlincflags = make([]string, val82)
+		for val83 := 0; val83 < int(val82); val83++ {
+			err = gobtools.DecodeString(buf, &r.Kotlincflags[val83])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val83 int
-	err = gobtools.DecodeInt(buf, &val83)
+	var val86 int
+	err = gobtools.DecodeInt(buf, &val86)
 	if err != nil {
 		return err
 	}
-	if val83 != -1 {
-		r.Javacflags = make([]string, val83)
-		for val84 := 0; val84 < int(val83); val84++ {
-			err = gobtools.DecodeString(buf, &r.Javacflags[val84])
+	if val86 != -1 {
+		r.Javacflags = make([]string, val86)
+		for val87 := 0; val87 < int(val86); val87++ {
+			err = gobtools.DecodeString(buf, &r.Javacflags[val87])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val87 int
-	err = gobtools.DecodeInt(buf, &val87)
+	var val90 int
+	err = gobtools.DecodeInt(buf, &val90)
 	if err != nil {
 		return err
 	}
-	if val87 != -1 {
-		r.Annotation_processor_flags = make([]string, val87)
-		for val88 := 0; val88 < int(val87); val88++ {
-			err = gobtools.DecodeString(buf, &r.Annotation_processor_flags[val88])
+	if val90 != -1 {
+		r.Annotation_processor_flags = make([]string, val90)
+		for val91 := 0; val91 < int(val90); val91++ {
+			err = gobtools.DecodeString(buf, &r.Annotation_processor_flags[val91])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val91 int
-	err = gobtools.DecodeInt(buf, &val91)
+	var val94 int
+	err = gobtools.DecodeInt(buf, &val94)
 	if err != nil {
 		return err
 	}
-	if val91 != -1 {
-		r.Plugins = make([]string, val91)
-		for val92 := 0; val92 < int(val91); val92++ {
-			err = gobtools.DecodeString(buf, &r.Plugins[val92])
+	if val94 != -1 {
+		r.Plugins = make([]string, val94)
+		for val95 := 0; val95 < int(val94); val95++ {
+			err = gobtools.DecodeString(buf, &r.Plugins[val95])
 			if err != nil {
 				return err
 			}
@@ -10397,28 +10438,28 @@ func (r *IdeInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 
-	var val96 bool
-	if err = gobtools.DecodeBool(buf, &val96); err != nil {
+	var val99 bool
+	if err = gobtools.DecodeBool(buf, &val99); err != nil {
 		return err
 	}
-	if !val96 {
-		var val95 int64
-		err = gobtools.DecodeInt64(buf, &val95)
+	if !val99 {
+		var val98 int64
+		err = gobtools.DecodeInt64(buf, &val98)
 		if err != nil {
 			return err
 		}
-		r.RavenTargetSdkVersionInt = &val95
+		r.RavenTargetSdkVersionInt = &val98
 	}
 
-	var val99 int
-	err = gobtools.DecodeInt(buf, &val99)
+	var val102 int
+	err = gobtools.DecodeInt(buf, &val102)
 	if err != nil {
 		return err
 	}
-	if val99 != -1 {
-		r.RavenData = make([]string, val99)
-		for val100 := 0; val100 < int(val99); val100++ {
-			err = gobtools.DecodeString(buf, &r.RavenData[val100])
+	if val102 != -1 {
+		r.RavenData = make([]string, val102)
+		for val103 := 0; val103 < int(val102); val103++ {
+			err = gobtools.DecodeString(buf, &r.RavenData[val103])
 			if err != nil {
 				return err
 			}
