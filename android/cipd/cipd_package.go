@@ -107,7 +107,7 @@ type cipdPackageProperties struct {
 
 	// A file containing pinned cipd instance ids. It must contain the package version
 	// specified.
-	Resolved_versions_file string `android:"path"`
+	Resolved_versions_file string
 
 	// The files expected to exist in the CIPD package.
 	Files proptools.Configurable[[]string]
