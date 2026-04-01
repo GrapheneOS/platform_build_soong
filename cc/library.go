@@ -302,8 +302,9 @@ func LibraryHostSharedFactory() android.Module {
 // TargetBundleInfo contains information about the bundle that contains this library.
 // @auto-generate: gob
 type TargetBundleInfo struct {
-	BundleName  string
-	BundledLibs []string
+	BundleName       string
+	BundledLibs      []string
+	RedirectToBundle bool
 }
 
 // TargetBundleProvider provides TargetBundleInfo for libraries that are bundled.
@@ -313,6 +314,10 @@ type BundleProperties struct {
 	// Bundled_libs is a list of individual libraries that should be aggregated into this bundle.
 	// For core platform variants, dependencies on these libraries will be redirected to this bundle.
 	Bundled_libs []string
+
+	// If true, dependencies on bundled libraries will be redirected to this bundle.
+	// Defaults to false.
+	Redirect_to_bundle *bool
 }
 
 // bundleLibraryDecorator is a decorator for cc_library that supports bundling multiple libraries
@@ -322,11 +327,34 @@ type bundleLibraryDecorator struct {
 	BundleProperties BundleProperties
 }
 
+func (bundle *bundleLibraryDecorator) linkerInit(ctx BaseModuleContext) {
+	bundle.libraryDecorator.linkerInit(ctx)
+	if !proptools.Bool(bundle.BundleProperties.Redirect_to_bundle) {
+		bundle.baseInstaller.Properties.Relative_install_path = proptools.StringPtr("bundles")
+	}
+}
+
 // linkerDeps for bundleLibraryDecorator ensures that all bundled libraries are linked as
 // whole_static_libs to include all their symbols in the final bundle shared library.
 func (bundle *bundleLibraryDecorator) linkerDeps(ctx DepsContext, deps Deps) Deps {
 	deps.WholeStaticLibs = append(deps.WholeStaticLibs, bundle.BundleProperties.Bundled_libs...)
 	return bundle.libraryDecorator.linkerDeps(ctx, deps)
+}
+
+// install for bundleLibraryDecorator handles installing symlinks to bundled libraries
+// when Redirect_to_bundle is false (default).
+func (bundle *bundleLibraryDecorator) install(ctx ModuleContext, file android.Path) {
+	if !proptools.Bool(bundle.BundleProperties.Redirect_to_bundle) {
+		ctx.VisitDirectDepsProxyWithTag(bundleDepTag, func(m android.ModuleProxy) {
+			if info, ok := android.OtherModuleProvider(ctx, m, SharedLibraryInfoProvider); ok {
+				symlinkName := info.SharedLibrary.Base()
+				// Symlink points to <bundle_libName>.so because both are in bundles/ subdir
+				ctx.InstallAbsoluteSymlink(bundle.baseInstaller.installDir(ctx), symlinkName, file.Base())
+			}
+		})
+	}
+
+	bundle.baseInstaller.install(ctx, file)
 }
 
 // bundleLibraryFactory creates a cc_library_bundle module.
@@ -341,6 +369,7 @@ func bundleLibraryFactory() android.Module {
 		libraryDecorator: library,
 	}
 	module.linker = bundle
+	module.installer = bundle
 	module.AddProperties(&bundle.BundleProperties)
 
 	// Creates a module that holds bundling information. This is to avoid cyclic dependency between
@@ -349,13 +378,15 @@ func bundleLibraryFactory() android.Module {
 	module.SetDefaultableHook(func(ctx android.DefaultableHookContext) {
 		if ctx.Module().Enabled(ctx) {
 			ctx.CreateModule(bundleInfoFactory, &struct {
-				Name         *string
-				Bundle_name  string
-				Bundled_libs []string
+				Name               *string
+				Bundle_name        string
+				Bundled_libs       []string
+				Redirect_to_bundle bool
 			}{
-				Name:         proptools.StringPtr(ctx.ModuleName() + ".info"),
-				Bundle_name:  ctx.ModuleName(),
-				Bundled_libs: bundle.BundleProperties.Bundled_libs,
+				Name:               proptools.StringPtr(ctx.ModuleName() + ".info"),
+				Bundle_name:        ctx.ModuleName(),
+				Bundled_libs:       bundle.BundleProperties.Bundled_libs,
+				Redirect_to_bundle: proptools.Bool(bundle.BundleProperties.Redirect_to_bundle),
 			})
 		}
 	})
@@ -364,7 +395,7 @@ func bundleLibraryFactory() android.Module {
 
 func getBundleReplacement(ctx android.BaseModuleContext, dep android.ModuleProxy) string {
 	info, isBundled := android.OtherModuleProvider(ctx, dep, TargetBundleProvider)
-	if isBundled && !android.InList(ctx.ModuleName(), info.BundledLibs) {
+	if isBundled && info.RedirectToBundle && !android.InList(ctx.ModuleName(), info.BundledLibs) {
 		return info.BundleName
 	}
 	return ""
@@ -376,8 +407,9 @@ func getBundleReplacement(ctx android.BaseModuleContext, dep android.ModuleProxy
 type bundleInfo struct {
 	android.ModuleBase
 	Properties struct {
-		Bundle_name  string
-		Bundled_libs []string
+		Bundle_name        string
+		Bundled_libs       []string
+		Redirect_to_bundle bool
 	}
 }
 
@@ -423,8 +455,9 @@ func bundleMutator(ctx android.BottomUpMutatorContext) {
 func bundleMarkMutator(ctx android.BottomUpMutatorContext) {
 	if bundle, ok := ctx.Module().(*bundleInfo); ok {
 		android.SetProvider(ctx, TargetBundleProvider, TargetBundleInfo{
-			BundleName:  bundle.Properties.Bundle_name,
-			BundledLibs: bundle.Properties.Bundled_libs,
+			BundleName:       bundle.Properties.Bundle_name,
+			BundledLibs:      bundle.Properties.Bundled_libs,
+			RedirectToBundle: bundle.Properties.Redirect_to_bundle,
 		})
 		return
 	}
@@ -438,8 +471,13 @@ func bundleMarkMutator(ctx android.BottomUpMutatorContext) {
 				if !android.InList(ctx.ModuleName(), info.BundledLibs) {
 					return
 				}
+				if c.RelativeInstallPath() != "" {
+					ctx.ModuleErrorf("bundled library %q cannot have relative_install_path", c.BaseModuleName())
+				}
 				// Bundled library is replaced with a bundle
-				c.SetPreventInstall()
+				if info.RedirectToBundle {
+					c.SetPreventInstall()
+				}
 				android.SetProvider(ctx, TargetBundleProvider, info)
 			})
 		}
