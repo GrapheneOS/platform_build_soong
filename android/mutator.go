@@ -299,6 +299,11 @@ type BottomUpMutatorContext interface {
 	// the specified property structs to it as if the properties were set in a blueprint file.  May only
 	// be called by mutators that were marked with UsesCreateModule during registration.
 	CreateModule(ModuleFactory, ...interface{}) Module
+
+	// ContinuableModuleErrorf reports an error at the line number of the module type in the module definition.
+	// The build will keep running and reporting more "continuable" errors instead of failing early like regular
+	// ModuleErrorf, but will eventually fail.
+	ContinuableModuleErrorf(fmt string, args ...interface{})
 }
 
 // An outgoingTransitionContextImpl and incomingTransitionContextImpl is created for every dependency of every module
