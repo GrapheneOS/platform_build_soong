@@ -1003,3 +1003,73 @@ func TestBuildProguardZipsDeduplication(t *testing.T) {
 		t.Errorf("Expected dictionary path %q to appear exactly once in command, but found %d times. Command: %q", dictionaryFakePath, count, command)
 	}
 }
+
+func TestSdkDepProguardFlags(t *testing.T) {
+	t.Parallel()
+	result := PrepareForTestWithJavaDefaultModules.RunTestWithBp(t, `
+		android_app {
+			name: "platform_app",
+			srcs: ["foo.java"],
+			platform_apis: true,
+			optimize: {
+				enabled: true,
+				shrink: true,
+			},
+		}
+
+		android_app {
+			name: "stable_app",
+			srcs: ["foo.java"],
+			sdk_version: "current",
+			optimize: {
+				enabled: true,
+				shrink: true,
+			},
+		}
+
+		android_library {
+			name: "platform_lib",
+			srcs: ["foo.java"],
+			installable: true,
+			platform_apis: true,
+			optimize: {
+				enabled: true,
+				shrink: true,
+				protect_api_surface: false,
+			},
+		}
+
+		android_library {
+			name: "platform_bcp_lib",
+			srcs: ["foo.java"],
+			installable: true,
+			platform_apis: true,
+			optimize: {
+				enabled: true,
+				shrink: true,
+				protect_api_surface: true,
+			},
+		}
+	`)
+
+	platformApp := result.ModuleForTests(t, "platform_app", "android_common")
+	stableApp := result.ModuleForTests(t, "stable_app", "android_common")
+	platformLib := result.ModuleForTests(t, "platform_lib", "android_common")
+	platformBcpLib := result.ModuleForTests(t, "platform_bcp_lib", "android_common")
+
+	platformR8 := platformApp.Rule("r8")
+	android.AssertStringDoesContain(t, "expected framework-private-proguard flags in platform_app r8 flags",
+		platformR8.Args["r8Flags"], "framework-private.flags")
+
+	stableAppR8 := stableApp.Rule("r8")
+	android.AssertStringDoesNotContain(t, "expected no framework-private-proguard flags in stable_app r8 flags",
+		stableAppR8.Args["r8Flags"], "framework-private.flags")
+
+	platformLibR8 := platformLib.Rule("r8")
+	android.AssertStringDoesContain(t, "expected framework-private-proguard flags in platform_lib r8 flags",
+		platformLibR8.Args["r8Flags"], "framework-private.flags")
+
+	platformBcpLibR8 := platformBcpLib.Rule("r8")
+	android.AssertStringDoesNotContain(t, "expected no framework-private-proguard flags in platform_bcp_lib r8 flags",
+		platformBcpLibR8.Args["r8Flags"], "framework-private.flags")
+}
