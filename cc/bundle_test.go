@@ -480,6 +480,28 @@ func TestBundleLibrary_RelativeInstallPathError(t *testing.T) {
 	}`)
 }
 
+func TestBundleLibrary_SharedLibError(t *testing.T) {
+	t.Parallel()
+	testCcError(t, `bundled library "libfoo" depends on "libexternal" which is not in bundled_libs or shared_libs of the bundle`, `
+	cc_library {
+		name: "libfoo",
+		srcs: ["foo.c"],
+		shared_libs: ["libexternal"],
+		target_bundle: "libbundle",
+	}
+
+	cc_library {
+		name: "libexternal",
+		srcs: ["ext.c"],
+	}
+
+	cc_library_bundle {
+		name: "libbundle",
+		bundled_libs: ["libfoo"],
+		redirect_to_bundle: false,
+	}`)
+}
+
 func TestBundleLibrary_IncludeDir(t *testing.T) {
 	t.Parallel()
 	ctx := android.GroupFixturePreparers(
