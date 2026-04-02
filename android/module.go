@@ -2150,6 +2150,7 @@ type CommonModuleInfo struct {
 	InstallFiles                   *InstallFilesInfo
 	NinjaPhonies                   map[string]NinjaPhoniesGlobsInfo
 	RuntimeHostToolDeps            Paths
+	RuntimeHostToolOrderOnlys      Paths
 }
 
 // NinjaPhoniesGlobsInfo is only necessary because the gob code doesn't support serializing
@@ -2562,6 +2563,7 @@ func (m *ModuleBase) GenerateBuildActions(blueprintCtx blueprint.ModuleContext) 
 		BaseJarJarProviderData:                       ctx.baseJarJarProviderData,
 		NinjaPhonies:                                 ctx.ninjaPhonies,
 		RuntimeHostToolDeps:                          ctx.runtimeHostToolDeps,
+		RuntimeHostToolOrderOnlys:                    ctx.runtimeHostToolOrderOnlys,
 	}
 	outputFiles := ctx.GetOutputFiles()
 	if outputFiles.DefaultOutputFiles != nil || outputFiles.TaggedOutputFiles != nil {
@@ -2697,6 +2699,12 @@ func (m *ModuleBase) GenerateBuildActions(blueprintCtx blueprint.ModuleContext) 
 				Rule:   blueprint.Phony,
 				Output: PathForPhony(ctx, "hostTool-"+ctx.ModuleName()+"-deps"),
 				Inputs: append(InstallPaths(installFiles.TransitiveInstallFiles.ToList()).Paths(), ctx.runtimeHostToolDeps...),
+			})
+			ctx.Build(pctx, BuildParams{
+				Rule:        blueprint.Phony,
+				Output:      PathForPhony(ctx, "hostTool-"+ctx.ModuleName()+"-orderonly-deps"),
+				Inputs:      ctx.runtimeHostToolOrderOnlys,
+				PhonyOutput: true,
 			})
 		}
 	}

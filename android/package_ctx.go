@@ -320,8 +320,9 @@ func (p PackageContext) HostToolFunc(f func(PathContext) blueprint.HostToolParam
 func (p PackageContext) HostTool(name string) blueprint.HostTool {
 	return p.HostToolFunc(func(ctx PathContext) blueprint.HostToolParams {
 		return blueprint.HostToolParams{
-			Value: ctx.Config().HostToolPath(ctx, name).String(),
-			Deps:  []string{PathForPhony(ctx, "hostTool-"+name+"-deps").String()},
+			Value:      ctx.Config().HostToolPath(ctx, name).String(),
+			Deps:       []string{PathForPhony(ctx, "hostTool-"+name+"-deps").String()},
+			OrderOnlys: []string{PathForPhony(ctx, "hostTool-"+name+"-orderonly-deps").String()},
 		}
 	})
 }
@@ -333,6 +334,8 @@ func (p PackageContext) PathInterposerTool(name string) blueprint.HostTool {
 			Deps: []string{
 				PathForArbitraryOutput(ctx, ".path", name).String(),
 				PathForArbitraryOutput(ctx, ".path_interposer").String(),
+			},
+			OrderOnlys: []string{
 				PathForArbitraryOutput(ctx, ".path_interposer_origpath").String(),
 			},
 		}

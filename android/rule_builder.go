@@ -1393,16 +1393,17 @@ func (c *RuleBuilderCommand) getToolTransitiveDeps(tool string) InstallPaths {
 	return transitiveInstallFiles
 }
 
-func (c *RuleBuilderCommand) getHostToolRuntimeDeps(tool string) Paths {
+// getHostToolRuntimeDeps returns the runtime dependencies and order only dependencies of a host tool.
+func (c *RuleBuilderCommand) getHostToolRuntimeDeps(tool string) (hostToolRuntimedeps Paths, hostToolRuntimeOrderOnlys Paths) {
 	toolModule := c.getToolModule(tool)
-	var runtimeHostToolDeps Paths
 	if !toolModule.IsNil() {
-		if deps := OtherModulePointerProviderOrDefault(c.rule.ctx, toolModule, CommonModuleInfoProvider).RuntimeHostToolDeps; deps != nil {
-			runtimeHostToolDeps = append(runtimeHostToolDeps, deps...)
+		if info := OtherModulePointerProviderOrDefault(c.rule.ctx, toolModule, CommonModuleInfoProvider); info != nil {
+			hostToolRuntimedeps = append(hostToolRuntimedeps, info.RuntimeHostToolDeps...)
+			hostToolRuntimeOrderOnlys = append(hostToolRuntimeOrderOnlys, info.RuntimeHostToolOrderOnlys...)
 		}
 	}
 
-	return runtimeHostToolDeps
+	return hostToolRuntimedeps, hostToolRuntimeOrderOnlys
 }
 
 // BuiltTool adds the specified tool path that was built using a host Soong module to the command line.  The path will
@@ -1440,7 +1441,13 @@ func (c *RuleBuilderCommand) builtToolWithoutDeps(tool string) *RuleBuilderComma
 		cmd.ImplicitTools(transitiveInstallFiles)
 	}
 
-	cmd.ImplicitTools(c.getHostToolRuntimeDeps(tool))
+	hostToolRuntimedeps, hostToolRuntimeOrderOnlys := c.getHostToolRuntimeDeps(tool)
+	if len(hostToolRuntimedeps) > 0 {
+		cmd.ImplicitTools(hostToolRuntimedeps)
+	}
+	if len(hostToolRuntimeOrderOnlys) > 0 {
+		cmd.OrderOnlys(hostToolRuntimeOrderOnlys)
+	}
 
 	return cmd
 }

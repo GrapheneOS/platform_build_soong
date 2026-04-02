@@ -7228,12 +7228,27 @@ func (r CommonModuleInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) err
 			}
 		}
 	}
+
+	if r.RuntimeHostToolOrderOnlys == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.RuntimeHostToolOrderOnlys)); err != nil {
+			return err
+		}
+		for val35 := 0; val35 < len(r.RuntimeHostToolOrderOnlys); val35++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.RuntimeHostToolOrderOnlys[val35]); err != nil {
+				return err
+			}
+		}
+	}
 	return err
 }
 
 func (r CommonModuleInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":android.CommonModuleInfo")
-	hasher.WriteInt(65)
+	hasher.WriteInt(66)
 	hasher.WriteString(":.bool")
 	if r.Enabled {
 		hasher.WriteByte(1)
@@ -7836,6 +7851,36 @@ func (r CommonModuleInfo) CustomHash(hasher *proptools.Hasher) error {
 			}
 		}
 	}
+	hasher.WriteString(":android.Paths")
+	hasher.WriteString(":.[]Path")
+	hasher.WriteInt(len(r.RuntimeHostToolOrderOnlys))
+	for val62 := 0; val62 < len(r.RuntimeHostToolOrderOnlys); val62++ {
+		hasher.WriteString(":android.Path")
+		val63 := r.RuntimeHostToolOrderOnlys[val62] == nil
+		if val63 {
+			hasher.WriteByte(0)
+		} else {
+			if v := reflect.ValueOf(r.RuntimeHostToolOrderOnlys[val62]); v.Kind() == reflect.Ptr {
+				if v.IsNil() {
+					panic(fmt.Errorf("nil pointer is not supported in interface"))
+				} else {
+					val64 := r.RuntimeHostToolOrderOnlys[val62] == nil
+					if val64 {
+						hasher.WriteByte(0)
+					} else {
+						val65 := func(hasher *proptools.Hasher) error {
+							return r.RuntimeHostToolOrderOnlys[val62].(proptools.CustomHash).CustomHash(hasher)
+						}
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val65); err != nil {
+							return err
+						}
+					}
+				}
+			} else {
+				r.RuntimeHostToolOrderOnlys[val62].(proptools.CustomHash).CustomHash(hasher)
+			}
+		}
+	}
 	return nil
 }
 
@@ -8429,6 +8474,24 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 				r.RuntimeHostToolDeps[val144] = nil
 			} else {
 				r.RuntimeHostToolDeps[val144] = val146.(Path)
+			}
+		}
+	}
+
+	var val149 int
+	err = gobtools.DecodeInt(buf, &val149)
+	if err != nil {
+		return err
+	}
+	if val149 != -1 {
+		r.RuntimeHostToolOrderOnlys = make([]Path, val149)
+		for val150 := 0; val150 < int(val149); val150++ {
+			if val152, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+				return err
+			} else if val152 == nil {
+				r.RuntimeHostToolOrderOnlys[val150] = nil
+			} else {
+				r.RuntimeHostToolOrderOnlys[val150] = val152.(Path)
 			}
 		}
 	}
