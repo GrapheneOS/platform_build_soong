@@ -35,8 +35,15 @@ var (
 		blueprint.RuleParams{
 			Command: `rm -f $out && $reTemplate${config.JavaCmd} ${config.JavaVmFlags} -Djava.library.path=$$(dirname ${config.SignapkJniLibrary}) ` +
 				`-jar ${config.SignapkCmd} $flags $certificates $in $out`,
-			CommandDeps:     []string{"${config.SignapkCmd}", "${config.SignapkJniLibrary}"},
-			SandboxDisabled: true,
+			CommandDeps: []string{
+				"${config.JavaCmd}",
+				"${config.SignapkCmd}",
+				"${config.SignapkJniLibrary}",
+			},
+			CommandDepsTools: []blueprint.HostTool{
+				android.Rm,
+				android.Dirname,
+			},
 		},
 		&remoteexec.REParams{Labels: map[string]string{"type": "tool", "name": "signapk"},
 			ExecStrategy:    "${config.RESignApkExecStrategy}",
