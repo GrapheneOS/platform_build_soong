@@ -423,3 +423,19 @@ func TestCollectJavaLibraryPropertiesAddPlugins(t *testing.T) {
 		t.Errorf("Library.IDEInfo() Plugins = %v, want %v", dpInfo.Plugins, expectedPlugins)
 	}
 }
+
+func TestCollectJavaLibraryPropertiesDontMergeManifests(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t, `
+		android_library {
+			name: "javalib",
+			dont_merge_manifests: true,
+		}
+	`)
+	module := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*AndroidLibrary)
+	dpInfo := getIdeInfo(ctx, module)
+
+	if dpInfo.Dont_merge_manifests == nil || *dpInfo.Dont_merge_manifests != true {
+		t.Errorf("Library.IDEInfo() Dont_merge_manifests = %v, want true", dpInfo.Dont_merge_manifests)
+	}
+}

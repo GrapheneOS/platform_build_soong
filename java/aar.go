@@ -1204,6 +1204,9 @@ func (a *aapt) IDEInfo(ctx android.BaseModuleContext, dpInfo *android.IdeInfo) {
 	if a.originalManifestPath != nil {
 		dpInfo.Manifest = a.originalManifestPath.String()
 	}
+	if a.aaptProperties.Dont_merge_manifests != nil {
+		dpInfo.Dont_merge_manifests = a.aaptProperties.Dont_merge_manifests
+	}
 	if packageNameProp := a.aaptProperties.Package_name.Get(ctx); packageNameProp.IsPresent() {
 		dpInfo.PackageName = packageNameProp.Get()
 	}
