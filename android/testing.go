@@ -1623,3 +1623,16 @@ func PrepareForTestWithHostTools(hostTools ...string) FixturePreparer {
 		fs.AddToFixture(),
 	)
 }
+
+// PrepareForTestWithPrebuiltBuildTools adds an empty file in prebuilts/build-tools
+func PrepareForTestWithPrebuiltBuildTools(buildTools ...string) FixturePreparer {
+	fs := make(MockFS)
+
+	for _, buildTool := range buildTools {
+		fs["prebuilts/build-tools/"+prebuiltOS()+"/bin/"+buildTool] = []byte{}
+	}
+
+	return GroupFixturePreparers(
+		fs.AddToFixture(),
+	)
+}
