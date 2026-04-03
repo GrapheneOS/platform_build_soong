@@ -484,7 +484,18 @@ func syspropLibraryHook(ctx android.LoadHookContext, m *syspropLibrary) {
 	ccProps.Cflags = m.properties.Cpp.Cflags
 	ccProps.Ldflags = m.properties.Cpp.Ldflags
 	ccProps.Split_all_variants = proptools.BoolPtr(m.SplitAllVariants())
-	ctx.CreateModule(cc.LibraryFactory, &ccProps)
+	// TODO(b/485328246): This is a temporary hardcoded fix to force libPlatformProperties
+	// to be a static library. While adding a property like 'static_only: true' to
+	// sysprop_library would be a cleaner approach, many other sysprop_library modules
+	// are currently used as shared libraries across the tree, including many vendor
+	// prebuilts that cannot be easily updated. libPlatformProperties is by far the
+	// largest sysprop library, so we force it to be static here to reclaim space
+	// while avoiding widespread build breakages in other components.
+	if *ccProps.Name == "libPlatformProperties" {
+		ctx.CreateModule(cc.LibraryStaticFactory, &ccProps)
+	} else {
+		ctx.CreateModule(cc.LibraryFactory, &ccProps)
+	}
 
 	scope := "internal"
 
