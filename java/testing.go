@@ -48,6 +48,7 @@ var PrepareForTestWithJavaBuildComponents = android.GroupFixturePreparers(
 	android.FixtureRegisterWithContext(registerRequiredBuildComponentsForTest),
 	android.FixtureRegisterWithContext(registerJavaPluginBuildComponents),
 	android.PrepareForTestWithHostTools("cp_if_changed", "rm", "touch", "grep"),
+	android.PrepareForTestWithPrebuiltBuildTools("ziptool"),
 	// Additional files needed in tests that disallow non-existent source files.
 	// This includes files that are needed by all, or at least most, instances of a java module type.
 	android.MockFS{
@@ -72,7 +73,6 @@ var PrepareForTestWithJavaBuildComponents = android.GroupFixturePreparers(
 				},
 			}
 			`),
-		"prebuilts/build-tools/linux-x86/bin/ziptool": nil,
 		// Needed for the global lint checks provided from tools/lint_checks
 		"tools/lint_checks/global/Android.bp": []byte(`
 			java_library_host {
