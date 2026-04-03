@@ -300,12 +300,12 @@ func JavadocCmd(ctx android.PathContext) android.SourcePath {
 }
 
 func javaTool(ctx android.PathContext, tool string) android.SourcePath {
-	return javaToolchain(ctx).Join(ctx, tool)
+	return JavaToolchain(ctx).Join(ctx, tool)
 }
 
 var javaToolchainKey = android.NewOnceKey("javaToolchain")
 
-func javaToolchain(ctx android.PathContext) android.SourcePath {
+func JavaToolchain(ctx android.PathContext) android.SourcePath {
 	return javaHome(ctx).Join(ctx, "bin")
 }
 
@@ -318,3 +318,5 @@ func javaHome(ctx android.PathContext) android.SourcePath {
 	}).(string)
 	return android.PathForSource(ctx, path)
 }
+
+var Expr = pctx.PathInterposerTool("expr")
