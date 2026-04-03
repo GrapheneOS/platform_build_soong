@@ -5125,12 +5125,16 @@ func (r TargetBundleInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) err
 			}
 		}
 	}
+
+	if err = gobtools.EncodeBool(buf, r.RedirectToBundle); err != nil {
+		return err
+	}
 	return err
 }
 
 func (r TargetBundleInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":cc.TargetBundleInfo")
-	hasher.WriteInt(2)
+	hasher.WriteInt(3)
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.BundleName)
 	hasher.WriteString(":.[]string")
@@ -5138,6 +5142,12 @@ func (r TargetBundleInfo) CustomHash(hasher *proptools.Hasher) error {
 	for val1 := 0; val1 < len(r.BundledLibs); val1++ {
 		hasher.WriteString(":.string")
 		hasher.WriteString(r.BundledLibs[val1])
+	}
+	hasher.WriteString(":.bool")
+	if r.RedirectToBundle {
+		hasher.WriteByte(1)
+	} else {
+		hasher.WriteByte(0)
 	}
 	return nil
 }
@@ -5163,6 +5173,11 @@ func (r *TargetBundleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 				return err
 			}
 		}
+	}
+
+	err = gobtools.DecodeBool(buf, &r.RedirectToBundle)
+	if err != nil {
+		return err
 	}
 
 	return err

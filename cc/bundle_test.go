@@ -21,6 +21,7 @@ import (
 )
 
 func TestBundleLibrary(t *testing.T) {
+	t.Parallel()
 	t.Run("simple", func(t *testing.T) {
 		ctx := testCc(t, `
 		cc_library {
@@ -34,6 +35,7 @@ func TestBundleLibrary(t *testing.T) {
 		cc_library_bundle {
 			name: "libbundle",
 			bundled_libs: ["libfoo"],
+			redirect_to_bundle: true,
 			system_shared_libs: [],
 			split_all_variants: true,
 		}
@@ -73,6 +75,7 @@ func TestBundleLibrary(t *testing.T) {
 		cc_library_bundle {
 			name: "libbundle",
 			bundled_libs: ["libfoo", "libbar"],
+			redirect_to_bundle: true,
 			system_shared_libs: [],
 			split_all_variants: true,
 		}
@@ -125,6 +128,7 @@ func TestBundleLibrary(t *testing.T) {
 		cc_library_bundle {
 			name: "libbundleA",
 			bundled_libs: ["libfoo"],
+			redirect_to_bundle: true,
 			shared_libs: ["libbar"],
 			system_shared_libs: [],
 			split_all_variants: true,
@@ -133,6 +137,7 @@ func TestBundleLibrary(t *testing.T) {
 		cc_library_bundle {
 			name: "libbundleB",
 			bundled_libs: ["libbar"],
+			redirect_to_bundle: true,
 			system_shared_libs: [],
 			split_all_variants: true,
 		}
@@ -204,6 +209,7 @@ func TestBundleLibrary(t *testing.T) {
 		cc_library_bundle {
 			name: "libbundle",
 			bundled_libs: ["libfoo"],
+			redirect_to_bundle: true,
 			system_shared_libs: [],
 			split_all_variants: true,
 		}
@@ -245,12 +251,14 @@ func TestBundleLibrary(t *testing.T) {
 		cc_library_bundle {
 			name: "libbundle1",
 			bundled_libs: ["libfoo"],
+			redirect_to_bundle: true,
 			system_shared_libs: [],
 		}
 
 		cc_library_bundle {
 			name: "libbundle2",
 			bundled_libs: ["libfoo"],
+			redirect_to_bundle: true,
 			system_shared_libs: [],
 		}`)
 	})
@@ -267,6 +275,7 @@ func TestBundleLibrary(t *testing.T) {
 		cc_library_bundle {
 			name: "libbundle",
 			bundled_libs: ["libfoo"],
+			redirect_to_bundle: true,
 			system_shared_libs: [],
 		}`)
 	})
@@ -293,6 +302,7 @@ func TestBundleLibrary(t *testing.T) {
 		cc_library_bundle {
 			name: "libbundle",
 			bundled_libs: ["libfoo", "libbar"],
+			redirect_to_bundle: true,
 			system_shared_libs: [],
 			split_all_variants: true,
 		}
@@ -335,6 +345,7 @@ func TestBundleLibrary(t *testing.T) {
 		cc_library_bundle {
 			name: "libbundle",
 			bundled_libs: ["libfoo"], // libbar is not picked
+			redirect_to_bundle: true,
 			system_shared_libs: [],
 			split_all_variants: true,
 		}
@@ -347,6 +358,148 @@ func TestBundleLibrary(t *testing.T) {
 			split_all_variants: true,
 		}`)
 	})
+}
+
+func TestBundleLibrary_NoRedirect(t *testing.T) {
+	t.Parallel()
+	ctx := testCc(t, `
+	cc_library {
+		name: "libfoo",
+		srcs: ["foo.c"],
+		system_shared_libs: [],
+		split_all_variants: true,
+		target_bundle: "libbundle",
+	}
+
+	cc_library_bundle {
+		name: "libbundle",
+		bundled_libs: ["libfoo"],
+		redirect_to_bundle: false,
+		system_shared_libs: [],
+		split_all_variants: true,
+	}
+
+	cc_library {
+		name: "libbar",
+		srcs: ["bar.c"],
+		shared_libs: ["libfoo"],
+		system_shared_libs: [],
+		split_all_variants: true,
+	}`)
+
+	// 1. Verify no link-time redirection: client should still link against original library
+	libbarShared := ctx.ModuleForTests(t, "libbar", "android_arm64_armv8-a_shared").Rule("ld")
+	libFlags := libbarShared.Args["libFlags"]
+	if strings.Contains(libFlags, "libbundle.so") {
+		t.Errorf("expected libbundle.so NOT in libbar shared libs, but found in %q", libFlags)
+	}
+	if !strings.Contains(libFlags, "libfoo.so") {
+		t.Errorf("expected libfoo.so in libbar shared libs, but not found in %q", libFlags)
+	}
+
+	// 2. Verify original library is still installed: PreventInstall should be false
+	libfoo := ctx.ModuleForTests(t, "libfoo", "android_arm64_armv8-a_shared").Module().(*Module)
+	if libfoo.Properties.PreventInstall {
+		t.Errorf("expected PreventInstall to be false for libfoo")
+	}
+
+	// 3. Verify bundle library installation path and symlink
+	libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+	libbundleMod := libbundle.Module().(*Module)
+	expectedRelativeInstallPath := "bundles"
+	if libbundleMod.RelativeInstallPath() != expectedRelativeInstallPath {
+		t.Errorf("expected relative install path %q, but got %q", expectedRelativeInstallPath, libbundleMod.RelativeInstallPath())
+	}
+
+	// Verify the symlink rule for libfoo.so
+	// The output path will be in the format: out/soong/target/product/test_device/system/lib64/bundles/libfoo.so
+	// Since we don't know the exact arch/partition dir structure in the mock, we search by suffix.
+	symlinkOutput := ""
+	for _, p := range libbundle.AllOutputs() {
+		if strings.HasSuffix(p, "bundles/libfoo.so") {
+			symlinkOutput = p
+			break
+		}
+	}
+
+	if symlinkOutput == "" {
+		t.Errorf("expected output bundles/libfoo.so, but not found in %v", libbundle.AllOutputs())
+	} else {
+		symlinkRule := libbundle.Output(symlinkOutput)
+		if symlinkRule.Args["fromPath"] != "libbundle.so" {
+			t.Errorf("expected symlink target to be libbundle.so, but got %q", symlinkRule.Args["fromPath"])
+		}
+	}
+}
+
+func TestBundleLibrary_Stem(t *testing.T) {
+	t.Parallel()
+	ctx := testCc(t, `
+	cc_library {
+		name: "libfoo",
+		srcs: ["foo.c"],
+		stem: "libfoo_alt",
+		target_bundle: "libbundle",
+	}
+
+	cc_library_bundle {
+		name: "libbundle",
+		bundled_libs: ["libfoo"],
+		redirect_to_bundle: false,
+	}`)
+
+	libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+
+	// Verify the symlink name follows the stem property
+	found := false
+	for _, p := range libbundle.AllOutputs() {
+		if strings.HasSuffix(p, "bundles/libfoo_alt.so") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Errorf("expected output bundles/libfoo_alt.so, but not found in %v", libbundle.AllOutputs())
+	}
+}
+
+func TestBundleLibrary_RelativeInstallPathError(t *testing.T) {
+	t.Parallel()
+	testCcError(t, `bundled library "libfoo" cannot have relative_install_path`, `
+	cc_library {
+		name: "libfoo",
+		srcs: ["foo.c"],
+		relative_install_path: "foo",
+		target_bundle: "libbundle",
+	}
+
+	cc_library_bundle {
+		name: "libbundle",
+		bundled_libs: ["libfoo"],
+		redirect_to_bundle: false,
+	}`)
+}
+
+func TestBundleLibrary_SharedLibError(t *testing.T) {
+	t.Parallel()
+	testCcError(t, `bundled library "libfoo" depends on "libexternal" which is not in bundled_libs or shared_libs of the bundle`, `
+	cc_library {
+		name: "libfoo",
+		srcs: ["foo.c"],
+		shared_libs: ["libexternal"],
+		target_bundle: "libbundle",
+	}
+
+	cc_library {
+		name: "libexternal",
+		srcs: ["ext.c"],
+	}
+
+	cc_library_bundle {
+		name: "libbundle",
+		bundled_libs: ["libfoo"],
+		redirect_to_bundle: false,
+	}`)
 }
 
 func TestBundleLibrary_IncludeDir(t *testing.T) {
@@ -366,6 +519,7 @@ func TestBundleLibrary_IncludeDir(t *testing.T) {
 				cc_library_bundle {
 					name: "libbundle",
 					bundled_libs: ["libfoo", "libbar"],
+					redirect_to_bundle: true,
 					system_shared_libs: [],
 					split_all_variants: true,
 				}
@@ -415,6 +569,7 @@ func TestBundleLibrary_ReExportFromBundledLibs(t *testing.T) {
 				cc_library_bundle {
 					name: "libbundle",
 					bundled_libs: ["libbar"],
+					redirect_to_bundle: true,
 					system_shared_libs: [],
 					split_all_variants: true,
 				}
