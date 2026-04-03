@@ -620,7 +620,6 @@ func TestSnapshotWithBootClasspathFragment_Fragments(t *testing.T) {
 		java.FixtureWithLastReleaseApis("mysdklibrary", "myothersdklibrary"),
 		java.FixtureConfigureApexBootJars("someapex:mysdklibrary", "myotherapex:myotherlib"),
 		prepareForSdkTestWithApex,
-		android.PrepareForTestWithHostTools("basename", "dirname"),
 
 		// Some additional files needed for the myotherapex.
 		android.FixtureMergeMockFs(android.MockFS{
@@ -839,7 +838,6 @@ func TestSnapshotWithBootclasspathFragment_HiddenAPI(t *testing.T) {
 		fixtureAddPlatformBootclasspathForBootclasspathFragment("myapex", "mybootclasspathfragment"),
 
 		android.PrepareForTestWithBuildFlag("RELEASE_HIDDEN_API_EXPORTABLE_STUBS", "true"),
-		android.PrepareForTestWithHostTools("basename", "dirname"),
 
 		android.MockFS{
 			"my-blocked.txt":                   nil,
@@ -1092,7 +1090,6 @@ func testSnapshotWithBootClasspathFragment_MinSdkVersion(t *testing.T, targetBui
 		}),
 
 		android.PrepareForTestWithBuildFlag("RELEASE_HIDDEN_API_EXPORTABLE_STUBS", "true"),
-		android.PrepareForTestWithHostTools("basename", "dirname"),
 
 		android.FixtureWithRootAndroidBp(`
 			sdk {
@@ -1314,7 +1311,6 @@ func TestSnapshotWithEmptyBootClasspathFragment(t *testing.T) {
 		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
 			variables.Platform_version_active_codenames = []string{"VanillaIceCream"}
 		}),
-		android.PrepareForTestWithHostTools("basename", "dirname"),
 		android.FixtureWithRootAndroidBp(`
 			sdk {
 				name: "mysdk",

@@ -2355,8 +2355,6 @@ func (j *Binary) HostToolPath() android.OptionalPath {
 func (j *Binary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	j.stem = proptools.StringDefault(j.overridableProperties.Stem, ctx.ModuleName())
 
-	var wrapperRuntimeHostToolDeps []blueprint.HostTool
-
 	// Handle the binary wrapper. This comes before compiling the jar so that the wrapper
 	// is the first PackagingSpec
 	if j.binaryProperties.Wrapper != nil {
@@ -2387,7 +2385,6 @@ func (j *Binary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 			}
 		} else {
 			j.wrapperFile = android.PathForSource(ctx, "build/soong/scripts/jar-wrapper.sh")
-			wrapperRuntimeHostToolDeps = append(wrapperRuntimeHostToolDeps, android.Basename, android.Dirname, config.Expr)
 		}
 	}
 
@@ -2404,9 +2401,6 @@ func (j *Binary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	// installpath representing it here.
 	j.binaryFile = ctx.InstallExecutable(android.PathForModuleInstall(ctx, "bin"),
 		ctx.ModuleName()+ext, j.wrapperFile, j.getJarInstallDir(ctx).Join(ctx, j.Stem()+".jar"))
-
-	ctx.AddRuntimeHostToolDeps(wrapperRuntimeHostToolDeps...)
-	ctx.AddRuntimeDeps(config.JavaCmd(ctx))
 
 	// Set the jniLibs of this binary.
 	// These will be added to `LOCAL_REQUIRED_MODULES`, and the kati packaging system will
