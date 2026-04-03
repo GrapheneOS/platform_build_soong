@@ -123,13 +123,22 @@ var (
 				"${config.DependencyMapperJavacCmd}",
 				"${config.IncrementalJavacInputCmd}",
 				"${config.JavacCmd}",
+				"${config.SoongZipCmd}",
 				"${config.ZipSyncCmd}",
+			},
+			CommandDepsTools: []blueprint.HostTool{
+				android.Rm,
+				android.Mkdir,
+				android.Echo,
+				android.Cat,
+				android.Xargs,
+				android.Cmp,
+				android.Mv,
 			},
 			CommandOrderOnly: []string{"${config.SoongJavacWrapper}"},
 			Restat:           true,
 			Rspfile:          "$out.rsp",
 			RspfileContent:   "$in",
-			SandboxDisabled:  true,
 		}, map[string]*remoteexec.REParams{
 			"$javaTemplate": &remoteexec.REParams{
 				Labels:       map[string]string{"type": "compile", "lang": "java", "compiler": "javac"},
@@ -184,11 +193,16 @@ var (
 				"${config.SoongZipCmd}",
 				"${config.ZipSyncCmd}",
 			},
+			CommandDepsTools: []blueprint.HostTool{
+				android.Rm,
+				android.Mkdir,
+				android.Cmp,
+				android.Mv,
+			},
 			CommandOrderOnly: []string{"${config.SoongJavacWrapper}"},
 			Restat:           true,
 			Rspfile:          "$out.rsp",
 			RspfileContent:   "$in",
-			SandboxDisabled:  true,
 		}, map[string]*remoteexec.REParams{
 			"$javaTemplate": &remoteexec.REParams{
 				Labels:       map[string]string{"type": "compile", "lang": "java", "compiler": "javac"},
