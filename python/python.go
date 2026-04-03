@@ -190,6 +190,10 @@ var (
 	pyExt                    = ".py"
 	protoExt                 = ".proto"
 	internalPath             = "internal"
+	precompileWarningsDirs   = []string{
+		// TODO(b/477756690): Refine
+		".",
+	}
 )
 
 func anyHasExt(paths []string, ext string) bool {
@@ -364,6 +368,7 @@ func (p *PythonLibraryModule) GenerateAndroidBuildActions(ctx android.ModuleCont
 	// generate the zipfile of all source and data files
 	p.srcsZip = p.createSrcsZip(ctx, pkgPath)
 	p.precompiledSrcsZip = p.precompileSrcs(ctx)
+	ctx.Phony("compile_all_python", p.precompiledSrcsZip)
 
 	srcsPathMappingsDepSetBuilder := depset.NewBuilder[pathMapping](depset.PREORDER).Direct(p.srcsPathMappings...)
 	dataPathMappingsDepSetBuilder := depset.NewBuilder[pathMapping](depset.PREORDER).Direct(p.dataPathMappings...)
@@ -604,6 +609,13 @@ func (p *PythonLibraryModule) precompileSrcs(ctx android.ModuleContext) android.
 		// AllowMissingDependencies.
 		return out
 	}
+	flags := ""
+	for _, dir := range precompileWarningsDirs {
+		if isAncestor(dir, ctx.ModuleDir()) {
+			flags = "--warn"
+			break
+		}
+	}
 	ctx.Build(pctx, android.BuildParams{
 		Rule:        precompile,
 		Input:       p.srcsZip,
@@ -615,6 +627,7 @@ func (p *PythonLibraryModule) precompileSrcs(ctx android.ModuleContext) android.
 			"stdlibPkg":     stdLibPkg,
 			"launcher":      launcher.String(),
 			"ldLibraryPath": strings.Join(ldLibraryPath, ":"),
+			"flags":         flags,
 		},
 	})
 	return out
@@ -684,6 +697,17 @@ func checkForDuplicateOutputPath(ctx android.ModuleContext, m map[string]pathMap
 // InstallInData returns true as Python is not supported in the system partition
 func (p *PythonLibraryModule) InstallInData() bool {
 	return true
+}
+
+func isAncestor(p1 string, p2 string) bool {
+	if p1 == "." {
+		return true
+	}
+	// Equivalent to strings.HasPrefix(p2+"/", p1+"/"), but without the string copies
+	// The check for a trailing slash is so that we don't consider sibling
+	// directories with common prefixes to be ancestors, e.g. "fooo/bar" should not be
+	// a descendant of "foo".
+	return strings.HasPrefix(p2, p1) && (len(p2) == len(p1) || p2[len(p1)] == '/')
 }
 
 var Bool = proptools.Bool

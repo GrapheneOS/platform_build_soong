@@ -85,13 +85,13 @@ var (
 	precompile = pctx.AndroidStaticRule("precompilePython", blueprint.RuleParams{
 		Command: `LD_LIBRARY_PATH="$ldLibraryPath" ` +
 			`PYTHONPATH=$stdlibZip/internal/$stdlibPkg ` +
-			`$launcher build/soong/python/scripts/precompile_python.py $in $out`,
+			`$launcher build/soong/python/scripts/precompile_python.py $flags $in $out`,
 		CommandDeps: []string{
 			"$stdlibZip",
 			"$launcher",
 			"build/soong/python/scripts/precompile_python.py",
 		},
-	}, "stdlibZip", "stdlibPkg", "launcher", "ldLibraryPath")
+	}, "stdlibZip", "stdlibPkg", "launcher", "ldLibraryPath", "flags")
 )
 
 func init() {
