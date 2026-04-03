@@ -159,6 +159,9 @@ type DeviceProperties struct {
 	// This is used to check the parity between the handwritten system partition and the
 	// auto-generated system partition. So it must not be included in the PartitionNameProperties.
 	System_filelist_diff_ref *string
+
+	// List of files to be added to the update package (img.zip) and target files zip.
+	Additional_update_package_files []string
 }
 
 type PvmfwProperties struct {
@@ -1008,6 +1011,10 @@ func (a *androidDevice) buildTargetFilesZip(ctx android.ModuleContext, allInstal
 		builder.Command().Textf("cp ").Input(a.androidInfoTxt).Textf(" %s/OTA/android-info.txt", targetFilesDir)
 	}
 
+	for _, file := range a.deviceProps.Additional_update_package_files {
+		builder.Command().Textf("cp ").Input(android.PathForSource(ctx, file)).Textf(" %s/%s", targetFilesDir, filepath.Base(file))
+	}
+
 	builder.Command().Textf("mkdir -p %s/IMAGES", targetFilesDir.String())
 	if a.deviceProps.Bootloader != nil {
 		bootloader := ctx.GetDirectDepProxyWithTag(*a.deviceProps.Bootloader, bootloaderDepTag)
@@ -1774,9 +1781,16 @@ func (a *androidDevice) buildUpdatePackage(ctx android.ModuleContext) {
 	buildSuperImage := ctx.Config().HostToolPath(ctx, "build_super_image")
 	zip2zip := ctx.Config().HostToolPath(ctx, "zip2zip")
 
+	additionals := []string{}
+	for _, file := range a.deviceProps.Additional_update_package_files {
+		basename := filepath.Base(file)
+		additionals = append(additionals, fmt.Sprintf("%s:%s", basename, basename))
+	}
+
 	rule.Command().
 		BuiltTool("img_from_target_files").
 		Text("--additional IMAGES/VerifiedBootParams.textproto:VerifiedBootParams.textproto").
+		FlagForEachArg("--additional ", additionals).
 		FlagForEachArg("--exclude ", exclusions).
 		FlagWithArg("--build_super_image ", buildSuperImage.String()).
 		Implicit(buildSuperImage).
