@@ -19,7 +19,6 @@ import (
 	"slices"
 
 	"android/soong/android"
-	"android/soong/java/config"
 
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/proptools"
@@ -115,17 +114,6 @@ func (this *allAconfigDeclarationsSingleton) sortedConfigNames(releaseMap map[st
 	return names
 }
 
-func finalizeNonApiFlags(config android.Config) bool {
-	return config.GetBuildFlagBool("RELEASE_ACONFIG_FINALIZE_NON_API_FLAGS")
-}
-
-func (this *allAconfigDeclarationsModule) DepsMutator(ctx android.BottomUpMutatorContext) {
-	ctx.AddHostToolDependencies("aconfig-to-metalava-flags", "metalava", "record-finalized-flags")
-	if finalizeNonApiFlags(ctx.Config()) {
-		ctx.AddHostToolDependencies("finalize-non-api-flags")
-	}
-}
-
 func GenerateFinalizedFlagsForApiSurface(ctx android.ModuleContext, outputPath android.WritablePath,
 	parsedFlagsFile android.Path, apiSurface ApiSurfaceContributorProperties) {
 
@@ -137,28 +125,26 @@ func GenerateFinalizedFlagsForApiSurface(ctx android.ModuleContext, outputPath a
 	}
 	finalizedFlagsFile := android.PathForModuleSrc(ctx, apiSurface.Finalized_flags_file)
 
-	exceptionListFilePath := android.PathForSource(ctx, "build/make/tools/aconfig/exported_flag_check/non_api_flags_list.txt")
+	finalizeNonApiFlags := ctx.Config().GetBuildFlagBool("RELEASE_ACONFIG_FINALIZE_NON_API_FLAGS")
 
 	intermediateMetalavaFlagsConfig := android.PathForModuleOut(ctx, "metalava-flags.config")
 	intermediateFlagReport := android.PathForModuleOut(ctx, "metalava-flag-report.csv")
 	intermediateNonApiFinalizedFlags := android.PathForModuleOut(ctx, "intermediate-non-api-finalized-flags.txt")
-	builder := android.NewRuleBuilder(pctx, ctx)
+	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
 	builder.Command().
 		BuiltTool("aconfig-to-metalava-flags").
 		Input(parsedFlagsFile).
 		FlagWithOutput("> ", intermediateMetalavaFlagsConfig)
 	builder.Command().
-		Text(fmt.Sprintf("PATH=%s:$PATH", config.JavaToolchain(ctx))).
 		BuiltTool("metalava").
 		Flag("flag-report").
 		FlagWithInput("--config-file ", intermediateMetalavaFlagsConfig).
 		FlagWithOutput("--output-file ", intermediateFlagReport).
 		Inputs(apiSignatureFiles)
-	if finalizeNonApiFlags(ctx.Config()) {
+	if finalizeNonApiFlags {
 		builder.Command().
 			BuiltTool("finalize-non-api-flags").
 			FlagWithInput("--cache ", parsedFlagsFile).
-			FlagWithInput("--exception-list ", exceptionListFilePath).
 			FlagWithOutput("> ", intermediateNonApiFinalizedFlags)
 		builder.Command().
 			BuiltTool("record-finalized-flags").
