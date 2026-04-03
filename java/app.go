@@ -881,6 +881,9 @@ func (a *AndroidApp) dexBuildActions(ctx android.ModuleContext) (android.Path, a
 			// classpath when compiling everything else, and add it to the final classes jar.
 			a.Module.extraClasspathJars = append(a.Module.extraClasspathJars, a.aapt.rJar)
 			a.Module.extraCombinedJars = append(a.Module.extraCombinedJars, a.aapt.rJar)
+
+			// Set localRJar so that it is included in the direct dependencies list for StrictDeps verification.
+			a.Module.localRJar = a.aapt.rJar
 		} else {
 			// When building an app without ResourceProcessorBusyBox the aapt2 rule creates R.srcjar containing
 			// R.java files for the app's package and the packages from all transitive static android_library

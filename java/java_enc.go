@@ -6758,6 +6758,21 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		}
 	}
 
+	if r.LocalRJars == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.LocalRJars)); err != nil {
+			return err
+		}
+		for val5 := 0; val5 < len(r.LocalRJars); val5++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.LocalRJars[val5]); err != nil {
+				return err
+			}
+		}
+	}
+
 	if r.ImplementationJars == nil {
 		if err = gobtools.EncodeInt(buf, -1); err != nil {
 			return err
@@ -6766,8 +6781,8 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.ImplementationJars)); err != nil {
 			return err
 		}
-		for val5 := 0; val5 < len(r.ImplementationJars); val5++ {
-			if err = gobtools.EncodeInterface(ctx, buf, r.ImplementationJars[val5]); err != nil {
+		for val6 := 0; val6 < len(r.ImplementationJars); val6++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.ImplementationJars[val6]); err != nil {
 				return err
 			}
 		}
@@ -6781,8 +6796,8 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.ResourceJars)); err != nil {
 			return err
 		}
-		for val6 := 0; val6 < len(r.ResourceJars); val6++ {
-			if err = gobtools.EncodeInterface(ctx, buf, r.ResourceJars[val6]); err != nil {
+		for val7 := 0; val7 < len(r.ResourceJars); val7++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.ResourceJars[val7]); err != nil {
 				return err
 			}
 		}
@@ -6796,8 +6811,8 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.LocalHeaderJars)); err != nil {
 			return err
 		}
-		for val7 := 0; val7 < len(r.LocalHeaderJars); val7++ {
-			if err = gobtools.EncodeInterface(ctx, buf, r.LocalHeaderJars[val7]); err != nil {
+		for val8 := 0; val8 < len(r.LocalHeaderJars); val8++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.LocalHeaderJars[val8]); err != nil {
 				return err
 			}
 		}
@@ -6811,8 +6826,8 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.KotlinHeaderJars)); err != nil {
 			return err
 		}
-		for val8 := 0; val8 < len(r.KotlinHeaderJars); val8++ {
-			if err = gobtools.EncodeInterface(ctx, buf, r.KotlinHeaderJars[val8]); err != nil {
+		for val9 := 0; val9 < len(r.KotlinHeaderJars); val9++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.KotlinHeaderJars[val9]); err != nil {
 				return err
 			}
 		}
@@ -6826,8 +6841,8 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.AidlIncludeDirs)); err != nil {
 			return err
 		}
-		for val9 := 0; val9 < len(r.AidlIncludeDirs); val9++ {
-			if err = gobtools.EncodeInterface(ctx, buf, r.AidlIncludeDirs[val9]); err != nil {
+		for val10 := 0; val10 < len(r.AidlIncludeDirs); val10++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.AidlIncludeDirs[val10]); err != nil {
 				return err
 			}
 		}
@@ -6841,8 +6856,8 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.SrcJarArgs)); err != nil {
 			return err
 		}
-		for val10 := 0; val10 < len(r.SrcJarArgs); val10++ {
-			if err = gobtools.EncodeString(buf, r.SrcJarArgs[val10]); err != nil {
+		for val11 := 0; val11 < len(r.SrcJarArgs); val11++ {
+			if err = gobtools.EncodeString(buf, r.SrcJarArgs[val11]); err != nil {
 				return err
 			}
 		}
@@ -6856,8 +6871,8 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.SrcJarDeps)); err != nil {
 			return err
 		}
-		for val11 := 0; val11 < len(r.SrcJarDeps); val11++ {
-			if err = gobtools.EncodeInterface(ctx, buf, r.SrcJarDeps[val11]); err != nil {
+		for val12 := 0; val12 < len(r.SrcJarDeps); val12++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.SrcJarDeps[val12]); err != nil {
 				return err
 			}
 		}
@@ -6871,11 +6886,11 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.KSnapshotFiles)); err != nil {
 			return err
 		}
-		for val12, val13 := range r.KSnapshotFiles {
-			if err = gobtools.EncodeString(buf, val12); err != nil {
+		for val13, val14 := range r.KSnapshotFiles {
+			if err = gobtools.EncodeString(buf, val13); err != nil {
 				return err
 			}
-			if err = gobtools.EncodeInterface(ctx, buf, val13); err != nil {
+			if err = gobtools.EncodeInterface(ctx, buf, val14); err != nil {
 				return err
 			}
 		}
@@ -6893,8 +6908,8 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.ExportedPlugins)); err != nil {
 			return err
 		}
-		for val14 := 0; val14 < len(r.ExportedPlugins); val14++ {
-			if err = gobtools.EncodeInterface(ctx, buf, r.ExportedPlugins[val14]); err != nil {
+		for val15 := 0; val15 < len(r.ExportedPlugins); val15++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.ExportedPlugins[val15]); err != nil {
 				return err
 			}
 		}
@@ -6908,8 +6923,8 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.ExportedPluginClasses)); err != nil {
 			return err
 		}
-		for val15 := 0; val15 < len(r.ExportedPluginClasses); val15++ {
-			if err = gobtools.EncodeString(buf, r.ExportedPluginClasses[val15]); err != nil {
+		for val16 := 0; val16 < len(r.ExportedPluginClasses); val16++ {
+			if err = gobtools.EncodeString(buf, r.ExportedPluginClasses[val16]); err != nil {
 				return err
 			}
 		}
@@ -6935,8 +6950,8 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.AconfigIntermediateCacheOutputPaths)); err != nil {
 			return err
 		}
-		for val16 := 0; val16 < len(r.AconfigIntermediateCacheOutputPaths); val16++ {
-			if err = gobtools.EncodeInterface(ctx, buf, r.AconfigIntermediateCacheOutputPaths[val16]); err != nil {
+		for val17 := 0; val17 < len(r.AconfigIntermediateCacheOutputPaths); val17++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.AconfigIntermediateCacheOutputPaths[val17]); err != nil {
 				return err
 			}
 		}
@@ -6958,38 +6973,38 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.ExtraOutputFiles)); err != nil {
 			return err
 		}
-		for val17 := 0; val17 < len(r.ExtraOutputFiles); val17++ {
-			if err = gobtools.EncodeInterface(ctx, buf, r.ExtraOutputFiles[val17]); err != nil {
+		for val18 := 0; val18 < len(r.ExtraOutputFiles); val18++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.ExtraOutputFiles[val18]); err != nil {
 				return err
 			}
 		}
 	}
 
-	val18 := r.AndroidLibraryDependencyInfo == nil
-	if err = gobtools.EncodeBool(buf, val18); err != nil {
+	val19 := r.AndroidLibraryDependencyInfo == nil
+	if err = gobtools.EncodeBool(buf, val19); err != nil {
 		return err
 	}
-	if !val18 {
+	if !val19 {
 		if err = (*r.AndroidLibraryDependencyInfo).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val19 := r.UsesLibraryDependencyInfo == nil
-	if err = gobtools.EncodeBool(buf, val19); err != nil {
+	val20 := r.UsesLibraryDependencyInfo == nil
+	if err = gobtools.EncodeBool(buf, val20); err != nil {
 		return err
 	}
-	if !val19 {
+	if !val20 {
 		if err = (*r.UsesLibraryDependencyInfo).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val20 := r.ProvidesUsesLibInfo == nil
-	if err = gobtools.EncodeBool(buf, val20); err != nil {
+	val21 := r.ProvidesUsesLibInfo == nil
+	if err = gobtools.EncodeBool(buf, val21); err != nil {
 		return err
 	}
-	if !val20 {
+	if !val21 {
 		if err = (*r.ProvidesUsesLibInfo).Encode(ctx, buf); err != nil {
 			return err
 		}
@@ -7003,18 +7018,18 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.MissingOptionalUsesLibs)); err != nil {
 			return err
 		}
-		for val21 := 0; val21 < len(r.MissingOptionalUsesLibs); val21++ {
-			if err = gobtools.EncodeString(buf, r.MissingOptionalUsesLibs[val21]); err != nil {
+		for val22 := 0; val22 < len(r.MissingOptionalUsesLibs); val22++ {
+			if err = gobtools.EncodeString(buf, r.MissingOptionalUsesLibs[val22]); err != nil {
 				return err
 			}
 		}
 	}
 
-	val22 := r.ModuleWithSdkDepInfo == nil
-	if err = gobtools.EncodeBool(buf, val22); err != nil {
+	val23 := r.ModuleWithSdkDepInfo == nil
+	if err = gobtools.EncodeBool(buf, val23); err != nil {
 		return err
 	}
-	if !val22 {
+	if !val23 {
 		if err = (*r.ModuleWithSdkDepInfo).Encode(ctx, buf); err != nil {
 			return err
 		}
@@ -7040,18 +7055,18 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.HiddenapiClassesJarPaths)); err != nil {
 			return err
 		}
-		for val23 := 0; val23 < len(r.HiddenapiClassesJarPaths); val23++ {
-			if err = gobtools.EncodeInterface(ctx, buf, r.HiddenapiClassesJarPaths[val23]); err != nil {
+		for val24 := 0; val24 < len(r.HiddenapiClassesJarPaths); val24++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.HiddenapiClassesJarPaths[val24]); err != nil {
 				return err
 			}
 		}
 	}
 
-	val24 := r.UncompressDexState == nil
-	if err = gobtools.EncodeBool(buf, val24); err != nil {
+	val25 := r.UncompressDexState == nil
+	if err = gobtools.EncodeBool(buf, val25); err != nil {
 		return err
 	}
-	if !val24 {
+	if !val25 {
 		if err = gobtools.EncodeBool(buf, (*r.UncompressDexState)); err != nil {
 			return err
 		}
@@ -7077,8 +7092,8 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.LogtagsSrcs)); err != nil {
 			return err
 		}
-		for val25 := 0; val25 < len(r.LogtagsSrcs); val25++ {
-			if err = gobtools.EncodeInterface(ctx, buf, r.LogtagsSrcs[val25]); err != nil {
+		for val26 := 0; val26 < len(r.LogtagsSrcs); val26++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.LogtagsSrcs[val26]); err != nil {
 				return err
 			}
 		}
@@ -7100,8 +7115,8 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.LinterReports)); err != nil {
 			return err
 		}
-		for val26 := 0; val26 < len(r.LinterReports); val26++ {
-			if err = gobtools.EncodeInterface(ctx, buf, r.LinterReports[val26]); err != nil {
+		for val27 := 0; val27 < len(r.LinterReports); val27++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.LinterReports[val27]); err != nil {
 				return err
 			}
 		}
@@ -7119,8 +7134,8 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.GeneratedSrcjars)); err != nil {
 			return err
 		}
-		for val27 := 0; val27 < len(r.GeneratedSrcjars); val27++ {
-			if err = gobtools.EncodeInterface(ctx, buf, r.GeneratedSrcjars[val27]); err != nil {
+		for val28 := 0; val28 < len(r.GeneratedSrcjars); val28++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.GeneratedSrcjars[val28]); err != nil {
 				return err
 			}
 		}
@@ -7138,11 +7153,11 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		return err
 	}
 
-	val28 := r.DexpreopterInfo == nil
-	if err = gobtools.EncodeBool(buf, val28); err != nil {
+	val29 := r.DexpreopterInfo == nil
+	if err = gobtools.EncodeBool(buf, val29); err != nil {
 		return err
 	}
-	if !val28 {
+	if !val29 {
 		if err = (*r.DexpreopterInfo).Encode(ctx, buf); err != nil {
 			return err
 		}
@@ -7156,8 +7171,8 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.XrefJavaFiles)); err != nil {
 			return err
 		}
-		for val29 := 0; val29 < len(r.XrefJavaFiles); val29++ {
-			if err = gobtools.EncodeInterface(ctx, buf, r.XrefJavaFiles[val29]); err != nil {
+		for val30 := 0; val30 < len(r.XrefJavaFiles); val30++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.XrefJavaFiles[val30]); err != nil {
 				return err
 			}
 		}
@@ -7171,8 +7186,8 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.XrefKotlinFiles)); err != nil {
 			return err
 		}
-		for val30 := 0; val30 < len(r.XrefKotlinFiles); val30++ {
-			if err = gobtools.EncodeInterface(ctx, buf, r.XrefKotlinFiles[val30]); err != nil {
+		for val31 := 0; val31 < len(r.XrefKotlinFiles); val31++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.XrefKotlinFiles[val31]); err != nil {
 				return err
 			}
 		}
@@ -7182,11 +7197,11 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		return err
 	}
 
-	val31 := r.CompileDex == nil
-	if err = gobtools.EncodeBool(buf, val31); err != nil {
+	val32 := r.CompileDex == nil
+	if err = gobtools.EncodeBool(buf, val32); err != nil {
 		return err
 	}
-	if !val31 {
+	if !val32 {
 		if err = gobtools.EncodeBool(buf, (*r.CompileDex)); err != nil {
 			return err
 		}
@@ -7200,11 +7215,11 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		return err
 	}
 
-	val32 := r.ApexDependencyInfo == nil
-	if err = gobtools.EncodeBool(buf, val32); err != nil {
+	val33 := r.ApexDependencyInfo == nil
+	if err = gobtools.EncodeBool(buf, val33); err != nil {
 		return err
 	}
-	if !val32 {
+	if !val33 {
 		if err = (*r.ApexDependencyInfo).Encode(ctx, buf); err != nil {
 			return err
 		}
@@ -7218,7 +7233,7 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 
 func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":java.JavaInfo")
-	hasher.WriteInt(58)
+	hasher.WriteInt(59)
 	hasher.WriteString(":java.android.Paths")
 	hasher.WriteString(":.[]Path")
 	hasher.WriteInt(len(r.HeaderJars))
@@ -7486,23 +7501,23 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 	}
 	hasher.WriteString(":java.android.Paths")
 	hasher.WriteString(":.[]Path")
-	hasher.WriteInt(len(r.ImplementationJars))
-	for val42 := 0; val42 < len(r.ImplementationJars); val42++ {
+	hasher.WriteInt(len(r.LocalRJars))
+	for val42 := 0; val42 < len(r.LocalRJars); val42++ {
 		hasher.WriteString("android/soong/android:android.Path")
-		val43 := r.ImplementationJars[val42] == nil
+		val43 := r.LocalRJars[val42] == nil
 		if val43 {
 			hasher.WriteByte(0)
 		} else {
-			if v := reflect.ValueOf(r.ImplementationJars[val42]); v.Kind() == reflect.Ptr {
+			if v := reflect.ValueOf(r.LocalRJars[val42]); v.Kind() == reflect.Ptr {
 				if v.IsNil() {
 					panic(fmt.Errorf("nil pointer is not supported in interface"))
 				} else {
-					val44 := r.ImplementationJars[val42] == nil
+					val44 := r.LocalRJars[val42] == nil
 					if val44 {
 						hasher.WriteByte(0)
 					} else {
 						val45 := func(hasher *proptools.Hasher) error {
-							return r.ImplementationJars[val42].(proptools.CustomHash).CustomHash(hasher)
+							return r.LocalRJars[val42].(proptools.CustomHash).CustomHash(hasher)
 						}
 						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val45); err != nil {
 							return err
@@ -7510,29 +7525,29 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 					}
 				}
 			} else {
-				r.ImplementationJars[val42].(proptools.CustomHash).CustomHash(hasher)
+				r.LocalRJars[val42].(proptools.CustomHash).CustomHash(hasher)
 			}
 		}
 	}
 	hasher.WriteString(":java.android.Paths")
 	hasher.WriteString(":.[]Path")
-	hasher.WriteInt(len(r.ResourceJars))
-	for val46 := 0; val46 < len(r.ResourceJars); val46++ {
+	hasher.WriteInt(len(r.ImplementationJars))
+	for val46 := 0; val46 < len(r.ImplementationJars); val46++ {
 		hasher.WriteString("android/soong/android:android.Path")
-		val47 := r.ResourceJars[val46] == nil
+		val47 := r.ImplementationJars[val46] == nil
 		if val47 {
 			hasher.WriteByte(0)
 		} else {
-			if v := reflect.ValueOf(r.ResourceJars[val46]); v.Kind() == reflect.Ptr {
+			if v := reflect.ValueOf(r.ImplementationJars[val46]); v.Kind() == reflect.Ptr {
 				if v.IsNil() {
 					panic(fmt.Errorf("nil pointer is not supported in interface"))
 				} else {
-					val48 := r.ResourceJars[val46] == nil
+					val48 := r.ImplementationJars[val46] == nil
 					if val48 {
 						hasher.WriteByte(0)
 					} else {
 						val49 := func(hasher *proptools.Hasher) error {
-							return r.ResourceJars[val46].(proptools.CustomHash).CustomHash(hasher)
+							return r.ImplementationJars[val46].(proptools.CustomHash).CustomHash(hasher)
 						}
 						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val49); err != nil {
 							return err
@@ -7540,29 +7555,29 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 					}
 				}
 			} else {
-				r.ResourceJars[val46].(proptools.CustomHash).CustomHash(hasher)
+				r.ImplementationJars[val46].(proptools.CustomHash).CustomHash(hasher)
 			}
 		}
 	}
 	hasher.WriteString(":java.android.Paths")
 	hasher.WriteString(":.[]Path")
-	hasher.WriteInt(len(r.LocalHeaderJars))
-	for val50 := 0; val50 < len(r.LocalHeaderJars); val50++ {
+	hasher.WriteInt(len(r.ResourceJars))
+	for val50 := 0; val50 < len(r.ResourceJars); val50++ {
 		hasher.WriteString("android/soong/android:android.Path")
-		val51 := r.LocalHeaderJars[val50] == nil
+		val51 := r.ResourceJars[val50] == nil
 		if val51 {
 			hasher.WriteByte(0)
 		} else {
-			if v := reflect.ValueOf(r.LocalHeaderJars[val50]); v.Kind() == reflect.Ptr {
+			if v := reflect.ValueOf(r.ResourceJars[val50]); v.Kind() == reflect.Ptr {
 				if v.IsNil() {
 					panic(fmt.Errorf("nil pointer is not supported in interface"))
 				} else {
-					val52 := r.LocalHeaderJars[val50] == nil
+					val52 := r.ResourceJars[val50] == nil
 					if val52 {
 						hasher.WriteByte(0)
 					} else {
 						val53 := func(hasher *proptools.Hasher) error {
-							return r.LocalHeaderJars[val50].(proptools.CustomHash).CustomHash(hasher)
+							return r.ResourceJars[val50].(proptools.CustomHash).CustomHash(hasher)
 						}
 						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val53); err != nil {
 							return err
@@ -7570,29 +7585,29 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 					}
 				}
 			} else {
-				r.LocalHeaderJars[val50].(proptools.CustomHash).CustomHash(hasher)
+				r.ResourceJars[val50].(proptools.CustomHash).CustomHash(hasher)
 			}
 		}
 	}
 	hasher.WriteString(":java.android.Paths")
 	hasher.WriteString(":.[]Path")
-	hasher.WriteInt(len(r.KotlinHeaderJars))
-	for val54 := 0; val54 < len(r.KotlinHeaderJars); val54++ {
+	hasher.WriteInt(len(r.LocalHeaderJars))
+	for val54 := 0; val54 < len(r.LocalHeaderJars); val54++ {
 		hasher.WriteString("android/soong/android:android.Path")
-		val55 := r.KotlinHeaderJars[val54] == nil
+		val55 := r.LocalHeaderJars[val54] == nil
 		if val55 {
 			hasher.WriteByte(0)
 		} else {
-			if v := reflect.ValueOf(r.KotlinHeaderJars[val54]); v.Kind() == reflect.Ptr {
+			if v := reflect.ValueOf(r.LocalHeaderJars[val54]); v.Kind() == reflect.Ptr {
 				if v.IsNil() {
 					panic(fmt.Errorf("nil pointer is not supported in interface"))
 				} else {
-					val56 := r.KotlinHeaderJars[val54] == nil
+					val56 := r.LocalHeaderJars[val54] == nil
 					if val56 {
 						hasher.WriteByte(0)
 					} else {
 						val57 := func(hasher *proptools.Hasher) error {
-							return r.KotlinHeaderJars[val54].(proptools.CustomHash).CustomHash(hasher)
+							return r.LocalHeaderJars[val54].(proptools.CustomHash).CustomHash(hasher)
 						}
 						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val57); err != nil {
 							return err
@@ -7600,29 +7615,29 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 					}
 				}
 			} else {
-				r.KotlinHeaderJars[val54].(proptools.CustomHash).CustomHash(hasher)
+				r.LocalHeaderJars[val54].(proptools.CustomHash).CustomHash(hasher)
 			}
 		}
 	}
 	hasher.WriteString(":java.android.Paths")
 	hasher.WriteString(":.[]Path")
-	hasher.WriteInt(len(r.AidlIncludeDirs))
-	for val58 := 0; val58 < len(r.AidlIncludeDirs); val58++ {
+	hasher.WriteInt(len(r.KotlinHeaderJars))
+	for val58 := 0; val58 < len(r.KotlinHeaderJars); val58++ {
 		hasher.WriteString("android/soong/android:android.Path")
-		val59 := r.AidlIncludeDirs[val58] == nil
+		val59 := r.KotlinHeaderJars[val58] == nil
 		if val59 {
 			hasher.WriteByte(0)
 		} else {
-			if v := reflect.ValueOf(r.AidlIncludeDirs[val58]); v.Kind() == reflect.Ptr {
+			if v := reflect.ValueOf(r.KotlinHeaderJars[val58]); v.Kind() == reflect.Ptr {
 				if v.IsNil() {
 					panic(fmt.Errorf("nil pointer is not supported in interface"))
 				} else {
-					val60 := r.AidlIncludeDirs[val58] == nil
+					val60 := r.KotlinHeaderJars[val58] == nil
 					if val60 {
 						hasher.WriteByte(0)
 					} else {
 						val61 := func(hasher *proptools.Hasher) error {
-							return r.AidlIncludeDirs[val58].(proptools.CustomHash).CustomHash(hasher)
+							return r.KotlinHeaderJars[val58].(proptools.CustomHash).CustomHash(hasher)
 						}
 						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val61); err != nil {
 							return err
@@ -7630,146 +7645,176 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 					}
 				}
 			} else {
-				r.AidlIncludeDirs[val58].(proptools.CustomHash).CustomHash(hasher)
+				r.KotlinHeaderJars[val58].(proptools.CustomHash).CustomHash(hasher)
+			}
+		}
+	}
+	hasher.WriteString(":java.android.Paths")
+	hasher.WriteString(":.[]Path")
+	hasher.WriteInt(len(r.AidlIncludeDirs))
+	for val62 := 0; val62 < len(r.AidlIncludeDirs); val62++ {
+		hasher.WriteString("android/soong/android:android.Path")
+		val63 := r.AidlIncludeDirs[val62] == nil
+		if val63 {
+			hasher.WriteByte(0)
+		} else {
+			if v := reflect.ValueOf(r.AidlIncludeDirs[val62]); v.Kind() == reflect.Ptr {
+				if v.IsNil() {
+					panic(fmt.Errorf("nil pointer is not supported in interface"))
+				} else {
+					val64 := r.AidlIncludeDirs[val62] == nil
+					if val64 {
+						hasher.WriteByte(0)
+					} else {
+						val65 := func(hasher *proptools.Hasher) error {
+							return r.AidlIncludeDirs[val62].(proptools.CustomHash).CustomHash(hasher)
+						}
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val65); err != nil {
+							return err
+						}
+					}
+				}
+			} else {
+				r.AidlIncludeDirs[val62].(proptools.CustomHash).CustomHash(hasher)
 			}
 		}
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.SrcJarArgs))
-	for val62 := 0; val62 < len(r.SrcJarArgs); val62++ {
+	for val66 := 0; val66 < len(r.SrcJarArgs); val66++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.SrcJarArgs[val62])
+		hasher.WriteString(r.SrcJarArgs[val66])
 	}
 	hasher.WriteString(":java.android.Paths")
 	hasher.WriteString(":.[]Path")
 	hasher.WriteInt(len(r.SrcJarDeps))
-	for val63 := 0; val63 < len(r.SrcJarDeps); val63++ {
+	for val67 := 0; val67 < len(r.SrcJarDeps); val67++ {
 		hasher.WriteString("android/soong/android:android.Path")
-		val64 := r.SrcJarDeps[val63] == nil
-		if val64 {
+		val68 := r.SrcJarDeps[val67] == nil
+		if val68 {
 			hasher.WriteByte(0)
 		} else {
-			if v := reflect.ValueOf(r.SrcJarDeps[val63]); v.Kind() == reflect.Ptr {
+			if v := reflect.ValueOf(r.SrcJarDeps[val67]); v.Kind() == reflect.Ptr {
 				if v.IsNil() {
 					panic(fmt.Errorf("nil pointer is not supported in interface"))
 				} else {
-					val65 := r.SrcJarDeps[val63] == nil
-					if val65 {
+					val69 := r.SrcJarDeps[val67] == nil
+					if val69 {
 						hasher.WriteByte(0)
 					} else {
-						val66 := func(hasher *proptools.Hasher) error {
-							return r.SrcJarDeps[val63].(proptools.CustomHash).CustomHash(hasher)
+						val70 := func(hasher *proptools.Hasher) error {
+							return r.SrcJarDeps[val67].(proptools.CustomHash).CustomHash(hasher)
 						}
-						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val66); err != nil {
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val70); err != nil {
 							return err
 						}
 					}
 				}
 			} else {
-				r.SrcJarDeps[val63].(proptools.CustomHash).CustomHash(hasher)
+				r.SrcJarDeps[val67].(proptools.CustomHash).CustomHash(hasher)
 			}
 		}
 	}
 	hasher.WriteString(":.map[string]android.Path")
 	hasher.WriteInt(len(r.KSnapshotFiles))
-	val67 := make([]string, 0, len(r.KSnapshotFiles))
-	for val69 := range r.KSnapshotFiles {
-		val67 = append(val67, val69)
+	val71 := make([]string, 0, len(r.KSnapshotFiles))
+	for val73 := range r.KSnapshotFiles {
+		val71 = append(val71, val73)
 	}
-	proptools.SortOrdered(val67)
-	for _, val68 := range val67 {
+	proptools.SortOrdered(val71)
+	for _, val72 := range val71 {
 		hasher.WriteString(":.string")
-		hasher.WriteString(val68)
+		hasher.WriteString(val72)
 		hasher.WriteString(":java.android.Path")
-		val70 := r.KSnapshotFiles[val68] == nil
-		if val70 {
-			hasher.WriteByte(0)
-		} else {
-			if v := reflect.ValueOf(r.KSnapshotFiles[val68]); v.Kind() == reflect.Ptr {
-				if v.IsNil() {
-					panic(fmt.Errorf("nil pointer is not supported in interface"))
-				} else {
-					val71 := r.KSnapshotFiles[val68] == nil
-					if val71 {
-						hasher.WriteByte(0)
-					} else {
-						val72 := func(hasher *proptools.Hasher) error {
-							return r.KSnapshotFiles[val68].(proptools.CustomHash).CustomHash(hasher)
-						}
-						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val72); err != nil {
-							return err
-						}
-					}
-				}
-			} else {
-				r.KSnapshotFiles[val68].(proptools.CustomHash).CustomHash(hasher)
-			}
-		}
-	}
-	val77 := func(hasher *proptools.Hasher, val73 android.Path) error {
-		hasher.WriteString(":java.android.Path")
-		val74 := val73 == nil
+		val74 := r.KSnapshotFiles[val72] == nil
 		if val74 {
 			hasher.WriteByte(0)
 		} else {
-			if v := reflect.ValueOf(val73); v.Kind() == reflect.Ptr {
+			if v := reflect.ValueOf(r.KSnapshotFiles[val72]); v.Kind() == reflect.Ptr {
 				if v.IsNil() {
 					panic(fmt.Errorf("nil pointer is not supported in interface"))
 				} else {
-					val75 := val73 == nil
+					val75 := r.KSnapshotFiles[val72] == nil
 					if val75 {
 						hasher.WriteByte(0)
 					} else {
-						val76 := func(hasher *proptools.Hasher) error { return val73.(proptools.CustomHash).CustomHash(hasher) }
+						val76 := func(hasher *proptools.Hasher) error {
+							return r.KSnapshotFiles[val72].(proptools.CustomHash).CustomHash(hasher)
+						}
 						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val76); err != nil {
 							return err
 						}
 					}
 				}
 			} else {
-				val73.(proptools.CustomHash).CustomHash(hasher)
+				r.KSnapshotFiles[val72].(proptools.CustomHash).CustomHash(hasher)
 			}
 		}
-		return nil
 	}
-	if err := r.TransitiveSrcFiles.Hash(hasher, "android.Path", val77); err != nil {
-		return err
-	}
-	hasher.WriteString(":java.android.Paths")
-	hasher.WriteString(":.[]Path")
-	hasher.WriteInt(len(r.ExportedPlugins))
-	for val78 := 0; val78 < len(r.ExportedPlugins); val78++ {
-		hasher.WriteString("android/soong/android:android.Path")
-		val79 := r.ExportedPlugins[val78] == nil
-		if val79 {
+	val81 := func(hasher *proptools.Hasher, val77 android.Path) error {
+		hasher.WriteString(":java.android.Path")
+		val78 := val77 == nil
+		if val78 {
 			hasher.WriteByte(0)
 		} else {
-			if v := reflect.ValueOf(r.ExportedPlugins[val78]); v.Kind() == reflect.Ptr {
+			if v := reflect.ValueOf(val77); v.Kind() == reflect.Ptr {
 				if v.IsNil() {
 					panic(fmt.Errorf("nil pointer is not supported in interface"))
 				} else {
-					val80 := r.ExportedPlugins[val78] == nil
-					if val80 {
+					val79 := val77 == nil
+					if val79 {
 						hasher.WriteByte(0)
 					} else {
-						val81 := func(hasher *proptools.Hasher) error {
-							return r.ExportedPlugins[val78].(proptools.CustomHash).CustomHash(hasher)
-						}
-						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val81); err != nil {
+						val80 := func(hasher *proptools.Hasher) error { return val77.(proptools.CustomHash).CustomHash(hasher) }
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val80); err != nil {
 							return err
 						}
 					}
 				}
 			} else {
-				r.ExportedPlugins[val78].(proptools.CustomHash).CustomHash(hasher)
+				val77.(proptools.CustomHash).CustomHash(hasher)
+			}
+		}
+		return nil
+	}
+	if err := r.TransitiveSrcFiles.Hash(hasher, "android.Path", val81); err != nil {
+		return err
+	}
+	hasher.WriteString(":java.android.Paths")
+	hasher.WriteString(":.[]Path")
+	hasher.WriteInt(len(r.ExportedPlugins))
+	for val82 := 0; val82 < len(r.ExportedPlugins); val82++ {
+		hasher.WriteString("android/soong/android:android.Path")
+		val83 := r.ExportedPlugins[val82] == nil
+		if val83 {
+			hasher.WriteByte(0)
+		} else {
+			if v := reflect.ValueOf(r.ExportedPlugins[val82]); v.Kind() == reflect.Ptr {
+				if v.IsNil() {
+					panic(fmt.Errorf("nil pointer is not supported in interface"))
+				} else {
+					val84 := r.ExportedPlugins[val82] == nil
+					if val84 {
+						hasher.WriteByte(0)
+					} else {
+						val85 := func(hasher *proptools.Hasher) error {
+							return r.ExportedPlugins[val82].(proptools.CustomHash).CustomHash(hasher)
+						}
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val85); err != nil {
+							return err
+						}
+					}
+				}
+			} else {
+				r.ExportedPlugins[val82].(proptools.CustomHash).CustomHash(hasher)
 			}
 		}
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.ExportedPluginClasses))
-	for val82 := 0; val82 < len(r.ExportedPluginClasses); val82++ {
+	for val86 := 0; val86 < len(r.ExportedPluginClasses); val86++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.ExportedPluginClasses[val82])
+		hasher.WriteString(r.ExportedPluginClasses[val86])
 	}
 	hasher.WriteString(":.bool")
 	if r.ExportedPluginDisableTurbine {
@@ -7786,30 +7831,30 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":java.android.Paths")
 	hasher.WriteString(":.[]Path")
 	hasher.WriteInt(len(r.AconfigIntermediateCacheOutputPaths))
-	for val83 := 0; val83 < len(r.AconfigIntermediateCacheOutputPaths); val83++ {
+	for val87 := 0; val87 < len(r.AconfigIntermediateCacheOutputPaths); val87++ {
 		hasher.WriteString("android/soong/android:android.Path")
-		val84 := r.AconfigIntermediateCacheOutputPaths[val83] == nil
-		if val84 {
+		val88 := r.AconfigIntermediateCacheOutputPaths[val87] == nil
+		if val88 {
 			hasher.WriteByte(0)
 		} else {
-			if v := reflect.ValueOf(r.AconfigIntermediateCacheOutputPaths[val83]); v.Kind() == reflect.Ptr {
+			if v := reflect.ValueOf(r.AconfigIntermediateCacheOutputPaths[val87]); v.Kind() == reflect.Ptr {
 				if v.IsNil() {
 					panic(fmt.Errorf("nil pointer is not supported in interface"))
 				} else {
-					val85 := r.AconfigIntermediateCacheOutputPaths[val83] == nil
-					if val85 {
+					val89 := r.AconfigIntermediateCacheOutputPaths[val87] == nil
+					if val89 {
 						hasher.WriteByte(0)
 					} else {
-						val86 := func(hasher *proptools.Hasher) error {
-							return r.AconfigIntermediateCacheOutputPaths[val83].(proptools.CustomHash).CustomHash(hasher)
+						val90 := func(hasher *proptools.Hasher) error {
+							return r.AconfigIntermediateCacheOutputPaths[val87].(proptools.CustomHash).CustomHash(hasher)
 						}
-						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val86); err != nil {
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val90); err != nil {
 							return err
 						}
 					}
 				}
 			} else {
-				r.AconfigIntermediateCacheOutputPaths[val83].(proptools.CustomHash).CustomHash(hasher)
+				r.AconfigIntermediateCacheOutputPaths[val87].(proptools.CustomHash).CustomHash(hasher)
 			}
 		}
 	}
@@ -7817,20 +7862,20 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 		return err
 	}
 	hasher.WriteString(":java.android.Path")
-	val87 := r.OutputFile == nil
-	if val87 {
+	val91 := r.OutputFile == nil
+	if val91 {
 		hasher.WriteByte(0)
 	} else {
 		if v := reflect.ValueOf(r.OutputFile); v.Kind() == reflect.Ptr {
 			if v.IsNil() {
 				panic(fmt.Errorf("nil pointer is not supported in interface"))
 			} else {
-				val88 := r.OutputFile == nil
-				if val88 {
+				val92 := r.OutputFile == nil
+				if val92 {
 					hasher.WriteByte(0)
 				} else {
-					val89 := func(hasher *proptools.Hasher) error { return r.OutputFile.(proptools.CustomHash).CustomHash(hasher) }
-					if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val89); err != nil {
+					val93 := func(hasher *proptools.Hasher) error { return r.OutputFile.(proptools.CustomHash).CustomHash(hasher) }
+					if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val93); err != nil {
 						return err
 					}
 				}
@@ -7842,96 +7887,96 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":java.android.Paths")
 	hasher.WriteString(":.[]Path")
 	hasher.WriteInt(len(r.ExtraOutputFiles))
-	for val90 := 0; val90 < len(r.ExtraOutputFiles); val90++ {
+	for val94 := 0; val94 < len(r.ExtraOutputFiles); val94++ {
 		hasher.WriteString("android/soong/android:android.Path")
-		val91 := r.ExtraOutputFiles[val90] == nil
-		if val91 {
+		val95 := r.ExtraOutputFiles[val94] == nil
+		if val95 {
 			hasher.WriteByte(0)
 		} else {
-			if v := reflect.ValueOf(r.ExtraOutputFiles[val90]); v.Kind() == reflect.Ptr {
+			if v := reflect.ValueOf(r.ExtraOutputFiles[val94]); v.Kind() == reflect.Ptr {
 				if v.IsNil() {
 					panic(fmt.Errorf("nil pointer is not supported in interface"))
 				} else {
-					val92 := r.ExtraOutputFiles[val90] == nil
-					if val92 {
+					val96 := r.ExtraOutputFiles[val94] == nil
+					if val96 {
 						hasher.WriteByte(0)
 					} else {
-						val93 := func(hasher *proptools.Hasher) error {
-							return r.ExtraOutputFiles[val90].(proptools.CustomHash).CustomHash(hasher)
+						val97 := func(hasher *proptools.Hasher) error {
+							return r.ExtraOutputFiles[val94].(proptools.CustomHash).CustomHash(hasher)
 						}
-						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val93); err != nil {
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val97); err != nil {
 							return err
 						}
 					}
 				}
 			} else {
-				r.ExtraOutputFiles[val90].(proptools.CustomHash).CustomHash(hasher)
+				r.ExtraOutputFiles[val94].(proptools.CustomHash).CustomHash(hasher)
 			}
 		}
 	}
 	hasher.WriteString(":.*AndroidLibraryDependencyInfo")
-	val94 := r.AndroidLibraryDependencyInfo == nil
-	if val94 {
+	val98 := r.AndroidLibraryDependencyInfo == nil
+	if val98 {
 		hasher.WriteByte(0)
 	} else {
-		val95 := func(hasher *proptools.Hasher) error {
+		val99 := func(hasher *proptools.Hasher) error {
 			if err := (*r.AndroidLibraryDependencyInfo).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.AndroidLibraryDependencyInfo)), val95); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.AndroidLibraryDependencyInfo)), val99); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*UsesLibraryDependencyInfo")
-	val96 := r.UsesLibraryDependencyInfo == nil
-	if val96 {
+	val100 := r.UsesLibraryDependencyInfo == nil
+	if val100 {
 		hasher.WriteByte(0)
 	} else {
-		val97 := func(hasher *proptools.Hasher) error {
+		val101 := func(hasher *proptools.Hasher) error {
 			if err := (*r.UsesLibraryDependencyInfo).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.UsesLibraryDependencyInfo)), val97); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.UsesLibraryDependencyInfo)), val101); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*ProvidesUsesLibInfo")
-	val98 := r.ProvidesUsesLibInfo == nil
-	if val98 {
+	val102 := r.ProvidesUsesLibInfo == nil
+	if val102 {
 		hasher.WriteByte(0)
 	} else {
-		val99 := func(hasher *proptools.Hasher) error {
+		val103 := func(hasher *proptools.Hasher) error {
 			if err := (*r.ProvidesUsesLibInfo).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.ProvidesUsesLibInfo)), val99); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.ProvidesUsesLibInfo)), val103); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.MissingOptionalUsesLibs))
-	for val100 := 0; val100 < len(r.MissingOptionalUsesLibs); val100++ {
+	for val104 := 0; val104 < len(r.MissingOptionalUsesLibs); val104++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.MissingOptionalUsesLibs[val100])
+		hasher.WriteString(r.MissingOptionalUsesLibs[val104])
 	}
 	hasher.WriteString(":.*ModuleWithSdkDepInfo")
-	val101 := r.ModuleWithSdkDepInfo == nil
-	if val101 {
+	val105 := r.ModuleWithSdkDepInfo == nil
+	if val105 {
 		hasher.WriteByte(0)
 	} else {
-		val102 := func(hasher *proptools.Hasher) error {
+		val106 := func(hasher *proptools.Hasher) error {
 			if err := (*r.ModuleWithSdkDepInfo).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.ModuleWithSdkDepInfo)), val102); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.ModuleWithSdkDepInfo)), val106); err != nil {
 			return err
 		}
 	}
@@ -7939,20 +7984,20 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 		return err
 	}
 	hasher.WriteString(":java.android.Path")
-	val103 := r.InstallFile == nil
-	if val103 {
+	val107 := r.InstallFile == nil
+	if val107 {
 		hasher.WriteByte(0)
 	} else {
 		if v := reflect.ValueOf(r.InstallFile); v.Kind() == reflect.Ptr {
 			if v.IsNil() {
 				panic(fmt.Errorf("nil pointer is not supported in interface"))
 			} else {
-				val104 := r.InstallFile == nil
-				if val104 {
+				val108 := r.InstallFile == nil
+				if val108 {
 					hasher.WriteByte(0)
 				} else {
-					val105 := func(hasher *proptools.Hasher) error { return r.InstallFile.(proptools.CustomHash).CustomHash(hasher) }
-					if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val105); err != nil {
+					val109 := func(hasher *proptools.Hasher) error { return r.InstallFile.(proptools.CustomHash).CustomHash(hasher) }
+					if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val109); err != nil {
 						return err
 					}
 				}
@@ -7967,39 +8012,39 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":java.android.Paths")
 	hasher.WriteString(":.[]Path")
 	hasher.WriteInt(len(r.HiddenapiClassesJarPaths))
-	for val106 := 0; val106 < len(r.HiddenapiClassesJarPaths); val106++ {
+	for val110 := 0; val110 < len(r.HiddenapiClassesJarPaths); val110++ {
 		hasher.WriteString("android/soong/android:android.Path")
-		val107 := r.HiddenapiClassesJarPaths[val106] == nil
-		if val107 {
+		val111 := r.HiddenapiClassesJarPaths[val110] == nil
+		if val111 {
 			hasher.WriteByte(0)
 		} else {
-			if v := reflect.ValueOf(r.HiddenapiClassesJarPaths[val106]); v.Kind() == reflect.Ptr {
+			if v := reflect.ValueOf(r.HiddenapiClassesJarPaths[val110]); v.Kind() == reflect.Ptr {
 				if v.IsNil() {
 					panic(fmt.Errorf("nil pointer is not supported in interface"))
 				} else {
-					val108 := r.HiddenapiClassesJarPaths[val106] == nil
-					if val108 {
+					val112 := r.HiddenapiClassesJarPaths[val110] == nil
+					if val112 {
 						hasher.WriteByte(0)
 					} else {
-						val109 := func(hasher *proptools.Hasher) error {
-							return r.HiddenapiClassesJarPaths[val106].(proptools.CustomHash).CustomHash(hasher)
+						val113 := func(hasher *proptools.Hasher) error {
+							return r.HiddenapiClassesJarPaths[val110].(proptools.CustomHash).CustomHash(hasher)
 						}
-						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val109); err != nil {
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val113); err != nil {
 							return err
 						}
 					}
 				}
 			} else {
-				r.HiddenapiClassesJarPaths[val106].(proptools.CustomHash).CustomHash(hasher)
+				r.HiddenapiClassesJarPaths[val110].(proptools.CustomHash).CustomHash(hasher)
 			}
 		}
 	}
 	hasher.WriteString(":.*bool")
-	val110 := r.UncompressDexState == nil
-	if val110 {
+	val114 := r.UncompressDexState == nil
+	if val114 {
 		hasher.WriteByte(0)
 	} else {
-		val111 := func(hasher *proptools.Hasher) error {
+		val115 := func(hasher *proptools.Hasher) error {
 			hasher.WriteString(":.bool")
 			if *r.UncompressDexState {
 				hasher.WriteByte(1)
@@ -8008,7 +8053,7 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.UncompressDexState)), val111); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.UncompressDexState)), val115); err != nil {
 			return err
 		}
 	}
@@ -8021,20 +8066,20 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.BuiltInstalled)
 	hasher.WriteString(":java.android.WritablePath")
-	val112 := r.ConfigPath == nil
-	if val112 {
+	val116 := r.ConfigPath == nil
+	if val116 {
 		hasher.WriteByte(0)
 	} else {
 		if v := reflect.ValueOf(r.ConfigPath); v.Kind() == reflect.Ptr {
 			if v.IsNil() {
 				panic(fmt.Errorf("nil pointer is not supported in interface"))
 			} else {
-				val113 := r.ConfigPath == nil
-				if val113 {
+				val117 := r.ConfigPath == nil
+				if val117 {
 					hasher.WriteByte(0)
 				} else {
-					val114 := func(hasher *proptools.Hasher) error { return r.ConfigPath.(proptools.CustomHash).CustomHash(hasher) }
-					if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val114); err != nil {
+					val118 := func(hasher *proptools.Hasher) error { return r.ConfigPath.(proptools.CustomHash).CustomHash(hasher) }
+					if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val118); err != nil {
 						return err
 					}
 				}
@@ -8046,30 +8091,30 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":java.android.Paths")
 	hasher.WriteString(":.[]Path")
 	hasher.WriteInt(len(r.LogtagsSrcs))
-	for val115 := 0; val115 < len(r.LogtagsSrcs); val115++ {
+	for val119 := 0; val119 < len(r.LogtagsSrcs); val119++ {
 		hasher.WriteString("android/soong/android:android.Path")
-		val116 := r.LogtagsSrcs[val115] == nil
-		if val116 {
+		val120 := r.LogtagsSrcs[val119] == nil
+		if val120 {
 			hasher.WriteByte(0)
 		} else {
-			if v := reflect.ValueOf(r.LogtagsSrcs[val115]); v.Kind() == reflect.Ptr {
+			if v := reflect.ValueOf(r.LogtagsSrcs[val119]); v.Kind() == reflect.Ptr {
 				if v.IsNil() {
 					panic(fmt.Errorf("nil pointer is not supported in interface"))
 				} else {
-					val117 := r.LogtagsSrcs[val115] == nil
-					if val117 {
+					val121 := r.LogtagsSrcs[val119] == nil
+					if val121 {
 						hasher.WriteByte(0)
 					} else {
-						val118 := func(hasher *proptools.Hasher) error {
-							return r.LogtagsSrcs[val115].(proptools.CustomHash).CustomHash(hasher)
+						val122 := func(hasher *proptools.Hasher) error {
+							return r.LogtagsSrcs[val119].(proptools.CustomHash).CustomHash(hasher)
 						}
-						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val118); err != nil {
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val122); err != nil {
 							return err
 						}
 					}
 				}
 			} else {
-				r.LogtagsSrcs[val115].(proptools.CustomHash).CustomHash(hasher)
+				r.LogtagsSrcs[val119].(proptools.CustomHash).CustomHash(hasher)
 			}
 		}
 	}
@@ -8082,30 +8127,30 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":java.android.Paths")
 	hasher.WriteString(":.[]Path")
 	hasher.WriteInt(len(r.LinterReports))
-	for val119 := 0; val119 < len(r.LinterReports); val119++ {
+	for val123 := 0; val123 < len(r.LinterReports); val123++ {
 		hasher.WriteString("android/soong/android:android.Path")
-		val120 := r.LinterReports[val119] == nil
-		if val120 {
+		val124 := r.LinterReports[val123] == nil
+		if val124 {
 			hasher.WriteByte(0)
 		} else {
-			if v := reflect.ValueOf(r.LinterReports[val119]); v.Kind() == reflect.Ptr {
+			if v := reflect.ValueOf(r.LinterReports[val123]); v.Kind() == reflect.Ptr {
 				if v.IsNil() {
 					panic(fmt.Errorf("nil pointer is not supported in interface"))
 				} else {
-					val121 := r.LinterReports[val119] == nil
-					if val121 {
+					val125 := r.LinterReports[val123] == nil
+					if val125 {
 						hasher.WriteByte(0)
 					} else {
-						val122 := func(hasher *proptools.Hasher) error {
-							return r.LinterReports[val119].(proptools.CustomHash).CustomHash(hasher)
+						val126 := func(hasher *proptools.Hasher) error {
+							return r.LinterReports[val123].(proptools.CustomHash).CustomHash(hasher)
 						}
-						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val122); err != nil {
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val126); err != nil {
 							return err
 						}
 					}
 				}
 			} else {
-				r.LinterReports[val119].(proptools.CustomHash).CustomHash(hasher)
+				r.LinterReports[val123].(proptools.CustomHash).CustomHash(hasher)
 			}
 		}
 	}
@@ -8114,30 +8159,30 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 	}
 	hasher.WriteString(":.[]android.Path")
 	hasher.WriteInt(len(r.GeneratedSrcjars))
-	for val123 := 0; val123 < len(r.GeneratedSrcjars); val123++ {
+	for val127 := 0; val127 < len(r.GeneratedSrcjars); val127++ {
 		hasher.WriteString(":java.android.Path")
-		val124 := r.GeneratedSrcjars[val123] == nil
-		if val124 {
+		val128 := r.GeneratedSrcjars[val127] == nil
+		if val128 {
 			hasher.WriteByte(0)
 		} else {
-			if v := reflect.ValueOf(r.GeneratedSrcjars[val123]); v.Kind() == reflect.Ptr {
+			if v := reflect.ValueOf(r.GeneratedSrcjars[val127]); v.Kind() == reflect.Ptr {
 				if v.IsNil() {
 					panic(fmt.Errorf("nil pointer is not supported in interface"))
 				} else {
-					val125 := r.GeneratedSrcjars[val123] == nil
-					if val125 {
+					val129 := r.GeneratedSrcjars[val127] == nil
+					if val129 {
 						hasher.WriteByte(0)
 					} else {
-						val126 := func(hasher *proptools.Hasher) error {
-							return r.GeneratedSrcjars[val123].(proptools.CustomHash).CustomHash(hasher)
+						val130 := func(hasher *proptools.Hasher) error {
+							return r.GeneratedSrcjars[val127].(proptools.CustomHash).CustomHash(hasher)
 						}
-						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val126); err != nil {
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val130); err != nil {
 							return err
 						}
 					}
 				}
 			} else {
-				r.GeneratedSrcjars[val123].(proptools.CustomHash).CustomHash(hasher)
+				r.GeneratedSrcjars[val127].(proptools.CustomHash).CustomHash(hasher)
 			}
 		}
 	}
@@ -8153,69 +8198,39 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 		return err
 	}
 	hasher.WriteString(":.*DexpreopterInfo")
-	val127 := r.DexpreopterInfo == nil
-	if val127 {
+	val131 := r.DexpreopterInfo == nil
+	if val131 {
 		hasher.WriteByte(0)
 	} else {
-		val128 := func(hasher *proptools.Hasher) error {
+		val132 := func(hasher *proptools.Hasher) error {
 			if err := (*r.DexpreopterInfo).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.DexpreopterInfo)), val128); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.DexpreopterInfo)), val132); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":java.android.Paths")
 	hasher.WriteString(":.[]Path")
 	hasher.WriteInt(len(r.XrefJavaFiles))
-	for val129 := 0; val129 < len(r.XrefJavaFiles); val129++ {
+	for val133 := 0; val133 < len(r.XrefJavaFiles); val133++ {
 		hasher.WriteString("android/soong/android:android.Path")
-		val130 := r.XrefJavaFiles[val129] == nil
-		if val130 {
-			hasher.WriteByte(0)
-		} else {
-			if v := reflect.ValueOf(r.XrefJavaFiles[val129]); v.Kind() == reflect.Ptr {
-				if v.IsNil() {
-					panic(fmt.Errorf("nil pointer is not supported in interface"))
-				} else {
-					val131 := r.XrefJavaFiles[val129] == nil
-					if val131 {
-						hasher.WriteByte(0)
-					} else {
-						val132 := func(hasher *proptools.Hasher) error {
-							return r.XrefJavaFiles[val129].(proptools.CustomHash).CustomHash(hasher)
-						}
-						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val132); err != nil {
-							return err
-						}
-					}
-				}
-			} else {
-				r.XrefJavaFiles[val129].(proptools.CustomHash).CustomHash(hasher)
-			}
-		}
-	}
-	hasher.WriteString(":java.android.Paths")
-	hasher.WriteString(":.[]Path")
-	hasher.WriteInt(len(r.XrefKotlinFiles))
-	for val133 := 0; val133 < len(r.XrefKotlinFiles); val133++ {
-		hasher.WriteString("android/soong/android:android.Path")
-		val134 := r.XrefKotlinFiles[val133] == nil
+		val134 := r.XrefJavaFiles[val133] == nil
 		if val134 {
 			hasher.WriteByte(0)
 		} else {
-			if v := reflect.ValueOf(r.XrefKotlinFiles[val133]); v.Kind() == reflect.Ptr {
+			if v := reflect.ValueOf(r.XrefJavaFiles[val133]); v.Kind() == reflect.Ptr {
 				if v.IsNil() {
 					panic(fmt.Errorf("nil pointer is not supported in interface"))
 				} else {
-					val135 := r.XrefKotlinFiles[val133] == nil
+					val135 := r.XrefJavaFiles[val133] == nil
 					if val135 {
 						hasher.WriteByte(0)
 					} else {
 						val136 := func(hasher *proptools.Hasher) error {
-							return r.XrefKotlinFiles[val133].(proptools.CustomHash).CustomHash(hasher)
+							return r.XrefJavaFiles[val133].(proptools.CustomHash).CustomHash(hasher)
 						}
 						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val136); err != nil {
 							return err
@@ -8223,7 +8238,37 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 					}
 				}
 			} else {
-				r.XrefKotlinFiles[val133].(proptools.CustomHash).CustomHash(hasher)
+				r.XrefJavaFiles[val133].(proptools.CustomHash).CustomHash(hasher)
+			}
+		}
+	}
+	hasher.WriteString(":java.android.Paths")
+	hasher.WriteString(":.[]Path")
+	hasher.WriteInt(len(r.XrefKotlinFiles))
+	for val137 := 0; val137 < len(r.XrefKotlinFiles); val137++ {
+		hasher.WriteString("android/soong/android:android.Path")
+		val138 := r.XrefKotlinFiles[val137] == nil
+		if val138 {
+			hasher.WriteByte(0)
+		} else {
+			if v := reflect.ValueOf(r.XrefKotlinFiles[val137]); v.Kind() == reflect.Ptr {
+				if v.IsNil() {
+					panic(fmt.Errorf("nil pointer is not supported in interface"))
+				} else {
+					val139 := r.XrefKotlinFiles[val137] == nil
+					if val139 {
+						hasher.WriteByte(0)
+					} else {
+						val140 := func(hasher *proptools.Hasher) error {
+							return r.XrefKotlinFiles[val137].(proptools.CustomHash).CustomHash(hasher)
+						}
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val140); err != nil {
+							return err
+						}
+					}
+				}
+			} else {
+				r.XrefKotlinFiles[val137].(proptools.CustomHash).CustomHash(hasher)
 			}
 		}
 	}
@@ -8234,11 +8279,11 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 		hasher.WriteByte(0)
 	}
 	hasher.WriteString(":.*bool")
-	val137 := r.CompileDex == nil
-	if val137 {
+	val141 := r.CompileDex == nil
+	if val141 {
 		hasher.WriteByte(0)
 	} else {
-		val138 := func(hasher *proptools.Hasher) error {
+		val142 := func(hasher *proptools.Hasher) error {
 			hasher.WriteString(":.bool")
 			if *r.CompileDex {
 				hasher.WriteByte(1)
@@ -8247,7 +8292,7 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.CompileDex)), val138); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.CompileDex)), val142); err != nil {
 			return err
 		}
 	}
@@ -8260,17 +8305,17 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 		hasher.WriteByte(0)
 	}
 	hasher.WriteString(":.*ApexDependencyInfo")
-	val139 := r.ApexDependencyInfo == nil
-	if val139 {
+	val143 := r.ApexDependencyInfo == nil
+	if val143 {
 		hasher.WriteByte(0)
 	} else {
-		val140 := func(hasher *proptools.Hasher) error {
+		val144 := func(hasher *proptools.Hasher) error {
 			if err := (*r.ApexDependencyInfo).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.ApexDependencyInfo)), val140); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.ApexDependencyInfo)), val144); err != nil {
 			return err
 		}
 	}
@@ -8381,14 +8426,14 @@ func (r *JavaInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 	if val32 != -1 {
-		r.ImplementationJars = make([]android.Path, val32)
+		r.LocalRJars = make([]android.Path, val32)
 		for val33 := 0; val33 < int(val32); val33++ {
 			if val35, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 				return err
 			} else if val35 == nil {
-				r.ImplementationJars[val33] = nil
+				r.LocalRJars[val33] = nil
 			} else {
-				r.ImplementationJars[val33] = val35.(android.Path)
+				r.LocalRJars[val33] = val35.(android.Path)
 			}
 		}
 	}
@@ -8399,14 +8444,14 @@ func (r *JavaInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 	if val38 != -1 {
-		r.ResourceJars = make([]android.Path, val38)
+		r.ImplementationJars = make([]android.Path, val38)
 		for val39 := 0; val39 < int(val38); val39++ {
 			if val41, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 				return err
 			} else if val41 == nil {
-				r.ResourceJars[val39] = nil
+				r.ImplementationJars[val39] = nil
 			} else {
-				r.ResourceJars[val39] = val41.(android.Path)
+				r.ImplementationJars[val39] = val41.(android.Path)
 			}
 		}
 	}
@@ -8417,14 +8462,14 @@ func (r *JavaInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 	if val44 != -1 {
-		r.LocalHeaderJars = make([]android.Path, val44)
+		r.ResourceJars = make([]android.Path, val44)
 		for val45 := 0; val45 < int(val44); val45++ {
 			if val47, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 				return err
 			} else if val47 == nil {
-				r.LocalHeaderJars[val45] = nil
+				r.ResourceJars[val45] = nil
 			} else {
-				r.LocalHeaderJars[val45] = val47.(android.Path)
+				r.ResourceJars[val45] = val47.(android.Path)
 			}
 		}
 	}
@@ -8435,14 +8480,14 @@ func (r *JavaInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 	if val50 != -1 {
-		r.KotlinHeaderJars = make([]android.Path, val50)
+		r.LocalHeaderJars = make([]android.Path, val50)
 		for val51 := 0; val51 < int(val50); val51++ {
 			if val53, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 				return err
 			} else if val53 == nil {
-				r.KotlinHeaderJars[val51] = nil
+				r.LocalHeaderJars[val51] = nil
 			} else {
-				r.KotlinHeaderJars[val51] = val53.(android.Path)
+				r.LocalHeaderJars[val51] = val53.(android.Path)
 			}
 		}
 	}
@@ -8453,73 +8498,91 @@ func (r *JavaInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 	if val56 != -1 {
-		r.AidlIncludeDirs = make([]android.Path, val56)
+		r.KotlinHeaderJars = make([]android.Path, val56)
 		for val57 := 0; val57 < int(val56); val57++ {
 			if val59, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 				return err
 			} else if val59 == nil {
-				r.AidlIncludeDirs[val57] = nil
+				r.KotlinHeaderJars[val57] = nil
 			} else {
-				r.AidlIncludeDirs[val57] = val59.(android.Path)
+				r.KotlinHeaderJars[val57] = val59.(android.Path)
 			}
 		}
 	}
 
-	var val61 int
-	err = gobtools.DecodeInt(buf, &val61)
+	var val62 int
+	err = gobtools.DecodeInt(buf, &val62)
 	if err != nil {
 		return err
 	}
-	if val61 != -1 {
-		r.SrcJarArgs = make([]string, val61)
-		for val62 := 0; val62 < int(val61); val62++ {
-			err = gobtools.DecodeString(buf, &r.SrcJarArgs[val62])
+	if val62 != -1 {
+		r.AidlIncludeDirs = make([]android.Path, val62)
+		for val63 := 0; val63 < int(val62); val63++ {
+			if val65, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+				return err
+			} else if val65 == nil {
+				r.AidlIncludeDirs[val63] = nil
+			} else {
+				r.AidlIncludeDirs[val63] = val65.(android.Path)
+			}
+		}
+	}
+
+	var val67 int
+	err = gobtools.DecodeInt(buf, &val67)
+	if err != nil {
+		return err
+	}
+	if val67 != -1 {
+		r.SrcJarArgs = make([]string, val67)
+		for val68 := 0; val68 < int(val67); val68++ {
+			err = gobtools.DecodeString(buf, &r.SrcJarArgs[val68])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val66 int
-	err = gobtools.DecodeInt(buf, &val66)
+	var val72 int
+	err = gobtools.DecodeInt(buf, &val72)
 	if err != nil {
 		return err
 	}
-	if val66 != -1 {
-		r.SrcJarDeps = make([]android.Path, val66)
-		for val67 := 0; val67 < int(val66); val67++ {
-			if val69, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+	if val72 != -1 {
+		r.SrcJarDeps = make([]android.Path, val72)
+		for val73 := 0; val73 < int(val72); val73++ {
+			if val75, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 				return err
-			} else if val69 == nil {
-				r.SrcJarDeps[val67] = nil
+			} else if val75 == nil {
+				r.SrcJarDeps[val73] = nil
 			} else {
-				r.SrcJarDeps[val67] = val69.(android.Path)
+				r.SrcJarDeps[val73] = val75.(android.Path)
 			}
 		}
 	}
 
-	var val70 int
-	err = gobtools.DecodeInt(buf, &val70)
+	var val76 int
+	err = gobtools.DecodeInt(buf, &val76)
 	if err != nil {
 		return err
 	}
-	if val70 != -1 {
-		r.KSnapshotFiles = make(map[string]android.Path, val70)
-		for val71 := 0; val71 < int(val70); val71++ {
-			var val72 string
-			var val73 android.Path
-			err = gobtools.DecodeString(buf, &val72)
+	if val76 != -1 {
+		r.KSnapshotFiles = make(map[string]android.Path, val76)
+		for val77 := 0; val77 < int(val76); val77++ {
+			var val78 string
+			var val79 android.Path
+			err = gobtools.DecodeString(buf, &val78)
 			if err != nil {
 				return err
 			}
-			if val76, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+			if val82, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 				return err
-			} else if val76 == nil {
-				val73 = nil
+			} else if val82 == nil {
+				val79 = nil
 			} else {
-				val73 = val76.(android.Path)
+				val79 = val82.(android.Path)
 			}
-			r.KSnapshotFiles[val72] = val73
+			r.KSnapshotFiles[val78] = val79
 		}
 	}
 
@@ -8527,33 +8590,33 @@ func (r *JavaInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 
-	var val80 int
-	err = gobtools.DecodeInt(buf, &val80)
+	var val86 int
+	err = gobtools.DecodeInt(buf, &val86)
 	if err != nil {
 		return err
 	}
-	if val80 != -1 {
-		r.ExportedPlugins = make([]android.Path, val80)
-		for val81 := 0; val81 < int(val80); val81++ {
-			if val83, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+	if val86 != -1 {
+		r.ExportedPlugins = make([]android.Path, val86)
+		for val87 := 0; val87 < int(val86); val87++ {
+			if val89, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 				return err
-			} else if val83 == nil {
-				r.ExportedPlugins[val81] = nil
+			} else if val89 == nil {
+				r.ExportedPlugins[val87] = nil
 			} else {
-				r.ExportedPlugins[val81] = val83.(android.Path)
+				r.ExportedPlugins[val87] = val89.(android.Path)
 			}
 		}
 	}
 
-	var val85 int
-	err = gobtools.DecodeInt(buf, &val85)
+	var val91 int
+	err = gobtools.DecodeInt(buf, &val91)
 	if err != nil {
 		return err
 	}
-	if val85 != -1 {
-		r.ExportedPluginClasses = make([]string, val85)
-		for val86 := 0; val86 < int(val85); val86++ {
-			err = gobtools.DecodeString(buf, &r.ExportedPluginClasses[val86])
+	if val91 != -1 {
+		r.ExportedPluginClasses = make([]string, val91)
+		for val92 := 0; val92 < int(val91); val92++ {
+			err = gobtools.DecodeString(buf, &r.ExportedPluginClasses[val92])
 			if err != nil {
 				return err
 			}
@@ -8569,27 +8632,27 @@ func (r *JavaInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 
-	var val91 int
-	err = gobtools.DecodeInt(buf, &val91)
+	var val97 int
+	err = gobtools.DecodeInt(buf, &val97)
 	if err != nil {
 		return err
 	}
-	r.StubsLinkType = StubsLinkType(val91)
+	r.StubsLinkType = StubsLinkType(val97)
 
-	var val95 int
-	err = gobtools.DecodeInt(buf, &val95)
+	var val101 int
+	err = gobtools.DecodeInt(buf, &val101)
 	if err != nil {
 		return err
 	}
-	if val95 != -1 {
-		r.AconfigIntermediateCacheOutputPaths = make([]android.Path, val95)
-		for val96 := 0; val96 < int(val95); val96++ {
-			if val98, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+	if val101 != -1 {
+		r.AconfigIntermediateCacheOutputPaths = make([]android.Path, val101)
+		for val102 := 0; val102 < int(val101); val102++ {
+			if val104, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 				return err
-			} else if val98 == nil {
-				r.AconfigIntermediateCacheOutputPaths[val96] = nil
+			} else if val104 == nil {
+				r.AconfigIntermediateCacheOutputPaths[val102] = nil
 			} else {
-				r.AconfigIntermediateCacheOutputPaths[val96] = val98.(android.Path)
+				r.AconfigIntermediateCacheOutputPaths[val102] = val104.(android.Path)
 			}
 		}
 	}
@@ -8598,54 +8661,30 @@ func (r *JavaInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 
-	if val101, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+	if val107, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 		return err
-	} else if val101 == nil {
+	} else if val107 == nil {
 		r.OutputFile = nil
 	} else {
-		r.OutputFile = val101.(android.Path)
+		r.OutputFile = val107.(android.Path)
 	}
 
-	var val104 int
-	err = gobtools.DecodeInt(buf, &val104)
+	var val110 int
+	err = gobtools.DecodeInt(buf, &val110)
 	if err != nil {
 		return err
 	}
-	if val104 != -1 {
-		r.ExtraOutputFiles = make([]android.Path, val104)
-		for val105 := 0; val105 < int(val104); val105++ {
-			if val107, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+	if val110 != -1 {
+		r.ExtraOutputFiles = make([]android.Path, val110)
+		for val111 := 0; val111 < int(val110); val111++ {
+			if val113, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 				return err
-			} else if val107 == nil {
-				r.ExtraOutputFiles[val105] = nil
+			} else if val113 == nil {
+				r.ExtraOutputFiles[val111] = nil
 			} else {
-				r.ExtraOutputFiles[val105] = val107.(android.Path)
+				r.ExtraOutputFiles[val111] = val113.(android.Path)
 			}
 		}
-	}
-
-	var val109 bool
-	if err = gobtools.DecodeBool(buf, &val109); err != nil {
-		return err
-	}
-	if !val109 {
-		var val108 AndroidLibraryDependencyInfo
-		if err = val108.Decode(ctx, buf); err != nil {
-			return err
-		}
-		r.AndroidLibraryDependencyInfo = &val108
-	}
-
-	var val112 bool
-	if err = gobtools.DecodeBool(buf, &val112); err != nil {
-		return err
-	}
-	if !val112 {
-		var val111 UsesLibraryDependencyInfo
-		if err = val111.Decode(ctx, buf); err != nil {
-			return err
-		}
-		r.UsesLibraryDependencyInfo = &val111
 	}
 
 	var val115 bool
@@ -8653,85 +8692,109 @@ func (r *JavaInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 	if !val115 {
-		var val114 ProvidesUsesLibInfo
+		var val114 AndroidLibraryDependencyInfo
 		if err = val114.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.ProvidesUsesLibInfo = &val114
+		r.AndroidLibraryDependencyInfo = &val114
 	}
 
-	var val118 int
-	err = gobtools.DecodeInt(buf, &val118)
+	var val118 bool
+	if err = gobtools.DecodeBool(buf, &val118); err != nil {
+		return err
+	}
+	if !val118 {
+		var val117 UsesLibraryDependencyInfo
+		if err = val117.Decode(ctx, buf); err != nil {
+			return err
+		}
+		r.UsesLibraryDependencyInfo = &val117
+	}
+
+	var val121 bool
+	if err = gobtools.DecodeBool(buf, &val121); err != nil {
+		return err
+	}
+	if !val121 {
+		var val120 ProvidesUsesLibInfo
+		if err = val120.Decode(ctx, buf); err != nil {
+			return err
+		}
+		r.ProvidesUsesLibInfo = &val120
+	}
+
+	var val124 int
+	err = gobtools.DecodeInt(buf, &val124)
 	if err != nil {
 		return err
 	}
-	if val118 != -1 {
-		r.MissingOptionalUsesLibs = make([]string, val118)
-		for val119 := 0; val119 < int(val118); val119++ {
-			err = gobtools.DecodeString(buf, &r.MissingOptionalUsesLibs[val119])
+	if val124 != -1 {
+		r.MissingOptionalUsesLibs = make([]string, val124)
+		for val125 := 0; val125 < int(val124); val125++ {
+			err = gobtools.DecodeString(buf, &r.MissingOptionalUsesLibs[val125])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val122 bool
-	if err = gobtools.DecodeBool(buf, &val122); err != nil {
+	var val128 bool
+	if err = gobtools.DecodeBool(buf, &val128); err != nil {
 		return err
 	}
-	if !val122 {
-		var val121 ModuleWithSdkDepInfo
-		if err = val121.Decode(ctx, buf); err != nil {
+	if !val128 {
+		var val127 ModuleWithSdkDepInfo
+		if err = val127.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.ModuleWithSdkDepInfo = &val121
+		r.ModuleWithSdkDepInfo = &val127
 	}
 
 	if err = r.DexJarFile.Decode(ctx, buf); err != nil {
 		return err
 	}
 
-	if val126, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+	if val132, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 		return err
-	} else if val126 == nil {
+	} else if val132 == nil {
 		r.InstallFile = nil
 	} else {
-		r.InstallFile = val126.(android.Path)
+		r.InstallFile = val132.(android.Path)
 	}
 
 	if err = r.BootDexJarPath.Decode(ctx, buf); err != nil {
 		return err
 	}
 
-	var val130 int
-	err = gobtools.DecodeInt(buf, &val130)
+	var val136 int
+	err = gobtools.DecodeInt(buf, &val136)
 	if err != nil {
 		return err
 	}
-	if val130 != -1 {
-		r.HiddenapiClassesJarPaths = make([]android.Path, val130)
-		for val131 := 0; val131 < int(val130); val131++ {
-			if val133, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+	if val136 != -1 {
+		r.HiddenapiClassesJarPaths = make([]android.Path, val136)
+		for val137 := 0; val137 < int(val136); val137++ {
+			if val139, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 				return err
-			} else if val133 == nil {
-				r.HiddenapiClassesJarPaths[val131] = nil
+			} else if val139 == nil {
+				r.HiddenapiClassesJarPaths[val137] = nil
 			} else {
-				r.HiddenapiClassesJarPaths[val131] = val133.(android.Path)
+				r.HiddenapiClassesJarPaths[val137] = val139.(android.Path)
 			}
 		}
 	}
 
-	var val135 bool
-	if err = gobtools.DecodeBool(buf, &val135); err != nil {
+	var val141 bool
+	if err = gobtools.DecodeBool(buf, &val141); err != nil {
 		return err
 	}
-	if !val135 {
-		var val134 bool
-		err = gobtools.DecodeBool(buf, &val134)
+	if !val141 {
+		var val140 bool
+		err = gobtools.DecodeBool(buf, &val140)
 		if err != nil {
 			return err
 		}
-		r.UncompressDexState = &val134
+		r.UncompressDexState = &val140
 	}
 
 	err = gobtools.DecodeBool(buf, &r.Active)
@@ -8744,28 +8807,28 @@ func (r *JavaInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 
-	if val140, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+	if val146, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 		return err
-	} else if val140 == nil {
+	} else if val146 == nil {
 		r.ConfigPath = nil
 	} else {
-		r.ConfigPath = val140.(android.WritablePath)
+		r.ConfigPath = val146.(android.WritablePath)
 	}
 
-	var val143 int
-	err = gobtools.DecodeInt(buf, &val143)
+	var val149 int
+	err = gobtools.DecodeInt(buf, &val149)
 	if err != nil {
 		return err
 	}
-	if val143 != -1 {
-		r.LogtagsSrcs = make([]android.Path, val143)
-		for val144 := 0; val144 < int(val143); val144++ {
-			if val146, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+	if val149 != -1 {
+		r.LogtagsSrcs = make([]android.Path, val149)
+		for val150 := 0; val150 < int(val149); val150++ {
+			if val152, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 				return err
-			} else if val146 == nil {
-				r.LogtagsSrcs[val144] = nil
+			} else if val152 == nil {
+				r.LogtagsSrcs[val150] = nil
 			} else {
-				r.LogtagsSrcs[val144] = val146.(android.Path)
+				r.LogtagsSrcs[val150] = val152.(android.Path)
 			}
 		}
 	}
@@ -8778,20 +8841,20 @@ func (r *JavaInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 
-	var val151 int
-	err = gobtools.DecodeInt(buf, &val151)
+	var val157 int
+	err = gobtools.DecodeInt(buf, &val157)
 	if err != nil {
 		return err
 	}
-	if val151 != -1 {
-		r.LinterReports = make([]android.Path, val151)
-		for val152 := 0; val152 < int(val151); val152++ {
-			if val154, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+	if val157 != -1 {
+		r.LinterReports = make([]android.Path, val157)
+		for val158 := 0; val158 < int(val157); val158++ {
+			if val160, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 				return err
-			} else if val154 == nil {
-				r.LinterReports[val152] = nil
+			} else if val160 == nil {
+				r.LinterReports[val158] = nil
 			} else {
-				r.LinterReports[val152] = val154.(android.Path)
+				r.LinterReports[val158] = val160.(android.Path)
 			}
 		}
 	}
@@ -8800,20 +8863,20 @@ func (r *JavaInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 
-	var val157 int
-	err = gobtools.DecodeInt(buf, &val157)
+	var val163 int
+	err = gobtools.DecodeInt(buf, &val163)
 	if err != nil {
 		return err
 	}
-	if val157 != -1 {
-		r.GeneratedSrcjars = make([]android.Path, val157)
-		for val158 := 0; val158 < int(val157); val158++ {
-			if val160, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+	if val163 != -1 {
+		r.GeneratedSrcjars = make([]android.Path, val163)
+		for val164 := 0; val164 < int(val163); val164++ {
+			if val166, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 				return err
-			} else if val160 == nil {
-				r.GeneratedSrcjars[val158] = nil
+			} else if val166 == nil {
+				r.GeneratedSrcjars[val164] = nil
 			} else {
-				r.GeneratedSrcjars[val158] = val160.(android.Path)
+				r.GeneratedSrcjars[val164] = val166.(android.Path)
 			}
 		}
 	}
@@ -8832,34 +8895,16 @@ func (r *JavaInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 
-	var val165 bool
-	if err = gobtools.DecodeBool(buf, &val165); err != nil {
+	var val171 bool
+	if err = gobtools.DecodeBool(buf, &val171); err != nil {
 		return err
 	}
-	if !val165 {
-		var val164 DexpreopterInfo
-		if err = val164.Decode(ctx, buf); err != nil {
+	if !val171 {
+		var val170 DexpreopterInfo
+		if err = val170.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.DexpreopterInfo = &val164
-	}
-
-	var val169 int
-	err = gobtools.DecodeInt(buf, &val169)
-	if err != nil {
-		return err
-	}
-	if val169 != -1 {
-		r.XrefJavaFiles = make([]android.Path, val169)
-		for val170 := 0; val170 < int(val169); val170++ {
-			if val172, err := gobtools.DecodeInterface(ctx, buf); err != nil {
-				return err
-			} else if val172 == nil {
-				r.XrefJavaFiles[val170] = nil
-			} else {
-				r.XrefJavaFiles[val170] = val172.(android.Path)
-			}
-		}
+		r.DexpreopterInfo = &val170
 	}
 
 	var val175 int
@@ -8868,14 +8913,32 @@ func (r *JavaInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 	if val175 != -1 {
-		r.XrefKotlinFiles = make([]android.Path, val175)
+		r.XrefJavaFiles = make([]android.Path, val175)
 		for val176 := 0; val176 < int(val175); val176++ {
 			if val178, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 				return err
 			} else if val178 == nil {
-				r.XrefKotlinFiles[val176] = nil
+				r.XrefJavaFiles[val176] = nil
 			} else {
-				r.XrefKotlinFiles[val176] = val178.(android.Path)
+				r.XrefJavaFiles[val176] = val178.(android.Path)
+			}
+		}
+	}
+
+	var val181 int
+	err = gobtools.DecodeInt(buf, &val181)
+	if err != nil {
+		return err
+	}
+	if val181 != -1 {
+		r.XrefKotlinFiles = make([]android.Path, val181)
+		for val182 := 0; val182 < int(val181); val182++ {
+			if val184, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+				return err
+			} else if val184 == nil {
+				r.XrefKotlinFiles[val182] = nil
+			} else {
+				r.XrefKotlinFiles[val182] = val184.(android.Path)
 			}
 		}
 	}
@@ -8885,17 +8948,17 @@ func (r *JavaInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 
-	var val181 bool
-	if err = gobtools.DecodeBool(buf, &val181); err != nil {
+	var val187 bool
+	if err = gobtools.DecodeBool(buf, &val187); err != nil {
 		return err
 	}
-	if !val181 {
-		var val180 bool
-		err = gobtools.DecodeBool(buf, &val180)
+	if !val187 {
+		var val186 bool
+		err = gobtools.DecodeBool(buf, &val186)
 		if err != nil {
 			return err
 		}
-		r.CompileDex = &val180
+		r.CompileDex = &val186
 	}
 
 	err = gobtools.DecodeString(buf, &r.SystemModules)
@@ -8908,16 +8971,16 @@ func (r *JavaInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 
-	var val186 bool
-	if err = gobtools.DecodeBool(buf, &val186); err != nil {
+	var val192 bool
+	if err = gobtools.DecodeBool(buf, &val192); err != nil {
 		return err
 	}
-	if !val186 {
-		var val185 ApexDependencyInfo
-		if err = val185.Decode(ctx, buf); err != nil {
+	if !val192 {
+		var val191 ApexDependencyInfo
+		if err = val191.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.ApexDependencyInfo = &val185
+		r.ApexDependencyInfo = &val191
 	}
 
 	if err = r.MaxSdkVersion.Decode(ctx, buf); err != nil {

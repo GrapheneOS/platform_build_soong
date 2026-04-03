@@ -314,15 +314,30 @@ func TestStrictDeps_FrameworkJar(t *testing.T) {
 	android.AssertStringDoesContain(t, "foo_java rsp file contains framework.jar", fooRsp, "framework.jar")
 }
 
-func TestStrictDeps_RJars(t *testing.T) {
+func TestStrictDepsLocalRJar(t *testing.T) {
 	t.Parallel()
 
 	result := android.GroupFixturePreparers(
 		prepareForJavaTest,
 	).RunTestWithBp(t, `
 		android_library {
-			name: "foo_android",
+			name: "lib_transitive",
+			srcs: ["lib_transitive.java"],
+			manifest: "AndroidManifest.xml",
+		}
+
+		android_library {
+			name: "lib_direct",
+			srcs: ["lib_direct.java"],
+			libs: ["lib_transitive"],
+			manifest: "AndroidManifest.xml",
+		}
+
+		android_library {
+			name: "foo",
 			srcs: ["foo.java"],
+			libs: ["lib_direct"],
+			manifest: "AndroidManifest.xml",
 			strict_deps: "error",
 		}
 
@@ -337,11 +352,20 @@ func TestStrictDeps_RJars(t *testing.T) {
 		}
 	`)
 
-	fooRule := result.ModuleForTests(t, "foo_android", "android_common").Output("javac/strict_deps.rsp")
-	fooRsp := android.ContentFromFileRuleForTests(t, result.TestContext, fooRule)
+	fooRsp := android.ContentFromFileRuleForTests(t, result.TestContext, result.ModuleForTests(t, "foo", "android_common").Output("javac/strict_deps.rsp"))
 
-	// Verify that local R.jar is appended to directClasspath and written to strict_deps.rsp
-	android.AssertStringDoesContain(t, "foo_android rsp file contains R.jar", fooRsp, "busybox/R.jar")
+	fooRJarPath := "foo/android_common/busybox/R.jar"
+	libDirectRJarPath := "lib_direct/android_common/busybox/R.jar"
+	libTransitiveRJarPath := "lib_transitive/android_common/busybox/R.jar"
+
+	// Verify that foo's own R.jar is in foo's strict_deps.rsp
+	android.AssertStringDoesContain(t, "foo strict_deps.rsp contains its own R.jar", fooRsp, fooRJarPath)
+
+	// Verify that lib_direct's R.jar is in foo's strict_deps.rsp
+	android.AssertStringDoesContain(t, "foo strict_deps.rsp contains lib_direct R.jar", fooRsp, libDirectRJarPath)
+
+	// Verify that lib_transitive's R.jar is NOT in foo's strict_deps.rsp
+	android.AssertStringDoesNotContain(t, "foo strict_deps.rsp EXCLUDES lib_transitive R.jar", fooRsp, libTransitiveRJarPath)
 }
 
 func TestStrictDepsWrapper(t *testing.T) {
