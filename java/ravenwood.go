@@ -385,6 +385,10 @@ func (r *ravenwoodTest) aaptBuildActions(ctx android.ModuleContext) {
 		// classpath when compiling everything else, and add it to the final classes jar.
 		r.extraClasspathJars = append(r.extraClasspathJars, r.aapt.rJar)
 		r.extraCombinedJars = append(r.extraCombinedJars, r.aapt.rJar)
+
+		// We only need to set localRJar when using ResourceProcessorBusyBox because it generates a separate
+		// R.jar that needs to be declared as a direct dependency for StrictDeps checks.
+		r.localRJar = r.aapt.rJar
 	} else {
 		// When building an app without ResourceProcessorBusyBox the aapt2 rule creates R.srcjar containing
 		// R.java files for the app's package and the packages from all transitive static android_library

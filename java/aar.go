@@ -1128,6 +1128,11 @@ func (a *AndroidLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) 
 		// library and each of the transitive static android_library dependencies has already created an
 		// R.class file for the appropriate package.  Add all of those R.class files to the classpath.
 		a.Module.extraClasspathJars = append(a.Module.extraClasspathJars, a.transitiveAaptRJars...)
+
+		// We only need to set localRJar when using ResourceProcessorBusyBox because it generates a separate
+		// R.jar that needs to be declared as a direct dependency for StrictDeps checks. Without BusyBox, the
+		// R classes are compiled from source directly into the module, so they are not external dependencies.
+		a.Module.localRJar = a.aapt.rJar
 	} else {
 		// When building a library without ResourceProcessorBusyBox the aapt2 rule creates R.srcjar containing
 		// R.java files for the library's package and the packages from all transitive static android_library
@@ -1165,6 +1170,7 @@ func (a *AndroidLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) 
 
 	if javaInfo != nil {
 		setExtraJavaInfo(ctx, a, javaInfo)
+		javaInfo.LocalRJars = android.Paths{a.rJar}
 		android.SetProvider(ctx, JavaInfoProvider, javaInfo)
 	} else {
 		fmt.Printf("%s\n", ctx.ModuleName())
@@ -1694,6 +1700,7 @@ func (a *AARImport) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		// TransitiveAconfigFiles: // TODO(b/289117800): LOCAL_ACONFIG_FILES for prebuilts
 	}
 	setExtraJavaInfo(ctx, a, javaInfo)
+	javaInfo.LocalRJars = android.Paths{a.rJar}
 	android.SetProvider(ctx, JavaInfoProvider, javaInfo)
 
 	if proptools.Bool(a.properties.Extract_jni) {
