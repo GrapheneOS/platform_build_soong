@@ -33,16 +33,17 @@ import (
 func init() {
 	android.RegisterModuleType("vbmeta", VbmetaFactory)
 	pctx.HostBinToolVariable("avbtool", "avbtool")
+	pctx.HostBinToolVariable("avb_openssl", "avb_openssl")
 }
 
 var (
+	// avbtool looks for "avb_openssl" in the same directory as itself before falling back to "openssl" in PATH.
+	// By declaring "${avb_openssl}" in CommandDeps, Soong places it in the same directory as avbtool in the sandbox,
+	// so avbtool can find it automatically.
 	extractPublicKeyRule = pctx.AndroidStaticRule("avb_extract_public_key",
 		blueprint.RuleParams{
-			Command: `${avbtool} extract_public_key --key $in --output $out`,
-			CommandDeps: []string{
-				"${avbtool}",
-			},
-			SandboxDisabled: true,
+			Command:     "${avbtool} extract_public_key --key $in --output $out",
+			CommandDeps: []string{"${avbtool}", "${avb_openssl}"},
 		})
 )
 
@@ -180,6 +181,7 @@ var vbmetaChainedPartitionDep = chainedPartitionDep{}
 func (v *vbmeta) DepsMutator(ctx android.BottomUpMutatorContext) {
 	ctx.AddVariationDependencies(ctx.Config().AndroidFirstDeviceTarget.Variations(), vbmetaPartitionDep, v.properties.Partitions.GetOrDefault(ctx, nil)...)
 	ctx.AddVariationDependencies(ctx.Config().AndroidFirstDeviceTarget.Variations(), vbmetaChainedPartitionDep, v.properties.Chained_partitions...)
+	ctx.AddHostToolDependencies("avbtool", "avb_openssl")
 }
 
 func (v *vbmeta) installFileName() string {
@@ -218,8 +220,10 @@ var includeDescriptorsFromImgOrder = []string{
 }
 
 func (v *vbmeta) GenerateAndroidBuildActions(ctx android.ModuleContext) {
-	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	builder := android.NewRuleBuilder(pctx, ctx)
 	cmd := builder.Command().BuiltTool("avbtool").Text("make_vbmeta_image")
+	cmd.ImplicitTool(ctx.Config().PrebuiltBuildTool(ctx, "toybox"))
+	cmd.ImplicitTool(ctx.Config().HostToolPath(ctx, "avb_openssl"))
 
 	key := android.PathForModuleSrc(ctx, proptools.String(v.properties.Private_key))
 	cmd.FlagWithInput("--key ", key)
@@ -397,7 +401,7 @@ func (v *vbmeta) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	// libavb expects to be able to read the maximum vbmeta size, so we must provide a partition
 	// which matches this or the read will fail.
-	builder.Command().Text("truncate").
+	builder.Command().BuiltTool("truncate").
 		FlagWithArg("-s ", strconv.Itoa(vbmetaMaxSize)).
 		Output(output)
 
@@ -499,8 +503,9 @@ func (v *vbmeta) rollbackIndexCommand(ctx android.ModuleContext) string {
 	if v.properties.Rollback_index != nil {
 		return fmt.Sprintf("%d", *v.properties.Rollback_index)
 	} else {
+		toybox := ctx.Config().PrebuiltBuildTool(ctx, "toybox").String()
 		// Take the first line and remove the newline char
-		return "$(date -d 'TZ=\"GMT\" " + ctx.Config().PlatformSecurityPatch() + "' +%s | head -1 | tr -d '\n'" + ")"
+		return "$(" + toybox + " date -d 'TZ=\"GMT\" " + ctx.Config().PlatformSecurityPatch() + "' +%s | " + toybox + " head -1 | " + toybox + " tr -d '\n'" + ")"
 	}
 }
 
