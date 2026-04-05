@@ -468,6 +468,10 @@ func (f *filesystem) DepsMutator(ctx android.BottomUpMutatorContext) {
 		ctx.AddDependency(ctx.Module(), android.PrebuiltDepTag, proptools.String(f.properties.Prebuilt_module_name))
 	}
 
+	if proptools.Bool(f.properties.Gen_aconfig_flags_pb) {
+		ctx.AddHostToolDependencies("aconfig")
+	}
+
 	ctx.AddHostToolDependencies("conv_linker_config")
 }
 
