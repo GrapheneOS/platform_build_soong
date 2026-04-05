@@ -1023,15 +1023,51 @@ func (c *config) HostToolPath(ctx PathContext, tool string) Path {
 
 // HostToolAndDepsPathsFromHostTool returns the paths of the host tool and its dependencies and order-only dependencies.
 // The first Paths is for the host tool and its dependencies, and the second Paths is for order-only dependencies.
-func (c *config) HostToolAndDepsPathsFromHostTool(ctx PathContext, tool blueprint.HostTool) (paths Paths, orderOnlyPaths Paths) {
+func (c *config) HostToolAndDepsPathsFromHostTool(ctx ModuleContext, tool blueprint.HostTool) (paths Paths, orderOnlyPaths Paths) {
 	_, deps, orderOnlys, _ := tool.GetValueAndDeps(ctx.Config())
+
+	// 1. Check if the tool is a toybox tool
+	if toolName, ok := isToyboxTool(ctx, tool); ok {
+		return toyboxToolDeps(ctx, toolName), nil
+	}
+
+	// 2. Check if the tool is a path interposer tool
+	if toolName, ok := isPathInterposerTool(ctx, tool); ok {
+		return pathInterposerToolDeps(ctx, toolName), pathInterposerToolOrderOnlys(ctx, toolName)
+	}
+
+	getToolModuleName := func(phonyPath string) string {
+		return strings.TrimSuffix(
+			strings.TrimSuffix(
+				strings.TrimPrefix(
+					"hostTool-", phonyPath),
+				"-orderonly-deps"),
+			"-deps")
+	}
+
+	// 3. Check if the tool is a host tool
+	var toolName string
+	if len(deps) > 0 {
+		toolName = getToolModuleName(deps[0])
+	}
+	ctx.VisitDirectDepsProxyWithTag(HostToolDepTag, func(dep ModuleProxy) {
+		if dep.Name() == toolName {
+			commonModuleInfo := OtherModuleProviderOrDefault(ctx, dep, CommonModuleInfoProvider)
+			paths = append(paths, InstallPaths(commonModuleInfo.InstallFiles.TransitiveInstallFiles.ToList()).Paths()...)
+			paths = append(paths, commonModuleInfo.RuntimeHostToolDeps...)
+			orderOnlyPaths = append(orderOnlyPaths, commonModuleInfo.RuntimeHostToolOrderOnlys...)
+		}
+	})
 
 	getPath := func(path string) Path {
 		if relPath, err := filepath.Rel(ctx.Config().OutDir(), path); err == nil && !strings.HasPrefix(relPath, "../") {
 			return PathForArbitraryOutput(ctx, relPath)
 		}
+		// "-deps" phony path is incompatible with rule builders due to sbox.
+		// This should not be added to the return value. Instead, the host tool should be
+		// added as a module dependency and handled by 3.
 		if strings.HasSuffix(path, "-deps") {
-			return PathForPhony(ctx, path)
+			ctx.ModuleErrorf("host tool %q should be added as a module dependency using AddHostToolDependencies", getToolModuleName(path))
 		}
 		return PathForSource(ctx, path)
 	}
