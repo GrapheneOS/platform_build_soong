@@ -1181,6 +1181,7 @@ type deviceHostConverter interface {
 // installer logic.
 type Module struct {
 	fuzz.FuzzModule
+	blueprint.ModuleUsesIncrementalWalkDeps
 
 	VendorProperties VendorProperties
 	Properties       BaseProperties
@@ -1797,6 +1798,48 @@ func isBionic(name string) bool {
 		return true
 	}
 	return false
+}
+
+func (c *Module) checkBootstrapBinaryCantUseApexLibs(ctx ModuleContext, deps PathDeps) {
+	if !c.Bootstrap() {
+		return
+	}
+	if ctx.Host() {
+		return
+	}
+	// Recovery, ramdisk and vendor_ramdisk variants are installed to the root fs
+	// which is available before APEXes are mounted.
+	if ctx.inRecovery() || ctx.inRamdisk() || ctx.inVendorRamdisk() {
+		return
+	}
+	// Test modules/libraries are allowed to use APEX-only libraries for testing.
+	if c.testModule || c.testLibrary() {
+		return
+	}
+	// This check only applies to non-static binaries (executables).
+	if !c.Binary() || c.staticBinary() {
+		return
+	}
+
+	// This check is expensive because it walks the transitive dependencies, but it is only
+	// performed on the small number of bootstrap binaries in the system.
+	ctx.WalkDepsProxy(func(child, parent android.ModuleProxy) bool {
+		if libDepTag, ok := ctx.OtherModuleDependencyTag(child).(libraryDependencyTag); ok && libDepTag.shared() {
+			if info, ok := android.OtherModuleProvider(ctx, child, SharedLibraryInfoProvider); ok {
+				if info.ImplFromApex && !isBionic(ctx.OtherModuleName(child)) {
+					path := []string{}
+					for _, m := range ctx.GetProxyWalkPath() {
+						path = append(path, ctx.OtherModuleName(m))
+					}
+					ctx.ModuleErrorf("bootstrap modules cannot use libraries provided by APEXes; they are not available before APEXes are mounted: %s",
+						strings.Join(path, " -> "))
+					return false
+				}
+				return true
+			}
+		}
+		return false
+	})
 }
 
 func InstallToBootstrap(name string, config android.Config) bool {
@@ -2469,6 +2512,8 @@ func (c *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 	if ctx.Failed() {
 		return
 	}
+
+	c.checkBootstrapBinaryCantUseApexLibs(ctx, deps)
 
 	for _, generator := range c.generators {
 		gen := generator.GeneratorSources(ctx)
@@ -4296,6 +4341,7 @@ func ChooseStubOrImpl(ctx android.ModuleContext, dep android.ModuleProxy) (Share
 			depExporterInfo = toUse.FlagExporterInfo
 		}
 	}
+
 	return sharedLibraryInfo, depExporterInfo
 }
 

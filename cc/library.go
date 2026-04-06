@@ -1579,6 +1579,7 @@ func (library *libraryDecorator) linkShared(ctx ModuleContext,
 		TransitiveStaticLibrariesForOrdering: transitiveStaticLibrariesForOrdering,
 		Target:                               ctx.Target(),
 		IsStubs:                              library.BuildStubs(),
+		ImplFromApex:                         ctx.notInPlatform() || (ctx.IsLlndk() && library.IsLLNDKMovedToApex()),
 	})
 
 	AddStubDependencyProviders(ctx)

@@ -5295,12 +5295,16 @@ func (r SharedLibraryInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) er
 	if err = r.TransitiveStaticLibrariesForOrdering.EncodeInterface(ctx, buf); err != nil {
 		return err
 	}
+
+	if err = gobtools.EncodeBool(buf, r.ImplFromApex); err != nil {
+		return err
+	}
 	return err
 }
 
 func (r SharedLibraryInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":cc.SharedLibraryInfo")
-	hasher.WriteInt(6)
+	hasher.WriteInt(7)
 	hasher.WriteString(":cc.android.Path")
 	val1 := r.SharedLibrary == nil
 	if val1 {
@@ -5373,6 +5377,12 @@ func (r SharedLibraryInfo) CustomHash(hasher *proptools.Hasher) error {
 	if err := r.TransitiveStaticLibrariesForOrdering.Hash(hasher, "android.Path", val10); err != nil {
 		return err
 	}
+	hasher.WriteString(":.bool")
+	if r.ImplFromApex {
+		hasher.WriteByte(1)
+	} else {
+		hasher.WriteByte(0)
+	}
 	return nil
 }
 
@@ -5405,6 +5415,11 @@ func (r *SharedLibraryInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) e
 	}
 
 	if err = r.TransitiveStaticLibrariesForOrdering.DecodeInterface(ctx, buf); err != nil {
+		return err
+	}
+
+	err = gobtools.DecodeBool(buf, &r.ImplFromApex)
+	if err != nil {
 		return err
 	}
 
