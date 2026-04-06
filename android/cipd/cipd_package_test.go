@@ -77,6 +77,55 @@ func TestCipdPackagePrefix_SuffixEmpty(t *testing.T) {
 		ensureFile.Args["error"])
 }
 
+func TestCipdPackagePrefix_MustBeStatic(t *testing.T) {
+	bp := `
+	cipd_package {
+		name: "cipd_package1",
+		package_prefix: select(release_flag("PACKAGE_FLAG"), {
+			default: "android/prebuilts/package1",
+		}),
+		package_suffix: "suffix",
+		version: "version1",
+		files: [
+			"package1_file1",
+			"package1_file2",
+		],
+		resolved_versions_file: "cipd.versions",
+	}
+	`
+
+	android.GroupFixturePreparers(
+		android.PrepareForTestWithAndroidBuildComponents,
+		android.FixtureRegisterWithContext(RegisterCipdPackageComponents),
+	).
+		ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern("can't assign select statement to non-configurable property \"package_prefix\"")).
+		RunTestWithBp(t, bp)
+}
+
+func TestCipdPackage_NoVariant_MustBeStatic(t *testing.T) {
+	bp := `
+	cipd_package {
+		name: "cipd_package1",
+		package: select(release_flag("PACKAGE_FLAG"), {
+			default: "android/prebuilts/package1",
+		}),
+		version: "version1",
+		files: [
+			"package1_file1",
+			"package1_file2",
+		],
+		resolved_versions_file: "cipd.versions",
+	}
+	`
+
+	android.GroupFixturePreparers(
+		android.PrepareForTestWithAndroidBuildComponents,
+		android.FixtureRegisterWithContext(RegisterCipdPackageComponents),
+	).
+		ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern("can't assign select statement to non-configurable property \"package\"")).
+		RunTestWithBp(t, bp)
+}
+
 func TestCipdPackagePrefixAndSuffix(t *testing.T) {
 	bp := `
 	cipd_package {
@@ -290,39 +339,6 @@ func TestNoMatchedSelectCase_PackageSuffix(t *testing.T) {
 		ensureFile.Args["error"])
 }
 
-func TestNoMatchedSelectCase_Package_NoVariant(t *testing.T) {
-	// Test that the bp is evaluated successfully even if there is no
-	// matching select case for the "package" property.
-	// It should yield an ErrorRule.
-	bp := `
-	cipd_package {
-		name: "cipd_package1",
-		package: select(release_flag("PACKAGE_FLAG"), {
-			"unused": "android/prebuilts/package1",
-		}),
-		version: "version1",
-		files: [
-			"package1_file1",
-			"package1_file2",
-		],
-		resolved_versions_file: "cipd.versions",
-	}
-	`
-
-	result := android.GroupFixturePreparers(
-		android.PrepareForTestWithAndroidBuildComponents,
-		android.FixtureRegisterWithContext(RegisterCipdPackageComponents),
-	).RunTestWithBp(t, bp)
-	module := result.ModuleForTests(t, "cipd_package1", "")
-	ensureFile := module.Output("ensure.txt")
-	if !android.IsErrorRule(ensureFile.Rule) {
-		t.Errorf("Expected ErrorRule, got %q", ensureFile.Rule)
-	}
-	android.AssertStringEquals(t, "error message",
-		"'cipd_package1: release_flag(\"PACKAGE_FLAG\") had value undefined, which was not handled by the select statement'",
-		ensureFile.Args["error"])
-}
-
 func TestNoMatchedSelectCase_Version(t *testing.T) {
 	// Test that the bp is evaluated successfully even if there is no
 	// matching select case for the "version" property.
@@ -385,38 +401,6 @@ func TestPackageSuffixIsUnset(t *testing.T) {
 	}
 	android.AssertStringEquals(t, "error message",
 		"'cipd_package1: package_suffix must not be empty'",
-		ensureFile.Args["error"])
-}
-
-func TestPackageIsUnset_NoVariant(t *testing.T) {
-	// Don't panic if the package property is unset.
-	bp := `
-	cipd_package {
-		name: "cipd_package1",
-		package: select(release_flag("PACKAGE_FLAG"), {
-			"unused": "android/prebuilts/package1",
-			default: unset,
-		}),
-		version: "version1",
-		files: [
-			"package1_file1",
-			"package1_file2",
-		],
-		resolved_versions_file: "cipd.versions",
-	}
-	`
-
-	result := android.GroupFixturePreparers(
-		android.PrepareForTestWithAndroidBuildComponents,
-		android.FixtureRegisterWithContext(RegisterCipdPackageComponents),
-	).RunTestWithBp(t, bp)
-	module := result.ModuleForTests(t, "cipd_package1", "")
-	ensureFile := module.Output("ensure.txt")
-	if !android.IsErrorRule(ensureFile.Rule) {
-		t.Errorf("Expected ErrorRule, got %q", ensureFile.Rule)
-	}
-	android.AssertStringEquals(t, "error message",
-		"'cipd_package1: package property is empty'",
 		ensureFile.Args["error"])
 }
 
