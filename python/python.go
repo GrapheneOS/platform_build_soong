@@ -191,8 +191,19 @@ var (
 	protoExt                 = ".proto"
 	internalPath             = "internal"
 	precompileWarningsDirs   = []string{
-		// TODO(b/477756690): Refine
-		".",
+		// TODO(b/477756690): Fix issues and remove this allowlist
+		"external/libcamera",
+		"external/libchrome",
+		"external/protobuf",
+		"external/nanopb-c",
+		"external/parameter-framework",
+		"external/python/mobly",
+		"platform_testing/libraries/automotive/display_safety",
+		"platform_testing/tests/automotive/mobly_tests",
+		"platform_testing/tests/sdv",
+		"system/memory/amemdiff",
+		"test/vts/tests",
+		"vendor",
 	}
 )
 
