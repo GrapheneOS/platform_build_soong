@@ -967,6 +967,7 @@ func (configs *ReleaseConfigs) Finalize(ctx *loadContext, targetRelease string) 
 		otherNames[*aliasTarget.Target] = append(otherNames[*aliasTarget.Target], aliasName)
 	}
 	for name, aliases := range otherNames {
+		slices.Sort(aliases)
 		configs.ReleaseConfigs[name].OtherNames = aliases
 	}
 
