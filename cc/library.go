@@ -2566,10 +2566,6 @@ func (linkageTransitionMutator) split(ctx android.BaseModuleContext) []string {
 	return []string{""}
 }
 
-var denylist = []string{
-	"libsqlite", // TODO (b/448182248): This seems to cause a circular dependency. Fix and remove this.
-}
-
 func prebuiltOrSourceWithPrebuilt(ctx android.BaseModuleContext) bool {
 	if p := android.GetEmbeddedPrebuilt(ctx.Module()); p != nil {
 		return true
@@ -2588,9 +2584,6 @@ func (l linkageTransitionMutator) splitAll(ctx android.BaseModuleContext) bool {
 	}
 	// Prebuilt (TODO: b/448182248) Handle prebuilts
 	if prebuiltOrSourceWithPrebuilt(ctx) {
-		return true
-	}
-	if android.InList(ctx.ModuleName(), denylist) {
 		return true
 	}
 	if c, ok := ctx.Module().(*Module); ok && c.HasStubsVariants() {
