@@ -699,7 +699,6 @@ func toolchainImplicitsPhony(ctx android.ModuleContext) android.Path {
 
 	return ctx.CreateNinjaPhonyOnce("rustToolchainImplicits", []string{
 		filepath.Join(rustPath, "lib/librustc_driver-*.so"),
-		filepath.Join(rustPath, "lib/rustlib/*/lib/**/*"),
 		filepath.Join(rustPath, "lib/libLLVM*"),
 		filepath.Join(rustPath, "lib64/*.so"),
 		filepath.Join(clangPath, "lib/clang/*/include/**/*"),

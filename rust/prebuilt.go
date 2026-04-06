@@ -16,6 +16,7 @@ package rust
 
 import (
 	"android/soong/android"
+	"strings"
 
 	"github.com/google/blueprint/proptools"
 )
@@ -168,7 +169,9 @@ func (prebuilt *prebuiltLibraryDecorator) compile(ctx ModuleContext, flags Flags
 	linkDirs = android.FirstUniqueInPlace(linkDirs)
 	var linkDirsDeps []android.Path
 	for _, linkDir := range linkDirs {
-		linkDirsDeps = append(linkDirsDeps, android.PathsForModuleSrc(ctx, []string{linkDir + "/*.rlib"})...)
+		linkDirsDeps = append(linkDirsDeps, ctx.CreateNinjaPhonyOnce(
+			"rustLinkDir_"+strings.ReplaceAll(linkDir, "/", "_"),
+			[]string{linkDir + "/*.rlib"}))
 	}
 	prebuilt.flagExporter.exportLinkDirs(linkDirs, linkDirsDeps)
 	prebuilt.flagExporter.setRustProvider(ctx)
