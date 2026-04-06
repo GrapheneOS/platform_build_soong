@@ -40,6 +40,10 @@ func FlagValueFactory(fUsage *FileUsageContext, protoPath string) (fv *FlagValue
 	if fv.proto.Name == nil {
 		return nil, fmt.Errorf("%s does not set name", protoPath)
 	}
+	// Flag values must either assign a value, or redact the flag.
+	if fv.proto.Value == nil && !fv.proto.GetRedacted() {
+		return nil, fmt.Errorf("%s neither sets a value nor redacts", protoPath)
+	}
 	name := *fv.proto.Name
 	switch {
 	case name == "RELEASE_ACONFIG_VALUE_SETS":
