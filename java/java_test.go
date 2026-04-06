@@ -3329,3 +3329,34 @@ func TestBootJarNotInUsesLibs(t *testing.T) {
 		"myothersdklibrary",
 	)
 }
+
+func TestJavaLibraryExports(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		PrepareForTestWithJavaDefaultModules,
+	).RunTestWithBp(t, `
+		java_library {
+			name: "foo",
+			srcs: ["a.java"],
+			static_libs: ["bar"],
+			exported_static_libs: ["bar"],
+		}
+		java_library {
+			name: "bar",
+			srcs: ["b.java"],
+			sdk_version: "current",
+		}
+	`)
+
+	foo := result.ModuleForTests(t, "foo", "android_common").Module()
+
+	info, ok := android.OtherModuleProvider(result.TestContext, foo, JavaInfoProvider)
+	if !ok {
+		t.Fatalf("expected JavaInfoProvider on foo")
+	}
+
+	exportedJars := info.ExportedLocalHeaderJars.ToList()
+	if len(exportedJars) != 1 || !strings.Contains(exportedJars[0].String(), "bar") {
+		t.Errorf("expected 1 exported jar containing \"bar\", but got %v", exportedJars)
+	}
+}

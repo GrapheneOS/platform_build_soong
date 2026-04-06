@@ -330,6 +330,12 @@ type JavaInfo struct {
 	// Unlike LocalHeaderJars, HeaderJars includes classes from static dependencies.
 	HeaderJars android.Paths
 
+	// ExportedLocalHeaderJars contains the local header jars exported by this module.
+	// These libraries are added to the direct classpath of consumers, allowing
+	// them to reference classes from the exported libraries directly without
+	// needing to list them as direct dependencies.
+	ExportedLocalHeaderJars depset.DepSet[android.Path]
+
 	RepackagedHeaderJars android.Paths
 
 	// list of header jars that have not been jarjared.  This should only be used as part of
@@ -660,6 +666,7 @@ var (
 	dataNativeBinsTag          = dependencyTag{name: "dataNativeBins"}
 	dataDeviceBinsTag          = dependencyTag{name: "dataDeviceBins"}
 	staticLibTag               = dependencyTag{name: "staticlib", static: true}
+	exportedLibTag             = dependencyTag{name: "exportedlib"}
 	libTag                     = dependencyTag{name: "javalib", runtimeLinked: true}
 	sdkLibTag                  = dependencyTag{name: "sdklib", runtimeLinked: true}
 	java9LibTag                = dependencyTag{name: "java9lib", runtimeLinked: true}
@@ -823,6 +830,12 @@ func sdkDeps(ctx android.BottomUpMutatorContext, sdkContext android.SdkContext, 
 }
 
 type deps struct {
+	// exportedLocalHeaderJars contains the local header jars exported by this module.
+	// These libraries are added to the direct classpath of consumers, allowing
+	// them to reference classes from the exported libraries directly without
+	// needing to list them as direct dependencies.
+	exportedLocalHeaderJars classpath
+
 	// bootClasspath is the list of jars that form the boot classpath (generally the java.* and
 	// android.* classes) for tools that still use it.  javac targeting 1.9 or higher uses
 	// systemModules and java9Classpath instead.
