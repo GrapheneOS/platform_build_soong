@@ -16,12 +16,14 @@ package android
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/proptools"
 
 	"android/soong/remoteexec"
+	"android/soong/ui/build/paths"
 )
 
 // PackageContext is a wrapper for blueprint.PackageContext that adds
@@ -327,17 +329,34 @@ func (p PackageContext) HostTool(name string) blueprint.HostTool {
 	})
 }
 
+var pathInterposerToolDeps = func(ctx PathContext, name string) Paths {
+	return Paths{
+		PathForArbitraryOutput(ctx, ".path", name),
+		PathForArbitraryOutput(ctx, ".path_interposer"),
+	}
+}
+
+var pathInterposerToolOrderOnlys = func(ctx PathContext, name string) Paths {
+	return Paths{
+		PathForArbitraryOutput(ctx, ".path_interposer_origpath"),
+	}
+}
+
 func (p PackageContext) PathInterposerTool(name string) blueprint.HostTool {
 	return p.HostToolFunc(func(ctx PathContext) blueprint.HostToolParams {
 		return blueprint.HostToolParams{
-			Value: PathForArbitraryOutput(ctx, ".path", name).String(),
-			Deps: []string{
-				PathForArbitraryOutput(ctx, ".path", name).String(),
-				PathForArbitraryOutput(ctx, ".path_interposer").String(),
-			},
-			OrderOnlys: []string{
-				PathForArbitraryOutput(ctx, ".path_interposer_origpath").String(),
-			},
+			Value:      PathForArbitraryOutput(ctx, ".path", name).String(),
+			Deps:       pathInterposerToolDeps(ctx, name).Strings(),
+			OrderOnlys: pathInterposerToolOrderOnlys(ctx, name).Strings(),
 		}
 	})
+}
+
+func isPathInterposerTool(ctx PathContext, tool blueprint.HostTool) (string, bool) {
+	value, _, _, _ := tool.GetValueAndDeps(ctx.Config())
+	toolName := filepath.Base(value)
+	if val, ok := paths.Configuration[toolName]; ok && InList(val, []paths.PathConfig{paths.Allowed, paths.LinuxOnlyPrebuilt}) {
+		return toolName, true
+	}
+	return "", false
 }

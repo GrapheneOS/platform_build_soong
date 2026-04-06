@@ -376,6 +376,18 @@ var commonToyboxSymlinks = map[string]struct{}{
 	"xxd":       {},
 }
 
+// isToyboxTool returns true if the given tool is a toybox tool, and if so, returns the toybox tool name.
+func isToyboxTool(ctx PathContext, tool blueprint.HostTool) (string, bool) {
+	_, deps, _, _ := tool.GetValueAndDeps(ctx.Config())
+	if len(deps) > 0 {
+		toolName := strings.ToLower(strings.TrimSuffix(deps[0], "-deps"))
+		if _, ok := commonToyboxSymlinks[toolName]; ok {
+			return toolName, true
+		}
+	}
+	return "", false
+}
+
 func init() {
 	pctx.Import("github.com/google/blueprint/bootstrap")
 
@@ -442,17 +454,21 @@ func toyboxPhoniesSingletonFactory() Singleton {
 	return &toyboxPhoniesSingleton{}
 }
 
+var toyboxToolDeps = func(ctx PathContext, name string) Paths {
+	binary := PathForSource(ctx, fmt.Sprintf("prebuilts/build-tools/%s/bin/toybox", ctx.Config().PrebuiltOS()))
+	symlink := PathForSource(ctx, fmt.Sprintf("prebuilts/build-tools/path/%s/%s", ctx.Config().PrebuiltOS(), name))
+	return Paths{binary, symlink}
+}
+
 // Generate the phonies for the deps in a singleton, as blueprint currently doesn't have
 // a way to create phonies from the init() function.
 func (t *toyboxPhoniesSingleton) GenerateBuildActions(ctx SingletonContext) {
 	for _, name := range SortedKeys(commonToyboxSymlinks) {
 		varName := string(unicode.ToUpper(rune(name[0]))) + name[1:]
-		binary := PathForSource(ctx, fmt.Sprintf("prebuilts/build-tools/%s/bin/toybox", ctx.Config().PrebuiltOS()))
-		symlink := PathForSource(ctx, fmt.Sprintf("prebuilts/build-tools/path/%s/%s", ctx.Config().PrebuiltOS(), name))
 		ctx.Build(pctx, BuildParams{
 			Rule:   blueprint.Phony,
 			Output: PathForPhony(ctx, varName+"-deps"),
-			Inputs: []Path{binary, symlink},
+			Inputs: toyboxToolDeps(ctx, name),
 		})
 	}
 }

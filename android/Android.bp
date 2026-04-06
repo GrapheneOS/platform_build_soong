@@ -24,6 +24,7 @@ bootstrap_go_package {
         "soong-remoteexec",
         "soong-response",
         "soong-shared",
+        "soong-ui-build-paths",
         "soong-ui-metrics_proto",
         "soong-android-allowlists",
 
