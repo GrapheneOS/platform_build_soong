@@ -104,7 +104,8 @@ type cipdPackageProperties struct {
 	Version proptools.Configurable[string]
 
 	// A file containing pinned cipd instance ids. It must contain the package version
-	// specified.
+	// specified. Must be a file, rather than a module output, to allow for
+	// lightweight CIPD module analysis.
 	Resolved_versions_file string
 
 	// The files expected to exist in the CIPD package.
