@@ -58,6 +58,10 @@ type ReleaseConfigMap struct {
 	DirIndex int
 }
 
+func (m *ReleaseConfigMap) GetDefaultContainers() []string {
+	return m.proto.GetDefaultContainers()
+}
+
 type ReleaseConfigDirMap map[string]int
 
 // An alias for a release config.
