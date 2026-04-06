@@ -67,11 +67,11 @@ func LinuxToolchainRustFlags(ctx ToolchainFlagsContext) cc_config.FlagsWithDeps 
 }
 
 func LinuxRustGlibcLinkFlags(ctx ToolchainFlagsContext) cc_config.FlagsWithDeps {
-	depsPhony := ctx.CreateNinjaPhonyOnce("linuxRustGlibcLinkDeps",
-		[]string{filepath.Join(LinuxGccRoot(), "sysroot/**/*")})
+	// We don't track deps of this folder as a whole because it's too large.
+	// In LinuxX8664Ldflags, -L flags are added for just the subfolders of the
+	// sysroot that are necessary, and deps are tracked there.
 	return cc_config.FlagsWithDeps{
 		Flags: "--sysroot ${cc_config.LinuxGccRoot}/sysroot",
-		Deps:  android.Paths{depsPhony},
 	}
 }
 
