@@ -102,6 +102,13 @@ func TestFlagValueFactory(t *testing.T) {
 			},
 			err: nil,
 		},
+		{
+			name:      "badProto",
+			protoPath: "build/release/flag_values/test/RELEASE_FOO.textproto",
+			data:      []byte(`invalid_field: "BAR"`),
+			expected:  rc_proto.FlagValue{},
+			err:       fmt.Errorf("unknown field"),
+		},
 	}
 	for _, tc := range testCases {
 		var err error

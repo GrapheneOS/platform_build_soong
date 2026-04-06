@@ -35,7 +35,9 @@ func FlagValueFactory(fUsage *FileUsageContext, protoPath string) (fv *FlagValue
 	if protoPath == "" {
 		return fv, nil
 	}
-	LoadMessage(fUsage, protoPath, &fv.proto)
+	if err = LoadMessage(fUsage, protoPath, &fv.proto); err != nil {
+		return nil, err
+	}
 
 	if fv.proto.Name == nil {
 		return nil, fmt.Errorf("%s does not set name", protoPath)

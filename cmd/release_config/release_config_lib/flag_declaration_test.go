@@ -84,7 +84,7 @@ func TestFlagDeclarationFactory(t *testing.T) {
 				t.Fatal(err)
 			}
 			fUsage := FileUsageFactory()
-			actual, err := FlagDeclarationFactory(fUsage, path)
+			actual, err := FlagDeclarationFactory(fUsage, path, nil)
 			fUsage.Finish()
 			if tc.err == nil {
 				android.AssertSame(t, "Expected %v got %v", tc.err, err)

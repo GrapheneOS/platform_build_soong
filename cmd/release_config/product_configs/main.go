@@ -156,6 +156,7 @@ func main() {
 	flag.Parse()
 	flags.Products = flag.Args()
 
+	log.Printf("Using %d concurrent threads\n", flags.NumJob)
 	if skipProductsFile != "" {
 		if len(flags.SkipProducts) > 0 {
 			log.Fatal(fmt.Errorf("Cannot specify both --skip and --skip-file"))

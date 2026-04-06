@@ -293,7 +293,9 @@ func ReleaseConfigMapFactory(fUsage *FileUsageContext, protoPath string, idx int
 	if protoPath == "" {
 		return m, nil
 	}
-	LoadMessage(fUsage, protoPath, &m.proto)
+	if err = LoadMessage(fUsage, protoPath, &m.proto); err != nil {
+		return nil, err
+	}
 	if m.proto.DefaultContainers == nil {
 		return nil, fmt.Errorf("Release config map %s lacks default_containers", protoPath)
 	}
@@ -475,18 +477,9 @@ func createLoadContext(configs *ReleaseConfigs, declarationsOnly bool) (ctx *loa
 func (ctx *loadContext) declReader() {
 	defer ctx.declReaderWg.Done()
 	for req := range ctx.declReaderChan {
-		fa, err := FlagArtifactFactory(ctx.fUsage, *req.Path, req.Map.DirIndex)
+		fa, err := FlagArtifactFactory(ctx.fUsage, *req.Path, req.Map.DirIndex, req.Map.proto.DefaultContainers)
 		if err != nil {
 			ctx.errorsChan <- err
-			continue
-		}
-		// If not given, set Containers to the default for this directory.
-		if fa.FlagDeclaration.Containers == nil {
-			fa.FlagDeclaration.Containers = req.Map.proto.DefaultContainers
-		}
-		name := *fa.FlagDeclaration.Name
-		if fa.Redacted {
-			ctx.errorsChan <- fmt.Errorf("%s may not be redacted by default.", name)
 			continue
 		}
 		ctx.infoHandlerChan <- &fileInfo{decl: &declInfo{Req: req, Artifact: fa}}
