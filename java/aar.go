@@ -1179,6 +1179,10 @@ func (a *AndroidLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) 
 		}
 	}
 
+	if a.dexJarFile.IsSet() {
+		android.SetProvider(ctx, DexOptimizationInfoProvider, a.dexer.DexOptimizationInfo(ctx))
+	}
+
 	a.setOutputFiles(ctx)
 
 	buildComplianceMetadata(ctx)
@@ -1274,6 +1278,11 @@ type AARImportProperties struct {
 
 	// If set, overrides the manifest extracted from the AAR with the provided path.
 	Manifest proptools.Configurable[string] `android:"path,replace_instead_of_append"`
+
+	// Structured optimization requirements that downstream
+	// dependencies (that statically link to this module) must enable in their optimize block.
+	// Failure to do so will result in a build error (or warning if configured).
+	Required_downstream_optimization RequiredDownstreamOptimization
 }
 
 type AARImport struct {
@@ -1684,6 +1693,8 @@ func (a *AARImport) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	ctx.CheckbuildFile(classpathFile)
 
+	activeOptimizationRequirements := GetTransitiveOptimizationRequirements(ctx, a.properties.Required_downstream_optimization)
+
 	javaInfo := &JavaInfo{
 		HeaderJars:                             android.PathsIfNonNil(a.headerJarFile),
 		LocalHeaderJars:                        android.PathsIfNonNil(classpathFile),
@@ -1697,6 +1708,7 @@ func (a *AARImport) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		ImplementationJars:                     android.PathsIfNonNil(a.implementationJarFile),
 		StubsLinkType:                          Implementation,
 		KSnapshotFiles:                         a.kSnapshotFiles,
+		TransitiveOptimizationRequirements:     activeOptimizationRequirements,
 		// TransitiveAconfigFiles: // TODO(b/289117800): LOCAL_ACONFIG_FILES for prebuilts
 	}
 	setExtraJavaInfo(ctx, a, javaInfo)

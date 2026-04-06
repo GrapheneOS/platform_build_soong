@@ -1073,3 +1073,210 @@ func TestSdkDepProguardFlags(t *testing.T) {
 	android.AssertStringDoesNotContain(t, "expected no framework-private-proguard flags in platform_bcp_lib r8 flags",
 		platformBcpLibR8.Args["r8Flags"], "framework-private.flags")
 }
+
+type testCheckOptimizationRequirementsModule struct {
+	android.ModuleBase
+}
+
+func (t *testCheckOptimizationRequirementsModule) DepsMutator(ctx android.BottomUpMutatorContext) {
+	if ctx.OtherModuleExists("app_no_optimize") {
+		ctx.AddDependency(ctx.Module(), nil, "app_no_optimize")
+	}
+	if ctx.OtherModuleExists("app_optimize") {
+		ctx.AddDependency(ctx.Module(), nil, "app_optimize")
+	}
+	if ctx.OtherModuleExists("app") {
+		ctx.AddDependency(ctx.Module(), nil, "app")
+	}
+	if ctx.OtherModuleExists("app_no_optimize_in_product") {
+		ctx.AddDependency(ctx.Module(), nil, "app_no_optimize_in_product")
+	}
+	if ctx.OtherModuleExists("app_no_optimize_not_in_product") {
+		ctx.AddDependency(ctx.Module(), nil, "app_no_optimize_not_in_product")
+	}
+}
+
+func (t *testCheckOptimizationRequirementsModule) GenerateAndroidBuildActions(ctx android.ModuleContext) {
+	var modules []android.ModuleProxy
+	ctx.VisitDirectDepsProxy(func(m android.ModuleProxy) {
+		modules = append(modules, m)
+	})
+	CheckOptimizationRequirements(ctx, modules)
+}
+
+func TestRequiredDownstreamOptimization(t *testing.T) {
+	t.Parallel()
+
+	preparer := android.GroupFixturePreparers(
+		PrepareForTestWithJavaDefaultModules,
+		android.FixtureRegisterWithContext(func(ctx android.RegistrationContext) {
+			ctx.RegisterModuleType("check_optimization_requirements_test", func() android.Module {
+				m := &testCheckOptimizationRequirementsModule{}
+				android.InitAndroidArchModule(m, android.DeviceSupported, android.MultilibCommon)
+				return m
+			})
+		}),
+	)
+
+	baseBp := `
+		java_library {
+			name: "lib_with_requirement",
+			srcs: ["foo.java"],
+			required_downstream_optimization: {
+				enabled: true,
+			},
+		}
+		check_optimization_requirements_test {
+			name: "test",
+		}
+	`
+
+	t.Run("Requirements failed", func(t *testing.T) {
+		errorHandler := android.FixtureExpectsAtLeastOneErrorMatchingPattern(
+			"Module 'app_no_optimize' should set `optimize: { enabled: true }`.")
+
+		preparer.ExtendWithErrorHandler(errorHandler).RunTestWithBp(t, baseBp+`
+			android_app {
+				name: "app_no_optimize",
+				srcs: ["foo.java"],
+				static_libs: ["lib_with_requirement"],
+				optimize: {
+					enabled: false,
+				},
+				platform_apis: true,
+			}
+		`)
+	})
+
+	t.Run("Requirements satisfied", func(t *testing.T) {
+		preparer.RunTestWithBp(t, baseBp+`
+			android_app {
+				name: "app_optimize",
+				srcs: ["foo.java"],
+				static_libs: ["lib_with_requirement"],
+				optimize: {
+					enabled: true,
+				},
+				platform_apis: true,
+			}
+		`)
+	})
+
+	t.Run("Requirements inherited", func(t *testing.T) {
+		errorHandler := android.FixtureExpectsAtLeastOneErrorMatchingPattern(
+			"Module 'app_no_optimize' should set `optimize: { enabled: true }`.")
+
+		preparer.ExtendWithErrorHandler(errorHandler).RunTestWithBp(t, baseBp+`
+			java_library {
+				name: "intermediate_lib",
+				srcs: ["foo.java"],
+				static_libs: ["lib_with_requirement"],
+			}
+
+			android_app {
+				name: "app_no_optimize",
+				srcs: ["foo.java"],
+				static_libs: ["intermediate_lib"],
+				optimize: {
+					enabled: false,
+				},
+				platform_apis: true,
+			}
+		`)
+	})
+
+	t.Run("Requirements not applied to tests", func(t *testing.T) {
+		preparer.RunTestWithBp(t, baseBp+`
+			android_test_helper_app {
+				name: "app_test",
+				srcs: ["foo.java"],
+				static_libs: ["lib_with_requirement"],
+				optimize: {
+					enabled: false,
+				},
+				platform_apis: true,
+			}
+		`)
+	})
+
+	t.Run("Multiple requirements grouped", func(t *testing.T) {
+		errorHandler := android.FixtureExpectsAtLeastOneErrorMatchingPattern(
+			"Module 'app_no_optimize' should set `optimize: { enabled: true, optimize: true }`.")
+
+		preparer.ExtendWithErrorHandler(errorHandler).RunTestWithBp(t, `
+			java_library {
+				name: "lib_with_req1",
+				srcs: ["foo.java"],
+				required_downstream_optimization: {
+					enabled: true,
+				},
+			}
+			java_library {
+				name: "lib_with_req2",
+				srcs: ["foo.java"],
+				required_downstream_optimization: {
+					optimize: true,
+				},
+			}
+			android_app {
+				name: "app_no_optimize",
+				srcs: ["foo.java"],
+				static_libs: ["lib_with_req1", "lib_with_req2"],
+				optimize: {
+					enabled: false,
+					optimize: false,
+				},
+				platform_apis: true,
+			}
+			check_optimization_requirements_test {
+				name: "test",
+			}
+		`)
+	})
+
+	t.Run("Requirements propagate from android_library_import to downstream static libs", func(t *testing.T) {
+		errorHandler := android.FixtureExpectsAtLeastOneErrorMatchingPattern(
+			"Module 'app_no_optimize' should set `optimize: { enabled: true }`")
+
+		preparer.ExtendWithErrorHandler(errorHandler).RunTestWithBp(t, `
+			android_library_import {
+				name: "aar_with_requirement",
+				aars: ["aar.aar"],
+				required_downstream_optimization: {
+					enabled: true,
+				},
+			}
+			java_library {
+				name: "intermediate_lib",
+				srcs: ["foo.java"],
+				static_libs: ["aar_with_requirement"],
+			}
+			android_app {
+				name: "app_no_optimize",
+				srcs: ["foo.java"],
+				static_libs: ["intermediate_lib"],
+				optimize: {
+					enabled: false,
+				},
+				platform_apis: true,
+			}
+			check_optimization_requirements_test {
+				name: "test",
+			}
+		`)
+	})
+
+	t.Run("Requirements do not propagate across libs", func(t *testing.T) {
+		preparer.RunTestWithBp(t, baseBp+`
+			android_app {
+				name: "app_no_optimize",
+				srcs: ["foo.java"],
+				libs: ["lib_with_requirement"],
+				optimize: {
+					enabled: false,
+				},
+				platform_apis: true,
+			}
+		`)
+	})
+}

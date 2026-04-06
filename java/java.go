@@ -295,6 +295,33 @@ type ApexDependencyInfo struct {
 	ImplementationAndResourcesJars android.Paths
 }
 
+// @auto-generate: gob
+type RequiredDownstreamOptimization struct {
+	Enabled   *bool
+	Shrink    *bool
+	Optimize  *bool
+	Obfuscate *bool
+}
+
+// @auto-generate: gob
+type OptimizationRequirement struct {
+	// The type of optimization required (e.g. "enabled", "shrink", "optimize", "obfuscate")
+	Type string
+	// The name of the module that introduced this requirement
+	Origin string
+}
+
+// @auto-generate: gob
+type DexOptimizationInfo struct {
+	Enabled            bool
+	Shrink             bool
+	Optimize           bool
+	Obfuscate          bool
+	InstallInTestcases bool
+}
+
+var DexOptimizationInfoProvider = blueprint.NewProvider[DexOptimizationInfo]()
+
 // JavaInfo contains information about a java module for use by modules that depend on it.
 // @auto-generate: gob
 type JavaInfo struct {
@@ -324,6 +351,9 @@ type JavaInfo struct {
 
 	// depset of resource jars for this module and all transitive static dependencies
 	TransitiveStaticLibsResourceJars depset.DepSet[android.Path]
+
+	// Requirements for downstream optimization (e.g. R8) collected from this module and its static dependencies.
+	TransitiveOptimizationRequirements depset.DepSet[OptimizationRequirement]
 
 	// ImplementationAndResourceJars is a list of jars that contain the implementations of classes
 	// in the module as well as any resources included in the module.
@@ -1294,6 +1324,10 @@ func (j *Library) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		javaInfo.ProfileGuided = j.dexpreopter.dexpreoptProperties.Dex_preopt_result.Profile_guided
 
 		android.SetProvider(ctx, JavaInfoProvider, javaInfo)
+	}
+
+	if j.dexJarFile.IsSet() {
+		android.SetProvider(ctx, DexOptimizationInfoProvider, j.dexer.DexOptimizationInfo(ctx))
 	}
 
 	setOutputFiles(ctx, &j.Module)
@@ -3492,6 +3526,10 @@ func (j *Import) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	}
 	setExtraJavaInfo(ctx, j, javaInfo)
 	android.SetProvider(ctx, JavaInfoProvider, javaInfo)
+
+	if j.dexJarFile.IsSet() {
+		android.SetProvider(ctx, DexOptimizationInfoProvider, j.dexer.DexOptimizationInfo(ctx))
+	}
 
 	android.SetProvider(ctx, JavaLibraryInfoProvider, JavaLibraryInfo{
 		Prebuilt:          true,

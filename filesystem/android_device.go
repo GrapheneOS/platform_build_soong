@@ -440,6 +440,7 @@ func (a *androidDevice) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	// Use the allInstalledModules which included modules which is installed under system or sysem_ext.
 	// Because target file's apexkeys.txt collect those apex under system or system_ext even they don't build these 2 images.
 	a.buildTargetFilesZip(ctx, a.allInstalledModules(ctx, true))
+	java.CheckOptimizationRequirements(ctx, allInstalledModules)
 	a.proguardZips = java.BuildProguardZips(ctx, allInstalledModules)
 	a.buildSymbolsZip(ctx, allInstalledModules)
 	a.buildUpdatePackage(ctx)

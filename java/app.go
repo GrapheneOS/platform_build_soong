@@ -1280,6 +1280,10 @@ func (a *AndroidApp) generateAndroidBuildActions(ctx android.ModuleContext) {
 		android.SetProvider(ctx, JavaInfoProvider, javaInfo)
 	}
 
+	if a.dexJarFile.IsSet() {
+		android.SetProvider(ctx, DexOptimizationInfoProvider, a.dexer.DexOptimizationInfo(ctx))
+	}
+
 	moduleInfoJSON := ctx.ModuleInfoJSON()
 	moduleInfoJSON.Class = []string{"APPS"}
 	if !a.embeddedJniLibs {
