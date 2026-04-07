@@ -412,12 +412,12 @@ func bundleLibraryFactory() android.Module {
 	return module.Init()
 }
 
-func getBundleReplacement(ctx android.BaseModuleContext, dep android.ModuleProxy) string {
+func getBundleReplacement(ctx android.BaseModuleContext, dep android.ModuleProxy) (string, bool) {
 	info, isBundled := android.OtherModuleProvider(ctx, dep, TargetBundleProvider)
-	if isBundled && info.RedirectToBundle && !android.InList(ctx.ModuleName(), info.BundledLibs) {
-		return info.BundleName
+	if isBundled && !android.InList(ctx.ModuleName(), info.BundledLibs) {
+		return info.BundleName, info.RedirectToBundle
 	}
-	return ""
+	return "", false
 }
 
 // Created per cc_library_bundle to break the cycle between a bundle module
@@ -445,6 +445,37 @@ func (bundle *bundleInfo) GenerateAndroidBuildActions(ctx android.ModuleContext)
 var bundleDepTag = struct {
 	blueprint.BaseDependencyTag
 }{}
+
+// bundleInstallDepTag is used for dependencies from a module using a bundled library
+// to the bundle itself. This is used when the bundled library is not redirected
+// to the bundle, but the bundle still needs to be installed.
+var bundleInstallDepTag = installDependencyTag{name: "bundle install"}
+
+func addBundleDependencyIfBundled(ctx android.BottomUpMutatorContext, variations []blueprint.Variation, depTag blueprint.DependencyTag, dep android.ModuleProxy, far bool) {
+	bundleName, redirect := getBundleReplacement(ctx, dep)
+	if bundleName == "" {
+		return
+	}
+
+	if redirect {
+		if tag, ok := depTag.(libraryDependencyTag); ok {
+			tag.excludeInApex = true
+			depTag = tag
+		} else {
+			panic(fmt.Errorf("Unexpected dependency tag: %T", depTag))
+		}
+	} else {
+		// Even if not redirected, the module using the bundled library still
+		// needs to depend on the bundle for installation.
+		depTag = bundleInstallDepTag
+	}
+
+	if far {
+		ctx.AddFarVariationDependencies(variations, depTag, bundleName)
+	} else {
+		ctx.AddVariationDependencies(variations, depTag, bundleName)
+	}
+}
 
 // bundleMutator is a BottomUp mutator that adds the dependency
 // - from a bundle lib to bundled libs
