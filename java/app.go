@@ -1561,6 +1561,7 @@ var _ cc.UseCoverage = &AndroidApp{}
 func (a *AndroidApp) IDEInfo(ctx android.BaseModuleContext, dpInfo *android.IdeInfo) {
 	a.Library.IDEInfo(ctx, dpInfo)
 	a.aapt.IDEInfo(ctx, dpInfo)
+	dpInfo.Jni_libs = append(dpInfo.Jni_libs, a.appProperties.Jni_libs.GetOrDefault(ctx, nil)...)
 }
 
 func (a *AndroidApp) productCharacteristicsRROPackageName() string {

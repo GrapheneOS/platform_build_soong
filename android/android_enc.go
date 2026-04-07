@@ -9883,15 +9883,30 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		}
 	}
 
+	if r.Jni_libs == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.Jni_libs)); err != nil {
+			return err
+		}
+		for val26 := 0; val26 < len(r.Jni_libs); val26++ {
+			if err = gobtools.EncodeString(buf, r.Jni_libs[val26]); err != nil {
+				return err
+			}
+		}
+	}
+
 	if err = gobtools.EncodeString(buf, r.RavenTargetSdkVersion); err != nil {
 		return err
 	}
 
-	val26 := r.RavenTargetSdkVersionInt == nil
-	if err = gobtools.EncodeBool(buf, val26); err != nil {
+	val27 := r.RavenTargetSdkVersionInt == nil
+	if err = gobtools.EncodeBool(buf, val27); err != nil {
 		return err
 	}
-	if !val26 {
+	if !val27 {
 		if err = gobtools.EncodeInt64(buf, (*r.RavenTargetSdkVersionInt)); err != nil {
 			return err
 		}
@@ -9905,8 +9920,8 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.RavenData)); err != nil {
 			return err
 		}
-		for val27 := 0; val27 < len(r.RavenData); val27++ {
-			if err = gobtools.EncodeString(buf, r.RavenData[val27]); err != nil {
+		for val28 := 0; val28 < len(r.RavenData); val28++ {
+			if err = gobtools.EncodeString(buf, r.RavenData[val28]); err != nil {
 				return err
 			}
 		}
@@ -9920,7 +9935,7 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 
 func (r IdeInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":android.IdeInfo")
-	hasher.WriteInt(33)
+	hasher.WriteInt(34)
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.BaseModuleName)
 	hasher.WriteString(":.string")
@@ -10118,27 +10133,33 @@ func (r IdeInfo) CustomHash(hasher *proptools.Hasher) error {
 		hasher.WriteString(":.string")
 		hasher.WriteString(r.Plugins[val29])
 	}
+	hasher.WriteString(":.[]string")
+	hasher.WriteInt(len(r.Jni_libs))
+	for val30 := 0; val30 < len(r.Jni_libs); val30++ {
+		hasher.WriteString(":.string")
+		hasher.WriteString(r.Jni_libs[val30])
+	}
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.RavenTargetSdkVersion)
 	hasher.WriteString(":.*int64")
-	val30 := r.RavenTargetSdkVersionInt == nil
-	if val30 {
+	val31 := r.RavenTargetSdkVersionInt == nil
+	if val31 {
 		hasher.WriteByte(0)
 	} else {
-		val31 := func(hasher *proptools.Hasher) error {
+		val32 := func(hasher *proptools.Hasher) error {
 			hasher.WriteString(":.int64")
 			hasher.WriteUint64(uint64((*r.RavenTargetSdkVersionInt)))
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.RavenTargetSdkVersionInt)), val31); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.RavenTargetSdkVersionInt)), val32); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.RavenData))
-	for val32 := 0; val32 < len(r.RavenData); val32++ {
+	for val33 := 0; val33 < len(r.RavenData); val33++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.RavenData[val32])
+		hasher.WriteString(r.RavenData[val33])
 	}
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.RavenTargetPackageName)
@@ -10532,33 +10553,48 @@ func (r *IdeInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		}
 	}
 
+	var val102 int
+	err = gobtools.DecodeInt(buf, &val102)
+	if err != nil {
+		return err
+	}
+	if val102 != -1 {
+		r.Jni_libs = make([]string, val102)
+		for val103 := 0; val103 < int(val102); val103++ {
+			err = gobtools.DecodeString(buf, &r.Jni_libs[val103])
+			if err != nil {
+				return err
+			}
+		}
+	}
+
 	err = gobtools.DecodeString(buf, &r.RavenTargetSdkVersion)
 	if err != nil {
 		return err
 	}
 
-	var val103 bool
-	if err = gobtools.DecodeBool(buf, &val103); err != nil {
+	var val107 bool
+	if err = gobtools.DecodeBool(buf, &val107); err != nil {
 		return err
 	}
-	if !val103 {
-		var val102 int64
-		err = gobtools.DecodeInt64(buf, &val102)
+	if !val107 {
+		var val106 int64
+		err = gobtools.DecodeInt64(buf, &val106)
 		if err != nil {
 			return err
 		}
-		r.RavenTargetSdkVersionInt = &val102
+		r.RavenTargetSdkVersionInt = &val106
 	}
 
-	var val106 int
-	err = gobtools.DecodeInt(buf, &val106)
+	var val110 int
+	err = gobtools.DecodeInt(buf, &val110)
 	if err != nil {
 		return err
 	}
-	if val106 != -1 {
-		r.RavenData = make([]string, val106)
-		for val107 := 0; val107 < int(val106); val107++ {
-			err = gobtools.DecodeString(buf, &r.RavenData[val107])
+	if val110 != -1 {
+		r.RavenData = make([]string, val110)
+		for val111 := 0; val111 < int(val110); val111++ {
+			err = gobtools.DecodeString(buf, &r.RavenData[val111])
 			if err != nil {
 				return err
 			}

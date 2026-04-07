@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"android/soong/android"
+	"android/soong/cc"
 )
 
 func TestCollectJavaLibraryPropertiesAddLibsDeps(t *testing.T) {
@@ -453,5 +454,30 @@ func TestCollectJavaLibraryPropertiesAddAdditionalManifests(t *testing.T) {
 	expected := []string{"AndroidManifest.xml", "lib/AndroidManifest.xml"}
 	if !reflect.DeepEqual(dpInfo.Additional_manifests, expected) {
 		t.Errorf("AndroidLibrary.IDEInfo() Additional_manifests = %v, want %v", dpInfo.Additional_manifests, expected)
+	}
+}
+
+func TestCollectJavaBinaryPropertiesAddJniLibs(t *testing.T) {
+	t.Parallel()
+	bp := cc.GatherRequiredDepsForTest(android.Android) + `
+		java_binary {
+			name: "myjavabin",
+			main_class: "com.android.MyJava",
+			jni_libs: ["libfoo", "libbar"],
+		}
+		cc_library_shared {
+			name: "libfoo",
+		}
+		cc_library_shared {
+			name: "libbar",
+		}
+	`
+	ctx, _ := testJava(t, bp)
+	module := ctx.ModuleForTests(t, "myjavabin", "android_common").Module().(*Binary)
+	dpInfo := getIdeInfo(ctx, module)
+
+	expected := []string{"libfoo", "libbar"}
+	if !reflect.DeepEqual(dpInfo.Jni_libs, expected) {
+		t.Errorf("Binary.IDEInfo() Jni_libs = %v, want %v", dpInfo.Jni_libs, expected)
 	}
 }
