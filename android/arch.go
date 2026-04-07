@@ -532,6 +532,8 @@ func productInstalledModules(ctx BaseModuleContext, makefile string) *map[string
 		addListEntriesToMap := func(l []string) {
 			for _, e := range l {
 				allInstalledModules[e] = true
+				allInstalledModules[strings.TrimSuffix(e, ".recovery")] = true
+				allInstalledModules[strings.TrimSuffix(e, ".vendor_ramdisk")] = true
 			}
 		}
 		addListEntriesToMap(productPkg.ProductPackages)
