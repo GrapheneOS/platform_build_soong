@@ -566,6 +566,5 @@ func (p *prebuiltLinker) sourceModuleName() string {
 // checkElfFile.
 func (p *prebuiltLinker) shouldCheckElfFile(ctx ModuleContext) bool {
 	return BoolDefault(p.properties.Check_elf_files, true) &&
-		!ctx.Host() && !ctx.DeviceConfig().BuildBrokenPrebuiltELFFiles() &&
-		ctx.Config().GetBuildFlagBool("RELEASE_SOONG_CHECK_ELF_FILES")
+		!ctx.Host() && !ctx.DeviceConfig().BuildBrokenPrebuiltELFFiles()
 }
