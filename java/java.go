@@ -3516,7 +3516,7 @@ func (j *Import) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	javaInfo := &JavaInfo{
 		InstallFile:                            installFile,
 		HeaderJars:                             android.PathsIfNonNil(j.combinedHeaderFile),
-		LocalHeaderJars:                        android.PathsIfNonNil(j.combinedHeaderFile),
+		LocalHeaderJars:                        localStrippedJars,
 		TransitiveLibsHeaderJarsForR8:          j.transitiveLibsHeaderJarsForR8,
 		TransitiveStaticLibsHeaderJarsForR8:    j.transitiveStaticLibsHeaderJarsForR8,
 		TransitiveStaticLibsHeaderJars:         completeStaticLibsHeaderJars,

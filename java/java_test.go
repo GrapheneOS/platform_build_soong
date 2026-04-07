@@ -1257,6 +1257,8 @@ func TestJavaImport(t *testing.T) {
 		[]string{importWithNoDepsJar.Output.String()}, importWithNoDepsJavaInfo.ImplementationAndResourcesJars)
 	android.AssertPathsRelativeToTopEquals(t, "import with no deps header jar",
 		[]string{importWithNoDepsJar.Output.String()}, importWithNoDepsJavaInfo.HeaderJars)
+	android.AssertPathsRelativeToTopEquals(t, "import with no deps local header jar",
+		[]string{importWithNoDepsLocalJar.Output.String()}, importWithNoDepsJavaInfo.LocalHeaderJars)
 	android.AssertPathsRelativeToTopEquals(t, "import with no deps combined inputs",
 		[]string{importWithNoDepsLocalJar.Output.String()}, importWithNoDepsJar.Inputs)
 	android.AssertPathsRelativeToTopEquals(t, "import with no deps local combined inputs",
