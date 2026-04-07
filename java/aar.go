@@ -1170,7 +1170,7 @@ func (a *AndroidLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) 
 
 	if javaInfo != nil {
 		setExtraJavaInfo(ctx, a, javaInfo)
-		javaInfo.LocalRJars = android.Paths{a.rJar}
+		javaInfo.LocalRJars = android.PathsIfNonNil(a.rJar)
 		android.SetProvider(ctx, JavaInfoProvider, javaInfo)
 	} else {
 		fmt.Printf("%s\n", ctx.ModuleName())
@@ -1712,7 +1712,7 @@ func (a *AARImport) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		// TransitiveAconfigFiles: // TODO(b/289117800): LOCAL_ACONFIG_FILES for prebuilts
 	}
 	setExtraJavaInfo(ctx, a, javaInfo)
-	javaInfo.LocalRJars = android.Paths{a.rJar}
+	javaInfo.LocalRJars = android.PathsIfNonNil(a.rJar)
 	android.SetProvider(ctx, JavaInfoProvider, javaInfo)
 
 	if proptools.Bool(a.properties.Extract_jni) {
