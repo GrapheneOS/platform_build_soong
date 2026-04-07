@@ -1025,31 +1025,22 @@ func (c *config) HostToolPath(ctx PathContext, tool string) Path {
 // The first Paths is for the host tool and its dependencies, and the second Paths is for order-only dependencies.
 func (c *config) HostToolAndDepsPathsFromHostTool(ctx ModuleContext, tool blueprint.HostTool) (paths Paths, orderOnlyPaths Paths) {
 	_, deps, orderOnlys, _ := tool.GetValueAndDeps(ctx.Config())
+	toolName, err := tool.Name(ctx.Config())
+	if err != nil {
+		ctx.ModuleErrorf("failed to get host tool name: %v", err)
+	}
 
 	// 1. Check if the tool is a toybox tool
-	if toolName, ok := isToyboxTool(ctx, tool); ok {
+	if isToyboxTool(ctx, tool) {
 		return toyboxToolDeps(ctx, toolName), nil
 	}
 
 	// 2. Check if the tool is a path interposer tool
-	if toolName, ok := isPathInterposerTool(ctx, tool); ok {
+	if isPathInterposerTool(ctx, tool) {
 		return pathInterposerToolDeps(ctx, toolName), pathInterposerToolOrderOnlys(ctx, toolName)
 	}
 
-	getToolModuleName := func(phonyPath string) string {
-		return strings.TrimSuffix(
-			strings.TrimSuffix(
-				strings.TrimPrefix(
-					"hostTool-", phonyPath),
-				"-orderonly-deps"),
-			"-deps")
-	}
-
 	// 3. Check if the tool is a host tool
-	var toolName string
-	if len(deps) > 0 {
-		toolName = getToolModuleName(deps[0])
-	}
 	ctx.VisitDirectDepsProxyWithTag(HostToolDepTag, func(dep ModuleProxy) {
 		if dep.Name() == toolName {
 			commonModuleInfo := OtherModuleProviderOrDefault(ctx, dep, CommonModuleInfoProvider)
@@ -1067,7 +1058,7 @@ func (c *config) HostToolAndDepsPathsFromHostTool(ctx ModuleContext, tool bluepr
 		// This should not be added to the return value. Instead, the host tool should be
 		// added as a module dependency and handled by 3.
 		if strings.HasSuffix(path, "-deps") {
-			ctx.ModuleErrorf("host tool %q should be added as a module dependency using AddHostToolDependencies", getToolModuleName(path))
+			ctx.ModuleErrorf("host tool %q should be added as a module dependency using AddHostToolDependencies", toolName)
 		}
 		return PathForSource(ctx, path)
 	}
