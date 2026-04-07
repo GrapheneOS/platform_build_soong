@@ -37,9 +37,8 @@ func init() {
 var (
 	lex = pctx.AndroidStaticRule("lex",
 		blueprint.RuleParams{
-			Command:         "M4=$m4Cmd $lexCmd $flags -o$out $in",
-			CommandDeps:     []string{"$lexCmd", "$m4Cmd"},
-			SandboxDisabled: true,
+			Command:     "M4=$m4Cmd $lexCmd $flags -o$out $in",
+			CommandDeps: []string{"$lexCmd", "$m4Cmd"},
 		}, "flags")
 
 	sysprop = pctx.AndroidStaticRule("sysprop",
