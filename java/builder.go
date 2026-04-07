@@ -510,6 +510,9 @@ type javaBuilderFlags struct {
 	// directClasspath contains just the direct dependencies (header jars) for strict deps verification.
 	directClasspath classpath
 
+	// allowedDirectDeps contains the computed allowed direct dependencies for strict deps verification.
+	allowedDirectDeps []string
+
 	// dexClasspath is the list of jars that form the classpath for d8 and r8 rules.  It contains
 	// header jars for all non-static dependencies.  Static dependencies have already been
 	// combined into the program jar.
@@ -783,21 +786,7 @@ func injectStrictDepsFlags(ctx android.ModuleContext, flags javaBuilderFlags, de
 	flags.processorPath = append(flags.processorPath, flags.javaStrictDepsPluginJars...)
 	deps = append(deps, flags.javaStrictDepsPluginJars...)
 
-	var allowedDirectDeps android.Paths
-	allowedDirectDeps = append(allowedDirectDeps, flags.directClasspath...)
-
-	for _, jar := range flags.classpath {
-		base := jar.Base()
-		// We allowlist framework.jar and Jetpack annotations so developers don't have to
-		// explicitly add them to Android.bp for every single module. These are effectively
-		// part of the environment. Without this, using standard Android types like Context
-		// or View would fail the build.
-		if base == "framework.jar" || strings.Contains(base, "androidx.annotation_annotation") {
-			allowedDirectDeps = append(allowedDirectDeps, jar)
-		}
-	}
-
-	android.WriteFileRule(ctx, rspFile, strings.Join(allowedDirectDeps.Strings(), "\n"))
+	android.WriteFileRule(ctx, rspFile, strings.Join(flags.allowedDirectDeps, "\n"))
 	deps = append(deps, rspFile)
 
 	// We write the list of active annotation processors (like Dagger) into a

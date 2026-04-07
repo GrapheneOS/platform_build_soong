@@ -455,3 +455,109 @@ func TestStrictDeps_FileSdk(t *testing.T) {
 	fooRsp := android.ContentFromFileRuleForTests(t, result.TestContext, result.ModuleForTests(t, "foo", "android_common").Output("javac/strict_deps.rsp"))
 	android.AssertStringDoesContain(t, "foo rsp file contents include android.jar", fooRsp, "prebuilts/sdk/14/public/android.jar")
 }
+
+func TestStrictDeps_BootClasspath(t *testing.T) {
+	t.Parallel()
+
+	result := android.GroupFixturePreparers(
+		prepareForJavaTest,
+	).RunTestWithBp(t, `
+		java_library {
+			name: "foo",
+			srcs: ["foo.java"],
+			strict_deps: "error",
+		}
+
+		java_plugin {
+			name: "soong_java_strict_deps_plugin",
+			srcs: ["soong_java_strict_deps_plugin.java"],
+		}
+
+		kotlin_plugin {
+			name: "soong_kotlin_strict_deps_plugin",
+			srcs: ["soong_kotlin_strict_deps_plugin.java"],
+		}
+	`)
+
+	fooRule := result.ModuleForTests(t, "foo", "android_common").Output("javac/strict_deps.rsp")
+	fooRsp := android.ContentFromFileRuleForTests(t, result.TestContext, fooRule)
+
+	// Verify that bootClasspath is added to the strict_deps.rsp file
+	// The test fixture usually adds some default boot jars, e.g., "core-lambda-stubs.jar" or "framework.jar"
+	android.AssertStringDoesContain(t, "foo rsp file contains boot classpath", fooRsp, "core-lambda-stubs.jar")
+}
+
+func TestStrictDeps_SystemModules(t *testing.T) {
+	t.Parallel()
+
+	result := android.GroupFixturePreparers(
+		prepareForJavaTest,
+	).RunTestWithBp(t, `
+		java_library {
+			name: "foo",
+			srcs: ["foo.java"],
+			sdk_version: "none",
+			system_modules: "my_system_modules",
+			strict_deps: "error",
+		}
+
+		java_system_modules {
+			name: "my_system_modules",
+			libs: ["my_stub"],
+		}
+
+		java_library {
+			name: "my_stub",
+			srcs: ["my_stub.java"],
+		}
+
+		java_plugin {
+			name: "soong_java_strict_deps_plugin",
+			srcs: ["soong_java_strict_deps_plugin.java"],
+		}
+
+		kotlin_plugin {
+			name: "soong_kotlin_strict_deps_plugin",
+			srcs: ["soong_kotlin_strict_deps_plugin.java"],
+		}
+	`)
+
+	fooRule := result.ModuleForTests(t, "foo", "android_common").Output("javac/strict_deps.rsp")
+	fooRsp := android.ContentFromFileRuleForTests(t, result.TestContext, fooRule)
+
+	// Verify that system modules deps are added to the strict_deps.rsp file
+	android.AssertStringDoesContain(t, "foo rsp file contains system modules dep", fooRsp, "my_stub.jar")
+}
+
+func TestStrictDeps_HostJDK(t *testing.T) {
+	t.Parallel()
+
+	result := android.GroupFixturePreparers(
+		prepareForJavaTest,
+		android.FixtureMergeEnv(map[string]string{
+			"ANDROID_JAVA_HOME": "jdk",
+		}),
+	).RunTestWithBp(t, `
+		java_library {
+			name: "foo",
+			srcs: ["foo.java"],
+			strict_deps: "error",
+		}
+
+		java_plugin {
+			name: "soong_java_strict_deps_plugin",
+			srcs: ["soong_java_strict_deps_plugin.java"],
+		}
+
+		kotlin_plugin {
+			name: "soong_kotlin_strict_deps_plugin",
+			srcs: ["soong_kotlin_strict_deps_plugin.java"],
+		}
+	`)
+
+	fooRule := result.ModuleForTests(t, "foo", "android_common").Output("javac/strict_deps.rsp")
+	fooRsp := android.ContentFromFileRuleForTests(t, result.TestContext, fooRule)
+
+	// Verify that host JDK lib/modules is added to the strict_deps.rsp file
+	android.AssertStringDoesContain(t, "foo rsp file contains host JDK", fooRsp, "jdk/lib/modules")
+}
