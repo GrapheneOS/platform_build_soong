@@ -16,7 +16,6 @@ package android
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/google/blueprint"
@@ -322,6 +321,7 @@ func (p PackageContext) HostToolFunc(f func(PathContext) blueprint.HostToolParam
 func (p PackageContext) HostTool(name string) blueprint.HostTool {
 	return p.HostToolFunc(func(ctx PathContext) blueprint.HostToolParams {
 		return blueprint.HostToolParams{
+			Name:       name,
 			Value:      ctx.Config().HostToolPath(ctx, name).String(),
 			Deps:       []string{PathForPhony(ctx, "hostTool-"+name+"-deps").String()},
 			OrderOnlys: []string{PathForPhony(ctx, "hostTool-"+name+"-orderonly-deps").String()},
@@ -345,6 +345,7 @@ var pathInterposerToolOrderOnlys = func(ctx PathContext, name string) Paths {
 func (p PackageContext) PathInterposerTool(name string) blueprint.HostTool {
 	return p.HostToolFunc(func(ctx PathContext) blueprint.HostToolParams {
 		return blueprint.HostToolParams{
+			Name:       name,
 			Value:      PathForArbitraryOutput(ctx, ".path", name).String(),
 			Deps:       pathInterposerToolDeps(ctx, name).Strings(),
 			OrderOnlys: pathInterposerToolOrderOnlys(ctx, name).Strings(),
@@ -352,11 +353,11 @@ func (p PackageContext) PathInterposerTool(name string) blueprint.HostTool {
 	})
 }
 
-func isPathInterposerTool(ctx PathContext, tool blueprint.HostTool) (string, bool) {
-	value, _, _, _ := tool.GetValueAndDeps(ctx.Config())
-	toolName := filepath.Base(value)
-	if val, ok := paths.Configuration[toolName]; ok && InList(val, []paths.PathConfig{paths.Allowed, paths.LinuxOnlyPrebuilt}) {
-		return toolName, true
+func isPathInterposerTool(ctx PathContext, tool blueprint.HostTool) bool {
+	toolName, err := tool.Name(ctx.Config())
+	if err != nil {
+		panic(fmt.Sprintf("failed to get host tool name: %v", err))
 	}
-	return "", false
+	val, ok := paths.Configuration[toolName]
+	return ok && InList(val, []paths.PathConfig{paths.Allowed, paths.LinuxOnlyPrebuilt})
 }

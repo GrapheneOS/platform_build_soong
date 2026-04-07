@@ -207,6 +207,7 @@ var (
 			varName := string(unicode.ToUpper(rune(name[0]))) + name[1:]
 			depsName := varName + "-deps"
 			return blueprint.HostToolParams{
+				Name:  name,
 				Value: fmt.Sprintf("prebuilts/build-tools/path/%s/%s", pc.Config().PrebuiltOS(), name),
 				Deps:  []string{depsName},
 			}
@@ -296,6 +297,7 @@ var (
 			realBin := ctx.Config().PrebuiltBuildTool(ctx, realBinName).String()
 
 			return blueprint.HostToolParams{
+				Name:  symlinkName,
 				Value: symlink,
 				Deps:  []string{symlink, realBin},
 			}
@@ -376,16 +378,14 @@ var commonToyboxSymlinks = map[string]struct{}{
 	"xxd":       {},
 }
 
-// isToyboxTool returns true if the given tool is a toybox tool, and if so, returns the toybox tool name.
-func isToyboxTool(ctx PathContext, tool blueprint.HostTool) (string, bool) {
-	_, deps, _, _ := tool.GetValueAndDeps(ctx.Config())
-	if len(deps) > 0 {
-		toolName := strings.ToLower(strings.TrimSuffix(deps[0], "-deps"))
-		if _, ok := commonToyboxSymlinks[toolName]; ok {
-			return toolName, true
-		}
+// isToyboxTool returns true if the given tool is a toybox tool
+func isToyboxTool(ctx PathContext, tool blueprint.HostTool) bool {
+	toolName, err := tool.Name(ctx.Config())
+	if err != nil {
+		panic(fmt.Sprintf("failed to get host tool name: %v", err))
 	}
-	return "", false
+	_, ok := commonToyboxSymlinks[toolName]
+	return ok
 }
 
 func init() {
