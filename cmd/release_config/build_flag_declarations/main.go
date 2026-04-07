@@ -64,14 +64,20 @@ func main() {
 
 	fUsage := rc_lib.FileUsageFactory()
 	defer fUsage.Finish()
-	flagArtifacts := rc_lib.FlagArtifactsFactory(fUsage, "")
+	flagArtifacts, err := rc_lib.FlagArtifactsFactory(fUsage, "")
+	if err != nil {
+		errorExit(err)
+	}
 	intermediates := []*rc_proto.FlagDeclarationArtifacts{}
 	for _, intermediate := range flags.intermediates {
-		fda := rc_lib.FlagDeclarationArtifactsFactory(fUsage, intermediate)
+		fda, err := rc_lib.FlagDeclarationArtifactsFactory(fUsage, intermediate)
+		if err != nil {
+			errorExit(err)
+		}
 		intermediates = append(intermediates, fda)
 	}
 	for _, decl := range flags.decls {
-		fa, err := rc_lib.FlagArtifactFactory(fUsage, decl, -1)
+		fa, err := rc_lib.FlagArtifactFactory(fUsage, decl, -1, nil)
 		if err != nil {
 			errorExit(err)
 		}

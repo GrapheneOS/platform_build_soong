@@ -176,13 +176,18 @@ func LoadMessage(fUsage *FileUsageContext, path string, message proto.Message) e
 
 	switch filepath.Ext(path) {
 	case ".json":
-		return json.Unmarshal(data, message)
+		err = json.Unmarshal(data, message)
 	case ".pb", ".protobuf", ".binaryproto":
-		return proto.Unmarshal(data, message)
+		err = proto.Unmarshal(data, message)
 	case ".textproto":
-		return prototext.Unmarshal(data, message)
+		err = prototext.Unmarshal(data, message)
+	default:
+		return fmt.Errorf("%q: Unknown message format", path)
 	}
-	return fmt.Errorf("Unknown message format for %s", path)
+	if err != nil {
+		return fmt.Errorf("%q: %v", path, err)
+	}
+	return nil
 }
 
 // Call Func for any textproto files found in {root}/{subdir}.

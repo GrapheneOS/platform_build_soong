@@ -132,7 +132,9 @@ func ReleaseConfigContributionFactory(fUsage *FileUsageContext, protoPath string
 	if protoPath == "" {
 		return rcc, nil
 	}
-	LoadMessage(fUsage, protoPath, &rcc.proto)
+	if err = LoadMessage(fUsage, protoPath, &rcc.proto); err != nil {
+		return nil, err
+	}
 
 	switch {
 	case rcc.proto.Name == nil:
