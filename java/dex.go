@@ -1386,6 +1386,10 @@ func CheckOptimizationRequirements(ctx android.ModuleContext, modules []android.
 		}
 
 		if len(unmetReqs) > 0 {
+			if LegacyOptimizationRequirementExemptionAllowlist[ctx.OtherModuleName(module)] {
+				continue
+			}
+
 			var features []string
 			for feat := range unmetReqs {
 				features = append(features, fmt.Sprintf("%s: true", feat))

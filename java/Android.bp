@@ -66,6 +66,7 @@ bootstrap_go_package {
         "jacoco.go",
         "java.go",
         "java_enc.go",
+        "java_optimization_allowlists.go",
         "java_resources.go",
         "javac_check.go",
         "jdeps.go",
