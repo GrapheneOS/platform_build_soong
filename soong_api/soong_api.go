@@ -25,8 +25,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sync"
 
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/proptools"
@@ -295,25 +298,83 @@ func (c *soongApiSingleton) cleanupRecord(record *SoongApiModuleRecord) {
 
 // exportRecords serializes the metadata and sets up the build rules for the zip and database.
 func (c *soongApiSingleton) exportRecords(ctx android.SingletonContext, records []SoongApiModuleRecord) {
-	jsonData, err := json.MarshalIndent(records, "", "  ")
-	if err != nil {
-		ctx.Errorf("Failed to marshal soong api records: %s", err)
+	if len(records) == 0 {
 		return
 	}
+
+	// Determine the number of chunks based on CPU cores (max 32).
+	numChunks := runtime.NumCPU()
+	if numChunks > 32 {
+		numChunks = 32
+	}
+	chunkSize := int(math.Ceil(float64(len(records)) / float64(numChunks)))
+
+	type jsonResult struct {
+		fileName string
+		data     []byte
+		err      error
+	}
+	results := make([]jsonResult, numChunks)
+
+	var wg sync.WaitGroup
+
+	// Use goroutines for parallel JSON serialization.
+	for i := 0; i < numChunks; i++ {
+		start := i * chunkSize
+		end := min(start+chunkSize, len(records))
+		if start >= len(records) {
+			break
+		}
+
+		wg.Add(1)
+		go func(idx int, chunk []SoongApiModuleRecord) {
+			defer wg.Done()
+
+			// Use json.Marshal instead of MarshalIndent to save memory and CPU time.
+			jsonData, err := json.Marshal(chunk)
+			results[idx] = jsonResult{
+				fileName: fmt.Sprintf("modules-%d.json", idx),
+				data:     jsonData,
+				err:      err,
+			}
+		}(i, records[start:end])
+	}
+
+	// Wait for all goroutines to finish serialization.
+	wg.Wait()
+
+	// TODO(b/496049887): Optimize zip creation by parallelizing the compression.
+	// We can further reduce the zip time by assigning a bytes.Buffer
+	// and a zip.Writer to each goroutine chunk above. After wg.Wait(), we can merge those
+	// chunked zip buffers into the final zip file using zip.Writer.Copy() (which copies raw
+	// compressed data without recompressing). This will be implemented in a follow-up CL.
 
 	// Create the ZIP content directly in memory.
 	var zipBuf bytes.Buffer
 	zipWriter := zip.NewWriter(&zipBuf)
 
-	// Create a file entry within the ZIP named "soong_api.json".
-	f, err := zipWriter.Create("soong_api.json")
-	if err != nil {
-		ctx.Errorf("Failed to create zip entry: %s", err)
-		return
-	}
-	if _, err := f.Write(jsonData); err != nil {
-		ctx.Errorf("Failed to write json to zip: %s", err)
-		return
+	// Sequentially write all chunked JSON files from the results array into the ZIP.
+	for _, res := range results {
+		if res.data == nil {
+			continue // Skip empty chunks.
+		}
+		if res.err != nil {
+			ctx.Errorf("Failed to marshal json chunk %s: %s", res.fileName, res.err)
+			return
+		}
+
+		// Create entries like modules-0.json, modules-1.json in the ZIP.
+		f, err := zipWriter.Create(res.fileName)
+		if err != nil {
+			ctx.Errorf("Failed to create zip entry %s: %s", res.fileName, err)
+			return
+		}
+
+		// Write the chunk's JSON data to the corresponding file in the ZIP.
+		if _, err := f.Write(res.data); err != nil {
+			ctx.Errorf("Failed to write json to zip entry %s: %s", res.fileName, err)
+			return
+		}
 	}
 	zipWriter.Close()
 
