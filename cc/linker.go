@@ -737,13 +737,15 @@ func (linker *baseLinker) injectVersionSymbol(ctx ModuleContext, in android.Path
 	})
 }
 
+var checkElfFileCmd = pctx.HostTool("check_elf_file")
 var checkElfFileRule = pctx.AndroidStaticRule("checkElfFile",
 	blueprint.RuleParams{
-		Command: "${checkElfFileCmd} --skip-unknown-elf-machine $args" +
-			" --llvm-readobj=${config.ClangBin}/llvm-readobj $in" +
-			" && touch $out",
-		CommandDeps:     []string{"$checkElfFileCmd", "${config.ClangBin}/llvm-readobj"},
-		SandboxDisabled: true,
+		Command2: blueprint.NewCommand(
+			checkElfFileCmd, " --skip-unknown-elf-machine $args",
+			" --llvm-readobj=${config.ClangBin}/llvm-readobj $in && ",
+			android.Touch, " $out",
+		),
+		CommandDeps: []string{"${config.ClangBin}/llvm-readobj"},
 	}, "args")
 
 // checkElfFile creates a rule that runs a prebuilt ELF file (shared library or binary) through the check_elf_file
