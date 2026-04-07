@@ -1824,7 +1824,8 @@ func (c *Module) checkBootstrapBinaryCantUseApexLibs(ctx ModuleContext, deps Pat
 	// This check is expensive because it walks the transitive dependencies, but it is only
 	// performed on the small number of bootstrap binaries in the system.
 	ctx.WalkDepsProxy(func(child, parent android.ModuleProxy) bool {
-		if libDepTag, ok := ctx.OtherModuleDependencyTag(child).(libraryDependencyTag); ok && libDepTag.shared() {
+		depTag := ctx.OtherModuleDependencyTag(child)
+		if libDepTag, ok := depTag.(libraryDependencyTag); (ok && libDepTag.shared()) || depTag == bundleInstallDepTag {
 			if info, ok := android.OtherModuleProvider(ctx, child, SharedLibraryInfoProvider); ok {
 				if info.ImplFromApex && !isBionic(ctx.OtherModuleName(child)) {
 					path := []string{}

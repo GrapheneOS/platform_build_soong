@@ -112,6 +112,60 @@ func TestBootstrapCanUseLlndkLibs(t *testing.T) {
 	`)
 }
 
+func TestBootstrapCantUseApexLibs_BundleTransitive(t *testing.T) {
+	t.Parallel()
+	testApexError(t, `module "mybin" variant "android_arm64_armv8-a": bootstrap modules cannot use libraries provided by APEXes; they are not available before APEXes are mounted: mybin -> libbundle -> libapex`, `
+		cc_library {
+			name: "libbundledA",
+			srcs: ["mylib.cpp"],
+			target_bundle: "libbundle",
+		}
+
+		cc_library {
+			name: "libbundledB",
+			srcs: ["mylib.cpp"],
+			target_bundle: "libbundle",
+			shared_libs: ["libapex"],
+		}
+
+		cc_library_bundle {
+			name: "libbundle",
+			bundled_libs: ["libbundledA", "libbundledB"],
+			redirect_to_bundle: false,
+			shared_libs: ["libapex"],
+		}
+
+		cc_library {
+			name: "libapex",
+			srcs: ["mylib.cpp"],
+			stubs: {
+				symbol_file: "libapex.map.txt",
+			},
+			apex_available: ["myapex"],
+		}
+
+		cc_binary {
+			name: "mybin",
+			srcs: ["mylib.cpp"],
+			bootstrap: true,
+			shared_libs: ["libbundledA"],
+		}
+
+		apex {
+			name: "myapex",
+			native_shared_libs: ["libapex"],
+			key: "myapex.key",
+			updatable: false,
+		}
+
+		apex_key {
+			name: "myapex.key",
+			public_key: "testkey.avbpubkey",
+			private_key: "testkey.pem",
+		}
+	`)
+}
+
 func TestBootstrapCantUseMovedToApexLlndkLibs(t *testing.T) {
 	t.Parallel()
 	testApexError(t, `module "mybin" variant "android_vendor_arm64_armv8-a": bootstrap modules cannot use libraries provided by APEXes; they are not available before APEXes are mounted: mybin -> libllndk`, `
