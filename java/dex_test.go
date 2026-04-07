@@ -1094,6 +1094,9 @@ func (t *testCheckOptimizationRequirementsModule) DepsMutator(ctx android.Bottom
 	if ctx.OtherModuleExists("app_no_optimize_not_in_product") {
 		ctx.AddDependency(ctx.Module(), nil, "app_no_optimize_not_in_product")
 	}
+	if ctx.OtherModuleExists("CredentialManager") {
+		ctx.AddDependency(ctx.Module(), nil, "CredentialManager")
+	}
 }
 
 func (t *testCheckOptimizationRequirementsModule) GenerateAndroidBuildActions(ctx android.ModuleContext) {
@@ -1272,6 +1275,20 @@ func TestRequiredDownstreamOptimization(t *testing.T) {
 				name: "app_no_optimize",
 				srcs: ["foo.java"],
 				libs: ["lib_with_requirement"],
+				optimize: {
+					enabled: false,
+				},
+				platform_apis: true,
+			}
+		`)
+	})
+
+	t.Run("Exempt modules do not trigger enforcement", func(t *testing.T) {
+		preparer.RunTestWithBp(t, baseBp+`
+			android_app {
+				name: "CredentialManager",
+				srcs: ["foo.java"],
+				static_libs: ["lib_with_requirement"],
 				optimize: {
 					enabled: false,
 				},
