@@ -3169,6 +3169,13 @@ func (j *Module) collectDeps(ctx android.ModuleContext) deps {
 			deps.classpath = append(slices.Clone(classpath(sdkDep.jars)), deps.classpath...)
 			deps.dexClasspath = append(slices.Clone(classpath(sdkDep.jars)), deps.dexClasspath...)
 			deps.aidlPreprocess = sdkDep.aidl
+
+			// Add prebuilt SDK jars (e.g., prebuilts/sdk/current/public/android.jar) to
+			// directClasspath to allowlist them for StrictDeps.
+			// Module-based SDK dependencies are handled in the VisitDirectDepsProxy loop above,
+			// but file-based SDKs skip that loop.
+			deps.directClasspath = append(deps.directClasspath, sdkDep.jars...)
+
 			// Add the sdk module dependency to `compileDepNames`.
 			// This ensures that the dependency is reported in `module_bp_java_deps.json`
 			// TODO (b/358608607): Move this to decodeSdkDep

@@ -425,3 +425,33 @@ func TestStrictDepsWrapper(t *testing.T) {
 	android.AssertStringDoesContain(t, "foo_kotlin kotlinc flags (-Xplugin) for wrapper test", fooKotlinRule.Args["kotlincFlags"], "-Xplugin=")
 	android.AssertStringDoesContain(t, "foo_kotlin kotlinc flags contains plugin name for wrapper test", fooKotlinRule.Args["kotlincFlags"], "soong_kotlin_strict_deps_plugin")
 }
+
+func TestStrictDeps_FileSdk(t *testing.T) {
+	t.Parallel()
+
+	result := android.GroupFixturePreparers(
+		prepareForJavaTest,
+		android.FixtureAddTextFile("prebuilts/sdk/14/public/android.jar", ""),
+		android.FixtureAddTextFile("prebuilts/sdk/14/public/framework.aidl", ""),
+	).RunTestWithBp(t, `
+		java_library {
+			name: "foo",
+			srcs: ["foo.java"],
+			sdk_version: "14",
+			strict_deps: "error",
+		}
+
+		java_plugin {
+			name: "soong_java_strict_deps_plugin",
+			srcs: ["soong_java_strict_deps_plugin.java"],
+		}
+
+		kotlin_plugin {
+			name: "soong_kotlin_strict_deps_plugin",
+			srcs: ["soong_kotlin_strict_deps_plugin.java"],
+		}
+	`)
+
+	fooRsp := android.ContentFromFileRuleForTests(t, result.TestContext, result.ModuleForTests(t, "foo", "android_common").Output("javac/strict_deps.rsp"))
+	android.AssertStringDoesContain(t, "foo rsp file contents include android.jar", fooRsp, "prebuilts/sdk/14/public/android.jar")
+}
