@@ -42,12 +42,13 @@ var (
 			SandboxDisabled: true,
 		}, "flags")
 
-	sysprop = pctx.AndroidStaticRule("sysprop",
+	syspropCmd = pctx.HostTool("sysprop_cpp")
+	sysprop    = pctx.AndroidStaticRule("sysprop",
 		blueprint.RuleParams{
-			Command: "$syspropCmd --header-dir=$headerOutDir --public-header-dir=$publicOutDir " +
+			Command2: blueprint.NewCommand(
+				syspropCmd, " --header-dir=$headerOutDir --public-header-dir=$publicOutDir ",
 				"--source-dir=$srcOutDir --include-name=$includeName $in",
-			CommandDeps:     []string{"$syspropCmd"},
-			SandboxDisabled: true,
+			),
 		},
 		"headerOutDir", "publicOutDir", "srcOutDir", "includeName")
 )
