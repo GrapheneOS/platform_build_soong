@@ -132,6 +132,8 @@ func main() {
 
 	buildStarted := time.Now()
 
+	checkEnvsetupIsFromCurrentTree()
+
 	// Resolve Soong environment variable values.
 	// If any defaults are provided for ${TARGET_RELEASE}, use them for any unset variables.
 	err := build.ResolveSoongEnvVars()
@@ -638,5 +640,42 @@ func setMaxFiles(ctx build.Context) {
 	err = syscall.Setrlimit(syscall.RLIMIT_NOFILE, &limits)
 	if err != nil {
 		ctx.Println("Failed to increase file limit:", err)
+	}
+}
+
+// Check that the user doesn't try to mix envsetup.sh and the build from two different source trees.
+// There are a lot of subtleties to how envsetup.sh works that can affect the build.
+func checkEnvsetupIsFromCurrentTree() {
+	cwd, err := os.Getwd()
+	if err != nil {
+		fmt.Printf("GetWd(): %s\n", err)
+		os.Exit(1)
+	}
+
+	failed := false
+
+	// Check that ANDROID_BUILD_TOP is accurate. This is only set by lunch though, not regular
+	// envsetup, so we have more checks later
+	if top := os.Getenv("ANDROID_BUILD_TOP"); top != "" {
+		if absTop, err := filepath.Abs(top); err == nil {
+			if cwd != absTop {
+				failed = true
+			}
+		}
+	}
+
+	// If build/soong/bin is in the PATH, make sure it's from the current tree
+	if path, ok := os.LookupEnv("PATH"); ok {
+		for _, p := range filepath.SplitList(path) {
+			if strings.HasSuffix(p, "build/soong/bin") && p != filepath.Join(cwd, "build/soong/bin") {
+				failed = true
+				break
+			}
+		}
+	}
+
+	if failed {
+		fmt.Fprintf(os.Stderr, "ERROR: It looks like you've ran envsetup.sh in a different android tree. Please use a fresh terminal for this build.\n")
+		os.Exit(1)
 	}
 }
