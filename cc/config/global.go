@@ -425,7 +425,7 @@ var (
 	}
 
 	CStdVersion               = "gnu23"
-	CppDefaultStdVersion      = "gnu++20"
+	CppDefaultStdVersion      = "gnu++23"
 	ExperimentalCStdVersion   = "gnu2y"
 	ExperimentalCppStdVersion = "gnu++2c"
 
