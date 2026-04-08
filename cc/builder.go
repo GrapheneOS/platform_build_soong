@@ -424,8 +424,6 @@ func init() {
 	pctx.StaticVariable("relPwd", PwdPrefix())
 
 	pctx.HostBinToolVariable("SoongZipCmd", "soong_zip")
-
-	pctx.HostBinToolVariable("checkElfFileCmd", "check_elf_file")
 }
 
 // builderFlags contains various types of command line flags (and settings) for use in building
