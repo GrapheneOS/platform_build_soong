@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	rc_lib "android/soong/cmd/release_config/release_config_lib"
 	rc_proto "android/soong/cmd/release_config/release_config_proto"
@@ -76,8 +77,20 @@ func main() {
 		}
 		intermediates = append(intermediates, fda)
 	}
+	defaultContainersCache := make(map[string][]string)
 	for _, decl := range flags.decls {
-		fa, err := rc_lib.FlagArtifactFactory(fUsage, decl, -1, nil)
+		if filepath.Base(filepath.Dir(decl)) != "flag_declarations" {
+			errorExit(fmt.Errorf("%s must be in a `flag_declarations` directory", decl))
+		}
+		mapPath := filepath.Join(filepath.Dir(filepath.Dir(decl)), "release_config_map.textproto")
+		if _, ok := defaultContainersCache[mapPath]; !ok {
+			m, err := rc_lib.ReleaseConfigMapFactory(fUsage, mapPath, -1)
+			if err != nil {
+				errorExit(err)
+			}
+			defaultContainersCache[mapPath] = m.GetDefaultContainers()
+		}
+		fa, err := rc_lib.FlagArtifactFactory(fUsage, decl, -1, defaultContainersCache[mapPath])
 		if err != nil {
 			errorExit(err)
 		}
