@@ -45,6 +45,7 @@ func newTestContextForFixture(config Config) *TestContext {
 	if ctx.config.mockBpList != "" {
 		ctx.SetModuleListFile(ctx.config.mockBpList)
 	}
+	ctx.SetValidateNoDepProviderAccessInVariantResolution(true)
 
 	return ctx
 }
