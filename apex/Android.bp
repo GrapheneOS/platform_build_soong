@@ -45,6 +45,7 @@ bootstrap_go_package {
         "aconfig_test.go",
         "apex_test.go",
         "bootclasspath_fragment_test.go",
+        "bootstrap_test.go",
         "classpath_element_test.go",
         "container_test.go",
         "dexpreopt_bootjars_test.go",
