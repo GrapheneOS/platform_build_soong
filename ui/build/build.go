@@ -332,7 +332,11 @@ func Build(ctx Context, config Config) {
 		}()
 		// Siso does not need to run DumpRBEMetrics() since Siso itself generates
 		// the metrics file under config.LogsDir() rather than the proxy does.
-		defer stopRBE(ctx, config)
+		defer func() {
+			<-rbeCh
+			stopRBE(ctx, config)
+		}()
+
 	} else {
 		close(rbeCh)
 	}

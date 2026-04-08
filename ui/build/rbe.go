@@ -341,13 +341,15 @@ func startReproxy(ctx Context, config Config) {
 func stopRBE(ctx Context, config Config) {
 	var output []byte
 	var err error
-	if ctx.RBEProxyCmd != nil {
-		ctx.RBEProxyCmd.Kill()
-	} else {
+	if config.StartReproxy() {
 		cmd := Command(ctx, config, nil, "stopRBE bootstrap", rbeCommand(ctx, config, bootstrapCmd), "-shutdown")
 		output, err = cmd.CombinedOutput()
 		if err != nil {
 			ctx.Fatalf("rbe bootstrap with shutdown failed with: %v\n%s\n", err, output)
+		}
+	} else if config.StartRBEproxy() {
+		if ctx.RBEProxyCmd != nil {
+			ctx.RBEProxyCmd.Kill()
 		}
 	}
 
