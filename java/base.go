@@ -89,6 +89,12 @@ type CommonProperties struct {
 	// list of module-specific flags that will be used for javac compiles
 	Javacflags []string `android:"arch_variant"`
 
+	// List of static libraries that should be exported to consumers of this library.
+	// These libraries are added to the direct classpath of consumers, allowing
+	// them to reference classes from the exported libraries directly without
+	// needing to list them as direct dependencies.
+	Exported_static_libs []string `android:"arch_variant"`
+
 	// list of module-specific flags that will be used for kotlinc compiles
 	Kotlincflags []string `android:"arch_variant"`
 
@@ -971,7 +977,15 @@ func (j *Module) deps(ctx android.BottomUpMutatorContext) {
 
 	libDeps := ctx.AddVariationDependencies(nil, libTag, j.libs(ctx)...)
 
-	ctx.AddVariationDependencies(nil, staticLibTag, j.staticLibs(ctx)...)
+	staticLibs := j.staticLibs(ctx)
+	ctx.AddVariationDependencies(nil, staticLibTag, staticLibs...)
+
+	for _, exp := range j.properties.Exported_static_libs {
+		if !android.InList(exp, staticLibs) {
+			ctx.PropertyErrorf("exported_static_libs", "%q must also be listed in static_libs", exp)
+		}
+	}
+	ctx.AddVariationDependencies(nil, exportedLibTag, j.properties.Exported_static_libs...)
 
 	// Add dependency on libraries that provide additional hidden api annotations.
 	ctx.AddVariationDependencies(nil, hiddenApiAnnotationsTag, j.properties.Hiddenapi_additional_annotations...)
@@ -2349,6 +2363,7 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 
 		LocalHeaderJars:                        localHeaderJars,
 		KotlinHeaderJars:                       kotlinHeaderJars,
+		ExportedLocalHeaderJars:                depset.New(depset.PREORDER, deps.exportedLocalHeaderJars, nil),
 		TransitiveStaticLibsHeaderJars:         depset.New(depset.PREORDER, localHeaderJars, transitiveStaticLibsHeaderJars),
 		TransitiveStaticLibsImplementationJars: completeStaticLibsImplementationJars,
 		TransitiveStaticLibsResourceJars:       completeStaticLibsResourceJars,
@@ -3001,6 +3016,7 @@ func (j *Module) collectDeps(ctx android.ModuleContext) deps {
 				deps.classpath = append(deps.classpath, dep.HeaderJars...)
 				if enableStrictDeps {
 					deps.directClasspath = append(deps.directClasspath, dep.LocalHeaderJars...)
+					deps.directClasspath = append(deps.directClasspath, dep.ExportedLocalHeaderJars.ToList()...)
 					// Add local R jars of direct dependencies to directClasspath so that
 					// the StrictDeps plugin allows referencing them.
 					deps.directClasspath = append(deps.directClasspath, dep.LocalRJars...)
@@ -3030,6 +3046,9 @@ func (j *Module) collectDeps(ctx android.ModuleContext) deps {
 			case java9LibTag:
 				deps.java9Classpath = append(deps.java9Classpath, dep.HeaderJars...)
 				transitiveJava9ClasspathHeaderJars = append(transitiveJava9ClasspathHeaderJars, dep.TransitiveStaticLibsHeaderJars)
+			case exportedLibTag:
+				deps.exportedLocalHeaderJars = append(deps.exportedLocalHeaderJars, dep.LocalHeaderJars...)
+				deps.exportedLocalHeaderJars = append(deps.exportedLocalHeaderJars, dep.ExportedLocalHeaderJars.ToList()...)
 			case staticLibTag:
 				if _, ok := android.OtherModuleProvider(ctx, module, JavaPluginInfoProvider); ok {
 					ctx.ModuleErrorf("a java_plugin (%s) cannot be used as a static_libs dependency", otherName)
@@ -3037,6 +3056,7 @@ func (j *Module) collectDeps(ctx android.ModuleContext) deps {
 				deps.classpath = append(deps.classpath, dep.HeaderJars...)
 				if enableStrictDeps {
 					deps.directClasspath = append(deps.directClasspath, dep.LocalHeaderJars...)
+					deps.directClasspath = append(deps.directClasspath, dep.ExportedLocalHeaderJars.ToList()...)
 					// Add local R jars of direct dependencies to directClasspath so that
 					// the StrictDeps plugin allows referencing them.
 					deps.directClasspath = append(deps.directClasspath, dep.LocalRJars...)

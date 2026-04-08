@@ -1269,6 +1269,11 @@ type AARImportProperties struct {
 	Static_libs proptools.Configurable[[]string]
 	// List of java libraries that the included ARR (android library prebuilts) has dependencies to.
 	Libs proptools.Configurable[[]string]
+	// List of static libraries that should be exported to consumers of this library.
+	// These libraries are added to the direct classpath of consumers, allowing
+	// them to reference classes from the exported libraries directly without
+	// needing to list them as direct dependencies.
+	Exported_static_libs []string
 	// If set to true, run Jetifier against .aar file. Defaults to false.
 	Jetifier *bool
 	// If true, extract JNI libs from AAR archive. These libs will be accessible to android_app modules and
@@ -1397,7 +1402,15 @@ func (a *AARImport) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	ctx.AddVariationDependencies(nil, libTag, a.properties.Libs.GetOrDefault(ctx, nil)...)
-	ctx.AddVariationDependencies(nil, staticLibTag, a.properties.Static_libs.GetOrDefault(ctx, nil)...)
+	staticLibs := a.properties.Static_libs.GetOrDefault(ctx, nil)
+	ctx.AddVariationDependencies(nil, staticLibTag, staticLibs...)
+
+	for _, exp := range a.properties.Exported_static_libs {
+		if !android.InList(exp, staticLibs) {
+			ctx.PropertyErrorf("exported_static_libs", "%q must also be listed in static_libs", exp)
+		}
+	}
+	ctx.AddVariationDependencies(nil, exportedLibTag, a.properties.Exported_static_libs...)
 
 	a.usesLibrary.deps(ctx, false)
 	a.EmbeddableSdkLibraryComponent.setComponentDependencyInfoProvider(ctx)
@@ -1619,11 +1632,15 @@ func (a *AARImport) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	var transitiveStaticLibsHeaderJars []depset.DepSet[android.Path]
 	var transitiveStaticLibsImplementationJars []depset.DepSet[android.Path]
 	var transitiveStaticLibsResourceJars []depset.DepSet[android.Path]
+	var exportedHeaderJars android.Paths
 
 	ctx.VisitDirectDepsProxy(func(module android.ModuleProxy) {
 		if dep, ok := android.OtherModuleProvider(ctx, module, JavaInfoProvider); ok {
 			tag := ctx.OtherModuleDependencyTag(module)
 			switch tag {
+			case exportedLibTag:
+				exportedHeaderJars = append(exportedHeaderJars, dep.LocalHeaderJars...)
+				exportedHeaderJars = append(exportedHeaderJars, dep.ExportedLocalHeaderJars.ToList()...)
 			case staticLibTag:
 				staticJars = append(staticJars, dep.ImplementationJars...)
 				staticHeaderJars = append(staticHeaderJars, dep.HeaderJars...)
@@ -1698,6 +1715,7 @@ func (a *AARImport) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	javaInfo := &JavaInfo{
 		HeaderJars:                             android.PathsIfNonNil(a.headerJarFile),
 		LocalHeaderJars:                        android.PathsIfNonNil(classpathFile),
+		ExportedLocalHeaderJars:                depset.New(depset.PREORDER, exportedHeaderJars, nil),
 		TransitiveStaticLibsHeaderJars:         completeStaticLibsHeaderJars,
 		TransitiveStaticLibsImplementationJars: completeStaticLibsImplementationJars,
 		TransitiveStaticLibsResourceJars:       completeStaticLibsResourceJars,
