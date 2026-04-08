@@ -2960,7 +2960,6 @@ func (j *Module) checkSdkLinkType(
 func (j *Module) collectDeps(ctx android.ModuleContext) deps {
 	var deps deps
 
-	enableStrictDeps := j.properties.Strict_deps != nil && (*j.properties.Strict_deps == "warn" || *j.properties.Strict_deps == "error")
 	sdkLinkType, _ := j.getSdkLinkType(ctx, ctx.ModuleName())
 
 	j.collectTransitiveHeaderJarsForR8(ctx)
@@ -3014,13 +3013,11 @@ func (j *Module) collectDeps(ctx android.ModuleContext) deps {
 					ctx.ModuleErrorf("a java_plugin (%s) cannot be used as a libs dependency", otherName)
 				}
 				deps.classpath = append(deps.classpath, dep.HeaderJars...)
-				if enableStrictDeps {
-					deps.directClasspath = append(deps.directClasspath, dep.LocalHeaderJars...)
-					deps.directClasspath = append(deps.directClasspath, dep.ExportedLocalHeaderJars.ToList()...)
-					// Add local R jars of direct dependencies to directClasspath so that
-					// the StrictDeps plugin allows referencing them.
-					deps.directClasspath = append(deps.directClasspath, dep.LocalRJars...)
-				}
+				deps.directClasspath = append(deps.directClasspath, dep.LocalHeaderJars...)
+				deps.directClasspath = append(deps.directClasspath, dep.ExportedLocalHeaderJars.ToList()...)
+				// Add local R jars of direct dependencies to directClasspath so that
+				// the StrictDeps plugin allows referencing them.
+				deps.directClasspath = append(deps.directClasspath, dep.LocalRJars...)
 				deps.dexClasspath = append(deps.dexClasspath, dep.HeaderJars...)
 				if len(dep.RepackagedHeaderJars) == 1 && !slices.Contains(dep.HeaderJars, dep.RepackagedHeaderJars[0]) {
 					deps.classpath = append(deps.classpath, dep.RepackagedHeaderJars...)
@@ -3039,9 +3036,7 @@ func (j *Module) collectDeps(ctx android.ModuleContext) deps {
 				} else {
 					deps.headerJarOverride = android.OptionalPathForPath(dep.HeaderJars[0])
 					deps.headerJarOverridePreJarjar = android.OptionalPathForPath(dep.LocalHeaderJarsPreJarjar[0])
-					if enableStrictDeps {
-						deps.directClasspath = append(deps.directClasspath, dep.LocalHeaderJars...)
-					}
+					deps.directClasspath = append(deps.directClasspath, dep.LocalHeaderJars...)
 				}
 			case java9LibTag:
 				deps.java9Classpath = append(deps.java9Classpath, dep.HeaderJars...)
@@ -3054,13 +3049,11 @@ func (j *Module) collectDeps(ctx android.ModuleContext) deps {
 					ctx.ModuleErrorf("a java_plugin (%s) cannot be used as a static_libs dependency", otherName)
 				}
 				deps.classpath = append(deps.classpath, dep.HeaderJars...)
-				if enableStrictDeps {
-					deps.directClasspath = append(deps.directClasspath, dep.LocalHeaderJars...)
-					deps.directClasspath = append(deps.directClasspath, dep.ExportedLocalHeaderJars.ToList()...)
-					// Add local R jars of direct dependencies to directClasspath so that
-					// the StrictDeps plugin allows referencing them.
-					deps.directClasspath = append(deps.directClasspath, dep.LocalRJars...)
-				}
+				deps.directClasspath = append(deps.directClasspath, dep.LocalHeaderJars...)
+				deps.directClasspath = append(deps.directClasspath, dep.ExportedLocalHeaderJars.ToList()...)
+				// Add local R jars of direct dependencies to directClasspath so that
+				// the StrictDeps plugin allows referencing them.
+				deps.directClasspath = append(deps.directClasspath, dep.LocalRJars...)
 				deps.staticJars = append(deps.staticJars, dep.ImplementationJars...)
 				deps.staticHeaderJars = append(deps.staticHeaderJars, dep.HeaderJars...)
 				deps.staticResourceJars = append(deps.staticResourceJars, dep.ResourceJars...)
