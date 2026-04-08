@@ -22,6 +22,7 @@ import (
 	"android/soong/rust"
 	"archive/zip"
 	"bytes"
+	"compress/flate"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -341,6 +342,10 @@ func (c *soongApiSingleton) exportRecords(ctx android.SingletonContext, records 
 			// Give each goroutine its own buffer and zipWriter for parallel compression
 			var localZipBuf bytes.Buffer
 			localZipWriter := zip.NewWriter(&localZipBuf)
+
+			localZipWriter.RegisterCompressor(zip.Deflate, func(out io.Writer) (io.WriteCloser, error) {
+				return flate.NewWriter(out, flate.BestSpeed)
+			})
 
 			f, err := localZipWriter.Create(fileName)
 			if err != nil {
