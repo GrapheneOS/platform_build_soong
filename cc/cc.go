@@ -3989,6 +3989,9 @@ func (c *Module) depsToPaths(ctx ModuleContext) PathDeps {
 						// Note that the bundle library can't export include_dirs. Otherwise, clients
 						// would get the include_dirs from all of bundled libraries.
 						depPaths.IncludeDirs = append(depPaths.IncludeDirs, depExporterInfo.IncludeDirs...)
+						depPaths.SystemIncludeDirs = append(depPaths.SystemIncludeDirs, depExporterInfo.SystemIncludeDirs...)
+						depPaths.GeneratedDeps = append(depPaths.GeneratedDeps, depExporterInfo.GeneratedHeaders...)
+						depPaths.GeneratedDeps = append(depPaths.GeneratedDeps, depExporterInfo.Deps...)
 						if libDepTag.reexportFlags {
 							reexportExporter(depExporterInfo)
 						}
