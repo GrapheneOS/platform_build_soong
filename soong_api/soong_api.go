@@ -263,13 +263,12 @@ func (c *soongApiSingleton) fillLanguageMetadata(ctx android.SingletonContext, m
 			}
 
 			if isRust {
-				if rust.IsRlibDepTag(tag) || cc.IsStaticDepTag(tag) {
-					record.StaticLibs = append(record.StaticLibs, depName)
-					record.StaticLibFiles = append(record.StaticLibFiles, depFiles...)
-				}
 				if cc.IsWholeStaticDepTag(tag) {
 					record.WholeStaticLibs = append(record.WholeStaticLibs, depName)
 					record.WholeStaticLibFiles = append(record.WholeStaticLibFiles, depFiles...)
+				} else if rust.IsRlibDepTag(tag) || cc.IsStaticDepTag(tag) {
+					record.StaticLibs = append(record.StaticLibs, depName)
+					record.StaticLibFiles = append(record.StaticLibFiles, depFiles...)
 				}
 			}
 		}
