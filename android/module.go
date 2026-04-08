@@ -3758,6 +3758,7 @@ type IdeInfo struct {
 	Javacflags                 []string        `json:"javacflags,omitempty"`
 	Annotation_processor_flags []string        `json:"annotation_processor_flags,omitempty"`
 	Plugins                    []string        `json:"plugins,omitempty"`
+	Jni_libs                   []string        `json:"jni_libs,omitempty"`
 
 	// Ravenwood specific fields below. Not useful for other module types (for now),
 	// so only write them for Ravenwood to avoid bloating the file.
@@ -3822,6 +3823,7 @@ func (i IdeInfo) Merge(other *IdeInfo) IdeInfo {
 		Javacflags:                 mergeStringLists(i.Javacflags, other.Javacflags),
 		Annotation_processor_flags: mergeStringLists(i.Annotation_processor_flags, other.Annotation_processor_flags),
 		Plugins:                    mergeStringLists(i.Plugins, other.Plugins),
+		Jni_libs:                   mergeStringLists(i.Jni_libs, other.Jni_libs),
 		RavenTargetSdkVersion:      mergeString(i.RavenTargetSdkVersion, other.RavenTargetSdkVersion),
 		RavenTargetSdkVersionInt:   mergeInt64Ptr(i.RavenTargetSdkVersionInt, other.RavenTargetSdkVersionInt),
 		RavenData:                  mergeStringLists(i.RavenData, other.RavenData),

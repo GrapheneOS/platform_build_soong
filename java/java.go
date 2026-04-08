@@ -2403,6 +2403,11 @@ func (j *Binary) HostToolPath() android.OptionalPath {
 	return android.OptionalPathForPath(j.binaryFile)
 }
 
+func (j *Binary) IDEInfo(ctx android.BaseModuleContext, dpInfo *android.IdeInfo) {
+	j.Library.IDEInfo(ctx, dpInfo)
+	dpInfo.Jni_libs = append(dpInfo.Jni_libs, j.binaryProperties.Jni_libs...)
+}
+
 func (j *Binary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	j.stem = proptools.StringDefault(j.overridableProperties.Stem, ctx.ModuleName())
 
