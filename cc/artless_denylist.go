@@ -37,8 +37,7 @@ var (
 		blueprint.RuleParams{
 			Command: "$ndkStubGenerator --arch $arch --api current " +
 				"--api-map $apiMap --artless-denylist $flags $in $out",
-			CommandDeps:     []string{"$ndkStubGenerator"},
-			SandboxDisabled: true,
+			CommandDeps: []string{"$ndkStubGenerator"},
 		}, "arch", "apiMap", "flags")
 )
 
