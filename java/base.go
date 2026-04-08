@@ -249,10 +249,10 @@ type CommonProperties struct {
 	Hiddenapi_additional_annotations []string
 
 	// Additional srcJars tacked in by GeneratedJavaLibraryModule
-	Generated_srcjars []android.Path `android:"mutated"`
+	Generated_srcjars []android.Path `blueprint:"mutated"`
 
 	// intermediate aconfig cache file tacked in by GeneratedJavaLibraryModule
-	Aconfig_Cache_files []android.Path `android:"mutated"`
+	Aconfig_cache_files []android.Path `blueprint:"mutated"`
 
 	// If true, then only the headers are built and not the implementation jar.
 	Headers_only *bool
@@ -1477,7 +1477,7 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 	// final R classes from the app.
 	flags.classpath = append(android.CopyOf(j.extraClasspathJars), flags.classpath...)
 
-	j.aconfigCacheFiles = append(deps.aconfigProtoFiles, j.properties.Aconfig_Cache_files...)
+	j.aconfigCacheFiles = append(deps.aconfigProtoFiles, j.properties.Aconfig_cache_files...)
 
 	var localImplementationJars android.Paths
 	var localImplementationJarsContainsDependencies bool
