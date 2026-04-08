@@ -35,17 +35,20 @@ import (
 var (
 	pctx = android.NewPackageContext("android/soong/java")
 
-	mergeZips       = android.MergeZips
-	zipSync         = android.ZipSync
-	rm              = android.Rm
-	mkdir           = android.Mkdir
-	touch           = android.Touch
-	cp              = android.Cp
-	zip2zip         = android.Zip2zip
-	soongZip        = android.SoongZip
-	splitZips       = pctx.HostTool("split_zips")
-	extractApks     = pctx.HostTool("extract_apks")
-	packageCheckCmd = pctx.HostTool("package_check")
+	mergeZips                  = android.MergeZips
+	zipSync                    = android.ZipSync
+	rm                         = android.Rm
+	mkdir                      = android.Mkdir
+	touch                      = android.Touch
+	cp                         = android.Cp
+	zip2zip                    = android.Zip2zip
+	soongZip                   = android.SoongZip
+	splitZips                  = pctx.HostTool("split_zips")
+	extractApks                = pctx.HostTool("extract_apks")
+	packageCheckCmd            = pctx.HostTool("package_check")
+	extractR8RulesCmd          = pctx.HostTool("extract-r8-rules")
+	ravenizerCmd               = pctx.HostTool("ravenizer")
+	generateMetalavaFlagConfig = pctx.HostTool("aconfig-to-metalava-flags")
 
 	// Splits jars into a number of jars, with equal files in each output jar.
 	splitSrcJars = pctx.AndroidStaticRule("javac-split-srcJars",
@@ -366,9 +369,10 @@ var (
 
 	extractR8Rules = pctx.AndroidStaticRule("extractR8Rules",
 		blueprint.RuleParams{
-			Command:         `${config.ExtractR8RulesCmd} --rules-output $out --include-origin-comments $in`,
-			CommandDeps:     []string{"${config.ExtractR8RulesCmd}"},
-			SandboxDisabled: true,
+			Command2: blueprint.NewCommand(
+				`PATH=${config.JavaToolchain}:$$PATH `,
+				extractR8RulesCmd, ` --rules-output $out --include-origin-comments $in`,
+			),
 		})
 
 	jarjar = pctx.AndroidStaticRule("jarjar",
@@ -403,17 +407,18 @@ var (
 
 	jetifier = pctx.AndroidStaticRule("jetifier",
 		blueprint.RuleParams{
-			Command:         "${config.JavaCmd}  ${config.JavaVmFlags} -jar ${config.JetifierJar} -l error -o $out -i $in -t epoch",
-			CommandDeps:     []string{"${config.JavaCmd}", "${config.JetifierJar}"},
-			SandboxDisabled: true,
+			Command:     "${config.JavaCmd}  ${config.JavaVmFlags} -jar ${config.JetifierJar} -l error -o $out -i $in -t epoch",
+			CommandDeps: []string{"${config.JavaCmd}", "${config.JetifierJar}"},
 		},
 	)
 
 	ravenizer = pctx.AndroidStaticRule("ravenizer",
 		blueprint.RuleParams{
-			Command:         "rm -f $out && ${ravenizer} --in-jar $in --out-jar $out $ravenizerArgs",
-			CommandDeps:     []string{"${ravenizer}"},
-			SandboxDisabled: true,
+			Command2: blueprint.NewCommand(
+				rm, ` -f $out && `,
+				`PATH=${config.JavaToolchain}:$$PATH `,
+				ravenizerCmd, ` --in-jar $in --out-jar $out $ravenizerArgs`,
+			),
 		},
 		"ravenizerArgs")
 
@@ -471,17 +476,16 @@ var (
 
 	generateMetalavaFlagConfigRule = pctx.AndroidStaticRule("generateMetalavaFlagConfigRule",
 		blueprint.RuleParams{
-			Command:         `${aconfig-to-metalava-flags} ${args} ${in} > ${out}`,
-			CommandDeps:     []string{"${aconfig-to-metalava-flags}"},
-			SandboxDisabled: true,
+			Command2: blueprint.NewCommand(
+				generateMetalavaFlagConfig, ` ${args} ${in} > ${out}`,
+			),
 		}, "args")
 
 	generateApiXMLRule = pctx.AndroidStaticRule("generateApiXMLRule",
 		blueprint.RuleParams{
-			Command:         `${config.JavaCmd} ${config.JavaVmFlags} -Xmx4g -jar ${config.MetalavaJar} jar-to-jdiff ${in} ${out}`,
-			CommandDeps:     []string{"${config.JavaCmd}", "${config.MetalavaJar}"},
-			Description:     "Converting API file to XML",
-			SandboxDisabled: true,
+			Command:     `${config.JavaCmd} ${config.JavaVmFlags} -Xmx4g -jar ${config.MetalavaJar} jar-to-jdiff ${in} ${out}`,
+			CommandDeps: []string{"${config.JavaCmd}", "${config.MetalavaJar}"},
+			Description: "Converting API file to XML",
 		})
 )
 
@@ -489,7 +493,6 @@ func init() {
 	pctx.Import("android/soong/android")
 	pctx.Import("android/soong/java/config")
 
-	pctx.HostBinToolVariable("ravenizer", "ravenizer")
 	pctx.HostBinToolVariable("apimapper", "apimapper")
 	pctx.HostBinToolVariable("aconfig-to-metalava-flags", "aconfig-to-metalava-flags")
 }
