@@ -1824,7 +1824,8 @@ func (c *Module) checkBootstrapBinaryCantUseApexLibs(ctx ModuleContext, deps Pat
 	// This check is expensive because it walks the transitive dependencies, but it is only
 	// performed on the small number of bootstrap binaries in the system.
 	ctx.WalkDepsProxy(func(child, parent android.ModuleProxy) bool {
-		if libDepTag, ok := ctx.OtherModuleDependencyTag(child).(libraryDependencyTag); ok && libDepTag.shared() {
+		depTag := ctx.OtherModuleDependencyTag(child)
+		if libDepTag, ok := depTag.(libraryDependencyTag); (ok && libDepTag.shared()) || depTag == bundleInstallDepTag {
 			if info, ok := android.OtherModuleProvider(ctx, child, SharedLibraryInfoProvider); ok {
 				if info.ImplFromApex && !isBionic(ctx.OtherModuleName(child)) {
 					path := []string{}
@@ -3298,23 +3299,11 @@ func AddSharedLibDependenciesWithVersions(ctx android.BottomUpMutatorContext, mo
 		modules = ctx.AddVariationDependencies(variations, depTag, name)
 	}
 
-	// If the dep is bundled and should be replaced by the bundle, add the bundle
-	// library as well. The actual replacement will happen in depsToPaths() by
-	// skipping the bundled libraries.
+	// If the dep is bundled, add the bundle library as well.
+	// The actual replacement (if redirect_to_bundle:true) will happen in depsToPaths()
+	// by skipping the bundled libraries.
 	if len(modules) > 0 && !modules[0].IsNil() {
-		if bundle := getBundleReplacement(ctx, modules[0]); bundle != "" {
-			// Bundle replacement works with only platform/core variant.
-			if tag, ok := depTag.(libraryDependencyTag); ok {
-				tag.excludeInApex = true
-				if far {
-					ctx.AddFarVariationDependencies(variations, tag, bundle)
-				} else {
-					ctx.AddVariationDependencies(variations, tag, bundle)
-				}
-			} else {
-				panic(fmt.Errorf("Unexpected dependency tag: %T", depTag))
-			}
-		}
+		addBundleDependencyIfBundled(ctx, variations, depTag, modules[0], far)
 	}
 }
 
@@ -3994,15 +3983,17 @@ func (c *Module) depsToPaths(ctx ModuleContext) PathDeps {
 
 				// Skip if the dep is replaced by a bundle.
 				// Bundle replacement works with only platform/core variant.
-				if apexInfo.IsForPlatform() && getBundleReplacement(ctx, dep) != "" {
-					// While skipping the dep, use its include_dirs and re-export them.
-					// Note that the bundle library can't export include_dirs. Otherwise, clients
-					// would get the include_dirs from all of bundled libraries.
-					depPaths.IncludeDirs = append(depPaths.IncludeDirs, depExporterInfo.IncludeDirs...)
-					if libDepTag.reexportFlags {
-						reexportExporter(depExporterInfo)
+				if apexInfo.IsForPlatform() {
+					if bundleName, redirect := getBundleReplacement(ctx, dep); bundleName != "" && redirect {
+						// While skipping the dep, use its include_dirs and re-export them.
+						// Note that the bundle library can't export include_dirs. Otherwise, clients
+						// would get the include_dirs from all of bundled libraries.
+						depPaths.IncludeDirs = append(depPaths.IncludeDirs, depExporterInfo.IncludeDirs...)
+						if libDepTag.reexportFlags {
+							reexportExporter(depExporterInfo)
+						}
+						return
 					}
-					return
 				}
 
 				sharedLibraryInfo, returnedDepExporterInfo := ChooseStubOrImpl(ctx, dep)

@@ -18,6 +18,8 @@ import (
 	"android/soong/android"
 	"strings"
 	"testing"
+
+	"github.com/google/blueprint"
 )
 
 func TestBundleLibrary(t *testing.T) {
@@ -429,6 +431,48 @@ func TestBundleLibrary_NoRedirect(t *testing.T) {
 		if symlinkRule.Args["fromPath"] != "libbundle.so" {
 			t.Errorf("expected symlink target to be libbundle.so, but got %q", symlinkRule.Args["fromPath"])
 		}
+	}
+}
+
+func TestBundleLibrary_NoRedirect_Dependency(t *testing.T) {
+	t.Parallel()
+	ctx := testCc(t, `
+	cc_library {
+		name: "libfoo",
+		srcs: ["foo.c"],
+		target_bundle: "libbundle",
+		system_shared_libs: [],
+		split_all_variants: true,
+	}
+
+	cc_library_bundle {
+		name: "libbundle",
+		bundled_libs: ["libfoo"],
+		redirect_to_bundle: false,
+		system_shared_libs: [],
+		split_all_variants: true,
+	}
+
+	cc_library {
+		name: "libbar",
+		srcs: ["bar.c"],
+		shared_libs: ["libfoo"],
+		system_shared_libs: [],
+		split_all_variants: true,
+	}`)
+
+	// Verify that libbar depends on libbundle for installation
+	libbar := ctx.ModuleForTests(t, "libbar", "android_arm64_armv8-a_shared").ModuleProxy()
+	found := false
+	ctx.VisitDirectDepsProxiesWithTags(libbar, func(dep blueprint.ModuleProxy, tag blueprint.DependencyTag) {
+		if dep.Name() == "libbundle" {
+			if android.IsInstallDepNeededTag(tag) {
+				found = true
+			}
+		}
+	})
+	if !found {
+		t.Errorf("expected libbar to depend on libbundle with an installation dependency tag")
 	}
 }
 
