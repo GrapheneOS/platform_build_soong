@@ -197,9 +197,6 @@ var (
 		"external/nanopb-c",
 		"external/parameter-framework",
 		"external/python/mobly",
-		"platform_testing/libraries/automotive/display_safety",
-		"platform_testing/tests/automotive/mobly_tests",
-		"platform_testing/tests/sdv",
 		"vendor",
 	}
 )
