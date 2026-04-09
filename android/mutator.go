@@ -119,9 +119,7 @@ var prePartial = []RegisterMutatorFunc{
 	// Any mutators that are added before this will not see any modules created by
 	// a DefaultableHook.
 	RegisterDefaultsPreArchMutators,
-}
 
-var preArch = []RegisterMutatorFunc{
 	// Add dependencies on any components so that any component references can be
 	// resolved within the deps mutator.
 	//
@@ -141,7 +139,9 @@ var preArch = []RegisterMutatorFunc{
 	// a DefaultableHook can be either a prebuilt or a source module with a matching
 	// prebuilt.
 	RegisterPrebuiltsPreArchMutators,
+}
 
+var preArch = []RegisterMutatorFunc{
 	// Gather the licenses properties for all modules for use during expansion and enforcement.
 	//
 	// This must come after the defaults mutators to ensure that any licenses supplied
