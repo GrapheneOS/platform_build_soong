@@ -96,9 +96,8 @@ var (
 		blueprint.RuleParams{
 			// Without -no-pie, clang 7.0 adds -pie to link Android files,
 			// but -r and -pie cannot be used together.
-			Command:         "$reTemplate$ldCmd -fuse-ld=lld -nostdlib -no-pie -Wl,-r ${in} -o ${out} ${ldFlags}",
-			CommandDeps:     []string{"$ldCmd"},
-			SandboxDisabled: true,
+			Command:     "$reTemplate$ldCmd -fuse-ld=lld -nostdlib -no-pie -Wl,-r ${in} -o ${out} ${ldFlags}",
+			CommandDeps: []string{"$ldCmd"},
 		}, &remoteexec.REParams{
 			Labels:          map[string]string{"type": "link", "tool": "clang"},
 			ExecStrategy:    "${config.RECXXLinksExecStrategy}",
@@ -1186,6 +1185,13 @@ func transformObjsToObj(ctx android.ModuleContext, objFiles android.Paths,
 	flags builderFlags, outputFile android.WritablePath, deps android.Paths) {
 
 	ldCmd := "${config.ClangBin}/clang++"
+
+	clangPath := config.ClangPathString(ctx)
+	deps = append(deps, ctx.CreateNinjaPhonyOnce("partialLdClangToolchainDepsPhony", []string{
+		filepath.Join(clangPath, "lib/clang/*/lib/**/*"),
+		filepath.Join(clangPath, "lib/libxml2.so*"),
+		filepath.Join(clangPath, "bin/*"),
+	}))
 
 	rule := partialLd
 	args := map[string]string{
