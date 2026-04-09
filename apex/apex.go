@@ -1306,8 +1306,8 @@ func (a *apexTransitionMutator) Mutate(ctx android.BottomUpMutatorContext, info 
 	}
 }
 
-func (a *apexTransitionMutator) TransitionInfoFromVariation(variation string) android.ApexInfo {
-	panic(fmt.Errorf("adding dependencies on explicit apex variations is not supported"))
+func (a *apexTransitionMutator) TransitionInfoFromVariation(variation string) (android.ApexInfo, error) {
+	return android.ApexInfo{}, fmt.Errorf("adding dependencies on explicit apex variations is not supported: [%s]", variation)
 }
 
 const (
