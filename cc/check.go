@@ -87,6 +87,8 @@ func CheckBadCompilerFlags(ctx BaseModuleContext, prop string, flags []string) {
 // Check for bad ldflags and suggest alternatives. Only use this for flags
 // explicitly passed by the user, since these flags may be used internally.
 func CheckBadLinkerFlags(ctx BaseModuleContext, prop string, flags []string) {
+	// The fix is in cronets bp generation code but has only rolled out to the "tot" release, not stable
+	isCronet := strings.HasPrefix(ctx.ModuleDir(), "external/cronet/stable")
 	for _, flag := range flags {
 		flag = strings.TrimSpace(flag)
 
@@ -102,7 +104,7 @@ func CheckBadLinkerFlags(ctx BaseModuleContext, prop string, flags []string) {
 			ctx.PropertyErrorf(prop, "Bad flag: `%s` is not allowed", flag)
 		} else if strings.HasPrefix(flag, "-Wl,--version-script") {
 			ctx.PropertyErrorf(prop, "Bad flag: `%s`, use version_script instead", flag)
-		} else if flag == "-T" || strings.HasPrefix(flag, "--script") {
+		} else if flag == "-T" || strings.HasPrefix(flag, "--script") || (strings.HasPrefix(flag, "-Wl,--script") && !isCronet) {
 			ctx.PropertyErrorf(prop, "Bad flag: `%s`, use linker_scripts instead", flag)
 		} else if flag == "--coverage" {
 			ctx.PropertyErrorf(prop, "Bad flag: `%s`, use native_coverage instead", flag)
