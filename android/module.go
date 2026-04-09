@@ -3729,45 +3729,37 @@ type IDEInfo interface {
 // Collect information for opening IDE project files in java/jdeps.go.
 // @auto-generate: gob
 type IdeInfo struct {
-	BaseModuleName             string          `json:"-"`
-	ModuleType                 string          `json:"module_type,omitempty"`
-	Manifest                   string          `json:"manifest,omitempty"`
-	Additional_manifests       []string        `json:"additional_manifests,omitempty"`
-	Dont_merge_manifests       *bool           `json:"dont_merge_manifests,omitempty"`
-	PackageName                string          `json:"package_name,omitempty"`
-	Aconfig                    *AconfigIdeInfo `json:"aconfig,omitempty"`
-	Proto                      *ProtoIdeInfo   `json:"proto,omitempty"`
-	Aidl                       *AidlIdeInfo    `json:"aidl,omitempty"`
-	Deps                       []string        `json:"dependencies,omitempty"`
-	Srcs                       []string        `json:"srcs,omitempty"`
-	Aidl_include_dirs          []string        `json:"aidl_include_dirs,omitempty"`
-	Jarjar_rules               []string        `json:"jarjar_rules,omitempty"`
-	Jars                       []string        `json:"jars,omitempty"`
-	Imported_jars              []string        `json:"imported_jars,omitempty"`
-	Imported_aars              []string        `json:"imported_aars,omitempty"`
-	Classes                    []string        `json:"class,omitempty"`
-	Installed_paths            []string        `json:"installed,omitempty"`
-	SrcJars                    []string        `json:"srcjars,omitempty"`
-	Paths                      []string        `json:"path,omitempty"`
-	Static_libs                []string        `json:"static_libs,omitempty"`
-	Libs                       []string        `json:"libs,omitempty"`
-	Asset_dirs                 []string        `json:"asset_dirs,omitempty"`
-	Resource_dirs              []string        `json:"resource_dirs,omitempty"`
-	Associates                 []string        `json:"associates,omitempty"`
-	Kotlincflags               []string        `json:"kotlincflags,omitempty"`
-	Javacflags                 []string        `json:"javacflags,omitempty"`
-	Annotation_processor_flags []string        `json:"annotation_processor_flags,omitempty"`
-	Plugins                    []string        `json:"plugins,omitempty"`
-	Jni_libs                   []string        `json:"jni_libs,omitempty"`
-
-	// Ravenwood specific fields below. Not useful for other module types (for now),
-	// so only write them for Ravenwood to avoid bloating the file.
-	// Some of the fields (such as Data and TargetSdkVersion) are used by
-	// other module types too, but for now, no one needs them.
-	RavenTargetSdkVersion    string   `json:"raven_target_sdk,omitempty"`
-	RavenTargetSdkVersionInt *int64   `json:"raven_target_sdk_int,omitempty"`
-	RavenData                []string `json:"raven_data,omitempty"`
-	RavenTargetPackageName   string   `json:"raven_target_package_name,omitempty"`
+	BaseModuleName             string            `json:"-"`
+	ModuleType                 string            `json:"module_type,omitempty"`
+	Manifest                   string            `json:"manifest,omitempty"`
+	Additional_manifests       []string          `json:"additional_manifests,omitempty"`
+	Dont_merge_manifests       *bool             `json:"dont_merge_manifests,omitempty"`
+	PackageName                string            `json:"package_name,omitempty"`
+	Aconfig                    *AconfigIdeInfo   `json:"aconfig,omitempty"`
+	Proto                      *ProtoIdeInfo     `json:"proto,omitempty"`
+	Aidl                       *AidlIdeInfo      `json:"aidl,omitempty"`
+	Deps                       []string          `json:"dependencies,omitempty"`
+	Srcs                       []string          `json:"srcs,omitempty"`
+	Aidl_include_dirs          []string          `json:"aidl_include_dirs,omitempty"`
+	Jarjar_rules               []string          `json:"jarjar_rules,omitempty"`
+	Jars                       []string          `json:"jars,omitempty"`
+	Imported_jars              []string          `json:"imported_jars,omitempty"`
+	Imported_aars              []string          `json:"imported_aars,omitempty"`
+	Classes                    []string          `json:"class,omitempty"`
+	Installed_paths            []string          `json:"installed,omitempty"`
+	SrcJars                    []string          `json:"srcjars,omitempty"`
+	Paths                      []string          `json:"path,omitempty"`
+	Static_libs                []string          `json:"static_libs,omitempty"`
+	Libs                       []string          `json:"libs,omitempty"`
+	Asset_dirs                 []string          `json:"asset_dirs,omitempty"`
+	Resource_dirs              []string          `json:"resource_dirs,omitempty"`
+	Associates                 []string          `json:"associates,omitempty"`
+	Kotlincflags               []string          `json:"kotlincflags,omitempty"`
+	Javacflags                 []string          `json:"javacflags,omitempty"`
+	Annotation_processor_flags []string          `json:"annotation_processor_flags,omitempty"`
+	Plugins                    []string          `json:"plugins,omitempty"`
+	Jni_libs                   []string          `json:"jni_libs,omitempty"`
+	Ravenwood                  *RavenwoodIdeInfo `json:"ravenwood,omitempty"`
 }
 
 // @auto-generate: gob
@@ -3790,6 +3782,18 @@ type ProtoIdeInfo struct {
 type AidlIdeInfo struct {
 	Srcs      []string `json:"srcs,omitempty"`
 	Stability string   `json:"stability,omitempty"`
+}
+
+// RavenwoodIdeInfo contains Ravenwood (android_ravenwood_test) specific fields.
+// Some of the fields (such as Data and TargetSdkVersion) would make
+// sense for other module types too, but no one else needs them (for now),
+// so they're included in here.
+// @auto-generate: gob
+type RavenwoodIdeInfo struct {
+	TargetSdkVersion    string   `json:"target_sdk,omitempty"`
+	TargetSdkVersionInt *int64   `json:"target_sdk_int,omitempty"`
+	Data                []string `json:"data,omitempty"`
+	TargetPackageName   string   `json:"target_package_name,omitempty"`
 }
 
 // Merge merges two IdeInfos and produces a new one, leaving the original unchanged
@@ -3824,10 +3828,7 @@ func (i IdeInfo) Merge(other *IdeInfo) IdeInfo {
 		Annotation_processor_flags: mergeStringLists(i.Annotation_processor_flags, other.Annotation_processor_flags),
 		Plugins:                    mergeStringLists(i.Plugins, other.Plugins),
 		Jni_libs:                   mergeStringLists(i.Jni_libs, other.Jni_libs),
-		RavenTargetSdkVersion:      mergeString(i.RavenTargetSdkVersion, other.RavenTargetSdkVersion),
-		RavenTargetSdkVersionInt:   mergeInt64Ptr(i.RavenTargetSdkVersionInt, other.RavenTargetSdkVersionInt),
-		RavenData:                  mergeStringLists(i.RavenData, other.RavenData),
-		RavenTargetPackageName:     mergeString(i.RavenTargetPackageName, other.RavenTargetPackageName),
+		Ravenwood:                  i.Ravenwood.merge(other.Ravenwood),
 	}
 }
 
@@ -3874,6 +3875,21 @@ func (a *AidlIdeInfo) merge(other *AidlIdeInfo) *AidlIdeInfo {
 	return &AidlIdeInfo{
 		Srcs:      mergeStringLists(a.Srcs, other.Srcs),
 		Stability: mergeString(a.Stability, other.Stability),
+	}
+}
+
+func (r *RavenwoodIdeInfo) merge(other *RavenwoodIdeInfo) *RavenwoodIdeInfo {
+	if r == nil {
+		return other
+	}
+	if other == nil {
+		return r
+	}
+	return &RavenwoodIdeInfo{
+		TargetSdkVersion:    mergeString(r.TargetSdkVersion, other.TargetSdkVersion),
+		TargetSdkVersionInt: mergeInt64Ptr(r.TargetSdkVersionInt, other.TargetSdkVersionInt),
+		Data:                mergeStringLists(r.Data, other.Data),
+		TargetPackageName:   mergeString(r.TargetPackageName, other.TargetPackageName),
 	}
 }
 
