@@ -142,6 +142,7 @@ var (
 			Restat:           true,
 			Rspfile:          "$out.rsp",
 			RspfileContent:   "$in",
+			SandboxDisabled:  true,
 		}, map[string]*remoteexec.REParams{
 			"$javaTemplate": &remoteexec.REParams{
 				Labels:       map[string]string{"type": "compile", "lang": "java", "compiler": "javac"},
