@@ -1239,18 +1239,6 @@ func (j *Module) computeAllowedDirectDeps(ctx android.ModuleContext, flags javaB
 
 	flags.allowedDirectDeps = append(flags.allowedDirectDeps, flags.directClasspath.Strings()...)
 
-	for _, jar := range flags.classpath {
-		base := jar.Base()
-		// We allowlist framework.jar and Jetpack annotations so developers don't have to
-		// explicitly add them to Android.bp for every single module. These are effectively
-		// part of the environment. Without this, using standard Android types like Context
-		// or View would fail the build.
-		// TODO(b/450668092): remove these hard-codings once the framework modules have exported framework-minus-apex.
-		if base == "framework.jar" || strings.Contains(base, "androidx.annotation_annotation") {
-			flags.allowedDirectDeps = append(flags.allowedDirectDeps, jar.String())
-		}
-	}
-
 	// Treat standard Java SDK classes (bootClasspath) as implicit direct dependencies.
 	// This avoids forcing developers to declare standard runtime libraries explicitly
 	// in Android.bp files for every module.
