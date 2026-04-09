@@ -710,16 +710,14 @@ func (linker *baseLinker) moduleInfoJSON(ctx ModuleContext, moduleInfoJSON *andr
 // Some host modules want a version number, but we don't want to rebuild it every time.  Optionally add a step
 // after linking that injects a constant placeholder with the current version number.
 
-func init() {
-	pctx.HostBinToolVariable("symbolInjectCmd", "symbol_inject")
-}
+var symbolInjectCmd = pctx.HostTool("symbol_inject")
 
 var injectVersionSymbol = pctx.AndroidStaticRule("injectVersionSymbol",
 	blueprint.RuleParams{
-		Command: "$symbolInjectCmd -i $in -o $out -s soong_build_number " +
-			"-from 'SOONG BUILD NUMBER PLACEHOLDER' -v $$(cat $buildNumberFile)",
-		CommandDeps:     []string{"$symbolInjectCmd"},
-		SandboxDisabled: true,
+		Command2: blueprint.NewCommand(
+			symbolInjectCmd, " -i $in -o $out -s soong_build_number ",
+			"-from 'SOONG BUILD NUMBER PLACEHOLDER' -v $$(", android.Cat, " $buildNumberFile)",
+		),
 	},
 	"buildNumberFile")
 
