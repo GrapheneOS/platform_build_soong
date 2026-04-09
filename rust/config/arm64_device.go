@@ -87,6 +87,11 @@ var (
 			armv85aFeatures,
 			armv87aFeatures,
 		},
+		"armv9-3a-nomops": {
+			armv82aFeatures,
+			armv85aFeatures,
+			armv87aFeatures,
+		},
 		// ARMv9.4-A adds +cssc but it's unstable
 		"armv9-4a": {
 			armv82aFeatures,

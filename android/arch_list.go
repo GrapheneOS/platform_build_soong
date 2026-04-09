@@ -30,6 +30,7 @@ var archVariants = map[ArchType][]string{
 		"armv9-a",
 		"armv9-2a",
 		"armv9-3a",
+		"armv9-3a-nomops",
 		"armv9-4a",
 	},
 	X86: {
@@ -126,6 +127,7 @@ var archFeatures = map[ArchType][]string{
 	Arm64: {
 		"branchprot",
 		"dotprod",
+		"nomops",
 	},
 	X86: {
 		"ssse3",

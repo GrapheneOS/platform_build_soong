@@ -43,6 +43,7 @@ var (
 		"armv9-a":            {"-march=armv9-a"},
 		"armv9-2a":           {"-march=armv9.2-a"},
 		"armv9-3a":           {"-march=armv9.3-a"},
+		"armv9-3a-nomops":    {"-march=armv9.3-a+nomops"},
 		"armv9-4a":           {"-march=armv9.4-a"},
 	}
 
