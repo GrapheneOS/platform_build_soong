@@ -307,6 +307,11 @@ var (
 				"${config.TurbineJar}",
 				"${config.JavaCmd}",
 			},
+			CommandDepsTools: []blueprint.HostTool{
+				android.Cmp,
+				android.Rm,
+				android.Mv,
+			},
 			Rspfile:         "$out.rsp",
 			RspfileContent:  "$in_newline",
 			Restat:          true,
@@ -324,11 +329,10 @@ var (
 
 	jar, jarRE = pctx.RemoteStaticRules("jar",
 		blueprint.RuleParams{
-			Command:         `$reTemplate${config.SoongZipCmd} -jar -o $out @$out.rsp`,
-			CommandDeps:     []string{"${config.SoongZipCmd}"},
-			Rspfile:         "$out.rsp",
-			RspfileContent:  "$jarArgs",
-			SandboxDisabled: true,
+			Command:        `$reTemplate${config.SoongZipCmd} -jar -o $out @$out.rsp`,
+			CommandDeps:    []string{"${config.SoongZipCmd}"},
+			Rspfile:        "$out.rsp",
+			RspfileContent: "$jarArgs",
 		},
 		&remoteexec.REParams{
 			ExecStrategy: "${config.REJarExecStrategy}",
@@ -391,8 +395,11 @@ var (
 				" -jar ${config.JarjarCmd} process $rulesFile $in $out $total_shards $shard_index && " +
 				// Turn a missing output file into a ninja error
 				`[ -e ${out} ] || (echo "Missing output file"; exit 1)`,
-			CommandDeps:     []string{"${config.JavaCmd}", "${config.JarjarCmd}", "$rulesFile"},
-			SandboxDisabled: true,
+			CommandDeps: []string{"${config.JavaCmd}", "${config.JarjarCmd}", "$rulesFile"},
+			CommandDepsTools: []blueprint.HostTool{
+				android.Rm,
+				android.Echo,
+			},
 		},
 		"rulesFile", "total_shards", "shard_index")
 
