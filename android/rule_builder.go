@@ -1422,11 +1422,18 @@ func (c *RuleBuilderCommand) BuiltTool(tool string) *RuleBuilderCommand {
 // internally by RuleBuilder for helper tools that are known to be compiled statically.
 func (c *RuleBuilderCommand) builtToolWithoutDeps(tool string) *RuleBuilderCommand {
 	ctx := c.rule.ctx
-	if _, ok := commonToyboxSymlinks[tool]; ok {
+	if isToyboxTool(tool) {
 		binary := PathForSource(ctx, fmt.Sprintf("prebuilts/build-tools/%s/bin/toybox", ctx.Config().PrebuiltOS()))
 		symlink := PathForSource(ctx, fmt.Sprintf("prebuilts/build-tools/path/%s/%s", ctx.Config().PrebuiltOS(), tool))
 		c.Tool(symlink)
 		c.ImplicitTool(binary)
+		return c
+	}
+
+	if isPathInterposerTool(tool) {
+		c.Tool(PathForArbitraryOutput(ctx, ".path", tool))
+		c.ImplicitTool(PathForArbitraryOutput(ctx, ".path_interposer"))
+		c.OrderOnly(PathForArbitraryOutput(ctx, ".path_interposer_origpath"))
 		return c
 	}
 

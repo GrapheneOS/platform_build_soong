@@ -114,6 +114,8 @@ var prepareForTestWithFrameworkDeps = android.GroupFixturePreparers(
 		"prebuilts/cmdline-tools/shrinker.xml":       nil,
 		defaultJavaDir + "/framework-private.flags":  nil,
 	}.AddToFixture(),
+
+	android.PrepareForTestWithHostTools("zipsync", "metalava", "soong_zip", "sbox"),
 )
 
 var prepareForTestWithJavaDefaultModulesBase = android.GroupFixturePreparers(

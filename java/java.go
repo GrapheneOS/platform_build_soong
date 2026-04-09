@@ -2706,8 +2706,8 @@ func (al *ApiLibrary) StubsJar() android.Path {
 func metalavaStubCmd(ctx android.ModuleContext, rule *android.RuleBuilder,
 	srcs android.Paths, homeDir android.WritablePath,
 	classpath android.Paths, configFiles android.Paths, apiSurface *string) *android.RuleBuilderCommand {
-	rule.Command().Text("rm -rf").Flag(homeDir.String())
-	rule.Command().Text("mkdir -p").Flag(homeDir.String())
+	rule.Command().BuiltTool("rm").Flag("-rf").Text(homeDir.String())
+	rule.Command().BuiltTool("mkdir").Flag("-p").Text(homeDir.String())
 
 	cmd := rule.Command()
 	cmd.FlagWithArg("ANDROID_PREFS_ROOT=", homeDir.String())
@@ -2819,6 +2819,8 @@ func (al *ApiLibrary) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	al.EmbeddableSdkLibraryComponent.setComponentDependencyInfoProvider(ctx)
+
+	ctx.AddHostToolDependencies("metalava", "soong_zip", "sbox")
 }
 
 // Map where key is the api scope name and value is the int value
@@ -2867,14 +2869,14 @@ func (al *ApiLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	al.kSnapshotFiles = make(map[string]android.Path)
 
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 
 	rule.Sbox(android.PathForModuleOut(ctx, "metalava"),
 		android.PathForModuleOut(ctx, "metalava.sbox.textproto"))
 
 	stubsDir := android.OptionalPathForPath(android.PathForModuleOut(ctx, "metalava", "stubsDir"))
-	rule.Command().Text("rm -rf").Text(stubsDir.String())
-	rule.Command().Text("mkdir -p").Text(stubsDir.String())
+	rule.Command().BuiltTool("rm").Flag("-rf").Text(stubsDir.String())
+	rule.Command().BuiltTool("mkdir").Flag("-p").Text(stubsDir.String())
 
 	homeDir := android.PathForModuleOut(ctx, "metalava", "home")
 

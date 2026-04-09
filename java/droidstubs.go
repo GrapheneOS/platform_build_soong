@@ -826,8 +826,8 @@ func metalavaUseRewrapper(ctx android.ModuleContext) bool {
 func metalavaCmd(ctx android.ModuleContext, rule *android.RuleBuilder, srcs android.Paths,
 	srcJarList android.Path, homeDir android.WritablePath, params stubsCommandConfigParams,
 	configFiles android.Paths, apiSurface *string) *android.RuleBuilderCommand {
-	rule.Command().Text("rm -rf").Flag(homeDir.String())
-	rule.Command().Text("mkdir -p").Flag(homeDir.String())
+	rule.Command().BuiltTool("rm").Flag("-rf").Text(homeDir.String())
+	rule.Command().BuiltTool("mkdir").Flag("-p").Text(homeDir.String())
 
 	cmd := rule.Command()
 	cmd.FlagWithArg("ANDROID_PREFS_ROOT=", homeDir.String())
@@ -987,8 +987,8 @@ func (d *Droidstubs) commonMetalavaStubCmd(ctx android.ModuleContext, rule *andr
 	}
 
 	if params.stubConfig.generateStubs {
-		rule.Command().Text("rm -rf").Text(params.stubsDir.String())
-		rule.Command().Text("mkdir -p").Text(params.stubsDir.String())
+		rule.Command().BuiltTool("rm").Flag("-rf").Text(params.stubsDir.String())
+		rule.Command().BuiltTool("mkdir").Flag("-p").Text(params.stubsDir.String())
 	}
 
 	srcJarList := zipSyncCmd(ctx, rule, params.srcJarDir, d.Javadoc.srcJars)
@@ -1036,7 +1036,7 @@ func (d *Droidstubs) commonMetalavaStubCmd(ctx android.ModuleContext, rule *andr
 // Sandbox rule for generating the everything stubs and other artifacts
 func (d *Droidstubs) everythingStubCmd(ctx android.ModuleContext, params stubsCommandConfigParams) *android.RuleBuilderCommand {
 	srcJarDir := android.PathForModuleOut(ctx, Everything.String(), "srcjars")
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 	rule.Sbox(android.PathForModuleOut(ctx, Everything.String()),
 		android.PathForModuleOut(ctx, "metalava.sbox.textproto"))
 
@@ -1106,10 +1106,10 @@ func (d *Droidstubs) everythingStubCmd(ctx android.ModuleContext, params stubsCo
 	// TODO: We don't really need two separate API files, but this is a reminiscence of how
 	// we used to run metalava separately for API lint and the "last_released" check. Unify them.
 	if params.doApiLint {
-		rule.Command().Text("touch").Output(d.apiLintTimestamp)
+		rule.Command().BuiltTool("touch").Output(d.apiLintTimestamp)
 	}
 	if params.doCheckReleased {
-		rule.Command().Text("touch").Output(d.checkLastReleasedApiTimestamp)
+		rule.Command().BuiltTool("touch").Output(d.checkLastReleasedApiTimestamp)
 	}
 
 	// TODO(b/183630617): rewrapper doesn't support restat rules
@@ -1291,7 +1291,7 @@ func (d *Droidstubs) exportableStubCmd(ctx android.ModuleContext, params stubsCo
 func (d *Droidstubs) optionalStubCmd(ctx android.ModuleContext, params stubsCommandParams) {
 
 	params.srcJarDir = android.PathForModuleOut(ctx, params.stubConfig.stubsType.String(), "srcjars")
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 	rule.Sbox(android.PathForModuleOut(ctx, params.stubConfig.stubsType.String()),
 		android.PathForModuleOut(ctx, fmt.Sprintf("metalava_%s.sbox.textproto", params.stubConfig.stubsType.String())))
 
@@ -1446,11 +1446,11 @@ func (d *Droidstubs) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 		rule.Command().
 			Text("(").
-			Text("diff").Input(checkNullabilityWarningsPath).Input(d.everythingArtifacts.nullabilityWarningsFile).
+			BuiltTool("diff").Input(checkNullabilityWarningsPath).Input(d.everythingArtifacts.nullabilityWarningsFile).
 			Text("&&").
-			Text("touch").Output(d.checkNullabilityWarningsTimestamp).
+			BuiltTool("touch").Output(d.checkNullabilityWarningsTimestamp).
 			Text(") || (").
-			Text("echo").Flag("-e").Flag(`"` + msg + `"`).
+			BuiltTool("echo").Flag("-e").Flag(`"` + msg + `"`).
 			Text("; exit 38").
 			Text(")")
 
@@ -1480,15 +1480,17 @@ func (d *Droidstubs) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		// Diff command line.
 		// -F matches the closest "opening" line, such as "package android {"
 		// and "  public class Intent {".
-		diff := `diff -u -F '{ *$'`
+		diffFlag := `-u -F '{ *$'`
 
 		rule.Command().Text("( true")
 		rule.Command().
-			Text(diff).
+			BuiltTool("diff").
+			Flag(diffFlag).
 			Input(apiFile).Input(d.apiFile)
 
 		rule.Command().
-			Text(diff).
+			BuiltTool("diff").
+			Flag(diffFlag).
 			Input(removedApiFile).Input(d.removedApiFile)
 
 		msg := fmt.Sprintf(`\n******************************\n`+
@@ -1509,9 +1511,9 @@ func (d *Droidstubs) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 			`******************************\n`, ctx.ModuleName())
 
 		cmd := rule.Command().
-			Text("touch").Output(d.checkCurrentApiTimestamp).
+			BuiltTool("touch").Output(d.checkCurrentApiTimestamp).
 			Text(") || (").
-			Text("echo").Flag("-e").Flag(`"` + msg + `"`).
+			BuiltTool("echo").Flag("-e").Flag(`"` + msg + `"`).
 			Text("; exit 38").
 			Text(")")
 
