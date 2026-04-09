@@ -1180,3 +1180,101 @@ func TestInvalidRequiredModuleName(t *testing.T) {
 		})
 	}
 }
+
+type runtimeHostToolModule struct {
+	ModuleBase
+	outputFile InstallPath
+}
+
+func (m *runtimeHostToolModule) GenerateAndroidBuildActions(ctx ModuleContext) {
+	out := PathForModuleOut(ctx, ctx.ModuleName())
+	WriteFileRule(ctx, out, "")
+	m.outputFile = ctx.InstallFile(PathForModuleInstall(ctx, "bin"), ctx.ModuleName(), out)
+}
+
+func (m *runtimeHostToolModule) HostToolPath() OptionalPath {
+	return OptionalPathForPath(m.outputFile)
+}
+
+func runtimeHostToolModuleFactory() Module {
+	m := &runtimeHostToolModule{}
+	m.base().commonProperties.NamespaceExportedToMake = true
+	InitAndroidArchModule(m, HostSupported, MultilibCommon)
+	return m
+}
+
+type deviceModule struct {
+	ModuleBase
+	outputFile ModuleOutPath
+}
+
+func (m *deviceModule) DepsMutator(ctx BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("bar")
+}
+
+func (m *deviceModule) GenerateAndroidBuildActions(ctx ModuleContext) {
+	m.outputFile = PathForModuleOut(ctx, ctx.ModuleName())
+	rule := NewRuleBuilder(pctx, ctx)
+	cmd := rule.Command()
+	cmd.BuiltTool("bar")
+	cmd.Output(m.outputFile)
+	rule.Build("bar", "bar")
+}
+
+func deviceModuleFactory() Module {
+	m := &deviceModule{}
+	InitAndroidArchModule(m, DeviceSupported, MultilibCommon)
+	return m
+}
+
+func TestRuntimeHostToolDeps(t *testing.T) {
+	prepare := GroupFixturePreparers(
+		PrepareForTestWithArchMutator,
+		FixtureRegisterWithContext(func(ctx RegistrationContext) {
+			ctx.RegisterModuleType("runtime_host_tool_module", runtimeHostToolModuleFactory)
+			ctx.RegisterModuleType("device_module", deviceModuleFactory)
+		}),
+	)
+
+	bp := `
+		runtime_host_tool_module {
+			name: "foo",
+		}
+
+		runtime_host_tool_module {
+			name: "bar",
+			runtime_host_tool_deps: [
+				"cp",
+				"bash",
+				"foo",
+			],
+		}
+
+		device_module {
+			name: "baz",
+		}
+	`
+
+	result := prepare.RunTestWithBp(t, bp)
+
+	baz := result.ModuleForTests(t, "baz", "android_common")
+
+	commandDeps := baz.Rule("bar").RuleParams.CommandDeps
+
+	ctx := PathContextForTesting(result.TestContext.Config())
+
+	// Check that the command deps contain toybox symlink and the binary
+	toyboxDeps := toyboxToolDeps(ctx, "cp")
+	for _, toyboxDep := range toyboxDeps {
+		AssertStringListContains(t, "command deps expected to contain toybox symlink", commandDeps, toyboxDep.String())
+	}
+
+	// Check that the command deps contain path interposer tool and its dependencies
+	AssertStringListContains(t, "command deps expected to contain path interposer tool", commandDeps, "out/.path_interposer")
+
+	// Check that the command deps contain the host tool
+	AssertStringListContains(t, "command deps expected to contain host tool", commandDeps, "out/host/linux-x86/bin/bar")
+
+	// Check that the command deps contain the runtime host dependency of the host tool
+	AssertStringListContains(t, "command deps expected to contain runtime host dependency", commandDeps, "out/host/linux-x86/bin/foo")
+}

@@ -584,6 +584,12 @@ type baseProperties struct {
 	// List of module names that are prevented from being installed when this module gets
 	// installed.
 	Overrides []string
+
+	// Host tool dependencies that are required at runtime. Each entry is one of the following:
+	// - Toybox symlinks (e.g. "cp", "ls", "cat")
+	// - Path interposer tools (e.g. "bash", "expr")
+	// - Other host modules (e.g. "metalava")
+	Runtime_host_tool_deps []string
 }
 
 type distProperties struct {
@@ -1056,6 +1062,16 @@ func (m *ModuleBase) baseDepsMutator(ctx BottomUpMutatorContext) {
 	fullManifest := pv.DeviceArch != nil && pv.DeviceName != nil
 	if fullManifest {
 		addVintfFragmentDeps(ctx)
+	}
+
+	if ctx.Host() {
+		for _, tool := range m.baseProperties.Runtime_host_tool_deps {
+			// filter out any tools that are toybox tools or path interposer tools
+			if isToyboxTool(tool) || isPathInterposerTool(tool) {
+				continue
+			}
+			ctx.AddHostToolDependencies(tool)
+		}
 	}
 }
 
@@ -2325,6 +2341,14 @@ func (m *ModuleBase) GenerateBuildActions(blueprintCtx blueprint.ModuleContext) 
 			installFiles.VintfFragmentsPaths = ctx.vintfFragmentsPaths
 			installFiles.KatiVintfInstalls = ctx.katiVintfInstalls
 			installFiles.InstalledVintfFragmentsPaths = ctx.installedVintfFragmentsPaths
+		}
+
+		if ctx.Host() {
+			for _, tool := range m.baseProperties.Runtime_host_tool_deps {
+				paths, orderOnlys, _ := ctx.Config().DepsPathsFromHostToolName(ctx, tool)
+				ctx.AddRuntimeDeps(paths...)
+				ctx.AddRuntimeOrderOnlys(orderOnlys...)
+			}
 		}
 
 		licenses = licensesPropertyFlattener(ctx)
