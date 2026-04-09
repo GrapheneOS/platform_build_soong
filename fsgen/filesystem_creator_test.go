@@ -1102,6 +1102,7 @@ func TestVbmetaGenerationWithCustomPartitions(t *testing.T) {
 		java.PrepareForTestWithJavaBuildComponents,
 		prepareMockRamdiksNodeList,
 		filesystem.PrepareForTestWithFilesystemBuildComponents,
+		android.PrepareForTestWithHostTools("avb_openssl", "truncate"),
 		android.FixtureMergeMockFs(android.MockFS{
 			"external/avb/test/data/testkey_rsa4096.pem": nil,
 			"build/soong/fsgen/Android.bp": []byte(`
@@ -1136,10 +1137,10 @@ func TestVbmetaGenerationWithCustomPartitions(t *testing.T) {
 		}
 	`)
 
-	generatedVbmetaImage := result.ModuleForTests(t, "test_product_generated_vbmeta_image", "android_common").Output("vbmeta.img")
+	generatedVbmetaImage := result.ModuleForTests(t, "test_product_generated_vbmeta_image", "android_common").Rule("vbmeta")
 	vbmetaImageCommand := generatedVbmetaImage.RuleParams.Command
 
-	android.AssertStringDoesContain(t, "system chained partition must exist with property appending", vbmetaImageCommand, "--chain_partition system:1:out/soong/.intermediates/build/soong/fsgen/test_product_generated_system_image/android_common/system.avbpubke")
+	android.AssertStringDoesContain(t, "system chained partition must exist with property appending", vbmetaImageCommand, "--chain_partition system:1:out/soong/.intermediates/build/soong/fsgen/test_product_generated_system_image/android_common/system.avbpubkey")
 	android.AssertStringDoesContain(t, "avb enabled custom partition must be included as chained partition", vbmetaImageCommand, "--chain_partition custom1:5:out/soong/.intermediates/custom1/android_common/custom1.avbpubkey")
 }
 
@@ -1153,6 +1154,7 @@ func TestVbmetaGenerationWithPvmfw(t *testing.T) {
 		java.PrepareForTestWithJavaBuildComponents,
 		prepareMockRamdiksNodeList,
 		filesystem.PrepareForTestWithFilesystemBuildComponents,
+		android.PrepareForTestWithHostTools("avb_openssl", "truncate"),
 		android.FixtureMergeMockFs(android.MockFS{
 			"external/avb/test/data/testkey_rsa4096.pem": nil,
 			"build/soong/fsgen/Android.bp": []byte(`
@@ -1187,7 +1189,7 @@ func TestVbmetaGenerationWithPvmfw(t *testing.T) {
 		}
 	`)
 
-	generatedVbmetaImage := result.ModuleForTests(t, "test_product_generated_vbmeta_image", "android_common").Output("vbmeta.img")
+	generatedVbmetaImage := result.ModuleForTests(t, "test_product_generated_vbmeta_image", "android_common").Rule("vbmeta")
 	vbmetaImageCommand := generatedVbmetaImage.RuleParams.Command
 
 	android.AssertStringDoesContain(t,
