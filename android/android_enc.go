@@ -5094,6 +5094,7 @@ func init() {
 	AconfigIdeInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(AconfigIdeInfo) })
 	ProtoIdeInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(ProtoIdeInfo) })
 	AidlIdeInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(AidlIdeInfo) })
+	RavenwoodIdeInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(RavenwoodIdeInfo) })
 }
 
 func (r Dist) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
@@ -9898,44 +9899,21 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		}
 	}
 
-	if err = gobtools.EncodeString(buf, r.RavenTargetSdkVersion); err != nil {
-		return err
-	}
-
-	val27 := r.RavenTargetSdkVersionInt == nil
+	val27 := r.Ravenwood == nil
 	if err = gobtools.EncodeBool(buf, val27); err != nil {
 		return err
 	}
 	if !val27 {
-		if err = gobtools.EncodeInt64(buf, (*r.RavenTargetSdkVersionInt)); err != nil {
+		if err = (*r.Ravenwood).Encode(ctx, buf); err != nil {
 			return err
 		}
-	}
-
-	if r.RavenData == nil {
-		if err = gobtools.EncodeInt(buf, -1); err != nil {
-			return err
-		}
-	} else {
-		if err = gobtools.EncodeInt(buf, len(r.RavenData)); err != nil {
-			return err
-		}
-		for val28 := 0; val28 < len(r.RavenData); val28++ {
-			if err = gobtools.EncodeString(buf, r.RavenData[val28]); err != nil {
-				return err
-			}
-		}
-	}
-
-	if err = gobtools.EncodeString(buf, r.RavenTargetPackageName); err != nil {
-		return err
 	}
 	return err
 }
 
 func (r IdeInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":android.IdeInfo")
-	hasher.WriteInt(34)
+	hasher.WriteInt(31)
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.BaseModuleName)
 	hasher.WriteString(":.string")
@@ -10139,30 +10117,21 @@ func (r IdeInfo) CustomHash(hasher *proptools.Hasher) error {
 		hasher.WriteString(":.string")
 		hasher.WriteString(r.Jni_libs[val30])
 	}
-	hasher.WriteString(":.string")
-	hasher.WriteString(r.RavenTargetSdkVersion)
-	hasher.WriteString(":.*int64")
-	val31 := r.RavenTargetSdkVersionInt == nil
+	hasher.WriteString(":.*RavenwoodIdeInfo")
+	val31 := r.Ravenwood == nil
 	if val31 {
 		hasher.WriteByte(0)
 	} else {
 		val32 := func(hasher *proptools.Hasher) error {
-			hasher.WriteString(":.int64")
-			hasher.WriteUint64(uint64((*r.RavenTargetSdkVersionInt)))
+			if err := (*r.Ravenwood).CustomHash(hasher); err != nil {
+				return err
+			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.RavenTargetSdkVersionInt)), val32); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Ravenwood)), val32); err != nil {
 			return err
 		}
 	}
-	hasher.WriteString(":.[]string")
-	hasher.WriteInt(len(r.RavenData))
-	for val33 := 0; val33 < len(r.RavenData); val33++ {
-		hasher.WriteString(":.string")
-		hasher.WriteString(r.RavenData[val33])
-	}
-	hasher.WriteString(":.string")
-	hasher.WriteString(r.RavenTargetPackageName)
 	return nil
 }
 
@@ -10568,42 +10537,16 @@ func (r *IdeInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		}
 	}
 
-	err = gobtools.DecodeString(buf, &r.RavenTargetSdkVersion)
-	if err != nil {
+	var val106 bool
+	if err = gobtools.DecodeBool(buf, &val106); err != nil {
 		return err
 	}
-
-	var val107 bool
-	if err = gobtools.DecodeBool(buf, &val107); err != nil {
-		return err
-	}
-	if !val107 {
-		var val106 int64
-		err = gobtools.DecodeInt64(buf, &val106)
-		if err != nil {
+	if !val106 {
+		var val105 RavenwoodIdeInfo
+		if err = val105.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.RavenTargetSdkVersionInt = &val106
-	}
-
-	var val110 int
-	err = gobtools.DecodeInt(buf, &val110)
-	if err != nil {
-		return err
-	}
-	if val110 != -1 {
-		r.RavenData = make([]string, val110)
-		for val111 := 0; val111 < int(val110); val111++ {
-			err = gobtools.DecodeString(buf, &r.RavenData[val111])
-			if err != nil {
-				return err
-			}
-		}
-	}
-
-	err = gobtools.DecodeString(buf, &r.RavenTargetPackageName)
-	if err != nil {
-		return err
+		r.Ravenwood = &val105
 	}
 
 	return err
@@ -10922,6 +10865,124 @@ var AidlIdeInfoGobRegId int16
 
 func (r AidlIdeInfo) GetTypeId() int16 {
 	return AidlIdeInfoGobRegId
+}
+
+func (r RavenwoodIdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
+	var err error
+
+	if err = gobtools.EncodeString(buf, r.TargetSdkVersion); err != nil {
+		return err
+	}
+
+	val1 := r.TargetSdkVersionInt == nil
+	if err = gobtools.EncodeBool(buf, val1); err != nil {
+		return err
+	}
+	if !val1 {
+		if err = gobtools.EncodeInt64(buf, (*r.TargetSdkVersionInt)); err != nil {
+			return err
+		}
+	}
+
+	if r.Data == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.Data)); err != nil {
+			return err
+		}
+		for val2 := 0; val2 < len(r.Data); val2++ {
+			if err = gobtools.EncodeString(buf, r.Data[val2]); err != nil {
+				return err
+			}
+		}
+	}
+
+	if err = gobtools.EncodeString(buf, r.TargetPackageName); err != nil {
+		return err
+	}
+	return err
+}
+
+func (r RavenwoodIdeInfo) CustomHash(hasher *proptools.Hasher) error {
+	hasher.WriteString(":android.RavenwoodIdeInfo")
+	hasher.WriteInt(4)
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.TargetSdkVersion)
+	hasher.WriteString(":.*int64")
+	val1 := r.TargetSdkVersionInt == nil
+	if val1 {
+		hasher.WriteByte(0)
+	} else {
+		val2 := func(hasher *proptools.Hasher) error {
+			hasher.WriteString(":.int64")
+			hasher.WriteUint64(uint64((*r.TargetSdkVersionInt)))
+			return nil
+		}
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.TargetSdkVersionInt)), val2); err != nil {
+			return err
+		}
+	}
+	hasher.WriteString(":.[]string")
+	hasher.WriteInt(len(r.Data))
+	for val3 := 0; val3 < len(r.Data); val3++ {
+		hasher.WriteString(":.string")
+		hasher.WriteString(r.Data[val3])
+	}
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.TargetPackageName)
+	return nil
+}
+
+func (r *RavenwoodIdeInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
+	var err error
+
+	err = gobtools.DecodeString(buf, &r.TargetSdkVersion)
+	if err != nil {
+		return err
+	}
+
+	var val3 bool
+	if err = gobtools.DecodeBool(buf, &val3); err != nil {
+		return err
+	}
+	if !val3 {
+		var val2 int64
+		err = gobtools.DecodeInt64(buf, &val2)
+		if err != nil {
+			return err
+		}
+		r.TargetSdkVersionInt = &val2
+	}
+
+	var val6 int
+	err = gobtools.DecodeInt(buf, &val6)
+	if err != nil {
+		return err
+	}
+	if val6 != -1 {
+		r.Data = make([]string, val6)
+		for val7 := 0; val7 < int(val6); val7++ {
+			err = gobtools.DecodeString(buf, &r.Data[val7])
+			if err != nil {
+				return err
+			}
+		}
+	}
+
+	err = gobtools.DecodeString(buf, &r.TargetPackageName)
+	if err != nil {
+		return err
+	}
+
+	return err
+}
+
+var RavenwoodIdeInfoGobRegId int16
+
+func (r RavenwoodIdeInfo) GetTypeId() int16 {
+	return RavenwoodIdeInfoGobRegId
 }
 
 // end of module.go

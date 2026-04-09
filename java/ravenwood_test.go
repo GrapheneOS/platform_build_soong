@@ -292,10 +292,10 @@ func TestRavenwoodTest(t *testing.T) {
 
 	// Check the IDE info
 	dpInfo := getIdeInfo(ctx, module.Module())
-	checkString(t, "dpInfo.RavenTargetSdkVersion", dpInfo.RavenTargetSdkVersion, "34")
-	checkString(t, "dpInfo.RavenTargetPackageName", dpInfo.RavenTargetPackageName, "x.y.z")
-	checkStrings(t, "dpInfo.RavenData", dpInfo.RavenData, []string{"data/file1.txt", "data2/sub/file2"})
-	checkInt64Ptr(t, "dpInfo.RavenTargetSdkVersionInt", dpInfo.RavenTargetSdkVersionInt, 34)
+	checkString(t, "dpInfo.RavenTargetSdkVersion", dpInfo.Ravenwood.TargetSdkVersion, "34")
+	checkString(t, "dpInfo.RavenTargetPackageName", dpInfo.Ravenwood.TargetPackageName, "x.y.z")
+	checkStrings(t, "dpInfo.RavenData", dpInfo.Ravenwood.Data, []string{"data/file1.txt", "data2/sub/file2"})
+	checkInt64Ptr(t, "dpInfo.RavenTargetSdkVersionInt", dpInfo.Ravenwood.TargetSdkVersionInt, 34)
 
 	// Now check the "ravenwood-test-empty" module
 	module = ctx.ModuleForTests(t, "ravenwood-test-empty", "android_common")
