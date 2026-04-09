@@ -655,3 +655,76 @@ func TestBundleLibrary_ReExportFromBundledLibs(t *testing.T) {
 	userCcFlags := userCcRule.Args["cFlags"]
 	android.AssertStringDoesContain(t, "should include bar/inc", userCcFlags, "-Ibar/inc")
 }
+
+type mockGenerator struct {
+}
+
+func (m *mockGenerator) GeneratorProps() []interface{} {
+	return nil
+}
+
+func (m *mockGenerator) GeneratorInit(ctx BaseModuleContext) {
+}
+
+func (m *mockGenerator) GeneratorDeps(ctx DepsContext, deps Deps) Deps {
+	return deps
+}
+
+func (m *mockGenerator) GeneratorFlags(ctx ModuleContext, flags Flags, deps PathDeps) Flags {
+	return flags
+}
+
+func (m *mockGenerator) GeneratorSources(ctx ModuleContext) GeneratedSource {
+	includeDir := android.PathForModuleGen(ctx, "include")
+	return GeneratedSource{
+		IncludeDirs:    android.Paths{includeDir},
+		ReexportedDirs: android.Paths{includeDir},
+		Headers:        android.Paths{android.PathForModuleGen(ctx, "generated.h")},
+	}
+}
+
+func (m *mockGenerator) GeneratorBuildActions(ctx ModuleContext, flags Flags, deps PathDeps) {
+}
+
+func mockGeneratedLibraryFactory() android.Module {
+	return GeneratedCcLibraryModuleFactory(&mockGenerator{})
+}
+
+func TestBundleLibraryWithGeneratedHeader(t *testing.T) {
+	t.Parallel()
+	ctx := android.GroupFixturePreparers(
+		PrepareForIntegrationTestWithCc,
+		android.FixtureRegisterWithContext(func(ctx android.RegistrationContext) {
+			ctx.RegisterModuleType("mock_generated_library", mockGeneratedLibraryFactory)
+		}),
+	).RunTestWithBp(t, `
+		mock_generated_library {
+			name: "libfoo",
+			target_bundle: "libbundle",
+		}
+
+		cc_library_bundle {
+			name: "libbundle",
+			bundled_libs: ["libfoo"],
+			redirect_to_bundle: true,
+		}
+
+		cc_binary {
+			name: "user",
+			srcs: ["user.cpp"],
+			shared_libs: ["libfoo"],
+		}
+	`).TestContext
+
+	user := ctx.ModuleForTests(t, "user", "android_arm64_armv8-a")
+	cFlags := user.Rule("cc").Args["cFlags"]
+	t.Logf("Actual cFlags: %q", cFlags)
+	if !strings.Contains(cFlags, "libfoo/android_arm64_armv8-a_static/gen/include") {
+		t.Errorf("expected generated include directory in user cFlags, but not found in %q", cFlags)
+	}
+
+	userCc := user.Rule("cc")
+	if !android.SubstringInList(userCc.OrderOnly.Strings(), "generated.h") {
+		t.Errorf("expected user to have order-only dependency on generated header, but not found in %v", userCc.OrderOnly)
+	}
+}
