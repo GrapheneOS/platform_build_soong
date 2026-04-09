@@ -15,6 +15,7 @@
 package config
 
 import (
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
@@ -603,18 +604,20 @@ var HostPrebuiltTag = pctx.VariableConfigMethod("HostPrebuiltTag", android.Confi
 // in incremental soong, the PathForSource() calls may add missing dependencies to a
 // module, and we don't want it to be nondeterministically whichever module calls this first.
 func ClangPath(ctx android.PathContext, file string) android.SourcePath {
-	return clangPath(ctx).Join(ctx, file)
+	return android.PathForSource(ctx, clangPath(ctx), file)
+}
+
+// ClangPathString returns the path to the LLVM prebuilts directory as a string.
+//
+// Most users should use ClangPath() instead.
+func ClangPathString(ctx android.PathContext) string {
+	return clangPath(ctx)
 }
 
 var clangPathKey = android.NewOnceKey("clangPath")
 
-type clangPathResult struct {
-	clangBase    string
-	clangVersion string
-}
-
-func clangPath(ctx android.PathContext) android.SourcePath {
-	res := ctx.Config().Once(clangPathKey, func() interface{} {
+func clangPath(ctx android.PathContext) string {
+	return ctx.Config().Once(clangPathKey, func() interface{} {
 		clangBase := ClangDefaultBase
 		if override := ctx.Config().Getenv("LLVM_PREBUILTS_BASE"); override != "" {
 			clangBase = override
@@ -623,9 +626,8 @@ func clangPath(ctx android.PathContext) android.SourcePath {
 		if override := ctx.Config().Getenv("LLVM_PREBUILTS_VERSION"); override != "" {
 			clangVersion = override
 		}
-		return clangPathResult{clangBase, clangVersion}
-	}).(clangPathResult)
-	return android.PathForSource(ctx, res.clangBase, ctx.Config().PrebuiltOS(), res.clangVersion)
+		return filepath.Join(clangBase, ctx.Config().PrebuiltOS(), clangVersion)
+	}).(string)
 }
 
 func ClangVersion(ctx android.PathContext) string {
