@@ -19,6 +19,7 @@ bootstrap_go_package {
         "soong-etc",
         "soong-filesystem-ramdisk_16k-common",
         "soong-java", // for testing
+        "soong-java-config",
         "soong-kernel",
         "soong-linkerconfig",
         "soong-phony", // for testing

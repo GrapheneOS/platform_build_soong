@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"android/soong/android"
+	javaconfig "android/soong/java/config"
 
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/proptools"
@@ -238,17 +239,15 @@ func (f *filesystem) buildFsverityMetadataFiles(
 		minSdkVersion = ctx.Config().PlatformSdkVersion().String()
 	}
 
-	apkBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	apkBuilder := android.NewRuleBuilder(pctx, ctx)
 
 	// aapt2 doesn't support adding individual asset files. Create a temp directory to hold asset
 	// files and pass it to aapt2.
 	tmpAssetDir := android.PathForModuleOut(ctx, "fsverity/tmp_asset_dir")
 	stagedManifestPbPath := tmpAssetDir.Join(ctx, "build_manifest.pb")
-	apkBuilder.Command().
-		Text("rm -rf").Text(tmpAssetDir.String()).
-		Text("&&").
-		Text("mkdir -p").Text(tmpAssetDir.String())
-	apkBuilder.Command().Text("cp").Input(manifestPbPath).Output(stagedManifestPbPath)
+	apkBuilder.Command().BuiltTool("rm").Flag("-rf").Text(tmpAssetDir.String())
+	apkBuilder.Command().BuiltTool("mkdir").Flag("-p").Text(tmpAssetDir.String())
+	apkBuilder.Command().BuiltTool("cp").Input(manifestPbPath).Output(stagedManifestPbPath)
 
 	unsignedApkCommand := apkBuilder.Command().
 		BuiltTool("aapt2").
@@ -268,6 +267,10 @@ func (f *filesystem) buildFsverityMetadataFiles(
 	// STEP 2-3: sign BuildManifest.apk
 	pemPath, keyPath := ctx.Config().DefaultAppCertificate(ctx)
 	apkBuilder.Command().
+		// apksigner is a shell script that needs java and standard tools (dirname, basename) in PATH.
+		// Prepend them to PATH so apksigner can find them in the minimal sandbox.
+		Text("export PATH="+javaconfig.JavaToolchain(ctx).String()+":$PATH").
+		Text("&&").
 		BuiltTool("apksigner").
 		Text("sign").
 		FlagWithArg("--in ", apkPath.String()).
