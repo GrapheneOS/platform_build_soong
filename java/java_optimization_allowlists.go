@@ -6,9 +6,15 @@ var (
 	// TODO(b/432031691): Remove this exemption list after upgrading all targets
 	// to use full optimization.
 	aospLegacyOptimizationRequirementExemptionAllowlist = map[string]bool{
-		"CredentialManager":  true,
-		"Launcher3QuickStep": true,
-		"ThemePicker":        true,
+		"CarDistantDisplaySystemUI":  true, // b/500717057
+		"CarLauncher":                true, // b/500717057
+		"CarSystemUI":                true, // b/500717057
+		"ClockworkCredentialManager": true, // b/499061452
+		"CredentialManager":          true, // b/499061452
+		"QuickAccessWallet":          true,
+		"Launcher3QuickStep":         true,
+		"ThemePicker":                true,
+		"VirtualGamepad":             true,
 	}
 
 	// Union of aosp and internal allowlists
