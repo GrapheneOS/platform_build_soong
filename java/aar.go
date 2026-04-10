@@ -329,11 +329,17 @@ func (a *aapt) aapt2Flags(ctx android.ModuleContext, sdkContext android.SdkConte
 	})
 
 	assetDirsHasher := sha256.New()
-	var assetDeps android.Paths
+	var assetDeps, newAssetDirs android.Paths
 	for _, dir := range assetDirs {
 		// Add a dependency on every file in the asset directory.  This ensures the aapt2
 		// rule will be rerun if one of the files in the asset directory is modified.
+		// If an asset directory doesn't include any file, it will be removed from assetDir.
 		dirContents := androidResourceGlob(ctx, dir)
+		if len(dirContents) == 0 {
+			continue
+		}
+
+		newAssetDirs = append(newAssetDirs, dir)
 		assetDeps = append(assetDeps, dirContents...)
 
 		// Add a hash of all the files in the asset directory to the command line.
@@ -343,6 +349,7 @@ func (a *aapt) aapt2Flags(ctx android.ModuleContext, sdkContext android.SdkConte
 			assetDirsHasher.Write([]byte(path))
 		}
 	}
+	assetDirs = newAssetDirs
 
 	assetDirStrings := assetDirs.Strings()
 	if a.noticeFile.Valid() {

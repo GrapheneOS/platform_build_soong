@@ -39,7 +39,13 @@ import (
 // deprecated
 func testApp(t *testing.T, bp string) *android.TestContext {
 	t.Helper()
-	result := prepareForJavaTest.RunTestWithBp(t, bp)
+	result := android.GroupFixturePreparers(
+		prepareForJavaTest,
+		android.FixtureMergeMockFs(android.MockFS{
+			"assets_a/test.txt": nil,
+			"assets_b/test.txt": nil,
+		}),
+	).RunTestWithBp(t, bp)
 	return result.TestContext
 }
 
@@ -676,6 +682,12 @@ func TestLibraryAssets(t *testing.T) {
 				],
 			}
 
+			android_library {
+				name: "lib6",
+				sdk_version: "current",
+				asset_dirs: ["assets_c"],
+			}
+
 			android_library_import {
 				name: "import",
 				sdk_version: "current",
@@ -725,6 +737,10 @@ func TestLibraryAssets(t *testing.T) {
 				"out/soong/.intermediates/lib5/android_common/tmp_asset_dir/path/to/asset_file_1",
 				"out/soong/.intermediates/lib5/android_common/tmp_asset_dir/path/to/asset_file_2",
 			},
+		},
+		{
+			// lib6 has an empty asset_dir. "-A assets_c" shouldn't be in the flags.
+			name: "lib6",
 		},
 	}
 	ctx := testApp(t, bp)
