@@ -177,6 +177,10 @@ func shouldEnableFilesystemCreator(ctx android.ConfigContext) bool {
 		// would conflict with the dist artifacts from the unbundled singleton.
 		return false
 	}
+	if ctx.Config().IsEnvTrue("SOONG_CIPD_ONLY_MODE") {
+		// Not creating the filesystem modules causes the mutators that set properties on them to fail later.
+		return false
+	}
 	// We create the filsystem modules even if soong-only mode isn't enabled, so we at least
 	// get analysis time checks running everywhere for more real-world coverage.
 	return true

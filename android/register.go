@@ -17,6 +17,7 @@ package android
 import (
 	"fmt"
 	"reflect"
+	"slices"
 
 	"github.com/google/blueprint"
 )
@@ -168,17 +169,31 @@ func NewContext(config Config) *Context {
 	return ctx
 }
 
+var cipdOnlyModeAllowedModuleTypes = []string{
+	"cipd_package",
+	// Blueprint modules are needed to build soong / regenerate the ninja file
+	"blueprint_go_binary",
+	"bootstrap_go_package",
+}
+
+var cipdOnlyModeAllowedSingletonTypes = []string{
+	"cipd_manifest",
+}
+
 // Register the pipeline of singletons, module types, and mutators for
 // generating build.ninja and other files for Kati, from Android.bp files.
-func (ctx *Context) Register() {
+func (ctx *Context) Register(cipdOnly bool) {
 	for _, t := range moduleTypes {
+		if cipdOnly && !slices.Contains(cipdOnlyModeAllowedModuleTypes, t.name) {
+			continue
+		}
 		t.register(ctx)
 	}
 
 	mutators := collateGloballyRegisteredMutators()
 	mutators.registerAll(ctx)
 
-	singletons := collateGloballyRegisteredSingletons()
+	singletons := collateGloballyRegisteredSingletons(cipdOnly)
 	singletons.registerAll(ctx)
 }
 
@@ -190,8 +205,19 @@ func (ctx *Context) registerSingletonMakeVarsProvider(makevars SingletonMakeVars
 	registerSingletonMakeVarsProvider(ctx.config, makevars)
 }
 
-func collateGloballyRegisteredSingletons() sortableComponents {
-	allSingletons := append(sortableComponents(nil), singletons...)
+func collateGloballyRegisteredSingletons(cipdOnly bool) sortableComponents {
+	var allSingletons sortableComponents
+	if !cipdOnly {
+		allSingletons = append(allSingletons, singletons...)
+	} else {
+		for _, singleton := range singletons {
+			if slices.Contains(cipdOnlyModeAllowedSingletonTypes, singleton.componentName()) {
+				allSingletons = append(allSingletons, singleton)
+			}
+		}
+		// Also register the following hardcoded singletons in cipd-only mode because they're needed
+		// for things cipd uses: phonies, dists, and WriteFileRule()
+	}
 	allSingletons = append(allSingletons,
 		// Register phony just before makevars so it can write out its phony rules as Make rules
 		singleton{parallel: false, name: "phony", factory: phonySingletonFactory},
