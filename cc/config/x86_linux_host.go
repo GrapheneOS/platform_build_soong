@@ -112,6 +112,7 @@ var (
 func LinuxX86Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	linuxGccRoot := LinuxGccRoot()
 	depsPhony := ctx.CreateNinjaPhonyOnce("linuxX86LdFlagsDeps", []string{
+		filepath.Join(linuxGccRoot, "sysroot/usr/lib32/*"),
 		filepath.Join(linuxGccRoot, "lib/gcc", linuxGccTriple, linuxGccVersion, "32", "*"),
 		filepath.Join(linuxGccRoot, linuxGccTriple, "lib32", "*"),
 	})
