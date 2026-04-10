@@ -505,7 +505,7 @@ var _ BuilderContext = SingletonContext(nil)
 
 func (r *RuleBuilder) depFileMergerCmd(depFiles WritablePaths) *RuleBuilderCommand {
 	return r.Command().
-		builtToolWithoutDeps("dep_fixer").
+		builtToolImpl("dep_fixer", false).
 		Inputs(depFiles.Paths())
 }
 
@@ -514,7 +514,7 @@ func (r *RuleBuilder) dirsToDepFileCmd(dirs DirectoryPaths, target WritablePath)
 		panic("You must call DirDepsFile() to use directory inputs")
 	}
 	return r.Command().
-		builtToolWithoutDeps("dir_to_depfile").
+		builtToolImpl("dir_to_depfile", false).
 		FlagWithDepFile("-o ", r.dirDepsFile).
 		FlagWithArg("-t ", target.String()).
 		Text(strings.Join(dirs.Strings(), " "))
@@ -833,7 +833,7 @@ func (r *RuleBuilder) Build(name string, desc string) {
 				sandboxDisabled: r.sandboxDisabled,
 			},
 		}
-		sboxCmd.builtToolWithoutDeps("sbox").
+		sboxCmd.builtToolImpl("sbox", false).
 			FlagWithArg("--sandbox-path ", shared.TempDirForOutDir(PathForOutput(r.ctx).String())).
 			FlagWithArg("--output-dir ", r.outDir.String()).
 			FlagWithInput("--manifest ", r.sboxManifestPath)
@@ -1411,47 +1411,67 @@ func (c *RuleBuilderCommand) BuiltTool(tool string) *RuleBuilderCommand {
 	if c.rule.ctx.Config().UseHostMusl() {
 		// If the host is using musl, assume that the tool was built against musl libc and include
 		// libc_musl.so in the sandbox.
-		// TODO(ccross): if we supported adding new dependencies during GenerateAndroidBuildActions
-		// this could be a dependency + TransitivePackagingSpecs.
 		c.ImplicitTool(c.rule.ctx.Config().HostJNIToolPath(c.rule.ctx, "libc_musl"))
 	}
-	return c.builtToolWithoutDeps(tool)
+	return c.builtToolImpl(tool, false)
 }
 
-// builtToolWithoutDeps is similar to BuiltTool, but doesn't add any dependencies.  It is used
-// internally by RuleBuilder for helper tools that are known to be compiled statically.
-func (c *RuleBuilderCommand) builtToolWithoutDeps(tool string) *RuleBuilderCommand {
+// ImplicitBuiltTool adds the specified tool path to the dependencies returned by RuleBuilder.Tools.
+// It automatically handles toybox tools by adding the toybox binary, and falls back to host tools
+// built by Soong if not a toybox tool.
+//
+// It is equivalent to calling ImplicitTool with the path returned by BuiltTool, but without adding
+// the tool to the command line.
+func (c *RuleBuilderCommand) ImplicitBuiltTool(tool string) *RuleBuilderCommand {
+	if c.rule.ctx.Config().UseHostMusl() {
+		c.ImplicitTool(c.rule.ctx.Config().HostJNIToolPath(c.rule.ctx, "libc_musl"))
+	}
+	return c.builtToolImpl(tool, true)
+}
+
+// builtToolImpl is the shared internal implementation for BuiltTool and ImplicitBuiltTool.
+// It resolves paths for Toybox tools, path interposer tools, and standard host tools,
+// and adds them as either command-line arguments or implicit dependencies based on the 'implicit' flag.
+func (c *RuleBuilderCommand) builtToolImpl(tool string, implicit bool) *RuleBuilderCommand {
 	ctx := c.rule.ctx
+
+	var addTool func(Path) *RuleBuilderCommand
+	if implicit {
+		addTool = c.ImplicitTool
+	} else {
+		addTool = c.Tool
+	}
+
 	if isToyboxTool(tool) {
-		binary := PathForSource(ctx, fmt.Sprintf("prebuilts/build-tools/%s/bin/toybox", ctx.Config().PrebuiltOS()))
-		symlink := PathForSource(ctx, fmt.Sprintf("prebuilts/build-tools/path/%s/%s", ctx.Config().PrebuiltOS(), tool))
-		c.Tool(symlink)
-		c.ImplicitTool(binary)
+		paths := toyboxToolDeps(ctx, tool)
+		addTool(paths[1])        // symlink
+		c.ImplicitTool(paths[0]) // binary
 		return c
 	}
 
 	if isPathInterposerTool(tool) {
-		c.Tool(PathForArbitraryOutput(ctx, ".path", tool))
+		addTool(PathForArbitraryOutput(ctx, ".path", tool))
 		c.ImplicitTool(PathForArbitraryOutput(ctx, ".path_interposer"))
 		c.OrderOnly(PathForArbitraryOutput(ctx, ".path_interposer_origpath"))
 		return c
 	}
 
-	cmd := c.Tool(ctx.Config().HostToolPath(c.rule.ctx, tool))
+	addTool(ctx.Config().HostToolPath(ctx, tool))
+
 	transitiveInstallFiles := c.getToolTransitiveDeps(tool).Paths()
 	if len(transitiveInstallFiles) > 0 {
-		cmd.ImplicitTools(transitiveInstallFiles)
+		c.ImplicitTools(transitiveInstallFiles)
 	}
 
 	hostToolRuntimedeps, hostToolRuntimeOrderOnlys := c.getHostToolRuntimeDeps(tool)
 	if len(hostToolRuntimedeps) > 0 {
-		cmd.ImplicitTools(hostToolRuntimedeps)
+		c.ImplicitTools(hostToolRuntimedeps)
 	}
 	if len(hostToolRuntimeOrderOnlys) > 0 {
-		cmd.OrderOnlys(hostToolRuntimeOrderOnlys)
+		c.OrderOnlys(hostToolRuntimeOrderOnlys)
 	}
 
-	return cmd
+	return c
 }
 
 // PrebuiltBuildTool adds the specified tool path from prebuils/build-tools.  The path will be also added to the
