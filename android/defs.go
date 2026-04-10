@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
-	"unicode"
 
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/proptools"
@@ -204,12 +203,10 @@ var (
 var (
 	initToyboxTool = func(name string) func(PathContext) blueprint.HostToolParams {
 		return func(pc PathContext) blueprint.HostToolParams {
-			varName := string(unicode.ToUpper(rune(name[0]))) + name[1:]
-			depsName := varName + "-deps"
 			return blueprint.HostToolParams{
 				Name:  name,
 				Value: fmt.Sprintf("prebuilts/build-tools/path/%s/%s", pc.Config().PrebuiltOS(), name),
-				Deps:  []string{depsName},
+				Deps:  toyboxToolDeps(pc, name).Strings(),
 			}
 		}
 	}
@@ -396,8 +393,6 @@ func init() {
 	})
 
 	pctx.SourcePathVariable("toybox", "prebuilts/build-tools/${HostPrebuiltTag}/bin/toybox")
-
-	InitRegistrationContext.RegisterParallelSingletonType("toybox_phonies_singleton", toyboxPhoniesSingletonFactory)
 }
 
 // CopyFileRule creates a ninja rule to copy path to outPath.
@@ -448,27 +443,8 @@ func DepfileVerifierRule(ctx ModuleContext, outPath WritablePath, depfile Path, 
 	})
 }
 
-type toyboxPhoniesSingleton struct{}
-
-func toyboxPhoniesSingletonFactory() Singleton {
-	return &toyboxPhoniesSingleton{}
-}
-
 var toyboxToolDeps = func(ctx PathContext, name string) Paths {
 	binary := PathForSource(ctx, fmt.Sprintf("prebuilts/build-tools/%s/bin/toybox", ctx.Config().PrebuiltOS()))
 	symlink := PathForSource(ctx, fmt.Sprintf("prebuilts/build-tools/path/%s/%s", ctx.Config().PrebuiltOS(), name))
 	return Paths{binary, symlink}
-}
-
-// Generate the phonies for the deps in a singleton, as blueprint currently doesn't have
-// a way to create phonies from the init() function.
-func (t *toyboxPhoniesSingleton) GenerateBuildActions(ctx SingletonContext) {
-	for _, name := range SortedKeys(commonToyboxSymlinks) {
-		varName := string(unicode.ToUpper(rune(name[0]))) + name[1:]
-		ctx.Build(pctx, BuildParams{
-			Rule:   blueprint.Phony,
-			Output: PathForPhony(ctx, varName+"-deps"),
-			Inputs: toyboxToolDeps(ctx, name),
-		})
-	}
 }

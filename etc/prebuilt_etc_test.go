@@ -31,6 +31,7 @@ func TestMain(m *testing.M) {
 
 var prepareForPrebuiltEtcTest = android.GroupFixturePreparers(
 	android.PrepareForTestWithArchMutator,
+	android.PrepareForTestWithPrebuiltToybox,
 	PrepareForTestWithPrebuiltEtc,
 	android.FixtureMergeMockFs(android.MockFS{
 		"foo.conf": nil,
