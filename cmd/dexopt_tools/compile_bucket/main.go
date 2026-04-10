@@ -57,45 +57,6 @@ func must(err error) {
 	}
 }
 
-func extractZip(zipPath string, destDir string) {
-	r, err := zip.OpenReader(zipPath)
-	if err != nil {
-		log.Fatalf("failed to open file %s: %v", zipPath, err)
-	}
-	defer r.Close()
-
-	for _, f := range r.File {
-		if filepath.IsAbs(f.Name) {
-			log.Fatalf("absolute path in zip: %s", f.Name)
-		}
-		fpath := filepath.Join(destDir, f.Name)
-
-		if f.FileInfo().IsDir() {
-			must(os.MkdirAll(fpath, 0755))
-			continue
-		}
-
-		must(os.MkdirAll(filepath.Dir(fpath), 0755))
-
-		out, err := os.OpenFile(fpath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, f.Mode())
-		if err != nil {
-			log.Fatalf("failed to open output file %s: %v", fpath, err)
-		}
-		defer out.Close()
-
-		rc, err := f.Open()
-		if err != nil {
-			log.Fatal(err)
-		}
-		defer rc.Close()
-
-		_, err = io.Copy(out, rc)
-		if err != nil {
-			log.Fatal(err)
-		}
-	}
-}
-
 func main() {
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Usage: %s [options]\n", os.Args[0])
@@ -108,51 +69,62 @@ func main() {
 		log.Fatal("missing required arguments")
 	}
 
+	must(compile(*commonZip, *bucketZip, *outZip, *dex2oatPath))
+}
+
+func compile(commonZipPath, bucketZipPath, outZipPath, dex2oatPath string) error {
 	stagingDir, err := os.MkdirTemp("", "compile_bucket_*")
 	if err != nil {
-		log.Fatalf("failed to create temp dir: %v", err)
+		return fmt.Errorf("failed to create temp dir: %v", err)
 	}
 	defer os.RemoveAll(stagingDir)
 
-	extractZip(*bucketZip, stagingDir)
+	if err := extractZip(bucketZipPath, stagingDir); err != nil {
+		return err
+	}
 
 	manifestPath := filepath.Join(stagingDir, "commands.json")
 	if _, err := os.Stat(manifestPath); os.IsNotExist(err) {
-		createEmptyZip(*outZip)
-		return
+		return createEmptyZip(outZipPath)
 	}
 
 	manifestData, err := os.ReadFile(manifestPath)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 
 	var manifest Manifest
 	if err := json.Unmarshal(manifestData, &manifest); err != nil {
-		log.Fatalf("failed to parse commands.json: %v", err)
+		return fmt.Errorf("failed to parse commands.json: %v", err)
 	}
 
-	extractZip(*commonZip, stagingDir)
+	if err := extractZip(commonZipPath, stagingDir); err != nil {
+		return err
+	}
 
-	absDex2oatPath, err := filepath.Abs(*dex2oatPath)
+	absDex2oatPath, err := filepath.Abs(dex2oatPath)
 	if err != nil {
-		log.Fatalf("failed to get absolute path for dex2oat: %v", err)
+		return fmt.Errorf("failed to get absolute path for dex2oat: %v", err)
 	}
 
 	for _, cmd := range manifest.Commands {
 		outDirPath := filepath.Join(stagingDir, cmd.OutDir)
-		must(os.MkdirAll(outDirPath, 0755))
+		if err := os.MkdirAll(outDirPath, 0755); err != nil {
+			return err
+		}
 
 		execCmd := exec.Command(absDex2oatPath, cmd.Args...)
 		execCmd.Dir = stagingDir
 		execCmd.Stdout = os.Stdout
 		execCmd.Stderr = os.Stderr
 
-		must(execCmd.Run())
+		if err := execCmd.Run(); err != nil {
+			return err
+		}
 	}
 
 	var outputFiles []string
-	must(filepath.Walk(stagingDir, func(path string, info os.FileInfo, err error) error {
+	if err := filepath.Walk(stagingDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
@@ -171,22 +143,69 @@ func main() {
 			}
 		}
 		return nil
-	}))
+	}); err != nil {
+		return err
+	}
 
 	if len(outputFiles) > 0 {
-		writeOutputZip(*outZip, stagingDir, outputFiles)
+		return writeOutputZip(outZipPath, stagingDir, outputFiles)
 	} else {
-		createEmptyZip(*outZip)
+		return createEmptyZip(outZipPath)
 	}
 }
 
-func writeOutputZip(outPath string, stagingDir string, outputFiles []string) {
+func extractZip(zipPath string, destDir string) error {
+	r, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return fmt.Errorf("failed to open file %s: %v", zipPath, err)
+	}
+	defer r.Close()
+
+	for _, f := range r.File {
+		if filepath.IsAbs(f.Name) {
+			return fmt.Errorf("absolute path in zip: %s", f.Name)
+		}
+		fpath := filepath.Join(destDir, f.Name)
+
+		if f.FileInfo().IsDir() {
+			if err := os.MkdirAll(fpath, 0755); err != nil {
+				return err
+			}
+			continue
+		}
+
+		if err := os.MkdirAll(filepath.Dir(fpath), 0755); err != nil {
+			return err
+		}
+
+		out, err := os.OpenFile(fpath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, f.Mode())
+		if err != nil {
+			return fmt.Errorf("failed to open output file %s: %v", fpath, err)
+		}
+
+		rc, err := f.Open()
+		if err != nil {
+			out.Close()
+			return err
+		}
+
+		_, err = io.Copy(out, rc)
+		rc.Close()
+		out.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeOutputZip(outPath string, stagingDir string, outputFiles []string) error {
 	builder := soong_zip.NewFileArgsBuilder().SourcePrefixToStrip(stagingDir)
 	for _, relPath := range outputFiles {
 		builder.File(filepath.Join(stagingDir, relPath))
 	}
 
-	err := soong_zip.Zip(soong_zip.ZipArgs{
+	return soong_zip.Zip(soong_zip.ZipArgs{
 		FileArgs:         builder.FileArgs(),
 		OutputFilePath:   outPath,
 		WriteIfChanged:   true,
@@ -194,20 +213,14 @@ func writeOutputZip(outPath string, stagingDir string, outputFiles []string) {
 		CompressionLevel: 5,
 		StoreSymlinks:    true,
 	})
-	if err != nil {
-		log.Fatalf("failed to create zip %s: %v", outPath, err)
-	}
 }
 
-func createEmptyZip(path string) {
-	err := soong_zip.Zip(soong_zip.ZipArgs{
+func createEmptyZip(path string) error {
+	return soong_zip.Zip(soong_zip.ZipArgs{
 		OutputFilePath:   path,
 		WriteIfChanged:   true,
 		NumParallelJobs:  runtime.NumCPU(),
 		CompressionLevel: 5,
 		StoreSymlinks:    true,
 	})
-	if err != nil {
-		log.Fatalf("failed to create empty out zip: %v", err)
-	}
 }

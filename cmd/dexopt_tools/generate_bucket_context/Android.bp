@@ -5,6 +5,7 @@ package {
 blueprint_go_binary {
     name: "dexopt_generate_bucket_context",
     srcs: ["main.go"],
+    testSrcs: ["main_test.go"],
     deps: [
         "dexopt_tools_lib",
         "android-archive-zip",

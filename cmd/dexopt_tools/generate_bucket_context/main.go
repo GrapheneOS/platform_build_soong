@@ -55,7 +55,7 @@ var abiToIsa = map[string]string{
 var sdkRegex = regexp.MustCompile(`targetSdkVersion:'(.+)'`)
 var libRegex = regexp.MustCompile(`uses-library(-not-required)?:'(.+)'`)
 
-type Config struct {
+type config struct {
 	SystemImg             string
 	SystemExtImg          string
 	ProductImg            string
@@ -74,8 +74,8 @@ type Config struct {
 	IsPrebuilt            bool
 }
 
-func parseConfig() Config {
-	var cfg Config
+func parseConfig() config {
+	var cfg config
 	flag.StringVar(&cfg.SystemImg, "system-img", "", "Path to system image.")
 	flag.StringVar(&cfg.SystemExtImg, "system-ext-img", "", "Path to system_ext image.")
 	flag.StringVar(&cfg.ProductImg, "product-img", "", "Path to product image.")
@@ -96,18 +96,34 @@ func parseConfig() Config {
 	return cfg
 }
 
-type AppInfo struct {
+type appInfo struct {
 	DevicePath string
 	AppType    string
 }
 
-type Command struct {
+type command struct {
 	OutDir string   `json:"out_dir"`
 	Args   []string `json:"args"`
 }
 
-type Manifest struct {
-	Commands []Command `json:"commands"`
+type manifest struct {
+	Commands []command `json:"commands"`
+}
+
+type bucketProcessor struct {
+	tempDir          string
+	outDir           string
+	partitionName    string
+	isPrebuilt       bool
+	ctx              *dexopt_tools_lib.Context
+	bcpJars          []string
+	bootImages       []string
+	defaultIsa       string
+	supportedIsas    map[string]bool
+	speedApps        map[string]bool
+	systemServerApps map[string]bool
+	bid              string
+	apks             []appInfo
 }
 
 func getIsasForApk(hostApkPath string, defaultIsa string, supportedIsas map[string]bool) []string {
@@ -184,10 +200,6 @@ func main() {
 	}
 	defer os.RemoveAll(tempDir)
 
-	if err := os.MkdirAll(cfg.OutDir, 0755); err != nil {
-		log.Fatalf("failed to create output dir: %v", err)
-	}
-
 	toolPaths := map[string]string{
 		"fsck.erofs":       cfg.FsckErofsPath,
 		"dump.erofs":       cfg.DumpErofsPath,
@@ -213,7 +225,29 @@ func main() {
 	}
 
 	fs := dexopt_tools_lib.NewErofsFilesystem(tempDir, partitionImgs, toolPaths, cfg.ApexManifestProtoPath)
-	ctx := dexopt_tools_lib.NewContext(filepath.Join(tempDir, "boot_images"), toolPaths, fs)
+
+	if err := run(fs, cfg, tempDir); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
+	if err := os.MkdirAll(cfg.OutDir, 0755); err != nil {
+		return fmt.Errorf("failed to create output dir: %v", err)
+	}
+
+	toolPaths := map[string]string{
+		"fsck.erofs":       cfg.FsckErofsPath,
+		"dump.erofs":       cfg.DumpErofsPath,
+		"aapt2":            cfg.Aapt2Path,
+		"aprotoc":          cfg.AprotocPath,
+		"derive_classpath": cfg.DeriveClasspathPath,
+	}
+
+	ctx, err := dexopt_tools_lib.NewContext(filepath.Join(tempDir, "boot_images"), toolPaths, fs)
+	if err != nil {
+		return fmt.Errorf("failed to initialize context: %v", err)
+	}
 
 	bcpJars := ctx.GetClasspath("BOOTCLASSPATH")
 
@@ -310,7 +344,7 @@ func main() {
 		}
 	}
 
-	appsByBucket := make(map[string][]AppInfo)
+	appsByBucket := make(map[string][]appInfo)
 
 	for _, appType := range []string{"app", "priv-app"} {
 		// Use path.Join for device partitions
@@ -345,7 +379,7 @@ func main() {
 					}
 
 					if _, err := fs.PullFiles([]string{item}); err != nil {
-						log.Fatalf("failed to pull %s: %v", item, err)
+						return fmt.Errorf("failed to pull %s: %v", item, err)
 					}
 
 					hostApk := string(fs.GetFileOnHost(item))
@@ -362,10 +396,24 @@ func main() {
 						// Stable assignment ensures incremental changes don't cause massive recompilation
 						bid = strconv.Itoa(getBucketId(item, cfg.NumBuckets))
 					}
-					appsByBucket[bid] = append(appsByBucket[bid], AppInfo{item, appType})
+					appsByBucket[bid] = append(appsByBucket[bid], appInfo{item, appType})
 				}
 			}
 		}
+	}
+
+	processor := &bucketProcessor{
+		tempDir:          tempDir,
+		outDir:           cfg.OutDir,
+		partitionName:    cfg.Partition,
+		isPrebuilt:       cfg.IsPrebuilt,
+		ctx:              ctx,
+		bcpJars:          bcpJars,
+		bootImages:       bootImages,
+		defaultIsa:       defaultIsa,
+		supportedIsas:    supportedIsas,
+		speedApps:        speedApps,
+		systemServerApps: systemServerApps,
 	}
 
 	var wg sync.WaitGroup
@@ -380,39 +428,49 @@ func main() {
 		allBids = append(allBids, "dexopt")
 	}
 
+	errChan := make(chan error, len(allBids))
+
 	for _, bid := range allBids {
 		apks := appsByBucket[bid] // This will be safely nil/empty if no apps
 		wg.Add(1)
-		go func(bucketID string, bucketApks []AppInfo) {
+		go func(bucketID string, bucketApks []appInfo) {
 			defer wg.Done()
 			semaphore <- struct{}{}
 			defer func() { <-semaphore }()
-			processBucket(tempDir, bucketID, bucketApks, &ctx, cfg.Partition, cfg.IsPrebuilt, bcpJars, defaultIsa, supportedIsas, speedApps, systemServerApps, cfg.OutDir, bootImages)
+			if err := processor.processBucket(bid, apks); err != nil {
+				errChan <- err
+			}
 		}(bid, apks)
 	}
 	wg.Wait()
+	close(errChan)
+
+	for err := range errChan {
+		return err
+	}
+	return nil
 }
 
-func processBucket(tempDir, bid string, apks []AppInfo, ctx *dexopt_tools_lib.Context, partitionName string, isPrebuilt bool, bcpJars []string, defaultIsa string, supportedIsas map[string]bool, speedApps, systemServerApps map[string]bool, outDir string, bootImages []string) {
+func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 	zipMap := make(map[string]string)
-	commands := []Command{}
+	commands := []command{}
 
 	for _, app := range apks {
 		appId := strings.TrimSuffix(path.Base(app.DevicePath), ".apk")
-		if _, err := ctx.Fs.PullFiles([]string{app.DevicePath}); err != nil {
-			log.Fatalf("failed to pull %s in bucket %s: %v", app.DevicePath, bid, err)
+		if _, err := p.ctx.Fs.PullFiles([]string{app.DevicePath}); err != nil {
+			return fmt.Errorf("failed to pull %s in bucket %s: %w", app.DevicePath, bid, err)
 		}
 
-		hostApk := string(ctx.GetFileOnHost(app.DevicePath))
+		hostApk := string(p.ctx.GetFileOnHost(app.DevicePath))
 
 		profilePath := app.DevicePath + ".prof"
-		hasProfile, _ := ctx.Fs.Exists(profilePath)
+		hasProfile, _ := p.ctx.Fs.Exists(profilePath)
 		if hasProfile {
-			ctx.Fs.PullFiles([]string{profilePath})
+			p.ctx.Fs.PullFiles([]string{profilePath})
 		}
 
 		compilerFilter := "verify"
-		if speedApps[appId] || systemServerApps[appId] {
+		if p.speedApps[appId] || p.systemServerApps[appId] {
 			compilerFilter = "speed"
 		} else if hasProfile {
 			compilerFilter = "speed-profile"
@@ -423,11 +481,14 @@ func processBucket(tempDir, bid string, apks []AppInfo, ctx *dexopt_tools_lib.Co
 
 		// Use aapt2 to extract the targetSdkVersion and any <uses-library> tags.
 		// The uses-library tags dictate the Class Loader Context (CLC) required by the app.
-		aapt2, _ := ctx.GetHostTool("aapt2")
+		aapt2, err := p.ctx.GetHostTool("aapt2")
+		if err != nil {
+			return fmt.Errorf("aapt2 tool not found: %w", err)
+		}
 		cmd := exec.Command(aapt2, "dump", "badging", hostApk)
 		output, err := cmd.CombinedOutput()
 		if err != nil {
-			log.Fatalf("Warning: aapt2 dump badging failed for %s: %v", hostApk, err)
+			return fmt.Errorf("aapt2 dump badging failed for %s: %v", hostApk, err)
 		}
 
 		if match := sdkRegex.FindSubmatch(output); len(match) > 1 {
@@ -441,7 +502,7 @@ func processBucket(tempDir, bid string, apks []AppInfo, ctx *dexopt_tools_lib.Co
 		for _, m := range matches {
 			libName := string(m[2])
 			// If m[1] is empty, it's a required uses-library. We only track it if it exists in our context.
-			if string(m[1]) == "" || ctx.GetSharedLibrary(libName) != nil {
+			if string(m[1]) == "" || p.ctx.GetSharedLibrary(libName) != nil {
 				sharedLibraryDeps = append(sharedLibraryDeps, libName)
 			}
 		}
@@ -450,10 +511,10 @@ func processBucket(tempDir, bid string, apks []AppInfo, ctx *dexopt_tools_lib.Co
 		// so that dex2oat has local access to them during compilation.
 		var trackLib func(string)
 		trackLib = func(name string) {
-			lib := ctx.GetSharedLibrary(name)
+			lib := p.ctx.GetSharedLibrary(name)
 			if lib != nil {
-				h := string(ctx.GetFileOnHost(lib.Path))
-				zipMap[h] = strings.TrimPrefix(h, tempDir+"/")
+				h := string(p.ctx.GetFileOnHost(lib.Path))
+				zipMap[h] = strings.TrimPrefix(h, p.tempDir+"/")
 				for _, dep := range lib.Deps {
 					trackLib(dep)
 				}
@@ -463,14 +524,14 @@ func processBucket(tempDir, bid string, apks []AppInfo, ctx *dexopt_tools_lib.Co
 			trackLib(lib)
 		}
 
-		targetIsas := getIsasForApk(hostApk, defaultIsa, supportedIsas)
+		targetIsas := getIsasForApk(hostApk, p.defaultIsa, p.supportedIsas)
 		relApk := fmt.Sprintf("apps/%s/base.apk", appId)
 		zipMap[hostApk] = relApk
 
 		for _, isa := range targetIsas {
 			// Using standard string concatenation for paths since this must match the expected format string exactly
-			appOutDir := fmt.Sprintf("%s/%s/%s/oat/%s", partitionName, app.AppType, appId, isa)
-			if bid == "dexopt" && partitionName != "system" {
+			appOutDir := fmt.Sprintf("%s/%s/%s/oat/%s", p.partitionName, app.AppType, appId, isa)
+			if bid == "dexopt" && p.partitionName != "system" {
 				appOutDir = fmt.Sprintf("%s/%s/oat/%s", app.AppType, appId, isa)
 			}
 
@@ -480,35 +541,35 @@ func processBucket(tempDir, bid string, apks []AppInfo, ctx *dexopt_tools_lib.Co
 			}
 
 			var bcpPaths []string
-			for _, jar := range bcpJars {
-				h := string(ctx.GetFileOnHost(jar))
-				bcpPaths = append(bcpPaths, strings.TrimPrefix(h, tempDir+"/"))
+			for _, jar := range p.bcpJars {
+				h := string(p.ctx.GetFileOnHost(jar))
+				bcpPaths = append(bcpPaths, strings.TrimPrefix(h, p.tempDir+"/"))
 			}
 			dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xbootclasspath:"+strings.Join(bcpPaths, ":"))
-			dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xbootclasspath-locations:"+strings.Join(bcpJars, ":"))
+			dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xbootclasspath-locations:"+strings.Join(p.bcpJars, ":"))
 
 			// We generate two versions of the CLC:
 			// 1. clcHost: Uses relative paths matching the staging directory structure so dex2oat can resolve files locally.
 			// 2. clcDevice: Uses absolute device paths which gets recorded into the .odex file for runtime validation.
-			clcHost, _ := dexopt_tools_lib.EncodeClc(ctx, nil, sharedLibraryDeps, true)
-			clcHost = strings.ReplaceAll(clcHost, tempDir+"/", "")
-			clcDevice, _ := dexopt_tools_lib.EncodeClc(ctx, nil, sharedLibraryDeps, false)
+			clcHost, _ := dexopt_tools_lib.EncodeClc(p.ctx, nil, sharedLibraryDeps, true)
+			clcHost = strings.ReplaceAll(clcHost, p.tempDir+"/", "")
+			clcDevice, _ := dexopt_tools_lib.EncodeClc(p.ctx, nil, sharedLibraryDeps, false)
 
 			dex2oatCmd = append(dex2oatCmd, "--class-loader-context="+clcHost)
 			dex2oatCmd = append(dex2oatCmd, "--stored-class-loader-context="+clcDevice)
 
 			var bootImagePaths []string
-			for _, img := range bootImages {
-				hostPath := ctx.GetBootImage(img, false)
-				relPath := strings.TrimPrefix(hostPath, tempDir+"/")
+			for _, img := range p.bootImages {
+				hostPath := p.ctx.GetBootImage(img, false)
+				relPath := strings.TrimPrefix(hostPath, p.tempDir+"/")
 				bootImagePaths = append(bootImagePaths, relPath)
 			}
 			dex2oatCmd = append(dex2oatCmd, "--boot-image="+strings.Join(bootImagePaths, ":"))
 
 			dex2oatCmd = append(dex2oatCmd, "--compiler-filter="+compilerFilter)
 			if hasProfile {
-				profHost := string(ctx.GetFileOnHost(profilePath))
-				relProf := strings.TrimPrefix(profHost, tempDir+"/")
+				profHost := string(p.ctx.GetFileOnHost(profilePath))
+				relProf := strings.TrimPrefix(profHost, p.tempDir+"/")
 				zipMap[profHost] = relProf
 				dex2oatCmd = append(dex2oatCmd, "--profile-file="+relProf)
 			}
@@ -517,20 +578,20 @@ func processBucket(tempDir, bid string, apks []AppInfo, ctx *dexopt_tools_lib.Co
 			dex2oatCmd = append(dex2oatCmd, "--app-image-file="+appOutDir+"/"+appId+".art")
 			dex2oatCmd = append(dex2oatCmd, "--instruction-set="+isa)
 
-			if feat := ctx.GetProperty(fmt.Sprintf("dalvik.vm.isa.%s.features", isa)); feat != "" {
+			if feat := p.ctx.GetProperty(fmt.Sprintf("dalvik.vm.isa.%s.features", isa)); feat != "" {
 				dex2oatCmd = append(dex2oatCmd, "--instruction-set-features="+feat)
 			}
-			if vari := ctx.GetProperty(fmt.Sprintf("dalvik.vm.isa.%s.variant", isa)); vari != "" {
+			if vari := p.ctx.GetProperty(fmt.Sprintf("dalvik.vm.isa.%s.variant", isa)); vari != "" {
 				dex2oatCmd = append(dex2oatCmd, "--instruction-set-variant="+vari)
 			}
 
-			if xms := ctx.GetProperty("dalvik.vm.image-dex2oat-Xms"); xms != "" {
+			if xms := p.ctx.GetProperty("dalvik.vm.image-dex2oat-Xms"); xms != "" {
 				dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xms"+xms)
 			}
-			if xmx := ctx.GetProperty("dalvik.vm.image-dex2oat-Xmx"); xmx != "" {
+			if xmx := p.ctx.GetProperty("dalvik.vm.image-dex2oat-Xmx"); xmx != "" {
 				dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xmx"+xmx)
 			}
-			if ctx.GetProperty("ro.dalvik.vm.enable_uffd_gc") == "true" {
+			if p.ctx.GetProperty("ro.dalvik.vm.enable_uffd_gc") == "true" {
 				dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xgc:CMC")
 			}
 
@@ -538,31 +599,35 @@ func processBucket(tempDir, bid string, apks []AppInfo, ctx *dexopt_tools_lib.Co
 			dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xtarget-sdk-version:"+targetSdkVersion)
 			dex2oatCmd = append(dex2oatCmd, "--no-inline-from=core-oj.jar")
 
-			commands = append(commands, Command{
+			commands = append(commands, command{
 				OutDir: appOutDir,
 				Args:   dex2oatCmd,
 			})
 		}
 	}
 
-	manifest := Manifest{Commands: commands}
+	manifest := manifest{Commands: commands}
 	manifestData, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
-		log.Fatalf("failed to marshal JSON for bucket %s: %v", bid, err)
+		return fmt.Errorf("failed to marshal JSON for bucket %s: %v", bid, err)
 	}
 
-	jsonPath := filepath.Join(tempDir, fmt.Sprintf("commands_%s.json", bid))
+	jsonPath := filepath.Join(p.tempDir, fmt.Sprintf("commands_%s.json", bid))
 	if err := os.WriteFile(jsonPath, manifestData, 0644); err != nil {
-		log.Fatalf("failed to write commands.json for bucket %s: %v", bid, err)
+		return fmt.Errorf("failed to write commands.json for bucket %s: %v", bid, err)
 	}
 
-	zipName := fmt.Sprintf("dependencies_and_metadata_%s_%s.zip", partitionName, bid)
-	zipPath := filepath.Join(outDir, zipName)
+	zipName := fmt.Sprintf("dependencies_and_metadata_%s_%s.zip", p.partitionName, bid)
+	zipPath := filepath.Join(p.outDir, zipName)
 
-	writeBucketZip(zipPath, zipMap, jsonPath)
+	if err := writeBucketZip(zipPath, zipMap, jsonPath); err != nil {
+		return fmt.Errorf("failed to write bucket zip to %s: %v", zipPath, err)
+	}
+
+	return nil
 }
 
-func writeBucketZip(outPath string, zipMap map[string]string, manifestPath string) {
+func writeBucketZip(outPath string, zipMap map[string]string, manifestPath string) error {
 	builder := soong_zip.NewFileArgsBuilder()
 
 	builder.ExplicitPathInZip("commands.json").File(manifestPath)
@@ -587,6 +652,7 @@ func writeBucketZip(outPath string, zipMap map[string]string, manifestPath strin
 		StoreSymlinks:    true,
 	})
 	if err != nil {
-		log.Fatalf("failed to create zip %s: %v", outPath, err)
+		return fmt.Errorf("failed to create zip %s: %w", outPath, err)
 	}
+	return nil
 }

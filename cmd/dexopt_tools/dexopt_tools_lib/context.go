@@ -23,7 +23,6 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,7 +86,7 @@ type Context struct {
 
 // NewContext initializes a compilation Context. It extracts and parses property files,
 // classpaths, boot images, and shared libraries from the provided Filesystem.
-func NewContext(bootImageDir string, toolPaths map[string]string, fs Filesystem) Context {
+func NewContext(bootImageDir string, toolPaths map[string]string, fs Filesystem) (*Context, error) {
 	ctx := Context{
 		BootImageDir:    bootImageDir,
 		ToolPaths:       toolPaths,
@@ -97,25 +96,25 @@ func NewContext(bootImageDir string, toolPaths map[string]string, fs Filesystem)
 
 	props, err := loadProperties(fs)
 	if err != nil {
-		log.Fatalf("failed to load properties: %v", err)
+		return nil, fmt.Errorf("failed to load properties: %w", err)
 	}
 	ctx.Properties = props
 
 	classpaths, err := ctx.InitClasspaths()
 	if err != nil {
-		log.Fatalf("failed to init class paths: %v", err)
+		return nil, fmt.Errorf("failed to init class paths: %w", err)
 	}
 	ctx.Classpaths = classpaths
 
 	bootImages, err := ctx.InitPrimaryBootImage()
 	if err != nil {
-		log.Fatalf("failed to init primary boot image: %v", err)
+		return nil, fmt.Errorf("failed to init primary boot image: %w", err)
 	}
 	ctx.BootImages = append(ctx.BootImages, bootImages)
 
 	mainlineBootImages, err := ctx.InitMainlineBootImageExtension()
 	if err != nil {
-		log.Fatalf("failed to init mainline boot image extension: %v", err)
+		return nil, fmt.Errorf("failed to init mainline boot image extension: %w", err)
 	}
 	if mainlineBootImages != "" {
 		ctx.BootImages = append(ctx.BootImages, mainlineBootImages)
@@ -123,11 +122,11 @@ func NewContext(bootImageDir string, toolPaths map[string]string, fs Filesystem)
 
 	sharedLibs, err := ctx.InitSharedLibraries()
 	if err != nil {
-		log.Fatalf("failed to init shared libraries: %v", err)
+		return nil, fmt.Errorf("failed to init shared libraries: %w", err)
 	}
 	ctx.SharedLibraries = sharedLibs
 
-	return ctx
+	return &ctx, nil
 }
 
 // Cleanup releases any temporary host resources and staging directories tied to this context.
@@ -436,9 +435,11 @@ func (ctx *Context) InitPrimaryBootImage() (string, error) {
 
 	// Try to pull from device first (mirroring ErofsImageContext.py)
 	bootImageFiles := []string{bootImageFile}
-	for _, jar := range jars[1:] {
-		name := strings.TrimSuffix(filepath.Base(jar), filepath.Ext(jar))
-		bootImageFiles = append(bootImageFiles, fmt.Sprintf("boot-%s.art", name))
+	if len(jars) > 0 {
+		for _, jar := range jars[1:] {
+			name := strings.TrimSuffix(filepath.Base(jar), filepath.Ext(jar))
+			bootImageFiles = append(bootImageFiles, fmt.Sprintf("boot-%s.art", name))
+		}
 	}
 
 	var allFiles []string

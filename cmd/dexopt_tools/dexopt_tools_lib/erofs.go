@@ -421,9 +421,6 @@ func (fs *ErofsFilesystem) PullFiles(devicePaths []string) ([]HostPath, error) {
 
 	var hostPaths []HostPath
 	for _, devicePath := range devicePaths {
-		if !isPrefetchTarget(devicePath) {
-			log.Printf("PullFiles: access to non-prefetched path: %s", devicePath)
-		}
 		dest := fs.GetFileOnHost(devicePath)
 		hostPaths = append(hostPaths, dest)
 
@@ -473,8 +470,6 @@ func (fs *ErofsFilesystem) Exists(devicePath string) (bool, error) {
 		}
 		return false, err
 	}
-
-	log.Printf("Exists: access to non-prefetched path: %s", devicePath)
 
 	img, internalPath := fs.getImgAndInternalPath(devicePath)
 	if img == "" {
@@ -530,8 +525,6 @@ func (fs *ErofsFilesystem) ListDir(devicePath string, dirsOnly bool) ([]string, 
 		}
 		return results, nil
 	}
-
-	log.Printf("ListDir: access to non-prefetched path: %s", devicePath)
 
 	img, internalPath := fs.getImgAndInternalPath(devicePath)
 	if img == "" {

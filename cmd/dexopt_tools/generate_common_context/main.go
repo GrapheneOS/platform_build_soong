@@ -20,6 +20,7 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -62,15 +63,6 @@ func main() {
 	}
 	defer os.RemoveAll(tempDir)
 
-	toolPaths := map[string]string{
-		"fsck.erofs":       *fsckErofsPath,
-		"dump.erofs":       *dumpErofsPath,
-		"dex2oat":          *dex2oatPath,
-		"derive_classpath": *deriveClasspathPath,
-		"aprotoc":          *aprotocPath,
-		"profman":          *profmanPath,
-	}
-
 	partitionImgs := map[string]string{
 		"/system": *systemImg,
 	}
@@ -87,8 +79,26 @@ func main() {
 		partitionImgs["/odm"] = *odmImg
 	}
 
+	toolPaths := map[string]string{
+		"fsck.erofs":       *fsckErofsPath,
+		"dump.erofs":       *dumpErofsPath,
+		"dex2oat":          *dex2oatPath,
+		"derive_classpath": *deriveClasspathPath,
+		"aprotoc":          *aprotocPath,
+		"profman":          *profmanPath,
+	}
+
 	fs := dexopt_tools_lib.NewErofsFilesystem(tempDir, partitionImgs, toolPaths, *apexManifestProtoPath)
-	ctx := dexopt_tools_lib.NewContext(filepath.Join(tempDir, "boot_images"), toolPaths, fs)
+	if err := run(fs, toolPaths, filepath.Join(tempDir, "boot_images"), tempDir, *outZip); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(fs dexopt_tools_lib.Filesystem, toolPaths map[string]string, bootImageDir string, tempDir string, outZipPath string) error {
+	ctx, err := dexopt_tools_lib.NewContext(bootImageDir, toolPaths, fs)
+	if err != nil {
+		return fmt.Errorf("failed to initialize context: %v", err)
+	}
 
 	var filesToZip []string
 
@@ -104,7 +114,7 @@ func main() {
 		return nil
 	})
 	if err != nil && !os.IsNotExist(err) {
-		log.Fatalf("failed to walk boot image dir: %v", err)
+		return fmt.Errorf("failed to walk boot image dir: %v", err)
 	}
 
 	// 2. Collect BOOTCLASSPATH jars.
@@ -125,13 +135,14 @@ func main() {
 
 	err = zip.Zip(zip.ZipArgs{
 		FileArgs:         builder.FileArgs(),
-		OutputFilePath:   *outZip,
+		OutputFilePath:   outZipPath,
 		WriteIfChanged:   true,
 		NumParallelJobs:  runtime.NumCPU(),
 		CompressionLevel: 0,
 		StoreSymlinks:    true,
 	})
 	if err != nil {
-		log.Fatalf("failed to write zip %s: %v", *outZip, err)
+		return fmt.Errorf("failed to write zip %s: %v", outZipPath, err)
 	}
+	return nil
 }
