@@ -1270,10 +1270,16 @@ func (j *Module) computeAllowedDirectDeps(ctx android.ModuleContext, flags javaB
 	}
 
 	// Host modules compile against the host JDK and do not use standard Android boot class paths
-	// or system modules, compared to compiling device modules. Consequently, standard library symbols resolve to paths within the
-	// host JDK (ANDROID_JAVA_HOME). Without this exemption, the plugin would flag them as
-	// missing explicit dependencies since they are not listed in Android.bp.
-	// ANDROID_JAVA_HOME is guaranteed to be set by soong_ui.
+	// or system modules. Consequently, standard library symbols resolve to paths within the
+	// host JDK (ANDROID_JAVA_HOME).
+	//
+	// There is a difference in how compilers report these paths:
+	// 1. Javac (Java) reports symbols as coming from the specific 'lib/modules' file.
+	// 2. Kotlinc (Kotlin) often reports them as coming from the JDK root directory itself.
+	//
+	// We allowlist both to prevent the StrictDeps plugin from flagging implicit standard library
+	// usages as missing explicit dependencies. ANDROID_JAVA_HOME is guaranteed to be set by soong_ui.
+	flags.allowedDirectDeps = append(flags.allowedDirectDeps, ctx.Config().Getenv("ANDROID_JAVA_HOME"))
 	flags.allowedDirectDeps = append(flags.allowedDirectDeps, filepath.Join(ctx.Config().Getenv("ANDROID_JAVA_HOME"), "lib/modules"))
 
 	return flags
