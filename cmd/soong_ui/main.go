@@ -145,12 +145,26 @@ func main() {
 		os.Exit(1)
 	}
 
+	env := build.OsEnvironment()
+	// TODO(b/501231767): Remove once all agents can be configured with an environment.
+	isAgent := env.IsEnvTrue("GEMINI_CLI") || env.IsEnvTrue("ANTIGRAVITY_AGENT") || env.IsEnvTrue("AI_AGENT")
+
+	quiet := env.IsEnvTrue("ANDROID_QUIET_BUILD")
+	skipProgress := env.IsEnvTrue("SOONG_UI_SKIP_ACTION_PROGRESS")
+	suppressOutput := env.IsEnvTrue("SOONG_UI_SUPPRESS_OUTPUT")
+
+	if isAgent {
+		quiet = !env.IsFalse("ANDROID_QUIET_BUILD")
+		skipProgress = !env.IsFalse("SOONG_UI_SKIP_ACTION_PROGRESS")
+		suppressOutput = !env.IsFalse("SOONG_UI_SUPPRESS_OUTPUT")
+	}
+
 	// Create a terminal output that mimics Ninja's.
 	output := terminal.NewStatusOutput(c.stdio().Stdout(), os.Getenv("NINJA_STATUS"), c.simpleOutput,
-		build.OsEnvironment().IsEnvTrue("ANDROID_QUIET_BUILD"),
-		build.OsEnvironment().IsEnvTrue("SOONG_UI_ANSI_OUTPUT"),
-		build.OsEnvironment().IsEnvTrue("SOONG_UI_SKIP_ACTION_PROGRESS"),
-		build.OsEnvironment().IsEnvTrue("SOONG_UI_SUPPRESS_OUTPUT"),
+		quiet,
+		env.IsEnvTrue("SOONG_UI_ANSI_OUTPUT"),
+		skipProgress,
+		suppressOutput,
 	)
 
 	// Create and start a new metric record.
