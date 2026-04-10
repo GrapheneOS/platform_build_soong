@@ -26,6 +26,7 @@ import (
 	"github.com/google/blueprint/proptools"
 
 	"android/soong/android"
+	"android/soong/java/config"
 	"android/soong/remoteexec"
 )
 
@@ -34,6 +35,8 @@ import (
 func init() {
 	pctx.HostBinToolVariable("symbols_map", "symbols_map")
 }
+
+var symbols_map = pctx.HostTool("symbols_map")
 
 type DexProperties struct {
 	// If set to true, compile dex regardless of installable.  Defaults to false.
@@ -450,6 +453,7 @@ var d8IncR8, d8IncR8RE = pctx.MultiCommandRemoteStaticRules("d8Incr8",
 var d8, d8RE = pctx.MultiCommandRemoteStaticRules("d8",
 	blueprint.RuleParams{
 		Command: `rm -rf "$outDir" && mkdir -p "$outDir" && ` +
+			`PATH=${config.JavaToolchain}:$$PATH ` +
 			`$d8Template${config.D8Cmd} ${config.D8Flags} $d8Flags --output $outDir --no-dex-input-jar $in && ` +
 			`$zipTemplate${config.SoongZipCmd} $zipFlags -o $outDir/classes.dex.jar -C $outDir -f "$outDir/classes*.dex" && ` +
 			`${config.MergeZipsCmd} -D -stripFile "**/*.class" $mergeZipsFlags $out $outDir/classes.dex.jar $in && ` +
@@ -457,10 +461,17 @@ var d8, d8RE = pctx.MultiCommandRemoteStaticRules("d8",
 		CommandDeps: []string{
 			"${config.D8Cmd}",
 			"${config.D8Jar}",
+			"${config.JavaCmd}",
 			"${config.SoongZipCmd}",
 			"${config.MergeZipsCmd}",
 		},
-		SandboxDisabled: true,
+		CommandDepsTools: []blueprint.HostTool{
+			android.Rm,
+			android.Mkdir,
+			android.Basename,
+			android.Dirname,
+			config.Expr,
+		},
 	}, map[string]*remoteexec.REParams{
 		"$d8Template": &remoteexec.REParams{
 			Labels:          map[string]string{"type": "compile", "compiler": "d8"},
@@ -583,7 +594,15 @@ var r8, r8RE = pctx.MultiCommandRemoteStaticRules("r8",
 			"${config.SoongZipCmd}",
 			"${config.MergeZipsCmd}",
 		},
-		SandboxDisabled: true,
+		CommandDepsTools: []blueprint.HostTool{
+			android.Rm,
+			android.Mkdir,
+			android.Dirname,
+			android.Basename,
+			android.Cp,
+			android.Touch,
+			config.Expr,
+		},
 	}, map[string]*remoteexec.REParams{
 		"$r8Template": &remoteexec.REParams{
 			Labels:          map[string]string{"type": "compile", "compiler": "r8"},
@@ -611,10 +630,10 @@ var r8, r8RE = pctx.MultiCommandRemoteStaticRules("r8",
 		"r8Flags", "zipFlags", "mergeZipsFlags", "resourcesOutput", "outR8ArtProfile"}, []string{"implicits"})
 
 var proguardDictToProto = pctx.AndroidStaticRule("proguard_dict_to_proto", blueprint.RuleParams{
-	Command:         `${symbols_map} -r8 $in -location $location -write_if_changed $out`,
-	Restat:          true,
-	CommandDeps:     []string{"${symbols_map}"},
-	SandboxDisabled: true,
+	Command2: blueprint.NewCommand(
+		symbols_map, ` -r8 $in -location $location -write_if_changed $out`,
+	),
+	Restat: true,
 }, "location")
 
 func (d *dexer) dexCommonFlags(ctx android.ModuleContext,
