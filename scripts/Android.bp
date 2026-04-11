@@ -335,3 +335,14 @@ python_binary_host {
     main: "extra_install_zips_file_list.py",
     srcs: ["extra_install_zips_file_list.py"],
 }
+
+python_binary_host {
+    name: "soong_help",
+    main: "soong_help.py",
+    srcs: [
+        "soong_help.py",
+    ],
+    libs: [
+        "soong_docs_pb2",
+    ],
+}
