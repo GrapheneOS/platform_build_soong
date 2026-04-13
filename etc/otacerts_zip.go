@@ -76,7 +76,7 @@ func (m *otacertsZipModule) ProductVariantNeeded(ctx android.ImageInterfaceConte
 }
 
 func (m *otacertsZipModule) CoreVariantNeeded(ctx android.ImageInterfaceContext) bool {
-	return !m.ModuleBase.InstallInRecovery()
+	return !m.ModuleBase.InstallInRecovery() && !m.ModuleBase.InstallInOtaRecoveryRamdisk()
 }
 
 func (m *otacertsZipModule) RamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
@@ -87,16 +87,16 @@ func (m *otacertsZipModule) VendorRamdiskVariantNeeded(ctx android.ImageInterfac
 	return false
 }
 
+func (m *otacertsZipModule) OtaRecoveryRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
+	return proptools.Bool(m.properties.Recovery_available) || m.ModuleBase.InstallInOtaRecoveryRamdisk()
+}
+
 func (m *otacertsZipModule) DebugRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
 	return false
 }
 
 func (m *otacertsZipModule) RecoveryVariantNeeded(ctx android.ImageInterfaceContext) bool {
 	return proptools.Bool(m.properties.Recovery_available) || m.ModuleBase.InstallInRecovery()
-}
-
-func (m *otacertsZipModule) OtaRecoveryRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
-	return false
 }
 
 func (m *otacertsZipModule) ExtraImageVariations(ctx android.ImageInterfaceContext) []string {
@@ -108,6 +108,10 @@ func (m *otacertsZipModule) SetImageVariation(ctx android.ImageInterfaceContext,
 
 func (m *otacertsZipModule) InRecovery() bool {
 	return m.ModuleBase.InRecovery() || m.ModuleBase.InstallInRecovery()
+}
+
+func (m *otacertsZipModule) InOtaRecoveryRamdisk() bool {
+	return m.ModuleBase.InOtaRecoveryRamdisk() || m.ModuleBase.InstallInOtaRecoveryRamdisk()
 }
 
 func (m *otacertsZipModule) InstallInRecovery() bool {
@@ -123,6 +127,10 @@ func (m *otacertsZipModule) onlyInRecovery() bool {
 	return m.ModuleBase.InstallInRecovery()
 }
 
+func (m *otacertsZipModule) onlyInOtaRecoveryRamdisk() bool {
+	return m.ModuleBase.InstallInOtaRecoveryRamdisk()
+}
+
 func (m *otacertsZipModule) DepsMutator(ctx android.BottomUpMutatorContext) {
 	ctx.AddHostToolDependencies("soong_zip")
 }
@@ -131,7 +139,7 @@ func (m *otacertsZipModule) GenerateAndroidBuildActions(ctx android.ModuleContex
 	// Read .x509.pem file defined in PRODUCT_DEFAULT_DEV_CERTIFICATE or the default test key.
 	pem, _ := ctx.Config().DefaultAppCertificate(ctx)
 	// Read .x509.pem files listed  in PRODUCT_EXTRA_OTA_KEYS or PRODUCT_EXTRA_RECOVERY_KEYS.
-	extras := ctx.Config().ExtraOtaKeys(ctx, m.InRecovery())
+	extras := ctx.Config().ExtraOtaKeys(ctx, m.InRecovery() || m.InOtaRecoveryRamdisk())
 	srcPaths := append([]android.SourcePath{pem}, extras...)
 	outputPath := android.PathForModuleOut(ctx, m.outputFileName())
 
@@ -154,6 +162,8 @@ func (m *otacertsZipModule) AndroidMkEntries() []android.AndroidMkEntries {
 	nameSuffix := ""
 	if m.InRecovery() && !m.onlyInRecovery() {
 		nameSuffix = ".recovery"
+	} else if m.InOtaRecoveryRamdisk() && !m.onlyInOtaRecoveryRamdisk() {
+		nameSuffix = ".ota_recovery"
 	}
 	return []android.AndroidMkEntries{android.AndroidMkEntries{
 		Class:      "ETC",
