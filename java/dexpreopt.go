@@ -45,9 +45,6 @@ type DexpreopterInterface interface {
 
 	// See `dexpreopter.outputProfilePathOnHost`.
 	OutputProfilePathOnHost() android.Path
-
-	// Returns true if the dexpreopt output should be installed on /system_other.
-	odexOnSystemOther(ctx android.ModuleContext, libName string) bool
 }
 
 // @auto-generate: gob
@@ -255,17 +252,6 @@ func (d *dexpreopter) dexpreoptDisabled(ctx android.BaseModuleContext, libName s
 	// TODO: contains no java code
 
 	return false
-}
-
-func (d *dexpreopter) odexOnSystemOther(ctx android.ModuleContext, libName string) bool {
-	if d.installPath.Base() == "." {
-		return false
-	}
-
-	dexLocation := android.InstallPathToOnDevicePath(ctx, d.installPath)
-	global := dexpreopt.GetGlobalConfig(ctx)
-
-	return dexpreopt.OdexOnSystemOtherByName(libName, dexLocation, global)
 }
 
 func dexpreoptToolDepsMutator(ctx android.BottomUpMutatorContext) {
@@ -514,15 +500,8 @@ func (d *dexpreopter) dexpreopt(ctx android.ModuleContext, libName string, dexJa
 		Output(appProductPackages)
 	productPackagesRule.Restat().Build("product_packages."+dexJarStem, "dexpreopt product_packages")
 
-	var dexpreoptRule *android.RuleBuilder
-	var err error
-	if d.isApp && ctx.Config().UseBuildTimeDexopt() {
-		dexpreoptRule, _, err = dexpreopt.GenerateProfileRule(ctx, globalSoong, global, dexpreoptConfig)
-	} else {
-		dexpreoptRule, err = dexpreopt.GenerateDexpreoptRule(
-			ctx, globalSoong, global, dexpreoptConfig, appProductPackages)
-	}
-
+	dexpreoptRule, err := dexpreopt.GenerateDexpreoptRule(
+		ctx, globalSoong, global, dexpreoptConfig, appProductPackages)
 	if err != nil {
 		ctx.ModuleErrorf("error generating dexpreopt rule: %s", err.Error())
 		return
