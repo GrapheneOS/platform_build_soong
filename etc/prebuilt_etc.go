@@ -345,6 +345,9 @@ func (p *PrebuiltEtc) RecoveryVariantNeeded(ctx android.ImageInterfaceContext) b
 	return proptools.Bool(p.properties.Recovery_available) || p.ModuleBase.InstallInRecovery()
 }
 
+func (p *PrebuiltEtc) OtaRecoveryRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
+	return false
+}
 func (p *PrebuiltEtc) ExtraImageVariations(ctx android.ImageInterfaceContext) []string {
 	return nil
 }

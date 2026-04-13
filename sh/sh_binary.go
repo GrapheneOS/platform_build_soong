@@ -273,6 +273,10 @@ func (s *ShBinary) RecoveryVariantNeeded(ctx android.ImageInterfaceContext) bool
 	return proptools.Bool(s.properties.Recovery_available) || s.InstallInRecovery()
 }
 
+func (s *ShBinary) OtaRecoveryRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
+	return false
+}
+
 func (s *ShBinary) ExtraImageVariations(ctx android.ImageInterfaceContext) []string {
 	return nil
 }

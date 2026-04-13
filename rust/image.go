@@ -122,6 +122,10 @@ func (mod *Module) RecoveryVariantNeeded(android.ImageInterfaceContext) bool {
 	return mod.Properties.RecoveryVariantNeeded
 }
 
+func (mod *Module) OtaRecoveryRamdiskVariantNeeded(android.ImageInterfaceContext) bool {
+	return false
+}
+
 func (mod *Module) ExtraImageVariations(android.ImageInterfaceContext) []string {
 	return mod.Properties.ExtraVariants
 }

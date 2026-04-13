@@ -119,6 +119,10 @@ func (g *GenruleExtraProperties) RecoveryVariantNeeded(ctx android.ImageInterfac
 	return Bool(g.Recovery_available)
 }
 
+func (g *GenruleExtraProperties) OtaRecoveryRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
+	return false
+}
+
 func (g *GenruleExtraProperties) ExtraImageVariations(ctx android.ImageInterfaceContext) []string {
 	return nil
 }

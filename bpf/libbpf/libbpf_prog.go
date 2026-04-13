@@ -176,6 +176,10 @@ func (libbpf *libbpfProg) RecoveryVariantNeeded(ctx android.ImageInterfaceContex
 	return false
 }
 
+func (libbpf *libbpfProg) OtaRecoveryRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
+	return false
+}
+
 func (libbpf *libbpfProg) ExtraImageVariations(ctx android.ImageInterfaceContext) []string {
 	return nil
 }

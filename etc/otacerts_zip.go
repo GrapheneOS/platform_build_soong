@@ -95,6 +95,10 @@ func (m *otacertsZipModule) RecoveryVariantNeeded(ctx android.ImageInterfaceCont
 	return proptools.Bool(m.properties.Recovery_available) || m.ModuleBase.InstallInRecovery()
 }
 
+func (m *otacertsZipModule) OtaRecoveryRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
+	return false
+}
+
 func (m *otacertsZipModule) ExtraImageVariations(ctx android.ImageInterfaceContext) []string {
 	return nil
 }
