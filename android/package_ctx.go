@@ -353,11 +353,7 @@ func (p PackageContext) PathInterposerTool(name string) blueprint.HostTool {
 	})
 }
 
-func isPathInterposerTool(ctx PathContext, tool blueprint.HostTool) bool {
-	toolName, err := tool.Name(ctx.Config())
-	if err != nil {
-		panic(fmt.Sprintf("failed to get host tool name: %v", err))
-	}
+func isPathInterposerTool(toolName string) bool {
 	val, ok := paths.Configuration[toolName]
 	return ok && InList(val, []paths.PathConfig{paths.Allowed, paths.LinuxOnlyPrebuilt})
 }
