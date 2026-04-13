@@ -40,6 +40,7 @@ func RegisterCipdPackageComponents(ctx android.RegistrationContext) {
 
 // @auto-generate: gob
 type CipdPackageInfo struct {
+	PackagePrefix   string
 	FullPackageName string
 	Version         string
 }
@@ -208,6 +209,7 @@ func (p *cipdPackageModule) GenerateAndroidBuildActions(ctx android.ModuleContex
 	} else {
 		android.WriteFileRule(ctx, ensureFile, fmt.Sprintf("$ResolvedVersions %s\n%s %s\n", resolvedVersionsTxt, pkg, version))
 		android.SetProvider(ctx, CipdPackageInfoProvider, &CipdPackageInfo{
+			PackagePrefix:   p.properties.Package_prefix,
 			FullPackageName: pkg,
 			Version:         version,
 		})
