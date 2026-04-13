@@ -70,6 +70,7 @@ func commonDefaultModules() string {
 			vendor_available: true,
 			product_available: true,
 			recovery_available: true,
+			ota_recovery_ramdisk_available: true,
 			no_libcrt: true,
 			sdk_version: "minimum",
 			nocrt: true,
@@ -90,6 +91,7 @@ func commonDefaultModules() string {
 			name: "libcompiler_rt-extras",
 			defaults: ["toolchain_libs_defaults"],
 			vendor_ramdisk_available: true,
+			ota_recovery_ramdisk_available: true,
 			srcs: [""],
 		}
 
@@ -99,6 +101,7 @@ func commonDefaultModules() string {
 			host_supported: true,
 	        vendor_available: true,
 			vendor_ramdisk_available: true,
+			ota_recovery_ramdisk_available: true,
 			native_bridge_supported: true,
 			srcs: [""],
 		}
@@ -106,6 +109,7 @@ func commonDefaultModules() string {
 		cc_prebuilt_library_shared {
 			name: "libclang_rt.hwasan",
 			defaults: ["toolchain_libs_defaults"],
+			ota_recovery_ramdisk_available: true,
 			srcs: [""],
 			double_loadable: true,
 		}
@@ -117,6 +121,7 @@ func commonDefaultModules() string {
 				"toolchain_libs_defaults",
 			],
 			vendor_ramdisk_available: true,
+			ota_recovery_ramdisk_available: true,
 			native_bridge_supported: true,
 			srcs: [""],
 		}
@@ -127,6 +132,7 @@ func commonDefaultModules() string {
 				"linux_bionic_supported",
 				"toolchain_libs_defaults",
 			],
+			ota_recovery_ramdisk_available: true,
 			srcs: [""],
 		}
 
@@ -134,6 +140,7 @@ func commonDefaultModules() string {
 		cc_prebuilt_library_shared {
 			name: "libclang_rt.ubsan_standalone",
 			defaults: ["toolchain_libs_defaults"],
+			ota_recovery_ramdisk_available: true,
 			double_loadable: true,
 			srcs: [""],
 		}
@@ -141,6 +148,7 @@ func commonDefaultModules() string {
 		cc_prebuilt_library_static {
 			name: "libclang_rt.ubsan_standalone.static",
 			defaults: ["toolchain_libs_defaults"],
+			ota_recovery_ramdisk_available: true,
 			srcs: [""],
 		}
 
@@ -178,6 +186,7 @@ func commonDefaultModules() string {
 			stl: "none",
 			system_shared_libs: [],
 			recovery_available: true,
+			ota_recovery_ramdisk_available: true,
 			stubs: {
 				versions: ["27", "28", "29"],
 			},
@@ -193,6 +202,7 @@ func commonDefaultModules() string {
 			stl: "none",
 			system_shared_libs: [],
 			recovery_available: true,
+			ota_recovery_ramdisk_available: true,
 			stubs: {
 				versions: ["27", "28", "29"],
 			},
@@ -253,6 +263,7 @@ func commonDefaultModules() string {
 			stl: "none",
 			system_shared_libs: [],
 			recovery_available: true,
+			ota_recovery_ramdisk_available: true,
 			stubs: {
 				versions: ["27", "28", "29"],
 			},
@@ -285,6 +296,7 @@ func commonDefaultModules() string {
 			vendor_ramdisk_available: true,
 			product_available: true,
 			recovery_available: true,
+			ota_recovery_ramdisk_available: true,
 			host_supported: true,
 			min_sdk_version: "29",
 			apex_available: [
@@ -302,6 +314,7 @@ func commonDefaultModules() string {
 			vendor_ramdisk_available: true,
 			product_available: true,
 			recovery_available: true,
+			ota_recovery_ramdisk_available: true,
 			host_supported: true,
 			min_sdk_version: "29",
 			double_loadable: true,
@@ -351,6 +364,7 @@ func commonDefaultModules() string {
 			name: "crt_defaults",
 			defaults: ["linux_bionic_supported"],
 			recovery_available: true,
+			ota_recovery_ramdisk_available: true,
 			vendor_available: true,
 			vendor_ramdisk_available: true,
 			product_available: true,
@@ -472,10 +486,11 @@ func commonDefaultModules() string {
 			host_supported: true,
 			vendor_available: true,
 			product_available: true,
+			recovery_available: true,
+			ota_recovery_ramdisk_available: true,
 			cmake_snapshot_supported: true,
 			rtti: true,
 		}
-
 		cc_library_static {
 			name: "libgtest_main",
 			target: {
@@ -486,6 +501,8 @@ func commonDefaultModules() string {
 			host_supported: true,
 			vendor_available: true,
 			product_available: true,
+			recovery_available: true,
+			ota_recovery_ramdisk_available: true,
 			cmake_snapshot_supported: true,
 		}
 
@@ -520,6 +537,7 @@ func withLinuxBionic() string {
 					name: "linker",
 					defaults: ["linux_bionic_supported"],
 					recovery_available: true,
+					ota_recovery_ramdisk_available: true,
 					stl: "none",
 					nocrt: true,
 					static_executable: true,
