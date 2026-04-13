@@ -50,11 +50,12 @@ const SystemServerDexjarsDir = "system_server_dexjars"
 
 var DexpreoptRunningInSoong = false
 
-// GenerateProfileRule generates a set of commands that will create a profile for a module based on a
-// GlobalConfig and a ModuleConfig. This is used when only the profile is needed, for example when
-// performing dexpreopt at build time using the profile.
-func GenerateProfileRule(ctx android.BuilderContext, globalSoong *GlobalSoongConfig,
-	global *GlobalConfig, module *ModuleConfig) (rule *android.RuleBuilder, profile android.WritablePath, err error) {
+// GenerateDexpreoptRule generates a set of commands that will preopt a module based on a GlobalConfig and a
+// ModuleConfig.  The produced files and their install locations will be available through rule.Installs().
+func GenerateDexpreoptRule(ctx android.BuilderContext, globalSoong *GlobalSoongConfig,
+	global *GlobalConfig, module *ModuleConfig, productPackages android.Path) (
+	rule *android.RuleBuilder, err error) {
+
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(runtime.Error); ok {
@@ -73,6 +74,7 @@ func GenerateProfileRule(ctx android.BuilderContext, globalSoong *GlobalSoongCon
 	generateProfile := module.ProfileClassListing.Valid() && !global.DisableGenerateProfile
 	generateBootProfile := module.ProfileBootListing.Valid() && !global.DisableGenerateProfile
 
+	var profile android.WritablePath
 	if generateProfile {
 		profile = profileCommand(ctx, globalSoong, global, module, rule)
 		if mc, ok := ctx.(android.ModuleContext); ok {
@@ -83,27 +85,13 @@ func GenerateProfileRule(ctx android.BuilderContext, globalSoong *GlobalSoongCon
 		bootProfileCommand(ctx, globalSoong, global, module, rule)
 	}
 
-	return rule, profile, nil
-}
-
-// GenerateDexpreoptRule generates a set of commands that will preopt a module based on a GlobalConfig and a
-// ModuleConfig.  The produced files and their install locations will be available through rule.Installs().
-func GenerateDexpreoptRule(ctx android.BuilderContext, globalSoong *GlobalSoongConfig,
-	global *GlobalConfig, module *ModuleConfig, productPackages android.Path) (
-	rule *android.RuleBuilder, err error) {
-
-	rule, profile, err := GenerateProfileRule(ctx, globalSoong, global, module)
-	if err != nil {
-		return nil, err
-	}
-
 	if !dexpreoptDisabled(ctx, global, module) {
 		if valid, err := validateClassLoaderContext(module.ClassLoaderContexts); err != nil {
 			android.ReportPathErrorf(ctx, "%s", err.Error())
 		} else if valid {
 			fixClassLoaderContext(module.ClassLoaderContexts)
 
-			appImage := (profile != nil || module.ForceCreateAppImage || global.DefaultAppImages) &&
+			appImage := (generateProfile || module.ForceCreateAppImage || global.DefaultAppImages) &&
 				!module.NoCreateAppImage
 
 			generateDM := shouldGenerateDM(module, global)

@@ -790,12 +790,12 @@ func TestOverrideModulesInDeps(t *testing.T) {
 
 	partition := result.ModuleForTests(t, "myfilesystem", "android_common")
 	fileList := android.ContentFromFileRuleForTests(t, result.TestContext, partition.Output("fileList"))
-	android.AssertStringEquals(t, "filesystem without override app", "app/myapp/myapp.apk\netc/dexpreopt_exclude.txt\nlib64/libfoo.so\n", fileList)
+	android.AssertStringEquals(t, "filesystem without override app", "app/myapp/myapp.apk\nlib64/libfoo.so\n", fileList)
 
 	for _, overridden := range []string{"myfilesystem_overridden", "myfilesystem_overridden_indirect"} {
 		overriddenPartition := result.ModuleForTests(t, overridden, "android_common")
 		overriddenFileList := android.ContentFromFileRuleForTests(t, result.TestContext, overriddenPartition.Output("fileList"))
-		android.AssertStringEquals(t, "filesystem with "+overridden, "app/myoverrideapp/myoverrideapp.apk\netc/dexpreopt_exclude.txt\nlib64/libbar.so\n", overriddenFileList)
+		android.AssertStringEquals(t, "filesystem with "+overridden, "app/myoverrideapp/myoverrideapp.apk\nlib64/libbar.so\n", overriddenFileList)
 	}
 }
 

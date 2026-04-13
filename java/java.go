@@ -322,15 +322,6 @@ type DexOptimizationInfo struct {
 
 var DexOptimizationInfoProvider = blueprint.NewProvider[DexOptimizationInfo]()
 
-// @auto-generate: gob
-type DexpreoptInfo struct {
-	DexpreoptDisabled bool
-	OdexOnSystemOther bool
-	OutputFileName    string
-}
-
-var DexpreoptInfoProvider = blueprint.NewProvider[DexpreoptInfo]()
-
 // JavaInfo contains information about a java module for use by modules that depend on it.
 // @auto-generate: gob
 type JavaInfo struct {
@@ -519,8 +510,6 @@ type JavaInfo struct {
 	ApexDependencyInfo       *ApexDependencyInfo
 
 	MaxSdkVersion android.ApiLevel
-
-	DexpreoptDisabled bool
 }
 
 var JavaInfoProvider = blueprint.NewProvider[*JavaInfo]()
@@ -1352,14 +1341,6 @@ func (j *Library) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	if j.dexJarFile.IsSet() {
 		android.SetProvider(ctx, DexOptimizationInfoProvider, j.dexer.DexOptimizationInfo(ctx))
-	}
-
-	if j.outputFile != nil {
-		android.SetProvider(ctx, DexpreoptInfoProvider, DexpreoptInfo{
-			DexpreoptDisabled: j.dexpreopter.dexpreoptDisabled(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())),
-			OdexOnSystemOther: j.dexpreopter.odexOnSystemOther(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())),
-			OutputFileName:    j.outputFile.Base(),
-		})
 	}
 
 	setOutputFiles(ctx, &j.Module)
