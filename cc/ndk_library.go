@@ -40,8 +40,7 @@ var (
 		blueprint.RuleParams{
 			Command: "$ndkStubGenerator --arch $arch --api $apiLevel " +
 				"--api-map $apiMap $flags $in $out",
-			CommandDeps:     []string{"$ndkStubGenerator"},
-			SandboxDisabled: true,
+			CommandDeps: []string{"$ndkStubGenerator"},
 		}, "arch", "apiLevel", "apiMap", "flags")
 
 	// $headersList should include paths to public headers. All types
