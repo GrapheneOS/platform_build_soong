@@ -27,48 +27,50 @@ func TestCipdManifest(t *testing.T) {
 		android.PrepareForTestWithAndroidBuildComponents,
 		android.FixtureRegisterWithContext(RegisterCipdPackageComponents),
 		android.FixtureRegisterWithContext(RegisterCipdManifestComponents),
-	).RunTestWithBp(t, `
-		cipd_package {
-			name: "package1",
-			package: "test/package",
-			version: "version:1.2.3",
-		}
-		cipd_package {
-			name: "package2",
-			package: "test/package2",
-			version: "version:1.2.3",
-			enabled: false,
-		}
-		cipd_package {
-			name: "package3",
-			package_prefix: "test/package3",
-			package_suffix: "variant",
-			version: "version:1.2.3",
-		}
-	`)
+		android.FixtureAddTextFile("dir/Android.bp", `
+			cipd_package {
+				name: "package1",
+				package: "test/package",
+				version: "version:1.2.3",
+				resolved_versions_file: "cipd.versions",
+			}
+			cipd_package {
+				name: "package2",
+				package: "test/package2",
+				version: "version:1.2.3",
+				enabled: false,
+			}
+			cipd_package {
+				name: "package3",
+				package_prefix: "test/package3",
+				package_suffix: "variant",
+				version: "version:1.2.3",
+				resolved_versions_file: "cipd.versions2",
+			}
+	`)).RunTest(t)
 
 	packages, prefixes := getCipdManifestOutputs(t, ctx)
 	android.AssertSameArray(t, "cipd package manifest differs",
 		[]CipdManifestPackage{
 			CipdManifestPackage{
-				BpPath:  "Android.bp",
-				Package: "test/package",
-				Version: "version:1.2.3",
+				Package:              "test/package",
+				Version:              "version:1.2.3",
+				ResolvedVersionsFile: "dir/cipd.versions",
 			},
 			CipdManifestPackage{
-				BpPath:  "Android.bp",
-				Package: "test/package3/variant",
-				Version: "version:1.2.3",
+				Package:              "test/package3/variant",
+				Version:              "version:1.2.3",
+				ResolvedVersionsFile: "dir/cipd.versions2",
 			},
 		}, packages)
 	android.AssertSameArray(t, "cipd prefix manifest differs",
 		[]CipdManifestPackagePrefix{
 			CipdManifestPackagePrefix{
-				BpPath:        "Android.bp",
+				BpPath:        "dir/Android.bp",
 				PackagePrefix: "test/package",
 			},
 			CipdManifestPackagePrefix{
-				BpPath:        "Android.bp",
+				BpPath:        "dir/Android.bp",
 				PackagePrefix: "test/package3",
 			},
 		}, prefixes)

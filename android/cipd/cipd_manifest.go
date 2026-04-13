@@ -36,9 +36,9 @@ func cipdManifestFactory() android.Singleton {
 }
 
 type CipdManifestPackage struct {
-	BpPath  string `json:"bp_path"`
-	Package string `json:"package"`
-	Version string `json:"version"`
+	Package              string `json:"package"`
+	Version              string `json:"version"`
+	ResolvedVersionsFile string `json:"resolved_versions_file"`
 }
 
 type CipdManifestPackagePrefix struct {
@@ -53,9 +53,9 @@ func (c *cipdManifestSingleton) GenerateBuildActions(ctx android.SingletonContex
 	ctx.VisitAllModuleProxies(func(proxy android.ModuleProxy) {
 		if cipdInfo, ok := android.OtherModuleProvider(ctx, proxy, CipdPackageInfoProvider); ok {
 			packages = append(packages, CipdManifestPackage{
-				BpPath:  ctx.BlueprintFile(proxy),
-				Package: cipdInfo.FullPackageName,
-				Version: cipdInfo.Version,
+				Package:              cipdInfo.FullPackageName,
+				Version:              cipdInfo.Version,
+				ResolvedVersionsFile: cipdInfo.ResolvedVersionsFile.String(),
 			})
 			prefix := cipdInfo.PackagePrefix
 			if len(prefix) == 0 {
@@ -71,9 +71,9 @@ func (c *cipdManifestSingleton) GenerateBuildActions(ctx android.SingletonContex
 	// Sort and de-dup the items.
 	slices.SortFunc(packages, func(a, b CipdManifestPackage) int {
 		return cmp.Or(
-			cmp.Compare(a.BpPath, b.BpPath),
 			cmp.Compare(a.Package, b.Package),
-			cmp.Compare(a.Version, b.Version))
+			cmp.Compare(a.Version, b.Version),
+			cmp.Compare(a.ResolvedVersionsFile, b.ResolvedVersionsFile))
 	})
 	packages = slices.Compact(packages)
 
