@@ -137,6 +137,7 @@ type transformProperties struct {
 	inRecovery              bool
 	inRamdisk               bool
 	inVendorRamdisk         bool
+	inOtaRecoveryRamdisk    bool
 	cargoOutDir             android.OptionalPath
 	synthetic               bool
 	crateType               string
@@ -148,14 +149,15 @@ type transformProperties struct {
 func getTransformProperties(ctx ModuleContext, crateType string) transformProperties {
 	module := ctx.RustModule()
 	return transformProperties{
-		crateName:       module.CrateName(),
-		is64Bit:         ctx.toolchain().Is64Bit(),
-		targetTriple:    ctx.toolchain().RustTriple(),
-		bootstrap:       module.Bootstrap(),
-		inRecovery:      module.InRecovery(),
-		inRamdisk:       module.InRamdisk(),
-		inVendorRamdisk: module.InVendorRamdisk(),
-		cargoOutDir:     module.compiler.cargoOutDir(ctx),
+		crateName:            module.CrateName(),
+		is64Bit:              ctx.toolchain().Is64Bit(),
+		targetTriple:         ctx.toolchain().RustTriple(),
+		bootstrap:            module.Bootstrap(),
+		inRecovery:           module.InRecovery(),
+		inRamdisk:            module.InRamdisk(),
+		inVendorRamdisk:      module.InVendorRamdisk(),
+		inOtaRecoveryRamdisk: module.InOtaRecoveryRamdisk(),
+		cargoOutDir:          module.compiler.cargoOutDir(ctx),
 
 		// crateType indicates what type of crate to build
 		crateType: crateType,
@@ -466,7 +468,7 @@ func transformSrctoCrate(ctx android.ModuleContext, main android.Path, deps Path
 	linkerScriptFlags = append(linkerScriptFlags, flags.LinkerScriptFlags...)
 
 	// Check if this module needs to use the bootstrap linker
-	useBootstrap := t.bootstrap && !t.inRecovery && !t.inRamdisk && !t.inVendorRamdisk
+	useBootstrap := t.bootstrap && !t.inRecovery && !t.inRamdisk && !t.inVendorRamdisk && !t.inOtaRecoveryRamdisk
 	if ctx.Config().GetBuildFlagBool("RELEASE_DEPRECATE_RUNTIME_APEX") {
 		useBootstrap = false
 	}

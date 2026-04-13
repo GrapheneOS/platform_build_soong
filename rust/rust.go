@@ -139,13 +139,14 @@ type BaseProperties struct {
 	RustSubName string `blueprint:"mutated"`
 
 	// Set by imageMutator
-	ProductVariantNeeded       bool     `blueprint:"mutated"`
-	VendorVariantNeeded        bool     `blueprint:"mutated"`
-	CoreVariantNeeded          bool     `blueprint:"mutated"`
-	VendorRamdiskVariantNeeded bool     `blueprint:"mutated"`
-	RamdiskVariantNeeded       bool     `blueprint:"mutated"`
-	RecoveryVariantNeeded      bool     `blueprint:"mutated"`
-	ExtraVariants              []string `blueprint:"mutated"`
+	ProductVariantNeeded            bool     `blueprint:"mutated"`
+	VendorVariantNeeded             bool     `blueprint:"mutated"`
+	CoreVariantNeeded               bool     `blueprint:"mutated"`
+	VendorRamdiskVariantNeeded      bool     `blueprint:"mutated"`
+	OtaRecoveryRamdiskVariantNeeded bool     `blueprint:"mutated"`
+	RamdiskVariantNeeded            bool     `blueprint:"mutated"`
+	RecoveryVariantNeeded           bool     `blueprint:"mutated"`
+	ExtraVariants                   []string `blueprint:"mutated"`
 
 	// Allows this module to use non-APEX version of libraries. Useful
 	// for building binaries that are started before APEXes are activated.
@@ -187,6 +188,9 @@ type BaseProperties struct {
 
 	// Make this module available when building for recovery
 	Recovery_available *bool
+
+	// Make this module available when building for ota_recovery
+	Ota_recovery_ramdisk_available *bool
 
 	// The API level that this module is built against. The APIs of this API level will be
 	// visible at build time, but use of any APIs newer than min_sdk_version will render the
@@ -2286,6 +2290,10 @@ func (mod *Module) InstallInVendorRamdisk() bool {
 
 func (mod *Module) InstallInRecovery() bool {
 	return mod.InRecovery()
+}
+
+func (mod *Module) InstallInOtaRecoveryRamdisk() bool {
+	return mod.InOtaRecoveryRamdisk()
 }
 
 func linkPathFromFilePath(filepath android.Path) string {

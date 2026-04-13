@@ -218,7 +218,7 @@ func (b *bindgenDecorator) GenerateSource(ctx ModuleContext, deps PathDeps) andr
 		cflags = append(cflags, "-D__ANDROID_VENDOR_API__="+vendorApiLevel)
 	}
 
-	if ctx.RustModule().InRecovery() {
+	if ctx.RustModule().InRecovery() || ctx.RustModule().InOtaRecoveryRamdisk() {
 		cflags = append(cflags, "-D__ANDROID_RECOVERY__")
 	}
 

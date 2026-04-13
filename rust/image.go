@@ -45,6 +45,14 @@ func (mod *Module) VendorRamdiskAvailable() bool {
 	return Bool(mod.Properties.Vendor_ramdisk_available)
 }
 
+func (mod *Module) OtaRecoveryRamdiskAvailable() bool {
+	return Bool(mod.Properties.Ota_recovery_ramdisk_available)
+}
+
+func (mod *Module) OtaRecoveryRamdiskAvailableSet() bool {
+	return mod.Properties.Ota_recovery_ramdisk_available != nil
+}
+
 func (mod *Module) AndroidModuleBase() *android.ModuleBase {
 	return &mod.ModuleBase
 }
@@ -67,6 +75,10 @@ func (mod *Module) SetRamdiskVariantNeeded(b bool) {
 
 func (mod *Module) SetVendorRamdiskVariantNeeded(b bool) {
 	mod.Properties.VendorRamdiskVariantNeeded = b
+}
+
+func (mod *Module) SetOtaRecoveryRamdiskVariantNeeded(b bool) {
+	mod.Properties.OtaRecoveryRamdiskVariantNeeded = b
 }
 
 func (mod *Module) SetRecoveryVariantNeeded(b bool) {
@@ -106,6 +118,10 @@ func (mod *Module) VendorRamdiskVariantNeeded(ctx android.ImageInterfaceContext)
 	return mod.Properties.VendorRamdiskVariantNeeded
 }
 
+func (mod *Module) OtaRecoveryRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
+	return mod.Properties.OtaRecoveryRamdiskVariantNeeded
+}
+
 func (mod *Module) CoreVariantNeeded(ctx android.ImageInterfaceContext) bool {
 	return mod.Properties.CoreVariantNeeded
 }
@@ -120,10 +136,6 @@ func (mod *Module) DebugRamdiskVariantNeeded(ctx android.ImageInterfaceContext) 
 
 func (mod *Module) RecoveryVariantNeeded(android.ImageInterfaceContext) bool {
 	return mod.Properties.RecoveryVariantNeeded
-}
-
-func (mod *Module) OtaRecoveryRamdiskVariantNeeded(android.ImageInterfaceContext) bool {
-	return false
 }
 
 func (mod *Module) ExtraImageVariations(android.ImageInterfaceContext) []string {
@@ -177,6 +189,10 @@ func (mod *Module) InVendorRamdisk() bool {
 	return mod.ModuleBase.InVendorRamdisk() || mod.ModuleBase.InstallInVendorRamdisk()
 }
 
+func (mod *Module) InOtaRecoveryRamdisk() bool {
+	return mod.ModuleBase.InOtaRecoveryRamdisk() || mod.ModuleBase.InstallInOtaRecoveryRamdisk()
+}
+
 func (mod *Module) OnlyInRamdisk() bool {
 	return mod.ModuleBase.InstallInRamdisk()
 }
@@ -187,6 +203,10 @@ func (mod *Module) OnlyInRecovery() bool {
 
 func (mod *Module) OnlyInVendorRamdisk() bool {
 	return mod.ModuleBase.InstallInVendorRamdisk()
+}
+
+func (mod *Module) OnlyInOtaRecoveryRamdisk() bool {
+	return mod.ModuleBase.InstallInOtaRecoveryRamdisk()
 }
 
 // Returns true when this module is configured to have core and vendor variants.
@@ -219,6 +239,8 @@ func (mod *Module) InVendorOrProduct() bool {
 
 func (mod *Module) SetImageVariation(ctx android.ImageInterfaceContext, variant string) {
 	if variant == android.VendorRamdiskVariation {
+		mod.MakeAsPlatform()
+	} else if variant == android.OtaRecoveryRamdiskVariation {
 		mod.MakeAsPlatform()
 	} else if variant == android.RecoveryVariation {
 		mod.MakeAsPlatform()
@@ -255,6 +277,15 @@ func (mod *Module) ImageMutatorBegin(mctx android.ImageInterfaceContext) {
 			"Rust modules do not yet support double loading")
 	}
 
+	if mod.OtaRecoveryRamdiskAvailableSet() {
+		mod.SetOtaRecoveryRamdiskVariantNeeded(mod.OtaRecoveryRamdiskAvailable())
+	} else {
+		// First-Class Citizen: Inherit library support (recovery_available)
+		// but NOT specialized recovery code (recovery: true)
+		mod.SetOtaRecoveryRamdiskVariantNeeded(mod.RecoveryAvailable() && !mod.OnlyInRecovery())
+	}
+
+	// Delegating to CC to handle core Image Mutation logic
 	cc.MutateImage(mctx, mod)
 
 	if !mod.Properties.CoreVariantNeeded || mod.HasNonSystemVariants() {
