@@ -1104,7 +1104,15 @@ func addRequiredDeps(ctx BottomUpMutatorContext) {
 		}
 
 		variation := target.Variations()
-		if ctx.OtherModuleFarDependencyVariantExists(variation, depName) {
+		if ctx.Device() && ctx.OtherModuleDependencyVariantExists(variation, depName) {
+			// Prefer matching variant when resolving required.
+
+			// AddFarVariationDependencies will return the first variant for
+			// a mutator key if the mutator key is not specified.
+			// This causes "core" image modules to depend on "vendor" image
+			// modules with on-demand link variants.
+			ctx.AddVariationDependencies(variation, RequiredDepTag, depName)
+		} else if ctx.OtherModuleFarDependencyVariantExists(variation, depName) {
 			ctx.AddFarVariationDependencies(variation, RequiredDepTag, depName)
 		}
 	}
