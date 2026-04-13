@@ -156,6 +156,8 @@ type ModuleInstallPathContext interface {
 	InstallInDebugRamdisk() bool
 	InstallInTestHarnessRamdisk() bool
 	InstallInRecovery() bool
+	InstallInOtaRecoveryRamdisk() bool
+	InstallInOtaRecoveryDlkm() bool
 	InstallInRoot() bool
 	InstallInOdm() bool
 	InstallInProduct() bool
@@ -210,6 +212,14 @@ func (ctx *baseModuleContextToModuleInstallPathContext) InstallInTestHarnessRamd
 
 func (ctx *baseModuleContextToModuleInstallPathContext) InstallInRecovery() bool {
 	return ctx.Module().InstallInRecovery()
+}
+
+func (ctx *baseModuleContextToModuleInstallPathContext) InstallInOtaRecoveryRamdisk() bool {
+	return ctx.Module().InstallInOtaRecoveryRamdisk()
+}
+
+func (ctx *baseModuleContextToModuleInstallPathContext) InstallInOtaRecoveryDlkm() bool {
+	return ctx.Module().InstallInOtaRecoveryDlkm()
 }
 
 func (ctx *baseModuleContextToModuleInstallPathContext) InstallInRoot() bool {
@@ -2105,6 +2115,13 @@ func modulePartition(ctx ModuleInstallPathContext, device bool) string {
 				// the layout of recovery partion is the same as that of system partition
 				partition = "recovery/root/system"
 			}
+		} else if ctx.InstallInOtaRecoveryDlkm() {
+			partition = ctx.DeviceConfig().OtaRecoveryDlkmPath()
+		} else if ctx.InstallInOtaRecoveryRamdisk() {
+			partition = ctx.DeviceConfig().OtaRecoveryRamdiskPath()
+			if !ctx.InstallInRoot() {
+				partition += "/system"
+			}
 		} else if ctx.SocSpecific() || ctx.InstallInVendor() {
 			partition = ctx.DeviceConfig().VendorPath()
 		} else if ctx.DeviceSpecific() || ctx.InstallInOdm() {
@@ -2322,22 +2339,24 @@ func PathContextForTesting(config Config) PathContext {
 type testModuleInstallPathContext struct {
 	baseModuleContext
 
-	inData          bool
-	inTestcases     bool
-	inSanitizerDir  bool
-	inRamdisk       bool
-	inVendorRamdisk bool
-	inDebugRamdisk  bool
-	inRecovery      bool
-	inRoot          bool
-	inOdm           bool
-	inProduct       bool
-	inVendor        bool
-	inSystemDlkm    bool
-	inVendorDlkm    bool
-	inOdmDlkm       bool
-	forceOS         *OsType
-	forceArch       *ArchType
+	inData               bool
+	inTestcases          bool
+	inSanitizerDir       bool
+	inRamdisk            bool
+	inVendorRamdisk      bool
+	inDebugRamdisk       bool
+	inRecovery           bool
+	inOtaRecoveryRamdisk bool
+	inOtaRecoveryDlkm    bool
+	inRoot               bool
+	inOdm                bool
+	inProduct            bool
+	inVendor             bool
+	inSystemDlkm         bool
+	inVendorDlkm         bool
+	inOdmDlkm            bool
+	forceOS              *OsType
+	forceArch            *ArchType
 }
 
 func (m testModuleInstallPathContext) Config() Config {
@@ -2384,6 +2403,14 @@ func (m testModuleInstallPathContext) InstallInTestHarnessRamdisk() bool {
 
 func (m testModuleInstallPathContext) InstallInRecovery() bool {
 	return m.inRecovery
+}
+
+func (m testModuleInstallPathContext) InstallInOtaRecoveryRamdisk() bool {
+	return m.inOtaRecoveryRamdisk
+}
+
+func (m testModuleInstallPathContext) InstallInOtaRecoveryDlkm() bool {
+	return m.inOtaRecoveryDlkm
 }
 
 func (m testModuleInstallPathContext) InstallInRoot() bool {
