@@ -223,6 +223,23 @@ type BaseCompilerProperties struct {
 			// variants of the C/C++ module.
 			Cflags []string
 		}
+		Ota_recovery_ramdisk struct {
+			// list of source files that should only be used in the
+			// ota recovery variant of the C/C++ module.
+			Srcs []string `android:"path"`
+
+			// list of source files that should not be used to
+			// build the ota recovery variant of the C/C++ module.
+			Exclude_srcs []string `android:"path"`
+
+			// List of additional cflags that should be used to build the ota recovery
+			// variant of the C/C++ module.
+			Cflags []string
+
+			// list of generated sources that should not be used to
+			// build the ota recovery variant of the C/C++ module.
+			Exclude_generated_sources []string
+		}
 		Platform struct {
 			// List of additional cflags that should be used to build the platform
 			// variant of the C/C++ module.
@@ -433,6 +450,7 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 	CheckBadCompilerFlags(ctx, "recovery.cflags", compiler.Properties.Target.Recovery.Cflags)
 	CheckBadCompilerFlags(ctx, "ramdisk.cflags", compiler.Properties.Target.Ramdisk.Cflags)
 	CheckBadCompilerFlags(ctx, "vendor_ramdisk.cflags", compiler.Properties.Target.Vendor_ramdisk.Cflags)
+	CheckBadCompilerFlags(ctx, "ota_recovery_ramdisk.cflags", compiler.Properties.Target.Ota_recovery_ramdisk.Cflags)
 	CheckBadCompilerFlags(ctx, "platform.cflags", compiler.Properties.Target.Platform.Cflags)
 
 	esc := proptools.NinjaAndShellEscapeList
@@ -507,11 +525,11 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 		flags.Global.CommonFlags = append(flags.Global.CommonFlags, "-D__ANDROID_VENDOR_API__="+vendorApiLevel)
 	}
 
-	if ctx.inRecovery() {
+	if ctx.inRecovery() || ctx.inOtaRecoveryRamdisk() {
 		flags.Global.CommonFlags = append(flags.Global.CommonFlags, "-D__ANDROID_RECOVERY__")
 	}
 
-	if ctx.inRecovery() || ctx.inRamdisk() || ctx.inVendorRamdisk() {
+	if ctx.inRecovery() || ctx.inRamdisk() || ctx.inVendorRamdisk() || ctx.inOtaRecoveryRamdisk() {
 		flags.Global.CommonFlags = append(flags.Global.CommonFlags, "-D__ANDROID_RAMDISK__")
 	}
 
@@ -640,7 +658,13 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 		flags.Local.CFlags = append(flags.Local.CFlags, esc(productcflags)...)
 	}
 
-	if ctx.inRecovery() {
+	if ctx.Module().ImageVariation().Variation == android.OtaRecoveryRamdiskVariation {
+		flags.Local.CFlags = append(flags.Local.CFlags, "-DOTA_RECOVERY")
+		if compiler.Properties.Target.Ota_recovery_ramdisk.Cflags == nil {
+			flags.Local.CFlags = append(flags.Local.CFlags, esc(compiler.Properties.Target.Recovery.Cflags)...)
+		}
+		flags.Local.CFlags = append(flags.Local.CFlags, esc(compiler.Properties.Target.Ota_recovery_ramdisk.Cflags)...)
+	} else if ctx.inRecovery() {
 		flags.Local.CFlags = append(flags.Local.CFlags, esc(compiler.Properties.Target.Recovery.Cflags)...)
 	}
 

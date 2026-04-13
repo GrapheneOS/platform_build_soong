@@ -157,6 +157,10 @@ type BaseLinkerProperties struct {
 			// variant of the C/C++ module.
 			Static_libs []string
 
+			// list of header libs that only should be used to build the recovery variant
+			// of the C/C++ module.
+			Header_libs []string
+
 			// list of shared libs that should not be used to build
 			// the recovery variant of the C/C++ module.
 			Exclude_shared_libs []string
@@ -201,6 +205,35 @@ type BaseLinkerProperties struct {
 
 			// list of runtime libs that should not be installed along with the
 			// vendor ramdisk variant of the C/C++ module.
+			Exclude_runtime_libs []string
+		}
+		Ota_recovery_ramdisk struct {
+			// list of shared libs that only should be used to build the ota recovery
+			// variant of the C/C++ module.
+			Shared_libs []string
+
+			// list of static libs that only should be used to build the ota recovery
+			// variant of the C/C++ module.
+			Static_libs []string
+
+			// list of header libs that only should be used to build the ota recovery variant
+			// of the C/C++ module.
+			Header_libs []string
+
+			// list of shared libs that should not be used to build
+			// the ota recovery ramdisk variant of the C/C++ module.
+			Exclude_shared_libs []string
+
+			// list of static libs that should not be used to build
+			// the ota recovery ramdisk variant of the C/C++ module.
+			Exclude_static_libs []string
+
+			// list of header libs that should not be used to build the recovery variant
+			// of the C/C++ module.
+			Exclude_header_libs []string
+
+			// list of runtime libs that should not be installed along with the
+			// ota recovery ramdisk variant of the C/C++ module.
 			Exclude_runtime_libs []string
 		}
 		Platform struct {
@@ -257,6 +290,9 @@ type BaseLinkerProperties struct {
 
 	// list of shared libs that should not be used to build this module
 	Exclude_shared_libs []string `android:"arch_variant"`
+
+	// list of header libs that should not be used to build this module
+	Exclude_header_libs []string `android:"arch_variant"`
 
 	// Xom controls whether or not xom should be enabled for this module. Setting
 	// this to false will disable xom for all dependents which link this module
@@ -380,7 +416,41 @@ func CoalesceLibs(ctx android.BaseModuleContext, props *BaseLinkerProperties, de
 		deps.RuntimeLibs = removeListFromList(deps.RuntimeLibs, props.Target.Product.Exclude_runtime_libs)
 	}
 
-	if mod.InRecovery() {
+	if mod.ImageVariation().Variation == android.OtaRecoveryRamdiskVariation {
+		// Inherit from recovery target if ota_recovery_ramdisk target is not specified
+		if props.Target.Ota_recovery_ramdisk.Shared_libs == nil &&
+			props.Target.Ota_recovery_ramdisk.Exclude_shared_libs == nil &&
+			props.Target.Ota_recovery_ramdisk.Static_libs == nil &&
+			props.Target.Ota_recovery_ramdisk.Exclude_static_libs == nil &&
+			props.Target.Ota_recovery_ramdisk.Header_libs == nil &&
+			props.Target.Ota_recovery_ramdisk.Exclude_header_libs == nil &&
+			props.Target.Ota_recovery_ramdisk.Exclude_runtime_libs == nil {
+
+			deps.SharedLibs = append(deps.SharedLibs, props.Target.Recovery.Shared_libs...)
+			deps.SharedLibs = removeListFromList(deps.SharedLibs, props.Target.Recovery.Exclude_shared_libs)
+			deps.ReexportSharedLibHeaders = removeListFromList(deps.ReexportSharedLibHeaders, props.Target.Recovery.Exclude_shared_libs)
+			deps.StaticLibs = append(deps.StaticLibs, props.Target.Recovery.Static_libs...)
+			deps.StaticLibs = removeListFromList(deps.StaticLibs, props.Target.Recovery.Exclude_static_libs)
+			deps.HeaderLibs = append(deps.HeaderLibs, props.Target.Recovery.Header_libs...)
+			deps.HeaderLibs = removeListFromList(deps.HeaderLibs, props.Target.Recovery.Exclude_header_libs)
+			deps.ReexportHeaderLibHeaders = removeListFromList(deps.ReexportHeaderLibHeaders, props.Target.Recovery.Exclude_header_libs)
+			deps.ReexportStaticLibHeaders = removeListFromList(deps.ReexportStaticLibHeaders, props.Target.Recovery.Exclude_static_libs)
+			deps.WholeStaticLibs = removeListFromList(deps.WholeStaticLibs, props.Target.Recovery.Exclude_static_libs)
+			deps.RuntimeLibs = removeListFromList(deps.RuntimeLibs, props.Target.Recovery.Exclude_runtime_libs)
+		} else {
+			deps.SharedLibs = append(deps.SharedLibs, props.Target.Ota_recovery_ramdisk.Shared_libs...)
+			deps.SharedLibs = removeListFromList(deps.SharedLibs, props.Target.Ota_recovery_ramdisk.Exclude_shared_libs)
+			deps.ReexportSharedLibHeaders = removeListFromList(deps.ReexportSharedLibHeaders, props.Target.Ota_recovery_ramdisk.Exclude_shared_libs)
+			deps.StaticLibs = append(deps.StaticLibs, props.Target.Ota_recovery_ramdisk.Static_libs...)
+			deps.StaticLibs = removeListFromList(deps.StaticLibs, props.Target.Ota_recovery_ramdisk.Exclude_static_libs)
+			deps.HeaderLibs = append(deps.HeaderLibs, props.Target.Ota_recovery_ramdisk.Header_libs...)
+			deps.HeaderLibs = removeListFromList(deps.HeaderLibs, props.Target.Ota_recovery_ramdisk.Exclude_header_libs)
+			deps.ReexportHeaderLibHeaders = removeListFromList(deps.ReexportHeaderLibHeaders, props.Target.Ota_recovery_ramdisk.Exclude_header_libs)
+			deps.ReexportStaticLibHeaders = removeListFromList(deps.ReexportStaticLibHeaders, props.Target.Ota_recovery_ramdisk.Exclude_static_libs)
+			deps.WholeStaticLibs = removeListFromList(deps.WholeStaticLibs, props.Target.Ota_recovery_ramdisk.Exclude_static_libs)
+			deps.RuntimeLibs = removeListFromList(deps.RuntimeLibs, props.Target.Ota_recovery_ramdisk.Exclude_runtime_libs)
+		}
+	} else if mod.InRecovery() {
 		deps.SharedLibs = append(deps.SharedLibs, props.Target.Recovery.Shared_libs...)
 		deps.SharedLibs = removeListFromList(deps.SharedLibs, props.Target.Recovery.Exclude_shared_libs)
 		deps.ReexportSharedLibHeaders = removeListFromList(deps.ReexportSharedLibHeaders, props.Target.Recovery.Exclude_shared_libs)

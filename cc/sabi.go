@@ -205,7 +205,7 @@ func shouldCreateSourceAbiDumpForLibrary(ctx shouldCreateAbiDumpContext) bool {
 	}
 
 	// Don't check ramdisk or recovery variants. Only check core, vendor or product variants.
-	if m.InRamdisk() || m.InVendorRamdisk() || m.InRecovery() {
+	if m.InRamdisk() || m.InVendorRamdisk() || m.InOtaRecoveryRamdisk() || m.InRecovery() {
 		return false
 	}
 

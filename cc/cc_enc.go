@@ -3486,6 +3486,14 @@ func (r LinkableInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		return err
 	}
 
+	if err = gobtools.EncodeBool(buf, r.InOtaRecoveryRamdisk); err != nil {
+		return err
+	}
+
+	if err = gobtools.EncodeBool(buf, r.OnlyInOtaRecoveryRamdisk); err != nil {
+		return err
+	}
+
 	if err = gobtools.EncodeBool(buf, r.InRecovery); err != nil {
 		return err
 	}
@@ -3612,7 +3620,7 @@ func (r LinkableInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 
 func (r LinkableInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":cc.LinkableInfo")
-	hasher.WriteInt(53)
+	hasher.WriteInt(55)
 	hasher.WriteString(":.bool")
 	if r.StaticExecutable {
 		hasher.WriteByte(1)
@@ -3863,6 +3871,18 @@ func (r LinkableInfo) CustomHash(hasher *proptools.Hasher) error {
 	}
 	hasher.WriteString(":.bool")
 	if r.OnlyInVendorRamdisk {
+		hasher.WriteByte(1)
+	} else {
+		hasher.WriteByte(0)
+	}
+	hasher.WriteString(":.bool")
+	if r.InOtaRecoveryRamdisk {
+		hasher.WriteByte(1)
+	} else {
+		hasher.WriteByte(0)
+	}
+	hasher.WriteString(":.bool")
+	if r.OnlyInOtaRecoveryRamdisk {
 		hasher.WriteByte(1)
 	} else {
 		hasher.WriteByte(0)
@@ -4212,6 +4232,16 @@ func (r *LinkableInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error 
 		return err
 	}
 
+	err = gobtools.DecodeBool(buf, &r.InOtaRecoveryRamdisk)
+	if err != nil {
+		return err
+	}
+
+	err = gobtools.DecodeBool(buf, &r.OnlyInOtaRecoveryRamdisk)
+	if err != nil {
+		return err
+	}
+
 	err = gobtools.DecodeBool(buf, &r.InRecovery)
 	if err != nil {
 		return err
@@ -4227,17 +4257,17 @@ func (r *LinkableInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error 
 		return err
 	}
 
-	var val54 bool
-	if err = gobtools.DecodeBool(buf, &val54); err != nil {
+	var val56 bool
+	if err = gobtools.DecodeBool(buf, &val56); err != nil {
 		return err
 	}
-	if !val54 {
-		var val53 bool
-		err = gobtools.DecodeBool(buf, &val53)
+	if !val56 {
+		var val55 bool
+		err = gobtools.DecodeBool(buf, &val55)
 		if err != nil {
 			return err
 		}
-		r.Installable = &val53
+		r.Installable = &val55
 	}
 
 	err = gobtools.DecodeString(buf, &r.RelativeInstallPath)
@@ -4270,15 +4300,15 @@ func (r *LinkableInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error 
 		return err
 	}
 
-	var val63 int
-	err = gobtools.DecodeInt(buf, &val63)
+	var val65 int
+	err = gobtools.DecodeInt(buf, &val65)
 	if err != nil {
 		return err
 	}
-	if val63 != -1 {
-		r.Symlinks = make([]string, val63)
-		for val64 := 0; val64 < int(val63); val64++ {
-			err = gobtools.DecodeString(buf, &r.Symlinks[val64])
+	if val65 != -1 {
+		r.Symlinks = make([]string, val65)
+		for val66 := 0; val66 < int(val65); val66++ {
+			err = gobtools.DecodeString(buf, &r.Symlinks[val66])
 			if err != nil {
 				return err
 			}
@@ -4289,15 +4319,15 @@ func (r *LinkableInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error 
 		return err
 	}
 
-	var val69 int
-	err = gobtools.DecodeInt(buf, &val69)
+	var val71 int
+	err = gobtools.DecodeInt(buf, &val71)
 	if err != nil {
 		return err
 	}
-	if val69 != -1 {
-		r.FuzzSharedLibraries = make([]InstallPair, val69)
-		for val70 := 0; val70 < int(val69); val70++ {
-			if err = r.FuzzSharedLibraries[val70].Decode(ctx, buf); err != nil {
+	if val71 != -1 {
+		r.FuzzSharedLibraries = make([]InstallPair, val71)
+		for val72 := 0; val72 < int(val71); val72++ {
+			if err = r.FuzzSharedLibraries[val72].Decode(ctx, buf); err != nil {
 				return err
 			}
 		}
@@ -4337,17 +4367,17 @@ func (r *LinkableInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error 
 		return err
 	}
 
-	var val80 bool
-	if err = gobtools.DecodeBool(buf, &val80); err != nil {
+	var val82 bool
+	if err = gobtools.DecodeBool(buf, &val82); err != nil {
 		return err
 	}
-	if !val80 {
-		var val79 bool
-		err = gobtools.DecodeBool(buf, &val79)
+	if !val82 {
+		var val81 bool
+		err = gobtools.DecodeBool(buf, &val81)
 		if err != nil {
 			return err
 		}
-		r.Xom = &val79
+		r.Xom = &val81
 	}
 
 	err = gobtools.DecodeBool(buf, &r.XomDisabledByPath)

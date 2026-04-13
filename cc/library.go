@@ -1078,7 +1078,8 @@ func (library *libraryDecorator) compileModuleLibApiStubs(ctx ModuleContext, fla
 	library.versionScriptPath = android.OptionalPathForPath(
 		nativeAbiResult.VersionScript)
 	// Parse symbol file to get API list for coverage
-	if library.StubsVersion() == "current" && ctx.PrimaryArch() && !ctx.inRecovery() && !ctx.inProduct() && !ctx.inVendor() {
+	if library.StubsVersion() == "current" && ctx.PrimaryArch() && !ctx.inRecovery() &&
+		!ctx.inProduct() && !ctx.inVendor() && !ctx.inOtaRecoveryRamdisk() {
 		library.apiListCoverageXmlPath = ParseSymbolFileForAPICoverage(ctx, symbolFile)
 	}
 
@@ -1331,7 +1332,22 @@ func (library *libraryDecorator) linkerDeps(ctx DepsContext, deps Deps) Deps {
 		deps.ReexportSharedLibHeaders = removeListFromList(deps.ReexportSharedLibHeaders, library.baseLinker.Properties.Target.Vendor_ramdisk.Exclude_shared_libs)
 		deps.ReexportStaticLibHeaders = removeListFromList(deps.ReexportStaticLibHeaders, library.baseLinker.Properties.Target.Vendor_ramdisk.Exclude_static_libs)
 	}
+	if ctx.inOtaRecoveryRamdisk() {
+		if library.baseLinker.Properties.Target.Ota_recovery_ramdisk.Exclude_static_libs == nil &&
+			library.baseLinker.Properties.Target.Ota_recovery_ramdisk.Exclude_shared_libs == nil {
+			deps.WholeStaticLibs = removeListFromList(deps.WholeStaticLibs, library.baseLinker.Properties.Target.Recovery.Exclude_static_libs)
+			deps.SharedLibs = removeListFromList(deps.SharedLibs, library.baseLinker.Properties.Target.Recovery.Exclude_shared_libs)
+			deps.StaticLibs = removeListFromList(deps.StaticLibs, library.baseLinker.Properties.Target.Recovery.Exclude_static_libs)
+			deps.ReexportSharedLibHeaders = removeListFromList(deps.ReexportSharedLibHeaders, library.baseLinker.Properties.Target.Recovery.Exclude_shared_libs)
+			deps.ReexportStaticLibHeaders = removeListFromList(deps.ReexportStaticLibHeaders, library.baseLinker.Properties.Target.Recovery.Exclude_static_libs)
+		}
 
+		deps.WholeStaticLibs = removeListFromList(deps.WholeStaticLibs, library.baseLinker.Properties.Target.Ota_recovery_ramdisk.Exclude_static_libs)
+		deps.SharedLibs = removeListFromList(deps.SharedLibs, library.baseLinker.Properties.Target.Ota_recovery_ramdisk.Exclude_shared_libs)
+		deps.StaticLibs = removeListFromList(deps.StaticLibs, library.baseLinker.Properties.Target.Ota_recovery_ramdisk.Exclude_static_libs)
+		deps.ReexportSharedLibHeaders = removeListFromList(deps.ReexportSharedLibHeaders, library.baseLinker.Properties.Target.Ota_recovery_ramdisk.Exclude_shared_libs)
+		deps.ReexportStaticLibHeaders = removeListFromList(deps.ReexportStaticLibHeaders, library.baseLinker.Properties.Target.Ota_recovery_ramdisk.Exclude_static_libs)
+	}
 	return deps
 }
 
@@ -1386,7 +1402,8 @@ func (library *libraryDecorator) moduleInfoJSON(ctx ModuleContext, moduleInfoJSO
 	// they can be exceptionally used directly when APEXes are not available (e.g. during the
 	// very early stage in the boot process).
 	if len(library.Properties.Stubs.Versions) > 0 && !ctx.Host() && ctx.notInPlatform() &&
-		!ctx.inRamdisk() && !ctx.inVendorRamdisk() && !ctx.inRecovery() && !ctx.useVndk() && !ctx.static() {
+		!ctx.inRamdisk() && !ctx.inVendorRamdisk() && !ctx.inOtaRecoveryRamdisk() &&
+		!ctx.inRecovery() && !ctx.useVndk() && !ctx.static() {
 		if library.BuildStubs() && library.isLatestStubVersion() {
 			moduleInfoJSON.SubName = ""
 		}
@@ -2266,7 +2283,8 @@ func (library *libraryDecorator) install(ctx ModuleContext, file android.Path) {
 		translatedArch := ctx.Target().NativeBridge == android.NativeBridgeEnabled
 		if library.HasStubsVariants() && !ctx.Host() && !ctx.isSdkVariant() &&
 			InstallToBootstrap(ctx.baseModuleName(), ctx.Config()) && !library.BuildStubs() &&
-			!translatedArch && !ctx.inRamdisk() && !ctx.inVendorRamdisk() && !ctx.inRecovery() {
+			!translatedArch && !ctx.inRamdisk() && !ctx.inVendorRamdisk() &&
+			!ctx.inOtaRecoveryRamdisk() && !ctx.inRecovery() {
 			// Bionic libraries (e.g. libc.so) is installed to the bootstrap subdirectory.
 			// The original path becomes a symlink to the corresponding file in the
 			// runtime APEX.
@@ -2280,7 +2298,8 @@ func (library *libraryDecorator) install(ctx ModuleContext, file android.Path) {
 	}
 
 	if Bool(library.Properties.Static_ndk_lib) && library.static() &&
-		!ctx.InVendorOrProduct() && !ctx.inRamdisk() && !ctx.inVendorRamdisk() && !ctx.inRecovery() && ctx.Device() &&
+		!ctx.InVendorOrProduct() && !ctx.inRamdisk() && !ctx.inVendorRamdisk() &&
+		!ctx.inOtaRecoveryRamdisk() && !ctx.inRecovery() && ctx.Device() &&
 		library.baseLinker.sanitize.isUnsanitizedVariant() &&
 		CtxIsForPlatform(ctx) && !ctx.isPreventInstall() {
 		installPath := getUnversionedLibraryInstallPath(ctx).Join(ctx, file.Base())
@@ -2823,14 +2842,16 @@ func canBeOrLinkAgainstVersionVariants(module interface {
 	Host() bool
 	InRamdisk() bool
 	InVendorRamdisk() bool
+	InOtaRecoveryRamdisk() bool
 }) bool {
-	return !module.Host() && !module.InRamdisk() && !module.InVendorRamdisk()
+	return !module.Host() && !module.InRamdisk() && !module.InVendorRamdisk() && !module.InOtaRecoveryRamdisk()
 }
 
 func canBeVersionVariant(module interface {
 	Host() bool
 	InRamdisk() bool
 	InVendorRamdisk() bool
+	InOtaRecoveryRamdisk() bool
 	CcLibraryInterface() bool
 	Shared() bool
 }) bool {
