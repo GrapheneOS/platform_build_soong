@@ -1,0 +1,18 @@
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+bootstrap_go_package {
+    name: "dexopt_tools_lib",
+    pkgPath: "android/soong/cmd/dexopt_tools/dexopt_tools_lib",
+    srcs: [
+        "clc.go",
+        "context.go",
+        "erofs.go",
+        "properties.go",
+    ],
+    deps: [
+        "android-archive-zip",
+    ],
+    visibility: ["//visibility:public"],
+}

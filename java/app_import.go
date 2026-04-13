@@ -576,6 +576,12 @@ func (a *AndroidAppImport) generateAndroidBuildActions(ctx android.ModuleContext
 	src := a.prebuilt.SingleSource(ctx)
 	ctx.ComplianceMetadataInfo().SetPrebuiltSrc(ctx, src)
 
+	android.SetProvider(ctx, DexpreoptInfoProvider, DexpreoptInfo{
+		DexpreoptDisabled: a.dexpreopter.dexpreoptDisabled(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())),
+		OdexOnSystemOther: a.dexpreopter.odexOnSystemOther(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())),
+		OutputFileName:    a.outputFile.Base(),
+	})
+
 	// TODO: androidmk converter jni libs
 }
 

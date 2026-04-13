@@ -5926,6 +5926,7 @@ func init() {
 	RequiredDownstreamOptimizationGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(RequiredDownstreamOptimization) })
 	OptimizationRequirementGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(OptimizationRequirement) })
 	DexOptimizationInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(DexOptimizationInfo) })
+	DexpreoptInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(DexpreoptInfo) })
 	JavaInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(JavaInfo) })
 	DexpreopterInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(DexpreopterInfo) })
 	JavaLibraryInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(JavaLibraryInfo) })
@@ -7008,6 +7009,70 @@ func (r DexOptimizationInfo) GetTypeId() int16 {
 	return DexOptimizationInfoGobRegId
 }
 
+func (r DexpreoptInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
+	var err error
+
+	if err = gobtools.EncodeBool(buf, r.DexpreoptDisabled); err != nil {
+		return err
+	}
+
+	if err = gobtools.EncodeBool(buf, r.OdexOnSystemOther); err != nil {
+		return err
+	}
+
+	if err = gobtools.EncodeString(buf, r.OutputFileName); err != nil {
+		return err
+	}
+	return err
+}
+
+func (r DexpreoptInfo) CustomHash(hasher *proptools.Hasher) error {
+	hasher.WriteString(":java.DexpreoptInfo")
+	hasher.WriteInt(3)
+	hasher.WriteString(":.bool")
+	if r.DexpreoptDisabled {
+		hasher.WriteByte(1)
+	} else {
+		hasher.WriteByte(0)
+	}
+	hasher.WriteString(":.bool")
+	if r.OdexOnSystemOther {
+		hasher.WriteByte(1)
+	} else {
+		hasher.WriteByte(0)
+	}
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.OutputFileName)
+	return nil
+}
+
+func (r *DexpreoptInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
+	var err error
+
+	err = gobtools.DecodeBool(buf, &r.DexpreoptDisabled)
+	if err != nil {
+		return err
+	}
+
+	err = gobtools.DecodeBool(buf, &r.OdexOnSystemOther)
+	if err != nil {
+		return err
+	}
+
+	err = gobtools.DecodeString(buf, &r.OutputFileName)
+	if err != nil {
+		return err
+	}
+
+	return err
+}
+
+var DexpreoptInfoGobRegId int16
+
+func (r DexpreoptInfo) GetTypeId() int16 {
+	return DexpreoptInfoGobRegId
+}
+
 func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 	var err error
 
@@ -7569,12 +7634,16 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 	if err = r.MaxSdkVersion.Encode(ctx, buf); err != nil {
 		return err
 	}
+
+	if err = gobtools.EncodeBool(buf, r.DexpreoptDisabled); err != nil {
+		return err
+	}
 	return err
 }
 
 func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":java.JavaInfo")
-	hasher.WriteInt(61)
+	hasher.WriteInt(62)
 	hasher.WriteString(":java.android.Paths")
 	hasher.WriteString(":.[]Path")
 	hasher.WriteInt(len(r.HeaderJars))
@@ -8701,6 +8770,12 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 	if err := r.MaxSdkVersion.CustomHash(hasher); err != nil {
 		return err
 	}
+	hasher.WriteString(":.bool")
+	if r.DexpreoptDisabled {
+		hasher.WriteByte(1)
+	} else {
+		hasher.WriteByte(0)
+	}
 	return nil
 }
 
@@ -9371,6 +9446,11 @@ func (r *JavaInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 	}
 
 	if err = r.MaxSdkVersion.Decode(ctx, buf); err != nil {
+		return err
+	}
+
+	err = gobtools.DecodeBool(buf, &r.DexpreoptDisabled)
+	if err != nil {
 		return err
 	}
 
