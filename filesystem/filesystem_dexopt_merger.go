@@ -1,0 +1,168 @@
+// Copyright (C) 2026 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package filesystem
+
+import (
+	"path/filepath"
+	"strings"
+
+	"android/soong/android"
+
+	"github.com/google/blueprint"
+	"github.com/google/blueprint/proptools"
+)
+
+func init() {
+	android.RegisterModuleType("android_filesystem_dexopt_merger", DexoptMergerFactory)
+}
+
+type DexoptMergerProperties struct {
+	// The base filesystem image to merge dexopt artifacts into.
+	Base_image *string
+
+	// The zip file containing the dexopt artifacts to merge.
+	Dexopt_zip *string
+}
+
+type dexoptMerger struct {
+	android.ModuleBase
+	properties DexoptMergerProperties
+
+	output android.Path
+}
+
+// android_filesystem_dexopt_merger takes a base filesystem image and merges dexopt
+// artifacts (like .odex, .vdex, and .art files) into it. This is used in the
+// build-time dexopt flow to incorporate compilation results back into the final
+// partition images without requiring a full rebuild of the partition.
+func DexoptMergerFactory() android.Module {
+	module := &dexoptMerger{}
+	module.AddProperties(&module.properties)
+	android.InitAndroidMultiTargetsArchModule(module, android.DeviceSupported, android.MultilibCommon)
+	return module
+}
+
+var baseImageTag = struct {
+	blueprint.BaseDependencyTag
+	name string
+}{name: "base_image"}
+
+var dexoptZipTag = struct {
+	blueprint.BaseDependencyTag
+	name string
+}{name: "dexopt_zip"}
+
+func (m *dexoptMerger) DepsMutator(ctx android.BottomUpMutatorContext) {
+	if m.properties.Base_image == nil {
+		ctx.PropertyErrorf("base_image", "must be set")
+	} else {
+		ctx.AddDependency(ctx.Module(), baseImageTag, *m.properties.Base_image)
+	}
+
+	if m.properties.Dexopt_zip == nil {
+		ctx.PropertyErrorf("dexopt_zip", "must be set")
+	} else {
+		// Expecting a tag like ":orchestrator{.system_dexopt_zip}"
+		android.ExtractSourcesDeps(ctx, []string{*m.properties.Dexopt_zip})
+	}
+
+	ctx.AddHostToolDependencies("fsck.erofs", "build_image", "fec", "zipsync")
+}
+
+func (m *dexoptMerger) GenerateAndroidBuildActions(ctx android.ModuleContext) {
+	var baseImg android.Path
+	var baseFsInfo FilesystemInfo
+	var basePartitionType string
+	var baseVbmetaInfo vbmetaPartitionInfo
+	var hasVbmetaInfo bool
+
+	ctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
+		tag := ctx.OtherModuleDependencyTag(dep)
+		if tag == baseImageTag {
+			if fsInfo, ok := android.OtherModuleProvider(ctx, dep, FilesystemProvider); ok {
+				baseImg = fsInfo.Output
+				baseFsInfo = fsInfo
+			}
+			if ptInfo, ok := android.OtherModuleProvider(ctx, dep, android.PartitionTypeInfoProvider); ok {
+				basePartitionType = ptInfo.PartitionType
+			}
+			if vbmetaInfo, ok := android.OtherModuleProvider(ctx, dep, vbmetaPartitionProvider); ok {
+				baseVbmetaInfo = vbmetaInfo
+				hasVbmetaInfo = true
+			}
+		}
+	})
+
+	dexoptZip := android.PathForModuleSrc(ctx, proptools.String(m.properties.Dexopt_zip))
+
+	output := android.PathForModuleOut(ctx, baseFsInfo.PartitionName+".img")
+	m.output = output
+
+	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled() // for build_image
+	stagingDir := android.PathForModuleOut(ctx, "merged_staging")
+	builder.Command().Text("rm -rf").Text(stagingDir.String())
+	builder.Command().Text("mkdir -p").Text(stagingDir.String())
+
+	// Extract base image
+	// TODO(b/)
+	builder.Command().
+		BuiltTool("fsck.erofs").
+		FlagWithArg("--extract=", stagingDir.String()).
+		Flag("--force").
+		Input(baseImg)
+
+	// Merge dexopt artifacts
+	builder.Command().
+		BuiltTool("zipsync").
+		FlagWithArg("-d ", stagingDir.String()).
+		Flag("--keep-existing-files").
+		Input(dexoptZip)
+
+	// Repack using build_image
+	fec := ctx.Config().HostToolPath(ctx, "fec")
+	pathToolDirs := []string{filepath.Dir(fec.String())}
+
+	builder.Command().
+		Textf("PATH=%s:$PATH", strings.Join(pathToolDirs, ":")).
+		BuiltTool("build_image").
+		Text(stagingDir.String()).
+		Input(baseFsInfo.BuildImagePropFile).
+		Implicits(baseFsInfo.BuildImagePropFileDeps).
+		Implicit(fec).
+		Output(output).
+		Text(stagingDir.String())
+
+	builder.Build("dexopt_merger", "merge dexopt artifacts into "+baseFsInfo.PartitionName)
+
+	// Re-export filesystem info
+	fsInfo := baseFsInfo
+	fsInfo.Output = output
+	android.SetProvider(ctx, FilesystemProvider, fsInfo)
+	android.SetProvider(ctx, android.PartitionTypeInfoProvider, android.PartitionTypeInfo{
+		PartitionType: basePartitionType,
+	})
+	if hasVbmetaInfo {
+		vbmetaInfo := baseVbmetaInfo
+		vbmetaInfo.Output = output
+		android.SetProvider(ctx, vbmetaPartitionProvider, vbmetaInfo)
+	}
+
+	ctx.InstallFile(android.PathForModuleInstall(ctx), output.Base(), output)
+	ctx.SetOutputFiles([]android.Path{output}, "")
+}
+
+func (m *dexoptMerger) OutputPath() android.Path {
+	return m.output
+}
