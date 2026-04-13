@@ -158,9 +158,23 @@ var PrepareForTestWithAndroidBuildComponents = GroupFixturePreparers(
 	PrepareForTestWithOverrides,
 	PrepareForTestWithPackageModule,
 	PrepareForTestWithPrebuilts,
+	PrepareForTestWithPrebuiltToybox,
 	PrepareForTestWithVisibility,
 	PrepareForTestVintfFragmentModules,
 )
+
+// Adds all the prebuilt/build-tools files for the toybox tools to the mock filesystem.
+var PrepareForTestWithPrebuiltToybox = prepareForTestWithPrebuiltToybox()
+
+func prepareForTestWithPrebuiltToybox() FixturePreparer {
+	fs := make(MockFS)
+	os := prebuiltOS()
+	fs["prebuilts/build-tools/"+os+"/bin/toybox"] = nil
+	for _, name := range SortedKeys(commonToyboxSymlinks) {
+		fs["prebuilts/build-tools/path/"+os+"/"+name] = nil
+	}
+	return fs.AddToFixture()
+}
 
 // Prepares an integration test with all build components from the android package.
 //
