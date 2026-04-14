@@ -3767,6 +3767,7 @@ type IdeInfo struct {
 	Additional_manifests       []string          `json:"additional_manifests,omitempty"`
 	Dont_merge_manifests       *bool             `json:"dont_merge_manifests,omitempty"`
 	PackageName                string            `json:"package_name,omitempty"`
+	Strict_deps                string            `json:"strict_deps,omitempty"`
 	Aconfig                    *AconfigIdeInfo   `json:"aconfig,omitempty"`
 	Proto                      *ProtoIdeInfo     `json:"proto,omitempty"`
 	Aidl                       *AidlIdeInfo      `json:"aidl,omitempty"`
@@ -3836,6 +3837,7 @@ func (i IdeInfo) Merge(other *IdeInfo) IdeInfo {
 		Additional_manifests:       mergeStringLists(i.Additional_manifests, other.Additional_manifests),
 		Dont_merge_manifests:       mergeBool(i.Dont_merge_manifests, other.Dont_merge_manifests),
 		PackageName:                mergeString(i.PackageName, other.PackageName),
+		Strict_deps:                mergeString(i.Strict_deps, other.Strict_deps),
 		Aconfig:                    i.Aconfig.merge(other.Aconfig),
 		Proto:                      i.Proto.merge(other.Proto),
 		Aidl:                       i.Aidl.merge(other.Aidl),
