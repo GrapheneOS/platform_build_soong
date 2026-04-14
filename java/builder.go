@@ -437,17 +437,17 @@ var (
 		},
 	)
 
-	zipalign = pctx.AndroidStaticRule("zipalign",
+	zipalignTool = pctx.HostToolWithBuildToolsPrebuilt("zipalign", []string{"lib64/libc++.so"})
+	zipalign     = pctx.AndroidStaticRule("zipalign",
 		blueprint.RuleParams{
-			Command: "if ! ${config.ZipAlign} -c -p 4 $in > /dev/null; then " +
-				"${config.ZipAlign} -f -p 4 $in $out; " +
-				"else " +
-				"cp -f $in $out; " +
-				"fi",
-			CommandDeps:     []string{"${config.ZipAlign}"},
-			SandboxDisabled: true,
-		},
-	)
+			Command2: blueprint.NewCommand(
+				`if ! `, zipalignTool, ` -c -p 4 $in > /dev/null; then `,
+				zipalignTool, ` -f -p 4 $in $out; `,
+				`else `,
+				android.Cp, ` -f $in $out; `,
+				`fi`,
+			),
+		})
 
 	convertImplementationJarToHeaderJarRule = pctx.AndroidStaticRule("convertImplementationJarToHeaderJar",
 		blueprint.RuleParams{

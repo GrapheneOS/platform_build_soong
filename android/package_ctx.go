@@ -16,6 +16,7 @@ package android
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/google/blueprint"
@@ -318,14 +319,41 @@ func (p PackageContext) HostToolFunc(f func(PathContext) blueprint.HostToolParam
 	})
 }
 
-func (p PackageContext) HostTool(name string) blueprint.HostTool {
-	return p.HostToolFunc(func(ctx PathContext) blueprint.HostToolParams {
+// hostToolParams is a private helper that returns the standard built-from-source HostToolParams.
+func (p PackageContext) hostToolParams(name string) func(ctx PathContext) blueprint.HostToolParams {
+	return func(ctx PathContext) blueprint.HostToolParams {
 		return blueprint.HostToolParams{
 			Name:       name,
 			Value:      ctx.Config().HostToolPath(ctx, name).String(),
 			Deps:       []string{PathForPhony(ctx, "hostTool-"+name+"-deps").String()},
 			OrderOnlys: []string{PathForPhony(ctx, "hostTool-"+name+"-orderonly-deps").String()},
 		}
+	}
+}
+
+func (p PackageContext) HostTool(name string) blueprint.HostTool {
+	return p.HostToolFunc(p.hostToolParams(name))
+}
+
+// HostToolWithBuildToolsPrebuilt is the corollary to hostBinToolVariableWithBuildToolsPrebuilt.
+// It returns a HostTool that points to a prebuilt in prebuilts/build-tools if AlwaysUsePrebuiltSdks is true,
+// or the standard built host tool otherwise.
+func (p PackageContext) HostToolWithBuildToolsPrebuilt(name string, prebuiltDeps []string) blueprint.HostTool {
+	return p.HostToolFunc(func(ctx PathContext) blueprint.HostToolParams {
+		if ctx.Config().AlwaysUsePrebuiltSdks() {
+			toolDir := filepath.Join("prebuilts/build-tools", ctx.Config().PrebuiltOS())
+			toolPath := filepath.Join(toolDir, "bin", name)
+			deps := []string{toolPath}
+			for _, dep := range prebuiltDeps {
+				deps = append(deps, filepath.Join(toolDir, dep))
+			}
+			return blueprint.HostToolParams{
+				Name:  name,
+				Value: toolPath,
+				Deps:  deps,
+			}
+		}
+		return p.hostToolParams(name)(ctx)
 	})
 }
 
