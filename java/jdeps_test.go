@@ -481,3 +481,29 @@ func TestCollectJavaBinaryPropertiesAddJniLibs(t *testing.T) {
 		t.Errorf("Binary.IDEInfo() Jni_libs = %v, want %v", dpInfo.Jni_libs, expected)
 	}
 }
+
+func TestCollectJavaLibraryPropertiesAddStrictDeps(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t,
+		`
+		java_library {
+			name: "javalib",
+			srcs: ["foo.java"],
+			strict_deps: "error",
+		}
+
+		java_plugin {
+			name: "soong_java_strict_deps_plugin",
+			srcs: ["soong_java_strict_deps_plugin.java"],
+		}
+
+		kotlin_plugin {
+			name: "soong_kotlin_strict_deps_plugin",
+			srcs: ["soong_kotlin_strict_deps_plugin.java"],
+		}
+	`)
+	module := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*Library)
+	dpInfo := getIdeInfo(ctx, module)
+
+	android.AssertStringEquals(t, "Library.IDEInfo() Strict_deps equal to", "error", dpInfo.Strict_deps)
+}
