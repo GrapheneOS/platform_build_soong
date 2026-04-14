@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -1263,6 +1264,12 @@ func TestRuntimeHostToolDeps(t *testing.T) {
 
 	ctx := PathContextForTesting(result.TestContext.Config())
 
+	getTestInstallPath := func(path Path) string {
+		normalizedPath := NormalizePathForTesting(path)
+		normalizedPath = strings.TrimPrefix(normalizedPath, "../")
+		return filepath.Join("out", normalizedPath)
+	}
+
 	// Check that the command deps contain toybox symlink and the binary
 	toyboxDeps := toyboxToolDeps(ctx, "cp")
 	for _, toyboxDep := range toyboxDeps {
@@ -1273,8 +1280,8 @@ func TestRuntimeHostToolDeps(t *testing.T) {
 	AssertStringListContains(t, "command deps expected to contain path interposer tool", commandDeps, "out/.path_interposer")
 
 	// Check that the command deps contain the host tool
-	AssertStringListContains(t, "command deps expected to contain host tool", commandDeps, "out/host/linux-x86/bin/bar")
+	AssertStringListContains(t, "command deps expected to contain host tool", commandDeps, getTestInstallPath(PathForHostInstall(ctx, "bin", "bar")))
 
 	// Check that the command deps contain the runtime host dependency of the host tool
-	AssertStringListContains(t, "command deps expected to contain runtime host dependency", commandDeps, "out/host/linux-x86/bin/foo")
+	AssertStringListContains(t, "command deps expected to contain runtime host dependency", commandDeps, getTestInstallPath(PathForHostInstall(ctx, "bin", "foo")))
 }
