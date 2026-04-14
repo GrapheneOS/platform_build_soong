@@ -1,0 +1,592 @@
+// Copyright 2026 Google Inc. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Generates dexopt buckets of a given partition for build-time dexopt.
+// It extracts the necessary context from the filesystem images (like boot jars,
+// properties, and supported ISAs), reads the dexpreopt_exclude.txt configuration,
+// groups the target APKs into separate buckets, and dispatches them to be processed
+// in parallel. By partitioning the workload into buckets, it ensures that Ninja
+// can distribute the compilation actions and maintain incremental build performance.
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+
+	"android/soong/cmd/dexopt_tools/dexopt_tools_lib"
+	"android/soong/third_party/zip"
+	soong_zip "android/soong/zip"
+)
+
+var abiToIsa = map[string]string{
+	"x86_64":      "x86_64",
+	"x86":         "x86",
+	"arm64-v8a":   "arm64",
+	"armeabi-v7a": "arm",
+	"armeabi":     "arm",
+	"riscv64":     "riscv64",
+}
+
+var sdkRegex = regexp.MustCompile(`targetSdkVersion:'(.+)'`)
+var libRegex = regexp.MustCompile(`uses-library(-not-required)?:'(.+)'`)
+
+type Config struct {
+	SystemImg             string
+	SystemExtImg          string
+	ProductImg            string
+	VendorImg             string
+	OdmImg                string
+	Partition             string
+	NumBuckets            int
+	OutDir                string
+	Threads               int
+	FsckErofsPath         string
+	DumpErofsPath         string
+	Aapt2Path             string
+	AprotocPath           string
+	DeriveClasspathPath   string
+	ApexManifestProtoPath string
+	IsPrebuilt            bool
+}
+
+func parseConfig() Config {
+	var cfg Config
+	flag.StringVar(&cfg.SystemImg, "system-img", "", "Path to system image.")
+	flag.StringVar(&cfg.SystemExtImg, "system-ext-img", "", "Path to system_ext image.")
+	flag.StringVar(&cfg.ProductImg, "product-img", "", "Path to product image.")
+	flag.StringVar(&cfg.VendorImg, "vendor-img", "", "Path to vendor image.")
+	flag.StringVar(&cfg.OdmImg, "odm-img", "", "Path to odm image.")
+	flag.StringVar(&cfg.Partition, "partition", "", "Partition to scan (e.g., system).")
+	flag.IntVar(&cfg.NumBuckets, "num-buckets", 64, "Number of buckets.")
+	flag.StringVar(&cfg.OutDir, "out-dir", "", "Output directory.")
+	flag.IntVar(&cfg.Threads, "threads", 4, "Number of threads.")
+	flag.StringVar(&cfg.FsckErofsPath, "fsck-erofs-path", "", "Path to fsck.erofs tool.")
+	flag.StringVar(&cfg.DumpErofsPath, "dump-erofs-path", "", "Path to dump.erofs tool.")
+	flag.StringVar(&cfg.Aapt2Path, "aapt2-path", "", "Path to aapt2 tool.")
+	flag.StringVar(&cfg.AprotocPath, "aprotoc-path", "", "Path to aprotoc tool.")
+	flag.StringVar(&cfg.DeriveClasspathPath, "derive-classpath-path", "", "Path to derive_classpath tool.")
+	flag.StringVar(&cfg.ApexManifestProtoPath, "apex-manifest-proto-path", "", "Path to apex_manifest.proto.")
+	flag.BoolVar(&cfg.IsPrebuilt, "is-prebuilt", false, "Whether it's a prebuilt build.")
+	flag.Parse()
+	return cfg
+}
+
+type AppInfo struct {
+	DevicePath string
+	AppType    string
+}
+
+type Command struct {
+	OutDir string   `json:"out_dir"`
+	Args   []string `json:"args"`
+}
+
+type Manifest struct {
+	Commands []Command `json:"commands"`
+}
+
+func getIsasForApk(hostApkPath string, defaultIsa string, supportedIsas map[string]bool) []string {
+	r, err := zip.OpenReader(hostApkPath)
+	if err != nil {
+		return []string{defaultIsa}
+	}
+	defer r.Close()
+
+	libAbis := make(map[string]bool)
+	for _, f := range r.File {
+		if strings.HasPrefix(f.Name, "lib/") && strings.Contains(f.Name[4:], "/") {
+			parts := strings.Split(f.Name, "/")
+			if len(parts) > 1 {
+				libAbis[parts[1]] = true
+			}
+		}
+	}
+
+	apkIsas := make(map[string]bool)
+	for abi := range libAbis {
+		if isa, ok := abiToIsa[abi]; ok && supportedIsas[isa] {
+			apkIsas[isa] = true
+		}
+	}
+
+	if len(apkIsas) > 0 {
+		var res []string
+		for isa := range apkIsas {
+			res = append(res, isa)
+		}
+		sort.Strings(res)
+		return res
+	}
+
+	return []string{defaultIsa}
+}
+
+func getBucketId(devicePath string, numBuckets int) int {
+	sum := sha256.Sum256([]byte(devicePath))
+	// Take the last 8 bytes of the 32-byte hash (Binary Big Endian)
+	// sum[24:32] represents the least significant bits
+	val := binary.BigEndian.Uint64(sum[24:])
+	return int(val % uint64(numBuckets))
+}
+
+func hasCode(hostApk string) bool {
+	r, err := zip.OpenReader(hostApk)
+	if err != nil {
+		return false
+	}
+	defer r.Close()
+	for _, f := range r.File {
+		if f.Name == "classes.dex" {
+			return true
+		}
+	}
+	return false
+}
+
+func main() {
+	cfg := parseConfig()
+
+	if cfg.SystemImg == "" || cfg.Partition == "" || cfg.OutDir == "" || cfg.FsckErofsPath == "" ||
+		cfg.DumpErofsPath == "" || cfg.Aapt2Path == "" || cfg.AprotocPath == "" ||
+		cfg.DeriveClasspathPath == "" || cfg.ApexManifestProtoPath == "" {
+		flag.Usage()
+		log.Fatal("missing required arguments")
+	}
+
+	tempDir, err := os.MkdirTemp("", "generate_bucket_context_*")
+	if err != nil {
+		log.Fatalf("failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	if err := os.MkdirAll(cfg.OutDir, 0755); err != nil {
+		log.Fatalf("failed to create output dir: %v", err)
+	}
+
+	toolPaths := map[string]string{
+		"fsck.erofs":       cfg.FsckErofsPath,
+		"dump.erofs":       cfg.DumpErofsPath,
+		"aapt2":            cfg.Aapt2Path,
+		"aprotoc":          cfg.AprotocPath,
+		"derive_classpath": cfg.DeriveClasspathPath,
+	}
+
+	partitionImgs := map[string]string{
+		"/system": cfg.SystemImg,
+	}
+	if cfg.SystemExtImg != "" {
+		partitionImgs["/system_ext"] = cfg.SystemExtImg
+	}
+	if cfg.ProductImg != "" {
+		partitionImgs["/product"] = cfg.ProductImg
+	}
+	if cfg.VendorImg != "" {
+		partitionImgs["/vendor"] = cfg.VendorImg
+	}
+	if cfg.OdmImg != "" {
+		partitionImgs["/odm"] = cfg.OdmImg
+	}
+
+	fs := dexopt_tools_lib.NewErofsFilesystem(tempDir, partitionImgs, toolPaths, cfg.ApexManifestProtoPath)
+	ctx := dexopt_tools_lib.NewContext(filepath.Join(tempDir, "boot_images"), toolPaths, fs)
+
+	bcpJars := ctx.GetClasspath("BOOTCLASSPATH")
+
+	dex2oatBcp := ctx.GetClasspath("DEX2OATBOOTCLASSPATH")
+
+	primaryBootImage := "boot.art"
+	bootImages := []string{primaryBootImage}
+
+	dex2oatBcpSet := make(map[string]bool)
+	for _, jar := range dex2oatBcp {
+		dex2oatBcpSet[jar] = true
+	}
+
+	var extensionJars []string
+	for _, jar := range bcpJars {
+		if !dex2oatBcpSet[jar] {
+			extensionJars = append(extensionJars, jar)
+		}
+	}
+	if len(extensionJars) > 0 {
+		extName := strings.TrimSuffix(filepath.Base(extensionJars[0]), filepath.Ext(extensionJars[0]))
+		bootImages = append(bootImages, fmt.Sprintf("boot-%s.art", extName))
+	}
+
+	primaryArch := ctx.GetProperty("ro.bionic.arch")
+	secondaryArch := ctx.GetProperty("ro.bionic.2nd_arch")
+	defaultIsa := abiToIsa[primaryArch]
+	if defaultIsa == "" {
+		defaultIsa = primaryArch
+	}
+	supportedIsas := make(map[string]bool)
+	if primaryArch != "" {
+		supportedIsas[defaultIsa] = true
+	}
+	if secondaryArch != "" {
+		if isa, ok := abiToIsa[secondaryArch]; ok {
+			supportedIsas[isa] = true
+		} else {
+			supportedIsas[secondaryArch] = true
+		}
+	}
+	for k := range ctx.Properties {
+		if strings.HasPrefix(k, "dalvik.vm.isa.") && strings.HasSuffix(k, ".features") {
+			parts := strings.Split(k, ".")
+			supportedIsas[parts[3]] = true
+		}
+	}
+
+	excludeList := make(map[string]bool)
+	stayInPartitionList := make(map[string]bool)
+	speedApps := make(map[string]bool)
+	systemServerApps := make(map[string]bool)
+
+	// Use path for device locations
+	excludeFilePath := path.Join("/", cfg.Partition, "etc/dexpreopt_exclude.txt")
+	if exists, _ := fs.Exists(excludeFilePath); exists {
+		hostPaths, err := fs.PullFiles([]string{excludeFilePath})
+		if err == nil && len(hostPaths) > 0 {
+			data, err := os.ReadFile(string(hostPaths[0]))
+			if err != nil {
+				log.Printf("Warning: failed to read exclude file: %v", err)
+			} else {
+				currentSection := ""
+				for _, line := range strings.Split(string(data), "\n") {
+					line = strings.TrimSpace(line)
+					if line == "" || strings.HasPrefix(line, "#") {
+						continue
+					}
+					switch line {
+					case "[EXCLUDED]":
+						currentSection = "EXCLUDED"
+					case "[STAY_IN_PARTITION]":
+						currentSection = "STAY_IN_PARTITION"
+					case "[SPEED_APPS]":
+						currentSection = "SPEED_APPS"
+					case "[SYSTEM_SERVER_APPS]":
+						currentSection = "SYSTEM_SERVER_APPS"
+					default:
+						switch currentSection {
+						case "EXCLUDED":
+							excludeList[line] = true
+						case "STAY_IN_PARTITION":
+							stayInPartitionList[line] = true
+						case "SPEED_APPS":
+							speedApps[line] = true
+						case "SYSTEM_SERVER_APPS":
+							systemServerApps[line] = true
+						case "":
+							excludeList[line] = true
+						}
+					}
+				}
+			}
+		}
+	}
+
+	appsByBucket := make(map[string][]AppInfo)
+
+	for _, appType := range []string{"app", "priv-app"} {
+		// Use path.Join for device partitions
+		rootPath := path.Join("/", cfg.Partition, appType)
+		if exists, _ := fs.Exists(rootPath); !exists {
+			continue
+		}
+
+		appDirs, err := fs.ListDir(rootPath, true)
+		if err != nil {
+			continue
+		}
+
+		for _, appDir := range appDirs {
+			items, err := fs.ListDir(appDir, false)
+			if err != nil {
+				continue
+			}
+
+			for _, item := range items {
+				if path.Ext(item) == ".apk" {
+					relPath := strings.TrimPrefix(item, path.Join("/", cfg.Partition))
+					if !strings.HasPrefix(relPath, "/") {
+						relPath = "/" + relPath
+					}
+
+					itemName := path.Base(item)
+					itemStem := strings.TrimSuffix(itemName, ".apk")
+
+					if excludeList[itemName] || excludeList[itemStem] || excludeList[relPath] {
+						continue
+					}
+
+					if _, err := fs.PullFiles([]string{item}); err != nil {
+						log.Fatalf("failed to pull %s: %v", item, err)
+					}
+
+					hostApk := string(fs.GetFileOnHost(item))
+					if !hasCode(hostApk) {
+						continue
+					}
+
+					bid := ""
+					// Prebuilt flows don't support stay-in-partition because we can't easily merge
+					// artifacts back into a pre-signed, pre-compiled partition image.
+					if !cfg.IsPrebuilt && (stayInPartitionList[itemName] || stayInPartitionList[itemStem] || stayInPartitionList[relPath]) {
+						bid = "dexopt" // Special bucket that gets merged back to the source partition
+					} else {
+						// Stable assignment ensures incremental changes don't cause massive recompilation
+						bid = strconv.Itoa(getBucketId(item, cfg.NumBuckets))
+					}
+					appsByBucket[bid] = append(appsByBucket[bid], AppInfo{item, appType})
+				}
+			}
+		}
+	}
+
+	var wg sync.WaitGroup
+	semaphore := make(chan struct{}, cfg.Threads)
+
+	// Explicitly iterate over all possible buckets to ensure empty zip artifacts are generated for the build graph.
+	var allBids []string
+	for i := 0; i < cfg.NumBuckets; i++ {
+		allBids = append(allBids, strconv.Itoa(i))
+	}
+	if !cfg.IsPrebuilt {
+		allBids = append(allBids, "dexopt")
+	}
+
+	for _, bid := range allBids {
+		apks := appsByBucket[bid] // This will be safely nil/empty if no apps
+		wg.Add(1)
+		go func(bucketID string, bucketApks []AppInfo) {
+			defer wg.Done()
+			semaphore <- struct{}{}
+			defer func() { <-semaphore }()
+			processBucket(tempDir, bucketID, bucketApks, &ctx, cfg.Partition, cfg.IsPrebuilt, bcpJars, defaultIsa, supportedIsas, speedApps, systemServerApps, cfg.OutDir, bootImages)
+		}(bid, apks)
+	}
+	wg.Wait()
+}
+
+func processBucket(tempDir, bid string, apks []AppInfo, ctx *dexopt_tools_lib.Context, partitionName string, isPrebuilt bool, bcpJars []string, defaultIsa string, supportedIsas map[string]bool, speedApps, systemServerApps map[string]bool, outDir string, bootImages []string) {
+	zipMap := make(map[string]string)
+	commands := []Command{}
+
+	for _, app := range apks {
+		appId := strings.TrimSuffix(path.Base(app.DevicePath), ".apk")
+		if _, err := ctx.Fs.PullFiles([]string{app.DevicePath}); err != nil {
+			log.Fatalf("failed to pull %s in bucket %s: %v", app.DevicePath, bid, err)
+		}
+
+		hostApk := string(ctx.GetFileOnHost(app.DevicePath))
+
+		profilePath := app.DevicePath + ".prof"
+		hasProfile, _ := ctx.Fs.Exists(profilePath)
+		if hasProfile {
+			ctx.Fs.PullFiles([]string{profilePath})
+		}
+
+		compilerFilter := "verify"
+		if speedApps[appId] || systemServerApps[appId] {
+			compilerFilter = "speed"
+		} else if hasProfile {
+			compilerFilter = "speed-profile"
+		}
+
+		targetSdkVersion := "10000"
+		sharedLibraryDeps := []string{}
+
+		// Use aapt2 to extract the targetSdkVersion and any <uses-library> tags.
+		// The uses-library tags dictate the Class Loader Context (CLC) required by the app.
+		aapt2, _ := ctx.GetHostTool("aapt2")
+		cmd := exec.Command(aapt2, "dump", "badging", hostApk)
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			log.Fatalf("Warning: aapt2 dump badging failed for %s: %v", hostApk, err)
+		}
+
+		if match := sdkRegex.FindSubmatch(output); len(match) > 1 {
+			if _, err := strconv.Atoi(string(match[1])); err == nil {
+				targetSdkVersion = string(match[1])
+			} else {
+				targetSdkVersion = "10000"
+			}
+		}
+		matches := libRegex.FindAllSubmatch(output, -1)
+		for _, m := range matches {
+			libName := string(m[2])
+			// If m[1] is empty, it's a required uses-library. We only track it if it exists in our context.
+			if string(m[1]) == "" || ctx.GetSharedLibrary(libName) != nil {
+				sharedLibraryDeps = append(sharedLibraryDeps, libName)
+			}
+		}
+
+		// Recursively track and bundle all shared libraries in the CLC dependency tree
+		// so that dex2oat has local access to them during compilation.
+		var trackLib func(string)
+		trackLib = func(name string) {
+			lib := ctx.GetSharedLibrary(name)
+			if lib != nil {
+				h := string(ctx.GetFileOnHost(lib.Path))
+				zipMap[h] = strings.TrimPrefix(h, tempDir+"/")
+				for _, dep := range lib.Deps {
+					trackLib(dep)
+				}
+			}
+		}
+		for _, lib := range sharedLibraryDeps {
+			trackLib(lib)
+		}
+
+		targetIsas := getIsasForApk(hostApk, defaultIsa, supportedIsas)
+		relApk := fmt.Sprintf("apps/%s/base.apk", appId)
+		zipMap[hostApk] = relApk
+
+		for _, isa := range targetIsas {
+			// Using standard string concatenation for paths since this must match the expected format string exactly
+			appOutDir := fmt.Sprintf("%s/%s/%s/oat/%s", partitionName, app.AppType, appId, isa)
+			if bid == "dexopt" && partitionName != "system" {
+				appOutDir = fmt.Sprintf("%s/%s/oat/%s", app.AppType, appId, isa)
+			}
+
+			dex2oatCmd := []string{
+				"--dex-file=" + relApk,
+				"--dex-location=" + relApk,
+			}
+
+			var bcpPaths []string
+			for _, jar := range bcpJars {
+				h := string(ctx.GetFileOnHost(jar))
+				bcpPaths = append(bcpPaths, strings.TrimPrefix(h, tempDir+"/"))
+			}
+			dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xbootclasspath:"+strings.Join(bcpPaths, ":"))
+			dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xbootclasspath-locations:"+strings.Join(bcpJars, ":"))
+
+			// We generate two versions of the CLC:
+			// 1. clcHost: Uses relative paths matching the staging directory structure so dex2oat can resolve files locally.
+			// 2. clcDevice: Uses absolute device paths which gets recorded into the .odex file for runtime validation.
+			clcHost, _ := dexopt_tools_lib.EncodeClc(ctx, nil, sharedLibraryDeps, true)
+			clcHost = strings.ReplaceAll(clcHost, tempDir+"/", "")
+			clcDevice, _ := dexopt_tools_lib.EncodeClc(ctx, nil, sharedLibraryDeps, false)
+
+			dex2oatCmd = append(dex2oatCmd, "--class-loader-context="+clcHost)
+			dex2oatCmd = append(dex2oatCmd, "--stored-class-loader-context="+clcDevice)
+
+			var bootImagePaths []string
+			for _, img := range bootImages {
+				hostPath := ctx.GetBootImage(img, false)
+				relPath := strings.TrimPrefix(hostPath, tempDir+"/")
+				bootImagePaths = append(bootImagePaths, relPath)
+			}
+			dex2oatCmd = append(dex2oatCmd, "--boot-image="+strings.Join(bootImagePaths, ":"))
+
+			dex2oatCmd = append(dex2oatCmd, "--compiler-filter="+compilerFilter)
+			if hasProfile {
+				profHost := string(ctx.GetFileOnHost(profilePath))
+				relProf := strings.TrimPrefix(profHost, tempDir+"/")
+				zipMap[profHost] = relProf
+				dex2oatCmd = append(dex2oatCmd, "--profile-file="+relProf)
+			}
+
+			dex2oatCmd = append(dex2oatCmd, "--oat-file="+appOutDir+"/"+appId+".odex")
+			dex2oatCmd = append(dex2oatCmd, "--app-image-file="+appOutDir+"/"+appId+".art")
+			dex2oatCmd = append(dex2oatCmd, "--instruction-set="+isa)
+
+			if feat := ctx.GetProperty(fmt.Sprintf("dalvik.vm.isa.%s.features", isa)); feat != "" {
+				dex2oatCmd = append(dex2oatCmd, "--instruction-set-features="+feat)
+			}
+			if vari := ctx.GetProperty(fmt.Sprintf("dalvik.vm.isa.%s.variant", isa)); vari != "" {
+				dex2oatCmd = append(dex2oatCmd, "--instruction-set-variant="+vari)
+			}
+
+			if xms := ctx.GetProperty("dalvik.vm.image-dex2oat-Xms"); xms != "" {
+				dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xms"+xms)
+			}
+			if xmx := ctx.GetProperty("dalvik.vm.image-dex2oat-Xmx"); xmx != "" {
+				dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xmx"+xmx)
+			}
+			if ctx.GetProperty("ro.dalvik.vm.enable_uffd_gc") == "true" {
+				dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xgc:CMC")
+			}
+
+			dex2oatCmd = append(dex2oatCmd, "--android-root=out/empty", "--compilation-reason=prebuilt", "--force-determinism")
+			dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xtarget-sdk-version:"+targetSdkVersion)
+			dex2oatCmd = append(dex2oatCmd, "--no-inline-from=core-oj.jar")
+
+			commands = append(commands, Command{
+				OutDir: appOutDir,
+				Args:   dex2oatCmd,
+			})
+		}
+	}
+
+	manifest := Manifest{Commands: commands}
+	manifestData, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		log.Fatalf("failed to marshal JSON for bucket %s: %v", bid, err)
+	}
+
+	jsonPath := filepath.Join(tempDir, fmt.Sprintf("commands_%s.json", bid))
+	if err := os.WriteFile(jsonPath, manifestData, 0644); err != nil {
+		log.Fatalf("failed to write commands.json for bucket %s: %v", bid, err)
+	}
+
+	zipName := fmt.Sprintf("dependencies_and_metadata_%s_%s.zip", partitionName, bid)
+	zipPath := filepath.Join(outDir, zipName)
+
+	writeBucketZip(zipPath, zipMap, jsonPath)
+}
+
+func writeBucketZip(outPath string, zipMap map[string]string, manifestPath string) {
+	builder := soong_zip.NewFileArgsBuilder()
+
+	builder.ExplicitPathInZip("commands.json").File(manifestPath)
+
+	var hosts []string
+	for h := range zipMap {
+		hosts = append(hosts, h)
+	}
+	sort.Strings(hosts)
+
+	for _, host := range hosts {
+		rel := zipMap[host]
+		builder.ExplicitPathInZip(rel).File(host)
+	}
+
+	err := soong_zip.Zip(soong_zip.ZipArgs{
+		FileArgs:         builder.FileArgs(),
+		OutputFilePath:   outPath,
+		WriteIfChanged:   true,
+		NumParallelJobs:  runtime.NumCPU(),
+		CompressionLevel: 5,
+		StoreSymlinks:    true,
+	})
+	if err != nil {
+		log.Fatalf("failed to create zip %s: %v", outPath, err)
+	}
+}

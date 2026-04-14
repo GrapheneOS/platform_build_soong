@@ -15,6 +15,7 @@ bootstrap_go_package {
         "soong-bpf", // for testing
         "soong-cc-config",
         "soong-cc", // for testing
+        "soong-dexpreopt",
         "soong-etc",
         "soong-filesystem-ramdisk_16k-common",
         "soong-java", // for testing
@@ -49,6 +50,8 @@ bootstrap_go_package {
         "super_image.go",
         "system_image.go",
         "system_other.go",
+        "system_other_dex2oat.go",
+        "filesystem_dexopt_merger.go",
         "vbmeta.go",
         "vendor_module_check.go",
         "testing.go",

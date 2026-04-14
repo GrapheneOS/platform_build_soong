@@ -986,3 +986,58 @@ android_device {
 	mkBootimgCmd := vendorBootImg.Rule("target_files_dir").RuleParams.Command
 	android.AssertStringDoesContain(t, "Did not find dlkm in vendor_ramdisk_fragments file used for target_files.zip creation", mkBootimgCmd, "echo dlkm > out/soong/.intermediates/test_device/android_arm64_armv8-a/target_files_dir/VENDOR_BOOT/vendor_ramdisk_fragments")
 }
+
+func TestDexpreoptExcludeText(t *testing.T) {
+	t.Parallel()
+
+	context := android.GroupFixturePreparers(
+		fixture,
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.UseBuildTimeDexopt = proptools.BoolPtr(true)
+		}),
+	)
+
+	result := context.RunTestWithBp(t, `
+		cc_library_shared {
+			name: "libfoo",
+			stl: "none",
+			system_shared_libs: [],
+		}
+		android_app {
+			name: "myapp",
+			platform_apis: true,
+			required: ["libfoo"],
+		}
+		android_filesystem {
+			name: "myfilesystem",
+			partition_name: "system",
+			deps: ["myapp"],
+		}
+		android_filesystem {
+			name: "myfilesystem_vendor",
+			partition_name: "vendor",
+			deps: ["myapp"],
+		}
+		android_filesystem {
+			name: "myfilesystem_without_partition_name",
+			deps: ["myapp"],
+		}
+		android_filesystem {
+			name: "myfilesystem_recovery",
+			partition_name: "recovery",
+			deps: ["myapp"],
+		}
+	`)
+
+	for _, moduleName := range []string{"myfilesystem", "myfilesystem_vendor"} {
+		partition := result.ModuleForTests(t, moduleName, "android_common")
+		fileList := android.ContentFromFileRuleForTests(t, result.TestContext, partition.Output("fileList"))
+		android.AssertStringEquals(t, "filesystem with dexpreopt", "app/myapp/myapp.apk\netc/dexpreopt_exclude.txt\nlib64/libfoo.so\n", fileList)
+	}
+
+	for _, moduleName := range []string{"myfilesystem_without_partition_name", "myfilesystem_recovery"} {
+		partition := result.ModuleForTests(t, moduleName, "android_common")
+		fileList := android.ContentFromFileRuleForTests(t, result.TestContext, partition.Output("fileList"))
+		android.AssertStringEquals(t, "filesystem without dexpreopt", "app/myapp/myapp.apk\nlib64/libfoo.so\n", fileList)
+	}
+}
