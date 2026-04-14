@@ -418,6 +418,10 @@ type testRuleBuilderModule struct {
 	}
 }
 
+func (t *testRuleBuilderModule) DepsMutator(ctx BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("sbox")
+}
+
 func (t *testRuleBuilderModule) GenerateAndroidBuildActions(ctx ModuleContext) {
 	in := PathsForSource(ctx, t.properties.Srcs)
 	implicit := PathForSource(ctx, "implicit")
@@ -494,10 +498,13 @@ func testRuleBuilder_Build(ctx BuilderContext, in Paths, implicit, orderOnly, va
 	rule.Build("rule", "desc")
 }
 
-var prepareForRuleBuilderTest = FixtureRegisterWithContext(func(ctx RegistrationContext) {
-	ctx.RegisterModuleType("rule_builder_test", testRuleBuilderFactory)
-	ctx.RegisterSingletonType("rule_builder_test", testRuleBuilderSingletonFactory)
-})
+var prepareForRuleBuilderTest = GroupFixturePreparers(
+	FixtureRegisterWithContext(func(ctx RegistrationContext) {
+		ctx.RegisterModuleType("rule_builder_test", testRuleBuilderFactory)
+		ctx.RegisterSingletonType("rule_builder_test", testRuleBuilderSingletonFactory)
+	}),
+	PrepareForTestWithHostTools("sbox"),
+)
 
 func TestRuleBuilder_Build(t *testing.T) {
 	fs := MockFS{
