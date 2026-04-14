@@ -1326,11 +1326,6 @@ func (c *RuleBuilderCommand) ImplicitTools(paths Paths) *RuleBuilderCommand {
 
 // Returns the [ModuleProxy] of the tool from dependencies.
 func (c *RuleBuilderCommand) getToolModule(tool string) ModuleProxy {
-	// TODO(jihoonkang): Establish sbox dependency for all modules that utilizes
-	// RuleBuilder.
-	if tool == "sbox" {
-		return ModuleProxy{}
-	}
 	ctx := c.rule.ctx
 	toolModule := ModuleProxy{}
 
