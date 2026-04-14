@@ -704,6 +704,9 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 					"ignore-missing-out-in-depfile",
 					"fallback-on-exec-error",
 				}
+				if config.EnableSisoRacing() {
+					sisoExperiments = append(sisoExperiments, "racing")
+				}
 				if exps, ok := ninjaEnv.Get("SISO_EXPERIMENTS"); ok {
 					sisoExperiments = append(sisoExperiments, exps)
 				}

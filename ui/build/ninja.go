@@ -108,6 +108,9 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 			// set oom-score-adj=1000 on local action.
 			"oom-score-adj",
 		)
+		if config.EnableSisoRacing() {
+			sisoExperiments = append(sisoExperiments, "racing")
+		}
 		var sisoConfigs []string
 		switch {
 		case config.StartReproxy():

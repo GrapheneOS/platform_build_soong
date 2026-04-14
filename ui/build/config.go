@@ -1150,6 +1150,10 @@ func (c *configImpl) EnforceNoReanalysis() bool {
 	return c.enforceNoReanalysis || c.Environment().IsEnvTrue("SOONG_ENFORCE_NO_REANALYSIS")
 }
 
+func (c *configImpl) EnableSisoRacing() bool {
+	return c.Environment().IsEnvTrue("SOONG_SISO_RACING")
+}
+
 func (c *configImpl) parseArgs(ctx Context, args []string) {
 	for i := 0; i < len(args); i++ {
 		arg := strings.TrimSpace(args[i])
