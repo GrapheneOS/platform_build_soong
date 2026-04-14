@@ -62,7 +62,7 @@ func PrebuiltBootloaderFactory() android.Module {
 }
 
 func (p *prebuiltBootloader) DepsMutator(ctx android.BottomUpMutatorContext) {
-	ctx.AddHostToolDependencies("avbtool", "avb_openssl")
+	ctx.AddHostToolDependencies("avbtool", "avb_openssl", "sbox")
 }
 
 func (p *prebuiltBootloader) GenerateAndroidBuildActions(ctx android.ModuleContext) {
