@@ -1284,6 +1284,14 @@ func (j *Module) collectJavacFlags(
 		if strings.HasPrefix(flag, "-g") {
 			needsDebugInfo = true
 		}
+		// Ensure room schema locations are tracked as build dependencies.
+		if strings.HasPrefix(flag, "-Aroom.schemaLocation=") {
+			location := strings.TrimPrefix(flag, "-Aroom.schemaLocation=")
+			depPhony := ctx.CreateNinjaPhonyOnce(
+				"roomSchemas_"+strings.ReplaceAll(location, "/", "_"),
+				[]string{filepath.Join(location, "**/*.json")})
+			flags.javacFlagsDeps = append(flags.javacFlagsDeps, depPhony)
+		}
 	}
 
 	if ctx.Config().MinimizeJavaDebugInfo() && !ctx.Host() && !needsDebugInfo {
