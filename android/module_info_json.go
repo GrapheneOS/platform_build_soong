@@ -9,7 +9,7 @@ import (
 )
 
 func init() {
-	RegisterParallelSingletonType("soong_only_module_info", soongOnlyModuleInfoSingletonFactory)
+	RegisterParallelSingletonType("soong_only_module_info", soongOnlyModuleInfoSingletonFactory).SupportsPartial()
 }
 
 //go:generate go run ../../blueprint/gobtools/codegen

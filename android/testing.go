@@ -584,12 +584,16 @@ func (ctx *TestContext) RegisterModuleType(name string, factory ModuleFactory) {
 	ctx.Context.RegisterModuleType(name, ModuleFactoryAdaptor(factory))
 }
 
-func (ctx *TestContext) RegisterSingletonType(name string, factory SingletonFactory) {
-	ctx.singletons = append(ctx.singletons, newSingleton(name, factory, false))
+func (ctx *TestContext) RegisterSingletonType(name string, factory SingletonFactory) SingletonHandle {
+	s := newSingleton(name, factory, false)
+	ctx.singletons = append(ctx.singletons, s)
+	return s
 }
 
-func (ctx *TestContext) RegisterParallelSingletonType(name string, factory SingletonFactory) {
-	ctx.singletons = append(ctx.singletons, newSingleton(name, factory, true))
+func (ctx *TestContext) RegisterParallelSingletonType(name string, factory SingletonFactory) SingletonHandle {
+	s := newSingleton(name, factory, true)
+	ctx.singletons = append(ctx.singletons, s)
+	return s
 }
 
 // ModuleVariantForTests selects a specific variant of the module with the given

@@ -734,7 +734,7 @@ func (l *lintSingleton) generateLintReportZips(ctx android.SingletonContext) {
 
 func init() {
 	android.RegisterParallelSingletonType("lint",
-		func() android.Singleton { return &lintSingleton{} })
+		func() android.Singleton { return &lintSingleton{} }).SupportsPartial()
 }
 
 func lintZip(ctx android.BuilderContext, paths android.Paths, outputPath android.WritablePath, validations android.Paths) {

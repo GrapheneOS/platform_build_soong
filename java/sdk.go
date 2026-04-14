@@ -23,9 +23,9 @@ import (
 
 	"github.com/google/blueprint/pathtools"
 )
-
 func init() {
-	android.RegisterParallelSingletonType("sdk", sdkSingletonFactory)
+	android.RegisterParallelSingletonType("sdk", sdkSingletonFactory).SupportsPartial()
+
 	android.RegisterMakeVarsProvider(pctx, sdkMakeVars)
 }
 
