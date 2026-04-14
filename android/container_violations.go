@@ -1441,10 +1441,6 @@ var ContainerDependencyViolationAllowlist = map[string][]string{
 		"connectivity-internal-api-util", // apex [com.android.tethering] -> system
 	},
 
-	"TetheringNext": {
-		"connectivity-internal-api-util", // apex [com.android.tethering] -> system
-	},
-
 	"TetheringPrivilegedTests": {
 		"framework", // cts -> unstable
 	},
