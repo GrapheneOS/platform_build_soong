@@ -535,7 +535,7 @@ func (s *registrationSorter) populate() {
 		s.mutatorOrder = registeredComponentOrderFromExistingOrder("mutator", globallyRegisteredMutators)
 
 		// Create an ordering from the globally registered singletons.
-		globallyRegisteredSingletons := collateGloballyRegisteredSingletons()
+		globallyRegisteredSingletons := collateGloballyRegisteredSingletons(false)
 		s.singletonOrder = registeredComponentOrderFromExistingOrder("singleton", globallyRegisteredSingletons)
 	})
 }

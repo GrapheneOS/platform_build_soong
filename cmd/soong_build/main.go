@@ -371,7 +371,13 @@ func main() {
 		ctx.SetSplitAllVariants(true)
 	}
 
-	ctx.Register()
+	cipdOnly := false
+	if configuration.IsEnvTrue("SOONG_CIPD_ONLY_MODE") {
+		ctx.SetIgnoreUnknownModuleTypes(true)
+		cipdOnly = true
+	}
+
+	ctx.Register(cipdOnly)
 	finalOutputFile, ninjaDeps := runSoongOnlyBuild(ctx)
 
 	ninjaDeps = append(ninjaDeps, configuration.ProductVariablesFileName)
