@@ -250,15 +250,21 @@ func TestRavenwoodTest(t *testing.T) {
 			],
 			build_resources: true,
 			manifest: "AndroidManifest.xml",
-			target_resource_apk: "app2",
 			sdk_version: "test_current",
 			target_sdk_version: "34",
 			package_name: "a.b.c",
-			target_package_name: "x.y.z",
+			instrumentation_for: "app2",
+			instrumentation_target_package: "x.y.z",
 			instrumentation_class: "androidx.test.runner.AndroidJUnitRunner",
 		}
 		android_ravenwood_test {
 			name: "ravenwood-test-empty",
+		}
+		android_ravenwood_test {
+			name: "ravenwood-test-import",
+			import: {
+				name: "app1",
+			},
 		}
 	`)
 
@@ -301,6 +307,10 @@ func TestRavenwoodTest(t *testing.T) {
 	module = ctx.ModuleForTests(t, "ravenwood-test-empty", "android_common")
 	module.Output(installPathPrefix + "/ravenwood-test-empty/ravenwood.properties")
 
+	module = ctx.ModuleForTests(t, "ravenwood-test-import", "android_common")
+	module.Output(installPathPrefix + "/ravenwood-test-import/ravenwood.properties")
+	module.Output(installPathPrefix + "/ravenwood-test-import/ravenwood-res-apks/ravenwood-res.apk")
+
 	// ravenwood-runtime*.so are included in the runtime, so it shouldn't be emitted.
 	for _, o := range module.AllOutputs() {
 		android.AssertStringDoesNotContain(t, "runtime libs shouldn't be included", o, "/ravenwood-test/lib64/ravenwood-runtime")
@@ -319,10 +329,12 @@ func TestRavenwoodTest(t *testing.T) {
 	expectedTestOnlyModules := []string{
 		"ravenwood-test",
 		"ravenwood-test-empty",
+		"ravenwood-test-import",
 	}
 	expectedTopLevelTests := []string{
 		"ravenwood-test",
 		"ravenwood-test-empty",
+		"ravenwood-test-import",
 	}
 	assertTestOnlyAndTopLevel(t, ctx, expectedTestOnlyModules, expectedTopLevelTests)
 }
