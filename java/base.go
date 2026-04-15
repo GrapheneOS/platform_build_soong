@@ -661,7 +661,7 @@ type Module struct {
 	compileDepNames []string
 
 	ravenizer struct {
-		enabled bool
+		strip_mockito bool
 	}
 }
 
@@ -1361,11 +1361,6 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 	}
 
 	j.exportAidlIncludeDirs = android.PathsForModuleSrc(ctx, j.deviceProperties.Aidl.Export_include_dirs)
-
-	// Only override the original value if explicitly set
-	if j.properties.Ravenizer.Enabled != nil {
-		j.ravenizer.enabled = *j.properties.Ravenizer.Enabled
-	}
 
 	deps := j.collectDeps(ctx)
 	j.directClasspath = deps.directClasspath
@@ -2067,12 +2062,12 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 		return nil
 	}
 
-	if j.ravenizer.enabled {
+	if proptools.Bool(j.properties.Ravenizer.Enabled) {
 		ravenizerInput := outputFile
 		ravenizerOutput := android.PathForModuleOut(ctx, "ravenizer", "", jarName)
 
 		ravenizerArgs := j.properties.Ravenizer.Flags
-		if proptools.Bool(j.properties.Ravenizer.Strip_mockito) {
+		if proptools.BoolDefault(j.properties.Ravenizer.Strip_mockito, j.ravenizer.strip_mockito) {
 			ravenizerArgs = append(ravenizerArgs, "--strip-mockito")
 		}
 

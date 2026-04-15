@@ -41,7 +41,7 @@ var ravenwoodLibContentTag = dependencyTag{name: "ravenwoodlibcontent"}
 var ravenwoodLibSubruntimeTag = dependencyTag{name: "ravenwoodlibsubruntime"}
 var ravenwoodUtilsTag = dependencyTag{name: "ravenwoodutils"}
 var ravenwoodRuntimeTag = dependencyTag{name: "ravenwoodruntime"}
-var ravenwoodTargetResourceApkTag = dependencyTag{name: "ravenwood-target-res-apk"}
+var ravenwoodImportTag = dependencyTag{name: "ravenwood-import"}
 var allAconfigModuleTag = dependencyTag{name: "all_aconfig"}
 
 const ravenwoodUtilsName = "ravenwood-utils"
@@ -67,19 +67,27 @@ type ravenwoodTestProperties struct {
 	// (e.g. "androidx.test.runner.AndroidJUnitRunner")
 	Instrumentation_class *string
 
-	// Specify the package name of the test target apk.
-	// This will be set to the target Context's package name.
-	// (i.e. Instrumentation.getTargetContext().getPackageName())
-	// If this is omitted, Package_name will be used.
-	Target_package_name *string
+	// The name of the android_app module that the tests will run against.
+	Instrumentation_for *string
 
-	// Specify another android_app module here to copy it to the test directory, so that
-	// the ravenwood test can access it. This APK will be loaded as resources of the test
-	// target app.
-	Target_resource_apk *string
+	// If specified, the instrumentation target package name in the manifest is overwritten by it.
+	Instrumentation_target_package *string
 
-	// Specify whether to build resources.
+	// Specify whether to build resources. Defaults to false.
 	Build_resources *bool
+
+	// Specify the module to import from.
+	Import *struct {
+		// The name of the android_app module to import from.
+		// Only classes and resources will be imported; no JNI libraries will be imported.
+		Name string
+
+		// Specify whether to include classes. Defaults to true.
+		Include_classes *bool
+
+		// Specify whether to include resources. Defaults to true.
+		Include_resources *bool
+	}
 }
 
 type ravenwoodTest struct {
@@ -87,8 +95,7 @@ type ravenwoodTest struct {
 	aapt
 
 	ravenwoodTestProperties ravenwoodTestProperties
-
-	testProperties testProperties
+	testProperties          testProperties
 
 	testConfig android.Path
 	data       android.Paths
@@ -114,10 +121,21 @@ func ravenwoodTestFactory() android.Module {
 	module.Module.sourceProperties.Test_only = proptools.BoolPtr(true)
 	module.Module.sourceProperties.Top_level_test_target = true
 
+	// Enable Ravenizer for ravenwood tests by default.
+	module.Module.properties.Ravenizer.Enabled = proptools.BoolPtr(true)
+
 	InitJavaModule(module, android.DeviceSupported)
 	android.InitDefaultableModule(module)
 
 	return module
+}
+
+func reportMissing(ctx android.ModuleContext, name string) {
+	if ctx.Config().AllowMissingDependencies() {
+		ctx.AddMissingDependencies([]string{name})
+	} else {
+		ctx.ModuleErrorf("missing dependency %q", name)
+	}
 }
 
 func (r *ravenwoodTest) InstallInTestcases() bool { return true }
@@ -154,9 +172,14 @@ func (r *ravenwoodTest) DepsMutator(ctx android.BottomUpMutatorContext) {
 		ctx.AddVariationDependencies(ctx.Config().BuildOSTarget.Variations(), jniLibTag, lib)
 	}
 
-	// Resources APK
-	if resourceApk := proptools.String(r.ravenwoodTestProperties.Target_resource_apk); resourceApk != "" {
-		ctx.AddVariationDependencies(nil, ravenwoodTargetResourceApkTag, resourceApk)
+	// Target app
+	if targetApp := proptools.String(r.ravenwoodTestProperties.Instrumentation_for); targetApp != "" {
+		ctx.AddVariationDependencies(nil, instrumentationForTag, targetApp)
+	}
+
+	// Import from another android_app
+	if imp := r.ravenwoodTestProperties.Import; imp != nil {
+		ctx.AddVariationDependencies(nil, ravenwoodImportTag, imp.Name)
 	}
 
 	sdkDep := decodeSdkDep(ctx, android.SdkContext(r))
@@ -204,20 +227,67 @@ func (r *ravenwoodTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		testData = append(testData, android.DataPath{SrcPath: d})
 	}
 
+	var resourceApk android.Path
+	var targetResourceApk android.Path
+
+	// Handle import
+	if imp := r.ravenwoodTestProperties.Import; imp != nil {
+		importModule := ctx.GetDirectDepProxyWithTag(imp.Name, ravenwoodImportTag)
+
+		if dep, ok := android.OtherModuleProvider(ctx, importModule, JavaInfoProvider); ok {
+			if proptools.BoolDefault(imp.Include_classes, true) {
+				// Steal the jars from the imported module.
+				// Adding the jars in extraClasspathJars adds them to the classpath for compilation.
+				r.extraClasspathJars = append(r.extraClasspathJars, dep.ImplementationAndResourcesJars...)
+				// Adding the jars in extraDepCombinedJars adds them to the final jar.
+				r.extraDepCombinedJars = append(r.extraDepCombinedJars, dep.ImplementationAndResourcesJars...)
+
+				// Strip mockito from the imported module by default.
+				r.Module.ravenizer.strip_mockito = true
+			}
+			if proptools.BoolDefault(imp.Include_resources, true) {
+				// Steal the resource APK from the imported module.
+				// This should the imported module's resource-only APK that contains resources from its
+				// dependencies too, which is "android-common/package-res.apk", *not*
+				// "android-common/aapt2/package-res.apk
+				resourceApk = dep.AndroidLibraryDependencyInfo.ExportPackage
+			}
+		} else {
+			reportMissing(ctx, imp.Name)
+		}
+	}
+
+	// Handle target app
+	if targetApp := ctx.GetDirectDepsProxyWithTag(instrumentationForTag); len(targetApp) > 0 {
+		if dep, ok := android.OtherModuleProvider(ctx, targetApp[0], JavaInfoProvider); ok {
+			// Steal the jars from the target app.
+			// Dependencies tagged with instrumentationForTag are already included in
+			// the build classpath, so they don't need to be added to r.extraClasspathJars.
+			r.extraDepCombinedJars = append(r.extraDepCombinedJars, dep.ImplementationAndResourcesJars...)
+
+			// Strip mockito from the target app by default.
+			r.Module.ravenizer.strip_mockito = true
+
+			// Install the resource APK from the target app.
+			targetResourceApk = dep.AndroidLibraryDependencyInfo.ExportPackage
+		} else {
+			reportMissing(ctx, targetApp[0].Name())
+		}
+	}
+
 	// When setting the manifest property, we only want to set it for aaptProperties.
 	// Explicitly remove it from the Module properties to prevent it from using
 	// AndroidManifest.xml as JAR manifest, creating a malformed JAR file.
 	r.Module.properties.Manifest = proptools.Configurable[string]{}
 
 	// Build resources before Java sources.
-	var resourceApk android.Path
 	if proptools.Bool(r.ravenwoodTestProperties.Build_resources) {
+		if resourceApk != nil {
+			ctx.PropertyErrorf("build_resources", "not supported when import.include_resources is true.")
+		}
 		r.aaptBuildActions(ctx)
 		resourceApk = r.aapt.exportPackage
 	}
-
-	// Always enable Ravenizer for ravenwood tests.
-	r.Library.ravenizer.enabled = true
 
 	r.Library.GenerateAndroidBuildActions(ctx)
 	// r.Library.GenerateAndroidBuildActions() may fail, stop here to avoid overwriting its errors
@@ -278,10 +348,9 @@ func (r *ravenwoodTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		resApkName = "ravenwood-res.apk"
 	}
 
-	if resApk := ctx.GetDirectDepsProxyWithTag(ravenwoodTargetResourceApkTag); len(resApk) > 0 {
-		installFile := android.OutputFileForModule(ctx, resApk[0], "")
-		installResApk := ctx.InstallFile(resApkInstallPath, "ravenwood-target-res.apk", installFile)
-		installDeps = append(installDeps, installResApk)
+	if targetResourceApk != nil {
+		installTargetResApk := ctx.InstallFile(resApkInstallPath, "ravenwood-target-res.apk", targetResourceApk)
+		installDeps = append(installDeps, installTargetResApk)
 		targetResApkName = "ravenwood-target-res.apk"
 	}
 
@@ -291,7 +360,7 @@ func (r *ravenwoodTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	targetSdkVersion := proptools.StringDefault(r.deviceProperties.Target_sdk_version, "")
 	targetSdkVersionInt := r.TargetSdkVersion(ctx).FinalOrFutureInt() // FinalOrFutureInt may be 10000.
 	packageName := r.aapt.aaptProperties.Package_name.GetOrDefault(ctx, "")
-	targetPackageName := proptools.StringDefault(r.ravenwoodTestProperties.Target_package_name, "")
+	targetPackageName := proptools.StringDefault(r.ravenwoodTestProperties.Instrumentation_target_package, "")
 	instClassName := proptools.StringDefault(r.ravenwoodTestProperties.Instrumentation_class, "")
 
 	resApkPath := ""
@@ -351,7 +420,7 @@ func (r *ravenwoodTest) IDEInfo(ctx android.BaseModuleContext, dpInfo *android.I
 	raven := android.RavenwoodIdeInfo{
 		TargetSdkVersion:    proptools.String(r.deviceProperties.Target_sdk_version),
 		TargetSdkVersionInt: proptools.Int64Ptr(int64(r.TargetSdkVersion(ctx).FinalOrFutureInt())),
-		TargetPackageName:   proptools.String(r.ravenwoodTestProperties.Target_package_name),
+		TargetPackageName:   proptools.String(r.ravenwoodTestProperties.Instrumentation_target_package),
 		Data:                r.data.Strings(),
 	}
 	dpInfo.Ravenwood = &raven
@@ -530,16 +599,8 @@ func (r *ravenwoodLibgroup) GenerateAndroidBuildActions(ctx android.ModuleContex
 	for _, lib := range r.ravenwoodLibgroupProperties.Libs {
 		libModule := ctx.GetDirectDepProxyWithTag(lib, ravenwoodLibContentTag)
 
-		reportMissing := func() {
-			if ctx.Config().AllowMissingDependencies() {
-				ctx.AddMissingDependencies([]string{lib})
-			} else {
-				ctx.PropertyErrorf("lib", "missing dependency %q", lib)
-			}
-		}
-
 		if libModule.IsNil() {
-			reportMissing()
+			reportMissing(ctx, lib)
 			continue
 		}
 		if dep, ok := android.OtherModuleProvider(ctx, libModule, JavaInfoProvider); ok {
@@ -552,10 +613,10 @@ func (r *ravenwoodLibgroup) GenerateAndroidBuildActions(ctx android.ModuleContex
 			} else if len(dep.ImplementationAndResourcesJars) == 1 {
 				install(installPath, dep.ImplementationAndResourcesJars[0])
 			} else {
-				reportMissing()
+				reportMissing(ctx, lib)
 			}
 		} else {
-			reportMissing()
+			reportMissing(ctx, lib)
 		}
 	}
 
