@@ -24,26 +24,17 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 )
 
-// HostPath represents an absolute path on the host machine to a file that has been
-// extracted ("pulled") from a device filesystem image. Using a distinct type
-// prevents confusing these paths with native host tools or device-side absolute paths.
-type HostPath string
-
-func (h HostPath) String() string {
-	return string(h)
-}
-
 // SharedLibrary represents a shared Java library on the device, parsed from
 // system configuration files (e.g., /system/etc/permissions/*.xml).
 type SharedLibrary struct {
 	Name string
-	Path string
+	Path DevicePath
 	Deps []string
 }
 
@@ -54,18 +45,18 @@ type Filesystem interface {
 	// PullFiles extracts the requested device paths from the partition images
 	// into a local host staging directory and returns their corresponding HostPaths.
 	// It only extracts what is requested, minimizing disk I/O.
-	PullFiles(devicePaths []string) ([]HostPath, error)
+	PullFiles(devicePaths []DevicePath) ([]HostPath, error)
 
 	// GetFileOnHost translates a device absolute path into its expected
 	// absolute path in the host staging directory, without performing any extraction.
-	GetFileOnHost(devicePath string) HostPath
+	GetFileOnHost(devicePath DevicePath) HostPath
 
 	// ListDir returns a list of device paths contained within the given directory.
 	// If dirsOnly is true, it filters out files and only returns subdirectories.
-	ListDir(devicePath string, dirsOnly bool) ([]string, error)
+	ListDir(devicePath DevicePath, dirsOnly bool) ([]DevicePath, error)
 
 	// Exists checks whether a given path exists within the device filesystem.
-	Exists(devicePath string) (bool, error)
+	Exists(devicePath DevicePath) (bool, error)
 
 	// Cleanup removes the host staging directories and any extracted files.
 	Cleanup() error
@@ -75,18 +66,18 @@ type Filesystem interface {
 // It bundles the boot images, classpaths, and extracted shared libraries needed
 // to replicate the on-device compilation environment on the host.
 type Context struct {
-	BootImageDir    string
+	BootImageDir    HostPath
 	BootImages      []string
-	ToolPaths       map[string]string
+	ToolPaths       map[string]ToolPath
 	Properties      map[string]string
-	Classpaths      map[string][]string
+	Classpaths      map[string][]DevicePath
 	SharedLibraries map[string]*SharedLibrary
 	Fs              Filesystem
 }
 
 // NewContext initializes a compilation Context. It extracts and parses property files,
 // classpaths, boot images, and shared libraries from the provided Filesystem.
-func NewContext(bootImageDir string, toolPaths map[string]string, fs Filesystem) (*Context, error) {
+func NewContext(bootImageDir HostPath, toolPaths map[string]ToolPath, fs Filesystem) (*Context, error) {
 	ctx := Context{
 		BootImageDir:    bootImageDir,
 		ToolPaths:       toolPaths,
@@ -136,22 +127,22 @@ func (ctx *Context) Cleanup() error {
 
 // GetBootImageDir returns the host path to the directory containing the extracted boot images.
 // If includeIsa is true, it appends the target instruction set architecture subdirectory.
-func (ctx *Context) GetBootImageDir(includeIsa bool) string {
+func (ctx *Context) GetBootImageDir(includeIsa bool) HostPath {
 	dir := ctx.BootImageDir
 	if includeIsa {
-		dir = filepath.Join(dir, ctx.GetInstructionSet())
+		dir = dir.Join(ctx.GetInstructionSet())
 	}
 	return dir
 }
 
 // GetBootImage returns the full host path to a specific boot image file.
-func (ctx *Context) GetBootImage(file string, includeIsa bool) string {
-	return filepath.Join(ctx.GetBootImageDir(includeIsa), file)
+func (ctx *Context) GetBootImage(file string, includeIsa bool) HostPath {
+	return ctx.GetBootImageDir(includeIsa).Join(file)
 }
 
 // GetBootImages returns a list of host paths for all loaded boot images.
-func (ctx *Context) GetBootImages(includeIsa bool) []string {
-	var images []string
+func (ctx *Context) GetBootImages(includeIsa bool) []HostPath {
+	var images []HostPath
 	for _, file := range ctx.BootImages {
 		images = append(images, ctx.GetBootImage(file, includeIsa))
 	}
@@ -159,7 +150,7 @@ func (ctx *Context) GetBootImages(includeIsa bool) []string {
 }
 
 // GetHostTool resolves the path to a required build tool (e.g., aapt2, dex2oat) on the host.
-func (ctx *Context) GetHostTool(tool string) (string, error) {
+func (ctx *Context) GetHostTool(tool string) (ToolPath, error) {
 	if path, ok := ctx.ToolPaths[tool]; ok {
 		return path, nil
 	}
@@ -198,7 +189,7 @@ func (ctx *Context) GetInstructionSet() string {
 
 // GetClasspath returns the list of device paths associated with a specific classpath
 // variable (e.g., "BOOTCLASSPATH", "DEX2OATBOOTCLASSPATH").
-func (ctx *Context) GetClasspath(key string) []string {
+func (ctx *Context) GetClasspath(key string) []DevicePath {
 	return ctx.Classpaths[key]
 }
 
@@ -211,20 +202,20 @@ func (ctx *Context) GetSharedLibrary(name string) *SharedLibrary {
 }
 
 // GetFileOnHost exposes the underlying Filesystem's GetFileOnHost translation.
-func (ctx *Context) GetFileOnHost(devicePath string) HostPath {
+func (ctx *Context) GetFileOnHost(devicePath DevicePath) HostPath {
 	return ctx.Fs.GetFileOnHost(devicePath)
 }
 
 // GetApexRoots queries the Filesystem to find all active APEX modules mounted under /apex.
-func (ctx *Context) GetApexRoots() ([]string, error) {
-	paths, err := ctx.Fs.ListDir("/apex", false)
+func (ctx *Context) GetApexRoots() ([]DevicePath, error) {
+	paths, err := ctx.Fs.ListDir(DevicePath("/apex"), false)
 	if err != nil {
 		return nil, err
 	}
 
-	var roots []string
+	var roots []DevicePath
 	for _, path := range paths {
-		name := filepath.Base(path)
+		name := path.Base()
 		if !strings.Contains(name, "@") && name != "sharedlibs" {
 			roots = append(roots, path)
 		}
@@ -258,23 +249,23 @@ func (ctx *Context) InitSharedLibraries() (map[string]*SharedLibrary, error) {
 		return nil, err
 	}
 
-	roots := append([]string{"/system", "/vendor", "/odm", "/product", "/system_ext"}, apexRoots...)
-	var xmlDirsToCheck []string
+	roots := append([]DevicePath{"/system", "/vendor", "/odm", "/product", "/system_ext"}, apexRoots...)
+	var xmlDirsToCheck []DevicePath
 	for _, root := range roots {
-		xmlDirsToCheck = append(xmlDirsToCheck, filepath.Join(root, "etc/permissions"))
+		xmlDirsToCheck = append(xmlDirsToCheck, root.Join("etc/permissions"))
 	}
 
 	if sku := ctx.GetProperty("ro.boot.product.hardware.sku"); sku != "" {
-		xmlDirsToCheck = append(xmlDirsToCheck, filepath.Join("/odm/etc/permissions/sku_"+sku))
+		xmlDirsToCheck = append(xmlDirsToCheck, DevicePath("/odm").Join("etc/permissions/sku_"+sku))
 	}
 	if sku := ctx.GetProperty("ro.boot.product.vendor.sku"); sku != "" {
-		xmlDirsToCheck = append(xmlDirsToCheck, filepath.Join("/vendor/etc/permissions/sku_"+sku))
+		xmlDirsToCheck = append(xmlDirsToCheck, DevicePath("/vendor").Join("etc/permissions/sku_"+sku))
 	}
 	if sku := ctx.GetProperty("ro.boot.hardware.sku"); sku != "" {
-		xmlDirsToCheck = append(xmlDirsToCheck, filepath.Join("/product/etc/permissions/sku_"+sku))
+		xmlDirsToCheck = append(xmlDirsToCheck, DevicePath("/product").Join("etc/permissions/sku_"+sku))
 	}
 
-	var xmlDirs []string
+	var xmlDirs []DevicePath
 	for _, dir := range xmlDirsToCheck {
 		exists, err := ctx.Fs.Exists(dir)
 		if err != nil {
@@ -285,14 +276,14 @@ func (ctx *Context) InitSharedLibraries() (map[string]*SharedLibrary, error) {
 		}
 	}
 
-	var xmlFiles []string
+	var xmlFiles []DevicePath
 	for _, dir := range xmlDirs {
 		files, err := ctx.Fs.ListDir(dir, false)
 		if err != nil {
 			return nil, err
 		}
 		for _, f := range files {
-			if strings.HasSuffix(f, ".xml") {
+			if f.Ext() == ".xml" {
 				xmlFiles = append(xmlFiles, f)
 			}
 		}
@@ -303,13 +294,13 @@ func (ctx *Context) InitSharedLibraries() (map[string]*SharedLibrary, error) {
 		return nil, err
 	}
 
-	bootClasspathSet := make(map[string]bool)
+	bootClasspathSet := make(map[DevicePath]bool)
 	for _, jar := range ctx.GetClasspath("BOOTCLASSPATH") {
 		bootClasspathSet[jar] = true
 	}
 
 	for _, hostPath := range hostPaths {
-		data, err := os.ReadFile(string(hostPath))
+		data, err := os.ReadFile(hostPath.String())
 		if err != nil {
 			return nil, fmt.Errorf("failed to read permissions xml %s: %w", hostPath, err)
 		}
@@ -328,7 +319,7 @@ func (ctx *Context) InitSharedLibraries() (map[string]*SharedLibrary, error) {
 
 		for _, node := range nodes {
 			if node.Name != "" && node.File != "" {
-				if bootClasspathSet[node.File] {
+				if bootClasspathSet[DevicePath(node.File)] {
 					continue
 				}
 
@@ -339,20 +330,22 @@ func (ctx *Context) InitSharedLibraries() (map[string]*SharedLibrary, error) {
 
 				res[node.Name] = &SharedLibrary{
 					Name: node.Name,
-					Path: node.File,
+					Path: DevicePath(node.File),
 					Deps: deps,
 				}
 			}
 		}
 	}
 
-	var libraryPaths []string
+	var libraryPaths []DevicePath
 	for _, lib := range res {
 		libraryPaths = append(libraryPaths, lib.Path)
 	}
 
 	// Enforce determinism by sorting extracted map values before pulling.
-	sort.Strings(libraryPaths)
+	sort.Slice(libraryPaths, func(i, j int) bool {
+		return libraryPaths[i] < libraryPaths[j]
+	})
 
 	if _, err := ctx.Fs.PullFiles(libraryPaths); err != nil {
 		return nil, err
@@ -363,17 +356,17 @@ func (ctx *Context) InitSharedLibraries() (map[string]*SharedLibrary, error) {
 
 // InitClasspaths uses the device's derive_classpath tool against the extracted bootclasspath.pb
 // files to resolve the actual runtime classpaths.
-func (ctx *Context) InitClasspaths() (map[string][]string, error) {
-	var pbFiles []string
+func (ctx *Context) InitClasspaths() (map[string][]DevicePath, error) {
+	var pbFiles []DevicePath
 
 	apexRoots, err := ctx.GetApexRoots()
 	if err != nil {
 		return nil, err
 	}
 
-	roots := append([]string{"/system"}, apexRoots...)
+	roots := append([]DevicePath{"/system"}, apexRoots...)
 	for _, root := range roots {
-		pbFile := filepath.Join(root, "etc/classpaths/bootclasspath.pb")
+		pbFile := root.Join("etc/classpaths/bootclasspath.pb")
 		exists, err := ctx.Fs.Exists(pbFile)
 		if err != nil {
 			return nil, err
@@ -392,9 +385,9 @@ func (ctx *Context) InitClasspaths() (map[string][]string, error) {
 		return nil, err
 	}
 
-	cmd := exec.Command(
+	cmd := Command(
 		deriveTool,
-		"--glob-pattern-prefix="+string(ctx.Fs.GetFileOnHost("/")),
+		"--glob-pattern-prefix="+ctx.Fs.GetFileOnHost("/").String(),
 		"--override-device-sdk-version="+ctx.GetProperty("ro.build.version.sdk"),
 		"--override-device-codename="+ctx.GetProperty("ro.build.version.codename"),
 		"--override-device-known-codenames="+ctx.GetProperty("ro.build.version.known_codenames"),
@@ -406,15 +399,19 @@ func (ctx *Context) InitClasspaths() (map[string][]string, error) {
 		return nil, fmt.Errorf("derive_classpath failed: %w", err)
 	}
 
-	tokenized := make(map[string][]string)
+	tokenized := make(map[string][]DevicePath)
 	for _, line := range strings.Split(string(output), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) >= 3 {
-			tokenized[fields[1]] = strings.Split(fields[2], ":")
+			var dps []DevicePath
+			for _, s := range strings.Split(fields[2], ":") {
+				dps = append(dps, DevicePath(s))
+			}
+			tokenized[fields[1]] = dps
 		}
 	}
 
-	res := make(map[string][]string)
+	res := make(map[string][]DevicePath)
 	for _, key := range []string{"DEX2OATBOOTCLASSPATH", "BOOTCLASSPATH"} {
 		res[key] = tokenized[key]
 		if _, err := ctx.Fs.PullFiles(res[key]); err != nil {
@@ -437,7 +434,7 @@ func (ctx *Context) InitPrimaryBootImage() (string, error) {
 	bootImageFiles := []string{bootImageFile}
 	if len(jars) > 0 {
 		for _, jar := range jars[1:] {
-			name := strings.TrimSuffix(filepath.Base(jar), filepath.Ext(jar))
+			name := strings.TrimSuffix(jar.Base(), path.Ext(string(jar)))
 			bootImageFiles = append(bootImageFiles, fmt.Sprintf("boot-%s.art", name))
 		}
 	}
@@ -450,10 +447,10 @@ func (ctx *Context) InitPrimaryBootImage() (string, error) {
 		}
 	}
 
-	bootImageDirOnDevice := filepath.Join("/system/framework/", instructionSet)
-	var devicePaths []string
+	bootImageDirOnDevice := DevicePath("/system/framework/").Join(instructionSet)
+	var devicePaths []DevicePath
 	for _, f := range allFiles {
-		devicePaths = append(devicePaths, filepath.Join(bootImageDirOnDevice, f))
+		devicePaths = append(devicePaths, bootImageDirOnDevice.Join(f))
 	}
 
 	// Check if the primary image exists on device
@@ -465,11 +462,11 @@ func (ctx *Context) InitPrimaryBootImage() (string, error) {
 
 	hostPaths, err := ctx.Fs.PullFiles(devicePaths)
 	if err == nil {
-		if err := os.MkdirAll(bootImageDir, 0755); err != nil {
+		if err := os.MkdirAll(bootImageDir.String(), 0755); err != nil {
 			return "", err
 		}
 		for i, f := range allFiles {
-			if err := ctx.copyFile(string(hostPaths[i]), filepath.Join(bootImageDir, f)); err != nil {
+			if err := ctx.copyFile(hostPaths[i], bootImageDir.Join(f)); err != nil {
 				return "", err
 			}
 		}
@@ -481,12 +478,12 @@ func (ctx *Context) InitPrimaryBootImage() (string, error) {
 // which is required if the bootclasspath contains jars beyond the primary dex2oat bootclasspath.
 func (ctx *Context) InitMainlineBootImageExtension() (string, error) {
 	instructionSet := ctx.GetInstructionSet()
-	dex2oatBcpSet := make(map[string]bool)
+	dex2oatBcpSet := make(map[DevicePath]bool)
 	for _, jar := range ctx.GetClasspath("DEX2OATBOOTCLASSPATH") {
 		dex2oatBcpSet[jar] = true
 	}
 
-	var extensionJars []string
+	var extensionJars []DevicePath
 	for _, jar := range ctx.GetClasspath("BOOTCLASSPATH") {
 		if !dex2oatBcpSet[jar] {
 			extensionJars = append(extensionJars, jar)
@@ -498,9 +495,9 @@ func (ctx *Context) InitMainlineBootImageExtension() (string, error) {
 	}
 
 	primaryBootImages := ctx.GetBootImages(false)
-	primaryBootImage := filepath.Base(primaryBootImages[0])
+	primaryBootImage := primaryBootImages[0].Base()
 	primaryName := strings.TrimSuffix(primaryBootImage, filepath.Ext(primaryBootImage))
-	extName := strings.TrimSuffix(filepath.Base(extensionJars[0]), filepath.Ext(extensionJars[0]))
+	extName := strings.TrimSuffix(extensionJars[0].Base(), extensionJars[0].Ext())
 	bootImageFile := fmt.Sprintf("%s-%s.art", primaryName, extName)
 
 	bootImageDir := ctx.GetBootImageDir(true)
@@ -511,10 +508,10 @@ func (ctx *Context) InitMainlineBootImageExtension() (string, error) {
 		allFiles = append(allFiles, strings.TrimSuffix(bootImageFile, ".art")+suffix)
 	}
 
-	bootImageDirOnDevice := filepath.Join("/system/framework/", instructionSet)
-	var devicePaths []string
+	bootImageDirOnDevice := DevicePath("/system/framework/").Join(instructionSet)
+	var devicePaths []DevicePath
 	for _, f := range allFiles {
-		devicePaths = append(devicePaths, filepath.Join(bootImageDirOnDevice, f))
+		devicePaths = append(devicePaths, bootImageDirOnDevice.Join(f))
 	}
 
 	if exists, err := ctx.Fs.Exists(devicePaths[0]); err != nil {
@@ -525,11 +522,11 @@ func (ctx *Context) InitMainlineBootImageExtension() (string, error) {
 
 	hostPaths, err := ctx.Fs.PullFiles(devicePaths)
 	if err == nil {
-		if err := os.MkdirAll(bootImageDir, 0755); err != nil {
+		if err := os.MkdirAll(bootImageDir.String(), 0755); err != nil {
 			return "", err
 		}
 		for i, f := range allFiles {
-			if err := ctx.copyFile(string(hostPaths[i]), filepath.Join(bootImageDir, f)); err != nil {
+			if err := ctx.copyFile(hostPaths[i], bootImageDir.Join(f)); err != nil {
 				return "", err
 			}
 		}
@@ -537,14 +534,14 @@ func (ctx *Context) InitMainlineBootImageExtension() (string, error) {
 	return bootImageFile, nil
 }
 
-func (ctx *Context) copyFile(src, dst string) error {
-	in, err := os.Open(src)
+func (ctx *Context) copyFile(src, dst HostPath) error {
+	in, err := os.Open(src.String())
 	if err != nil {
 		return err
 	}
 	defer in.Close()
 
-	out, err := os.Create(dst)
+	out, err := os.Create(dst.String())
 	if err != nil {
 		return err
 	}

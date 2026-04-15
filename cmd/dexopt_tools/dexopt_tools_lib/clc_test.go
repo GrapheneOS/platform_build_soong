@@ -10,19 +10,19 @@ func TestEncodeClc(t *testing.T) {
 		SharedLibraries: map[string]*SharedLibrary{
 			"libA": {
 				Name: "libA",
-				Path: "/system/framework/libA.jar",
+				Path: DevicePath("/system/framework/libA.jar"),
 				Deps: []string{},
 			},
 			"libB": {
 				Name: "libB",
-				Path: "/system/framework/libB.jar",
+				Path: DevicePath("/system/framework/libB.jar"),
 				Deps: []string{"libA"},
 			},
 		},
 		Fs: &mockFsForProps{hostRoot: "/mock_host"},
 	}
 
-	classpath := []string{"/system/framework/foo.jar", "/system/framework/bar.jar"}
+	classpath := []DevicePath{DevicePath("/system/framework/foo.jar"), DevicePath("/system/framework/bar.jar")}
 
 	// Test on device
 	res, err := EncodeClc(ctx, classpath, []string{"libB"}, false)

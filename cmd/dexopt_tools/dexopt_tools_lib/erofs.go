@@ -28,7 +28,6 @@ import (
 	"io"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -41,25 +40,25 @@ import (
 // without needing to mount the images. It also natively handles extracting payloads
 // from APEX files to simulate the /apex mount hierarchy.
 type ErofsFilesystem struct {
-	DeviceFsDir    string
-	BootImageDir   string
-	ToolPaths      map[string]string
-	PartitionImgs  map[string]string
-	Apexes         map[string]string
-	ApexStagingDir string
-	ApexProtoPath  string
+	DeviceFsDir    HostPath
+	BootImageDir   HostPath
+	ToolPaths      map[string]ToolPath
+	PartitionImgs  map[string]HostPath
+	Apexes         map[string]HostPath
+	ApexStagingDir HostPath
+	ApexProtoPath  HostPath
 }
 
 // NewErofsFilesystem initializes the EROFS filesystem wrapper. It automatically triggers
 // a prefetch of highly accessed directories (like /app, /framework) and identifies APEX payloads.
-func NewErofsFilesystem(contextDir string, partitionImgs map[string]string, toolPaths map[string]string, apexProtoPath string) *ErofsFilesystem {
+func NewErofsFilesystem(contextDir HostPath, partitionImgs map[string]HostPath, toolPaths map[string]ToolPath, apexProtoPath HostPath) *ErofsFilesystem {
 	fs := &ErofsFilesystem{
-		DeviceFsDir:    filepath.Join(contextDir, "fs"),
-		BootImageDir:   filepath.Join(contextDir, "boot_images"),
+		DeviceFsDir:    contextDir.Join("fs"),
+		BootImageDir:   contextDir.Join("boot_images"),
 		ToolPaths:      toolPaths,
-		PartitionImgs:  make(map[string]string),
-		Apexes:         make(map[string]string),
-		ApexStagingDir: filepath.Join(contextDir, "apex_extracted"),
+		PartitionImgs:  make(map[string]HostPath),
+		Apexes:         make(map[string]HostPath),
+		ApexStagingDir: contextDir.Join("apex_extracted"),
 		ApexProtoPath:  apexProtoPath,
 	}
 
@@ -124,7 +123,7 @@ func isPrefetchTarget(devicePath string) bool {
 // in the background. This drastically reduces the overhead of invoking fsck.erofs
 // repeatedly for individual files.
 func (fs *ErofsFilesystem) prefetch(deviceDirs []string) {
-	if err := os.MkdirAll(fs.DeviceFsDir, 0755); err != nil {
+	if err := os.MkdirAll(fs.DeviceFsDir.String(), 0755); err != nil {
 		return
 	}
 
@@ -139,22 +138,22 @@ func (fs *ErofsFilesystem) prefetch(deviceDirs []string) {
 		go func(deviceDir string) {
 			defer wg.Done()
 
-			dest := fs.GetFileOnHost(deviceDir)
+			dest := fs.GetFileOnHost(DevicePath(deviceDir))
 
-			if _, err := os.Stat(string(dest)); err == nil {
+			if _, err := os.Stat(dest.String()); err == nil {
 				return // Already extracted
 			}
 
-			img, internalPath := fs.getImgAndInternalPath(deviceDir)
+			img, internalPath := fs.getImgAndInternalPath(DevicePath(deviceDir))
 			if img == "" {
 				return
 			}
 
-			if err := os.MkdirAll(filepath.Dir(string(dest)), 0755); err != nil {
+			if err := os.MkdirAll(dest.Dir().String(), 0755); err != nil {
 				return
 			}
 
-			cmd := exec.Command(fsckTool, "--extract="+string(dest), "--path="+internalPath, "--force", "--overwrite", img)
+			cmd := Command(fsckTool, "--extract="+dest.String(), "--path="+internalPath, "--force", "--overwrite", img.String())
 			_ = cmd.Run() // Ignore errors, it's an optimization
 		}(devicePath)
 	}
@@ -166,10 +165,10 @@ func (fs *ErofsFilesystem) prefetch(deviceDirs []string) {
 // preventing disk bloat across successive build actions.
 func (fs *ErofsFilesystem) Cleanup() error {
 	var errs []string
-	if err := os.RemoveAll(fs.DeviceFsDir); err != nil {
+	if err := os.RemoveAll(fs.DeviceFsDir.String()); err != nil {
 		errs = append(errs, fmt.Sprintf("failed to clean fs dir: %v", err))
 	}
-	if err := os.RemoveAll(fs.ApexStagingDir); err != nil {
+	if err := os.RemoveAll(fs.ApexStagingDir.String()); err != nil {
 		errs = append(errs, fmt.Sprintf("failed to clean apex staging dir: %v", err))
 	}
 	if len(errs) > 0 {
@@ -181,7 +180,7 @@ func (fs *ErofsFilesystem) Cleanup() error {
 // identifyApexes scans the standard partitions for .apex files, extracts them,
 // decodes their manifests to determine the module name, and registers their payload images.
 func (fs *ErofsFilesystem) identifyApexes() error {
-	if err := os.MkdirAll(fs.ApexStagingDir, 0755); err != nil {
+	if err := os.MkdirAll(fs.ApexStagingDir.String(), 0755); err != nil {
 		return err
 	}
 
@@ -191,30 +190,30 @@ func (fs *ErofsFilesystem) identifyApexes() error {
 
 	for _, partition := range []string{"/system", "/system_ext", "/product", "/vendor", "/odm"} {
 		apexDir := filepath.Join(partition, "apex")
-		apexes, err := fs.ListDir(apexDir, false)
+		apexes, err := fs.ListDir(DevicePath(apexDir), false)
 		if err != nil {
 			continue // Partition might not have apexes
 		}
 
 		for _, apexDevicePath := range apexes {
-			if !strings.HasSuffix(apexDevicePath, ".apex") {
+			if apexDevicePath.Ext() != ".apex" {
 				continue
 			}
 
 			wg.Add(1)
-			go func(devicePath string) {
+			go func(devicePath DevicePath) {
 				defer wg.Done()
 
-				hostPaths, err := fs.PullFiles([]string{devicePath})
+				hostPaths, err := fs.PullFiles([]DevicePath{devicePath})
 				if err != nil {
 					errChan <- fmt.Errorf("failed to pull %s: %w", devicePath, err)
 					return
 				}
 
-				apexHostPath := string(hostPaths[0])
-				extractedDir := filepath.Join(fs.ApexStagingDir, strings.TrimSuffix(filepath.Base(devicePath), ".apex"))
+				apexHostPath := hostPaths[0].String()
+				extractedDir := fs.ApexStagingDir.Join(strings.TrimSuffix(devicePath.Base(), ".apex"))
 
-				if err := os.MkdirAll(extractedDir, 0755); err != nil {
+				if err := os.MkdirAll(extractedDir.String(), 0755); err != nil {
 					errChan <- err
 					return
 				}
@@ -224,20 +223,20 @@ func (fs *ErofsFilesystem) identifyApexes() error {
 					return
 				}
 
-				moduleName, err := fs.getApexModuleName(filepath.Join(extractedDir, "apex_manifest.pb"))
+				moduleName, err := fs.getApexModuleName(extractedDir.Join("apex_manifest.pb").String())
 				if err != nil {
 					errChan <- fmt.Errorf("failed to get module name for %s: %w", devicePath, err)
 					return
 				}
 
-				payloadImg := filepath.Join(extractedDir, "apex_payload.img")
+				payloadImg := extractedDir.Join("apex_payload.img")
 				for _, target := range apexPrefetchTargets {
-					dest := string(fs.GetFileOnHost(filepath.Join("/apex", moduleName, target)))
-					if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
+					dest := fs.GetFileOnHost(DevicePath("/apex").Join(moduleName, target))
+					if err := os.MkdirAll(dest.Dir().String(), 0755); err != nil {
 						continue
 					}
 					// Use fsck.erofs to extract from the payload image
-					cmd := exec.Command(fs.ToolPaths["fsck.erofs"], "--extract="+dest, "--path=/"+target, "--force", "--overwrite", payloadImg)
+					cmd := Command(fs.ToolPaths["fsck.erofs"], "--extract="+dest.String(), "--path=/"+target, "--force", "--overwrite", payloadImg.String())
 					_ = cmd.Run() // optimization: ignore errors (target might not exist in this APEX)
 				}
 
@@ -261,17 +260,17 @@ func (fs *ErofsFilesystem) identifyApexes() error {
 
 // extractApex unzips an APEX file. It includes protections against directory traversal
 // and is optimized to only extract the required payload image and manifest.
-func (fs *ErofsFilesystem) extractApex(zipPath, destDir string) error {
+func (fs *ErofsFilesystem) extractApex(zipPath string, destDir HostPath) error {
 	r, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return err
 	}
 	defer r.Close()
 
-	extractFile := func(f *zip.File, dest string) error {
+	extractFile := func(f *zip.File, dest HostPath) error {
 		// Prevent directory traversal attacks during extraction.
-		cleanDest := filepath.Clean(dest)
-		if !strings.HasPrefix(cleanDest, filepath.Clean(destDir)+string(os.PathSeparator)) {
+		cleanDest := HostPath(filepath.Clean(dest.String()))
+		if !strings.HasPrefix(cleanDest.String(), filepath.Clean(destDir.String())+string(os.PathSeparator)) {
 			return fmt.Errorf("illegal file path attempted traversal: %s", dest)
 		}
 
@@ -281,11 +280,11 @@ func (fs *ErofsFilesystem) extractApex(zipPath, destDir string) error {
 		}
 		defer rc.Close()
 
-		if err := os.MkdirAll(filepath.Dir(cleanDest), 0755); err != nil {
+		if err := os.MkdirAll(cleanDest.Dir().String(), 0755); err != nil {
 			return err
 		}
 
-		out, err := os.OpenFile(cleanDest, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, f.Mode())
+		out, err := os.OpenFile(cleanDest.String(), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, f.Mode())
 		if err != nil {
 			return err
 		}
@@ -298,12 +297,12 @@ func (fs *ErofsFilesystem) extractApex(zipPath, destDir string) error {
 	// Check for CAPEX (Compressed APEX). If found, extract it and recurse.
 	for _, f := range r.File {
 		if f.Name == "original_apex" {
-			tmpPath := filepath.Join(destDir, "original_apex.tmp")
+			tmpPath := destDir.Join("original_apex.tmp")
 			if err := extractFile(f, tmpPath); err != nil {
 				return err
 			}
-			defer os.Remove(tmpPath)
-			return fs.extractApex(tmpPath, destDir)
+			defer os.RemoveAll(tmpPath.String())
+			return fs.extractApex(tmpPath.String(), destDir)
 		}
 	}
 
@@ -316,7 +315,7 @@ func (fs *ErofsFilesystem) extractApex(zipPath, destDir string) error {
 
 	for _, f := range r.File {
 		if neededFiles[f.Name] {
-			if err := extractFile(f, filepath.Join(destDir, f.Name)); err != nil {
+			if err := extractFile(f, destDir.Join(f.Name)); err != nil {
 				return err
 			}
 		}
@@ -342,7 +341,7 @@ func (fs *ErofsFilesystem) getApexModuleName(manifestPb string) (string, error) 
 		return "", err
 	}
 
-	cmd := exec.Command(aprotoc, "--decode=apex.proto.ApexManifest", fmt.Sprintf("--proto_path=%s", filepath.Dir(fs.ApexProtoPath)), fs.ApexProtoPath)
+	cmd := Command(aprotoc, "--decode=apex.proto.ApexManifest", fmt.Sprintf("--proto_path=%s", fs.ApexProtoPath.Dir().String()), fs.ApexProtoPath.String())
 	cmd.Stdin = bytes.NewReader(data)
 	output, err := cmd.Output()
 	if err != nil {
@@ -358,16 +357,17 @@ func (fs *ErofsFilesystem) getApexModuleName(manifestPb string) (string, error) 
 }
 
 // GetFileOnHost translates a device-side path into a host-side staging path.
-func (fs *ErofsFilesystem) GetFileOnHost(devicePath string) HostPath {
-	relPath := strings.TrimPrefix(devicePath, "/")
-	return HostPath(filepath.Join(fs.DeviceFsDir, relPath))
+func (fs *ErofsFilesystem) GetFileOnHost(devicePath DevicePath) HostPath {
+	relPath := strings.TrimPrefix(devicePath.String(), "/")
+	return fs.DeviceFsDir.Join(relPath)
 }
 
 // getImgAndInternalPath determines which partition image contains the requested devicePath
 // and returns the image file along with the relative internal path inside that image.
-func (fs *ErofsFilesystem) getImgAndInternalPath(devicePath string) (string, string) {
-	if strings.HasPrefix(devicePath, "/apex/") {
-		parts := strings.Split(strings.TrimPrefix(devicePath, "/"), "/")
+func (fs *ErofsFilesystem) getImgAndInternalPath(devicePath DevicePath) (HostPath, string) {
+	dp := devicePath.String()
+	if strings.HasPrefix(dp, "/apex/") {
+		parts := strings.Split(strings.TrimPrefix(dp, "/"), "/")
 		if len(parts) >= 2 {
 			moduleName := parts[1]
 			if apexImg, ok := fs.Apexes[moduleName]; ok {
@@ -387,21 +387,21 @@ func (fs *ErofsFilesystem) getImgAndInternalPath(devicePath string) (string, str
 	})
 
 	for _, prefix := range prefixes {
-		if strings.HasPrefix(devicePath, prefix+"/") || devicePath == prefix {
+		if strings.HasPrefix(dp, prefix+"/") || dp == prefix {
 			img := fs.PartitionImgs[prefix]
-			internalPath := strings.TrimPrefix(devicePath, prefix)
+			internalPath := strings.TrimPrefix(dp, prefix)
 			if internalPath == "" {
 				internalPath = "/"
 			}
 			if prefix == "/system" {
-				internalPath = devicePath
+				internalPath = dp
 			}
 			return img, internalPath
 		}
 	}
 
 	if rootImg, ok := fs.PartitionImgs["/"]; ok {
-		return rootImg, devicePath
+		return rootImg, dp
 	}
 
 	return "", ""
@@ -409,8 +409,8 @@ func (fs *ErofsFilesystem) getImgAndInternalPath(devicePath string) (string, str
 
 // PullFiles extracts specific files from their respective EROFS images into the
 // host staging directory. It skips extraction if the file already exists on the host.
-func (fs *ErofsFilesystem) PullFiles(devicePaths []string) ([]HostPath, error) {
-	if err := os.MkdirAll(fs.DeviceFsDir, 0755); err != nil {
+func (fs *ErofsFilesystem) PullFiles(devicePaths []DevicePath) ([]HostPath, error) {
+	if err := os.MkdirAll(fs.DeviceFsDir.String(), 0755); err != nil {
 		return nil, fmt.Errorf("failed to create device fs dir: %w", err)
 	}
 
@@ -433,11 +433,11 @@ func (fs *ErofsFilesystem) PullFiles(devicePaths []string) ([]HostPath, error) {
 			continue
 		}
 
-		if err := os.MkdirAll(filepath.Dir(string(dest)), 0755); err != nil {
-			return nil, fmt.Errorf("failed to create dir %s: %w", filepath.Dir(string(dest)), err)
+		if err := os.MkdirAll(dest.Dir().String(), 0755); err != nil {
+			return nil, fmt.Errorf("failed to create dir %s: %w", dest.Dir(), err)
 		}
 
-		cmd := exec.Command(fsckTool, "--extract="+string(dest), "--path="+internalPath, "--force", "--overwrite", img)
+		cmd := Command(fsckTool, "--extract="+dest.String(), "--path="+internalPath, "--force", "--overwrite", img.String())
 		if err := cmd.Run(); err != nil {
 			return nil, fmt.Errorf("fsck.erofs failed for %s: %w", devicePath, err)
 		}
@@ -445,8 +445,8 @@ func (fs *ErofsFilesystem) PullFiles(devicePaths []string) ([]HostPath, error) {
 
 	var missing []string
 	for _, p := range devicePaths {
-		if _, err := os.Stat(string(fs.GetFileOnHost(p))); os.IsNotExist(err) {
-			missing = append(missing, p)
+		if _, err := os.Stat(fs.GetFileOnHost(p).String()); os.IsNotExist(err) {
+			missing = append(missing, p.String())
 		}
 	}
 	if len(missing) > 0 {
@@ -458,10 +458,11 @@ func (fs *ErofsFilesystem) PullFiles(devicePaths []string) ([]HostPath, error) {
 
 // Exists determines if a path is present in the filesystem. For prefetched targets,
 // it checks the host directory. For dynamic targets, it invokes dump.erofs to inspect the image.
-func (fs *ErofsFilesystem) Exists(devicePath string) (bool, error) {
-	if isPrefetchTarget(devicePath) {
+func (fs *ErofsFilesystem) Exists(devicePath DevicePath) (bool, error) {
+	dp := devicePath.String()
+	if isPrefetchTarget(dp) {
 		hostPath := fs.GetFileOnHost(devicePath)
-		_, err := os.Stat(string(hostPath))
+		_, err := os.Stat(hostPath.String())
 		if err == nil {
 			return true, nil
 		}
@@ -481,7 +482,7 @@ func (fs *ErofsFilesystem) Exists(devicePath string) (bool, error) {
 		return false, fmt.Errorf("dump.erofs not found")
 	}
 
-	cmd := exec.Command(dumpTool, "--path="+internalPath, img)
+	cmd := Command(dumpTool, "--path="+internalPath, img.String())
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
@@ -497,18 +498,19 @@ func (fs *ErofsFilesystem) Exists(devicePath string) (bool, error) {
 
 // ListDir returns the contents of a directory. It handles the virtual /apex directory
 // routing and falls back to dump.erofs --ls for non-prefetched locations.
-func (fs *ErofsFilesystem) ListDir(devicePath string, dirsOnly bool) ([]string, error) {
-	if devicePath == "/apex" || devicePath == "/apex/" {
-		var results []string
+func (fs *ErofsFilesystem) ListDir(devicePath DevicePath, dirsOnly bool) ([]DevicePath, error) {
+	dp := devicePath.String()
+	if dp == "/apex" || dp == "/apex/" {
+		var results []DevicePath
 		for moduleName := range fs.Apexes {
-			results = append(results, filepath.ToSlash(filepath.Join("/apex", moduleName)))
+			results = append(results, DevicePath(filepath.ToSlash(filepath.Join("/apex", moduleName))))
 		}
 		return results, nil
 	}
 
-	if isPrefetchTarget(devicePath) {
+	if isPrefetchTarget(dp) {
 		hostPath := fs.GetFileOnHost(devicePath)
-		entries, err := os.ReadDir(string(hostPath))
+		entries, err := os.ReadDir(hostPath.String())
 		if err != nil {
 			if os.IsNotExist(err) {
 				return nil, nil // Return empty list if not found, matching dump.erofs fallback behavior
@@ -516,12 +518,12 @@ func (fs *ErofsFilesystem) ListDir(devicePath string, dirsOnly bool) ([]string, 
 			return nil, err
 		}
 
-		var results []string
+		var results []DevicePath
 		for _, entry := range entries {
 			if dirsOnly && !entry.IsDir() {
 				continue
 			}
-			results = append(results, filepath.ToSlash(filepath.Join(devicePath, entry.Name())))
+			results = append(results, DevicePath(filepath.ToSlash(filepath.Join(dp, entry.Name()))))
 		}
 		return results, nil
 	}
@@ -536,13 +538,13 @@ func (fs *ErofsFilesystem) ListDir(devicePath string, dirsOnly bool) ([]string, 
 		return nil, fmt.Errorf("dump.erofs not found")
 	}
 
-	cmd := exec.Command(dumpTool, "--path="+internalPath, "--ls", img)
+	cmd := Command(dumpTool, "--path="+internalPath, "--ls", img.String())
 	output, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("dump.erofs failed for list dir %s: %w", devicePath, err)
+		return nil, fmt.Errorf("dump.erofs failed for list dir %s: %w", dp, err)
 	}
 
-	var results []string
+	var results []DevicePath
 	for _, line := range strings.Split(string(output), "\n") {
 		if strings.Contains(line, "NID TYPE  FILENAME") || strings.TrimSpace(line) == "" {
 			continue
@@ -554,7 +556,7 @@ func (fs *ErofsFilesystem) ListDir(devicePath string, dirsOnly bool) ([]string, 
 		if dirsOnly && parts[1] != "2" { // 2 is EROFS_FT_DIR
 			continue
 		}
-		results = append(results, filepath.ToSlash(filepath.Join(devicePath, parts[2])))
+		results = append(results, DevicePath(filepath.ToSlash(filepath.Join(dp, parts[2]))))
 	}
 	return results, nil
 }

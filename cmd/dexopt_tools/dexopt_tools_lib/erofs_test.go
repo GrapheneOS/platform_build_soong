@@ -38,20 +38,20 @@ func TestIsPrefetchTarget(t *testing.T) {
 
 func TestGetImgAndInternalPath(t *testing.T) {
 	fs := &ErofsFilesystem{
-		PartitionImgs: map[string]string{
+		PartitionImgs: map[string]HostPath{
 			"/":           "system.img",
 			"/system":     "system.img",
 			"/system_ext": "system_ext.img",
 			"/vendor":     "vendor.img",
 		},
-		Apexes: map[string]string{
+		Apexes: map[string]HostPath{
 			"com.android.art": "art.img",
 		},
 	}
 
 	tests := []struct {
 		devicePath   string
-		expectedImg  string
+		expectedImg  HostPath
 		expectedPath string
 	}{
 		{"/system/app/MyApp.apk", "system.img", "/system/app/MyApp.apk"},
@@ -64,7 +64,7 @@ func TestGetImgAndInternalPath(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.devicePath, func(t *testing.T) {
-			img, path := fs.getImgAndInternalPath(tt.devicePath)
+			img, path := fs.getImgAndInternalPath(DevicePath(tt.devicePath))
 			if img != tt.expectedImg || path != tt.expectedPath {
 				t.Errorf("getImgAndInternalPath(%q) = (%q, %q), expected (%q, %q)",
 					tt.devicePath, img, path, tt.expectedImg, tt.expectedPath)

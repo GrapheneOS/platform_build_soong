@@ -41,11 +41,11 @@ type mockFs struct {
 	hostRoot string
 }
 
-func (m *mockFs) PullFiles(devicePaths []string) ([]dexopt_tools_lib.HostPath, error) {
+func (m *mockFs) PullFiles(devicePaths []dexopt_tools_lib.DevicePath) ([]dexopt_tools_lib.HostPath, error) {
 	var res []dexopt_tools_lib.HostPath
 	for _, p := range devicePaths {
 		hostPath := m.GetFileOnHost(p)
-		if _, err := os.Stat(string(hostPath)); os.IsNotExist(err) {
+		if _, err := os.Stat(hostPath.String()); os.IsNotExist(err) {
 			return nil, fmt.Errorf("mock file %s not found", hostPath)
 		}
 		res = append(res, hostPath)
@@ -53,12 +53,12 @@ func (m *mockFs) PullFiles(devicePaths []string) ([]dexopt_tools_lib.HostPath, e
 	return res, nil
 }
 
-func (m *mockFs) GetFileOnHost(devicePath string) dexopt_tools_lib.HostPath {
-	return dexopt_tools_lib.HostPath(filepath.Join(m.hostRoot, devicePath))
+func (m *mockFs) GetFileOnHost(devicePath dexopt_tools_lib.DevicePath) dexopt_tools_lib.HostPath {
+	return dexopt_tools_lib.HostPath(filepath.Join(m.hostRoot, devicePath.String()))
 }
 
-func (m *mockFs) ListDir(devicePath string, dirsOnly bool) ([]string, error) {
-	hostPath := string(m.GetFileOnHost(devicePath))
+func (m *mockFs) ListDir(devicePath dexopt_tools_lib.DevicePath, dirsOnly bool) ([]dexopt_tools_lib.DevicePath, error) {
+	hostPath := m.GetFileOnHost(devicePath).String()
 	entries, err := os.ReadDir(hostPath)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -66,18 +66,18 @@ func (m *mockFs) ListDir(devicePath string, dirsOnly bool) ([]string, error) {
 		}
 		return nil, err
 	}
-	var res []string
+	var res []dexopt_tools_lib.DevicePath
 	for _, e := range entries {
 		if dirsOnly && !e.IsDir() {
 			continue
 		}
-		res = append(res, filepath.Join(devicePath, e.Name()))
+		res = append(res, dexopt_tools_lib.DevicePath(filepath.Join(devicePath.String(), e.Name())))
 	}
 	return res, nil
 }
 
-func (m *mockFs) Exists(devicePath string) (bool, error) {
-	hostPath := string(m.GetFileOnHost(devicePath))
+func (m *mockFs) Exists(devicePath dexopt_tools_lib.DevicePath) (bool, error) {
+	hostPath := m.GetFileOnHost(devicePath).String()
 	_, err := os.Stat(hostPath)
 	return err == nil, nil
 }
@@ -125,13 +125,13 @@ echo "export BOOTCLASSPATH /system/framework/core-oj.jar"
 	must(os.MkdirAll(filepath.Join(hostRoot, "system/framework"), 0755))
 	must(os.WriteFile(filepath.Join(hostRoot, "system/framework/core-oj.jar"), []byte("jar content"), 0644))
 
-	toolPaths := map[string]string{
-		"derive_classpath": derivePath,
+	toolPaths := map[string]dexopt_tools_lib.ToolPath{
+		"derive_classpath": dexopt_tools_lib.ToolPath(derivePath),
 	}
 
 	fs := &mockFs{hostRoot: hostRoot}
 	outZipPath := filepath.Join(tempDir, "common.zip")
-	bootImageDir := filepath.Join(tempDir, "boot_images")
+	bootImageDir := dexopt_tools_lib.HostPath(filepath.Join(tempDir, "boot_images"))
 
 	if err := run(fs, toolPaths, bootImageDir, tempDir, outZipPath); err != nil {
 		t.Fatalf("run failed: %v", err)
