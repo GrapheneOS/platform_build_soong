@@ -17,6 +17,7 @@ package config
 import (
 	"fmt"
 	"regexp"
+	"runtime"
 	"strings"
 
 	"android/soong/android"
@@ -177,7 +178,7 @@ func init() {
 }
 
 func HostPrebuiltTag(config android.Config) string {
-	if config.UseHostMusl() {
+	if config.UseHostMusl() && runtime.GOARCH == "amd64" {
 		return "linux-musl-x86"
 	} else if config.PrebuiltOS() == "darwin-x86" {
 		return "darwin"
