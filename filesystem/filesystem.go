@@ -53,12 +53,16 @@ func registerBuildComponents(ctx android.RegistrationContext) {
 	ctx.RegisterModuleType("android_filesystem", FilesystemFactory)
 	ctx.RegisterModuleType("android_filesystem_defaults", filesystemDefaultsFactory)
 	ctx.RegisterModuleType("android_system_image", SystemImageFactory)
+	ctx.RegisterModuleType("android_filesystem_prebuilt", PrebuiltFilesystemFactory)
 	ctx.RegisterModuleType("avb_add_hash_footer", avbAddHashFooterFactory)
 	ctx.RegisterModuleType("avb_add_hash_footer_defaults", avbAddHashFooterDefaultsFactory)
 	ctx.RegisterModuleType("avb_gen_vbmeta_image", avbGenVbmetaImageFactory)
 	ctx.RegisterModuleType("avb_gen_vbmeta_image_defaults", avbGenVbmetaImageDefaultsFactory)
 	ctx.RegisterModuleType("bootimg", BootimgFactory)
 	ctx.RegisterModuleType("raw_binary", rawBinaryFactory)
+	ctx.RegisterModuleType("system_other_dex2oat", SystemOtherDex2oatImageFactory)
+	ctx.RegisterModuleType("android_filesystem_dexopt_merger", DexoptMergerFactory)
+	ctx.RegisterModuleType("android_system_other_image", SystemOtherImageFactory)
 }
 
 func registerMutators(ctx android.RegistrationContext) {
@@ -303,12 +307,13 @@ type FilesystemProperties struct {
 	// Name to use as `--ramdisk_name` when included as a fragment in a bootimg.
 	Ramdisk_fragment_name *string
 
-	// Name of android_prebuilt_system_module. This is only for experiment as of now and must not be
-	// used for any release.
-	Prebuilt_module_name *string
-
 	// Whether to run the host_init_verifier check for this module. Defaults to true.
 	Enable_host_init_verifier_check *bool
+
+	// Name of android_filesystem_prebuilt module. The output of the filesystem module is replaced
+	// by the prebuilt module. This is set by either PRODUCT_SYSTEM_PREBUILT_MODULE or
+	// PRODUCT_SYSTEM_EXT_PREBUILT_MODULE and cannot be set manually otherwise.
+	Prebuilt_module_name *string `blueprint:"mutated"`
 }
 
 type AndroidFilesystemDeps struct {
@@ -465,9 +470,8 @@ func (f *filesystem) DepsMutator(ctx android.BottomUpMutatorContext) {
 	for _, partition := range f.properties.Include_files_of {
 		ctx.AddDependency(ctx.Module(), interPartitionInstallDependencyTag, partition)
 	}
-	// TODO: remove this once android_filesystem_prebuilt is fully implemented.
-	if f.properties.Prebuilt_module_name != nil {
-		ctx.AddDependency(ctx.Module(), android.PrebuiltDepTag, proptools.String(f.properties.Prebuilt_module_name))
+	if prebuilt := proptools.String(f.properties.Prebuilt_module_name); prebuilt != "" {
+		ctx.AddDependency(ctx.Module(), android.PrebuiltDepTag, prebuilt)
 	}
 
 	if proptools.Bool(f.properties.Gen_aconfig_flags_pb) {
@@ -827,7 +831,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	// Create a new rule builder for build_image
 	f.installDir = android.PathForModuleInstall(ctx, "etc")
 
-	// TODO: remove this once android_system_image_prebuilt is fully implemented.
+	// If system or system_ext prebuilt modules are used, replace the output and the filesystem info.
 	usePrebuilt := false
 	var prebuiltInfo FilesystemInfo
 	ctx.VisitDirectDepsProxyWithTag(android.PrebuiltDepTag, func(m android.ModuleProxy) {
@@ -853,7 +857,6 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	case ext4Type, erofsType, f2fsType:
 		buildImagePropFile, buildImagePropFileDeps = f.buildPropFile(ctx)
 		propFileForMiscInfo = f.buildPropFileForMiscInfo(ctx)
-		// TODO: remove this once android_system_image_prebuilt correctly implements prop files.
 		if !usePrebuilt {
 			output := android.PathForModuleOut(ctx, f.installFileName())
 			f.buildImageUsingBuildImage(ctx, builder, buildImageParams{rootDir, buildImagePropFile, buildImagePropFileDeps, output})
@@ -921,8 +924,8 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 			installedFilesStructList = append(installedFilesStructList, buildInstalledFiles(ctx, "root", rootDirForInstalledFiles, copyToRootTimestamp))
 		}
 	} else {
-		// TODO: remove this once android_system_image_prebuilt correctly implements FilesystemInfo.
 		rootDir = prebuiltInfo.RootDir
+		rebasedDir = prebuiltInfo.RebasedDir
 	}
 
 	fsInfo := FilesystemInfo{

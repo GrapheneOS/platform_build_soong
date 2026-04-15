@@ -207,6 +207,9 @@ func generatedPartitions(ctx android.EarlyModuleContext) allGeneratedPartitionDa
 		if ctx.Config().SoongDefinedSystemImage() == "" {
 			panic("PRODUCT_SOONG_DEFINED_SYSTEM_IMAGE must be set if USE_SOONG_DEFINED_SYSTEM_IMAGE is true")
 		}
+		if ctx.Config().ProductSystemPrebuiltModule() != "" {
+			panic("PRODUCT_SYSTEM_PREBUILT_MODULE must not be set if USE_SOONG_DEFINED_SYSTEM_IMAGE is true")
+		}
 		result = append(result, generatedPartitionData{
 			partitionType: "system",
 			moduleName:    ctx.Config().SoongDefinedSystemImage(),
@@ -362,6 +365,10 @@ func (f *filesystemCreator) createInternalModules(ctx android.LoadHookContext) {
 		// (from system_other) back into it before finalizing.
 		// TODO: skip packaging modules twice. add intermediate modules that don't package into .img.
 		for _, partitionType := range []string{"system", "system_ext", "product", "vendor", "odm"} {
+			if partitionType == "system" && ctx.Config().ProductSystemPrebuiltModule() != "" ||
+				partitionType == "system_ext" && ctx.Config().ProductSystemExtPrebuiltModule() != "" {
+				continue
+			}
 			if moduleName := validPartitions.nameForType(partitionType); moduleName != "" {
 				mergerModuleName := generatedModuleNameForPartition(ctx.Config(), partitionType) + "_dexopt"
 				mergerProps := &filesystem.DexoptMergerProperties{
@@ -1169,13 +1176,32 @@ func (f *filesystemCreator) createPartition(ctx android.LoadHookContext, partiti
 		partitionType = "vendor_ramdisk"
 	}
 
+	prebuiltProps := &struct {
+		Prebuilt_module_name *string
+	}{}
+
+	if partitionType == "system" {
+		prebuiltProps.Prebuilt_module_name = proptools.StringPtr(ctx.Config().ProductSystemPrebuiltModule())
+	} else if partitionType == "system_ext" {
+		prebuiltProps.Prebuilt_module_name = proptools.StringPtr(ctx.Config().ProductSystemExtPrebuiltModule())
+	}
+
+	if proptools.String(prebuiltProps.Prebuilt_module_name) != "" {
+		if ctx.Config().ProductDex2oatPrebuiltModule() == "" {
+			panic("PRODUCT_DEX2OAT_PREBUILT_MODULE must be set if PRODUCT_SYSTEM_PREBUILT_MODULE or PRODUCT_SYSTEM_EXT_PREBUILT_MODULE is set")
+		}
+		if !ctx.Config().UseBuildTimeDexopt() {
+			panic("USE_BUILD_TIME_DEXOPT must be true if PRODUCT_SYSTEM_PREBUILT_MODULE or PRODUCT_SYSTEM_EXT_PREBUILT_MODULE is set")
+		}
+	}
+
 	var module android.Module
 	if partitionType == "system" {
-		module = ctx.CreateModule(filesystem.SystemImageFactory, baseProps, fsProps)
+		module = ctx.CreateModule(filesystem.SystemImageFactory, baseProps, fsProps, prebuiltProps)
 	} else {
 		// Explicitly set the partition.
 		fsProps.Partition_type = proptools.StringPtr(partitionType)
-		module = ctx.CreateModule(filesystem.FilesystemFactory, baseProps, fsProps)
+		module = ctx.CreateModule(filesystem.FilesystemFactory, baseProps, fsProps, prebuiltProps)
 	}
 	module.HideFromMake()
 

@@ -20,10 +20,6 @@ import (
 	"github.com/google/blueprint/proptools"
 )
 
-func init() {
-	RegisterPrebuiltFilesystemComponents(android.InitRegistrationContext)
-}
-
 func RegisterPrebuiltFilesystemComponents(ctx android.RegistrationContext) {
 	ctx.RegisterModuleType("android_filesystem_prebuilt", PrebuiltFilesystemFactory)
 }
@@ -44,12 +40,17 @@ func (p *prebuiltFilesystem) GenerateAndroidBuildActions(ctx android.ModuleConte
 	rootDir := android.PathForModuleOut(ctx, p.rootDirString()).OutputPath
 	output := android.PathForModuleOut(ctx, p.installFileName())
 	p.output = output
+	rebasedDir := rootDir
+	if p.partitionName() == "system" {
+		rebasedDir = rebasedDir.Join(ctx, "system")
+	}
 
 	// TODO: implement FilesystemInfo correctly to replace entire android_filesystem.
 	fsInfo := FilesystemInfo{
 		ModuleName:       ctx.ModuleName(),
 		PartitionName:    p.partitionName(),
 		RootDir:          rootDir,
+		RebasedDir:       rebasedDir,
 		Output:           p.OutputPath(),
 		SignedOutputPath: p.SignedOutputPath(),
 		Prebuilt:         true,
