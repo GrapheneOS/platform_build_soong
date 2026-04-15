@@ -701,7 +701,14 @@ func ConfigJavaEnvironment(ctx Context, config *configImpl) {
 	// Configure Java-related variables, including adding it to $PATH
 	java8Home := filepath.Join("prebuilts/jdk/jdk8", config.HostPrebuiltTag())
 	java21Home := filepath.Join("prebuilts/jdk/jdk21", config.HostPrebuiltTag())
-	java25Home := filepath.Join("prebuilts/jdk/jdk25", config.HostPrebuiltTag())
+	java25Home := func() string {
+		tag := config.HostPrebuiltTag()
+		// Use arm64 for all Darwin builds
+		if strings.HasPrefix(tag, "darwin") {
+			return filepath.Join("prebuilts/jdk/jdk25", "darwin-arm64")
+		}
+		return filepath.Join("prebuilts/jdk/jdk25", tag)
+	}()
 	javaHome := func() string {
 		if override, ok := config.environ.Get("OVERRIDE_ANDROID_JAVA_HOME"); ok {
 			return override
