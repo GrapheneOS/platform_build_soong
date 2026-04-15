@@ -91,6 +91,8 @@ type CmdArgs struct {
 	BuildFromSourceStub bool
 
 	EnsureAllowlistIntegrity bool
+
+	Checkbuild bool
 }
 
 // Build modes that soong_build can run as.
@@ -461,6 +463,8 @@ type config struct {
 	modulesForTests *modulesForTests
 
 	buildUUIDFile string
+
+	checkbuild bool
 }
 
 type partialCompileFlags struct {
@@ -790,6 +794,8 @@ func initConfig(cmdArgs CmdArgs, availableEnv map[string]string) (*config, error
 		buildFromSourceStub: cmdArgs.BuildFromSourceStub,
 
 		katiEnabled: cmdArgs.KatiEnabled,
+
+		checkbuild: cmdArgs.Checkbuild,
 	}
 
 	newConfig.deviceConfig = &deviceConfig{
@@ -2635,6 +2641,10 @@ func (c *config) UseDexV41() bool {
 
 func (c *config) OmitR8GlobalEnumKeeps() bool {
 	return c.productVariables.GetBuildFlagBool("RELEASE_R8_OMIT_GLOBAL_ENUM_KEEPS")
+}
+
+func (c *config) GetCheckbuild() bool {
+	return c.checkbuild
 }
 
 var (

@@ -2840,7 +2840,7 @@ func (v versionTransitionMutator) splitAll(ctx android.BaseModuleContext) bool {
 		ctx.Config().AllowMissingDependencies() ||
 		ctx.Config().KatiEnabled() ||
 		ctx.Config().IsEnvTrue("SOONG_SPLIT_ALL_VARIANTS") ||
-		ctx.Config().IsEnvTrue("RUN_BUILD_TESTS") {
+		ctx.Config().GetCheckbuild() {
 		// blueprint's transition.go keeps the frontloaded variant creation when ctx.SplitAllVariants is true.
 		// soong's android/transition.go also concatenates the SplitOnDemand values to Split values when
 		// android.Module's split_all_variants is true.
