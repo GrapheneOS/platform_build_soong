@@ -21,7 +21,9 @@ import (
 //go:generate go run ../../blueprint/gobtools/codegen
 
 func init() {
-	RegisterParallelSingletonType("logtags", LogtagsSingleton).SupportsPartial()
+	RegisterParallelSingletonType("logtags", LogtagsSingleton).
+		SupportsPartial().
+		AddToolDeps("merge-event-log-tags")
 }
 
 // @auto-generate: gob
