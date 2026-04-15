@@ -1351,6 +1351,16 @@ func (a *apexBundle) Updatable() bool {
 	return proptools.BoolDefault(a.properties.Updatable, true)
 }
 
+func (a *apexBundle) isNonUpdatable(ctx android.BaseModuleContext) bool {
+	if a.properties.Updatable != nil {
+		return !*a.properties.Updatable
+	}
+	if a.SocSpecific() || a.DeviceSpecific() || (a.ProductSpecific() && ctx.Config().EnforceProductPartitionInterface()) {
+		return true
+	}
+	return false
+}
+
 func (a *apexBundle) FutureUpdatable() bool {
 	return proptools.BoolDefault(a.properties.Future_updatable, false)
 }
@@ -2774,18 +2784,6 @@ func (a *apexBundle) checkApexAvailability(ctx android.ModuleContext) {
 		return
 	}
 
-	// Because APEXes targeting other than system/system_ext partitions can't set
-	// apex_available, we skip checks for these APEXes
-	if a.SocSpecific() || a.DeviceSpecific() || (a.ProductSpecific() && ctx.Config().EnforceProductPartitionInterface()) {
-		return
-	}
-
-	// Temporarily bypass /product APEXes with a specific prefix.
-	// TODO: b/352818241 - Remove this after APEX availability is enforced for /product APEXes.
-	if a.ProductSpecific() && sdvApexPattern.MatchString(a.ApexVariationName()) {
-		return
-	}
-
 	// Coverage build adds additional dependencies for the coverage-only runtime libraries.
 	// Requiring them and their transitive depencies with apex_available is not right
 	// because they just add noise.
@@ -2810,8 +2808,23 @@ func (a *apexBundle) checkApexAvailability(ctx android.ModuleContext) {
 		fromName := ctx.OtherModuleName(from)
 		toName := ctx.OtherModuleName(to)
 
-		if android.CheckAvailableForApex(apexName,
-			android.OtherModuleProviderOrDefault(ctx, to, android.ApexAvailableInfoProvider).ApexAvailableFor) {
+		apexAvailableFor := android.OtherModuleProviderOrDefault(ctx, to, android.ApexAvailableInfoProvider).ApexAvailableFor
+		if android.CheckAvailableForApex(apexName, apexAvailableFor) {
+			return true
+		}
+
+		isLegacy := a.SocSpecific() || a.DeviceSpecific() ||
+			(a.ProductSpecific() && (ctx.Config().EnforceProductPartitionInterface() || sdvApexPattern.MatchString(apexName)))
+
+		// Modern check: allow non-updatable APEXes to use modules available to non-updatable APEXes.
+		// For now, this is restricted to legacy APEXes to maintain compatibility with existing
+		// system APEXes that may be non-updatable but still require explicit availability.
+		if isLegacy && a.isNonUpdatable(ctx) && android.CheckAvailableForApex(android.AvailableToAnyNonUpdatableApex, apexAvailableFor) {
+			return true
+		}
+
+		// Backward compatibility: previously these APEXes bypass the check entirely.
+		if isLegacy {
 			return true
 		}
 
