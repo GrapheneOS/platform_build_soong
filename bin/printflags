@@ -22,4 +22,51 @@ if [[ ! -f "$aconfig" || ! -f "$flags_file" ]]; then
    echo "Missing dependencies: please run 'm all_aconfig_declarations' and try again."
    exit 1
 fi
-$aconfig dump-cache --cache "$flags_file" "$@"
+
+case "$1" in
+    list-packages)
+        $aconfig dump-cache --cache "$flags_file" --format="{package}" | sort -u
+        ;;
+    list-declaration-files)
+        if [ -z "$2" ]; then echo "Usage: printflags list-declaration-files <package>" >&2; exit 1; fi
+        $aconfig dump-cache --cache "$flags_file" --filter="package:$2" --format="{trace:paths}" | tr ',' '\n' | sed 's/^ //' | grep '\.aconfig$' | sort -u
+        ;;
+    list-flags)
+        if [ -z "$2" ]; then echo "Usage: printflags list-flags <package>" >&2; exit 1; fi
+        $aconfig dump-cache --cache "$flags_file" --filter="package:$2" --format="{name}" | sort -u
+        ;;
+
+    describe-flag)
+        if [ -z "$2" ]; then echo "Usage: printflags describe-flag <fully_qualified_name>" >&2; exit 1; fi
+        $aconfig dump-cache --cache "$flags_file" --filter="fully_qualified_name:$2" --format=textproto
+        ;;
+    all-flags)
+        $aconfig dump-cache --cache "$flags_file"
+        ;;
+    *)
+        if [ -z "$1" ]; then
+            $aconfig dump-cache --cache "$flags_file"
+        elif [[ "$1" == -* ]]; then
+            $aconfig dump-cache --cache "$flags_file" "$@"
+        else
+            cat << EOF >&2
+Usage: printflags [subcommand] [args]
+Subcommands:
+  list-packages
+      Lists all unique packages with flags.
+  list-declaration-files <package>
+      Lists the .aconfig files contributing to a package.
+  list-flags <package>
+      Lists all flags in a specific package.
+  describe-flag <fully_qualified_name>
+      Dumps the full textproto description of a flag.
+  all-flags
+      Prints all flags with their permissions and status.
+
+If no subcommand is specified, it defaults to 'all-flags'.
+EOF
+            exit 1
+        fi
+        ;;
+esac
+
