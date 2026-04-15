@@ -20,8 +20,6 @@ import (
 	"strings"
 
 	"android/soong/android"
-
-	"github.com/google/blueprint/proptools"
 )
 
 var (
@@ -41,10 +39,6 @@ type javaSystemFeaturesSrcs struct {
 	properties struct {
 		// The fully qualified class name for the generated code, e.g., com.android.Foo
 		Full_class_name string
-		// Whether to generate only a simple metadata class with details about the full API surface.
-		// This is useful for tools that rely on the mapping from feature names to their generated
-		// method names, but don't want the fully generated API class (e.g., for linting).
-		Metadata_only *bool
 	}
 
 	// Explicitly generated Java sources.
@@ -83,8 +77,7 @@ func (m *javaSystemFeaturesSrcs) GenerateAndroidBuildActions(ctx android.ModuleC
 		BuiltTool("systemfeatures-gen-tool").
 		Flag(m.properties.Full_class_name).
 		FlagForEachArg("--feature=", features).
-		FlagWithArg("--readonly=", fmt.Sprint(ctx.Config().ReleaseUseSystemFeatureBuildFlags())).
-		FlagWithArg("--metadata-only=", fmt.Sprint(proptools.Bool(m.properties.Metadata_only)))
+		FlagWithArg("--readonly=", fmt.Sprint(ctx.Config().ReleaseUseSystemFeatureBuildFlags()))
 
 	if ctx.Config().ReleaseUseSystemFeatureXmlForUnavailableFeatures() {
 		if featureXmlFiles := uniquePossibleFeatureXmlPaths(ctx); len(featureXmlFiles) > 0 {
@@ -122,7 +115,6 @@ func (m *javaSystemFeaturesSrcs) GeneratedHeaderDirs() android.Paths {
 func JavaSystemFeaturesSrcsFactory() android.Module {
 	module := &javaSystemFeaturesSrcs{}
 	module.AddProperties(&module.properties)
-	module.properties.Metadata_only = proptools.BoolPtr(false)
 	android.InitAndroidModule(module)
 	return module
 }
