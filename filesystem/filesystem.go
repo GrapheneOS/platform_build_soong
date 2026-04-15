@@ -474,6 +474,9 @@ func (f *filesystem) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	ctx.AddHostToolDependencies("conv_linker_config")
+	if f.properties.Fsverity.Inputs.GetOrDefault(ctx, nil) != nil {
+		ctx.AddHostToolDependencies("aapt2", "apksigner")
+	}
 }
 
 type fsType int
