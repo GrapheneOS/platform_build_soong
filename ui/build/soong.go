@@ -323,6 +323,9 @@ func bootstrapBlueprint(ctx Context, config Config) {
 	if config.incrementalProviderTest {
 		mainSoongBuildExtraArgs = append(mainSoongBuildExtraArgs, "--incremental-provider-test")
 	}
+	if config.checkbuild {
+		mainSoongBuildExtraArgs = append(mainSoongBuildExtraArgs, "--checkbuild")
+	}
 
 	pbfs := []PrimaryBuilderFactory{
 		{

@@ -85,6 +85,7 @@ func init() {
 	flag.BoolVar(&cmdlineArgs.BuildFromSourceStub, "build-from-source-stub", false, "build Java stubs from source files instead of API text files")
 	flag.BoolVar(&cmdlineArgs.EnsureAllowlistIntegrity, "ensure-allowlist-integrity", false, "verify that allowlisted modules are mixed-built")
 	flag.StringVar(&cmdlineArgs.ModuleDebugFile, "soong_module_debug", "", "soong module debug info file to write")
+	flag.BoolVar(&cmdlineArgs.Checkbuild, "checkbuild", false, "checkbuild")
 	// Flags that probably shouldn't be flags of soong_build, but we haven't found
 	// the time to remove them yet
 	flag.BoolVar(&cmdlineArgs.RunGoTests, "t", false, "build and run go tests during bootstrap")
@@ -361,7 +362,7 @@ func main() {
 	ctx.SetIncrementalDebugFile(cmdlineArgs.IncrementalDebugFile)
 
 	if configuration.Getenv("SOONG_SPLIT_ALL_VARIANTS") == "true" ||
-		configuration.Getenv("RUN_BUILD_TESTS") == "true" ||
+		cmdlineArgs.Checkbuild ||
 		// Soong does not have sufficient information to determine if an androidmk module
 		// has a dependency on a non primary soong module variant.
 		// Analyze all variants in soong+make builds.
