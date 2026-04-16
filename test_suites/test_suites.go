@@ -92,6 +92,7 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 		"automotive-general-tests",
 		"automotive-sdv-tests",
 		"chdts",
+		"cts-sdv",
 	}
 
 	ctx.VisitAllModuleProxies(func(m android.ModuleProxy) {
@@ -187,7 +188,7 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 	for _, suite := range allTestSuitesWithHostSharedLibs {
 		var myTestCases android.WritablePath = hostOutTestCases
 		switch suite {
-		case "vts", "tvts", "sdvts":
+		case "vts", "tvts", "sdvts", "cts-sdv":
 			suiteInfo := ctx.Config().CompatibilityTestcases()[suite]
 			outDir := suiteInfo.OutDir
 			if outDir == "" {
