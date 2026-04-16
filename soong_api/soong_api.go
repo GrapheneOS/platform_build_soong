@@ -20,6 +20,7 @@ import (
 	"android/soong/cc"
 	"android/soong/java"
 	"android/soong/rust"
+	"android/soong/testconfigs"
 	"archive/zip"
 	"bytes"
 	"compress/flate"
@@ -80,6 +81,17 @@ type SoongApiModuleRecord struct {
 	TestOnly       bool `json:"test_only,omitempty"`
 	TopLevelTarget bool `json:"top_level_target,omitempty"`
 
+	// Test Configuration Properties (Flat & Generic)
+	TestImports       []string                                 `json:"test_imports,omitempty"`
+	TestFilePatterns  []string                                 `json:"test_file_patterns,omitempty"`
+	TestWorkflows     []string                                 `json:"test_workflows,omitempty"`
+	ExecutionPlan     *testconfigs.TestExecutionPlanInlinable  `json:"execution_plan,omitempty"`
+	SchedulingPlan    *testconfigs.TestSchedulingPlanInlinable `json:"scheduling_plan,omitempty"`
+	TestRelatedPlans  []string                                 `json:"test_related_plans,omitempty"`
+	TestModules       []testconfigs.ModuleProperties           `json:"test_modules,omitempty"`
+	TestArgs          []string                                 `json:"test_args,omitempty"`
+	TestCodeUnderTest []string                                 `json:"test_code_under_test,omitempty"`
+
 	// Java / CC / Rust
 	Libs           []string `json:"libs,omitempty"`             // Java javalib / CC sharedLibs
 	LibFiles       []string `json:"lib_files,omitempty"`        // Path to jars or .a
@@ -128,7 +140,7 @@ func (c *soongApiSingleton) GenerateBuildActions(ctx android.SingletonContext) {
 		c.fillCommonMetadata(&record, commonInfo)
 		c.fillLicenseMetadata(ctx, m, &record, commonInfo)
 		c.fillTeamMetadata(ctx, m, &record)
-		c.fillTestMetadata(&record, commonInfo)
+		c.fillTestMetadata(ctx, m, &record, commonInfo)
 		c.fillLanguageMetadata(ctx, m, &record)
 		c.fillCipdMetadata(ctx, m, &record)
 
@@ -192,10 +204,43 @@ func (c *soongApiSingleton) fillTeamMetadata(ctx android.SingletonContext, m and
 }
 
 // fillTestMetadata extracts test-specific flags.
-func (c *soongApiSingleton) fillTestMetadata(record *SoongApiModuleRecord, common *android.CommonModuleInfo) {
+func (c *soongApiSingleton) fillTestMetadata(ctx android.SingletonContext, m android.ModuleProxy, record *SoongApiModuleRecord, common *android.CommonModuleInfo) {
+	// 1. Basic test identity
 	if common.TestModuleInfo != nil {
 		record.TestOnly = common.TestModuleInfo.TestOnly
 		record.TopLevelTarget = common.TestModuleInfo.TopLevelTarget
+	}
+
+	// 2. Extract properties from test configuration modules
+	// Properties from test_trigger
+	if trigger, ok := android.OtherModuleProvider(ctx, m, testconfigs.TestTriggerProvider); ok {
+		record.TestImports = trigger.Imports
+		record.TestFilePatterns = trigger.File_patterns
+		record.TestWorkflows = trigger.Test_workflows
+		// Map inline configurations to the same generic fields
+		if !trigger.TestTriggerInlineProperties.IsEmpty() {
+			record.TestModules = trigger.Tests
+			record.SchedulingPlan = &trigger.Scheduling_plan
+			record.TestCodeUnderTest = trigger.Code_under_test
+		}
+	}
+
+	// Properties from test_workflow
+	if workflow, ok := android.OtherModuleProvider(ctx, m, testconfigs.TestWorkflowProvider); ok {
+		record.ExecutionPlan = &workflow.Execution_plan
+		record.SchedulingPlan = &workflow.Scheduling_plan
+	}
+
+	// Properties from test_scheduling_plan
+	if sched, ok := android.OtherModuleProvider(ctx, m, testconfigs.TestSchedulingPlanProvider); ok {
+		record.TestRelatedPlans = sched.Related_plans
+	}
+
+	// Properties from test_execution_plan
+	if exec, ok := android.OtherModuleProvider(ctx, m, testconfigs.TestExecutionPlanProvider); ok {
+		record.TestModules = exec.Tests
+		record.TestArgs = exec.Args
+		record.TestCodeUnderTest = exec.Code_under_test
 	}
 }
 
