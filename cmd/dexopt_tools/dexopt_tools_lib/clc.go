@@ -19,12 +19,16 @@ import (
 	"strings"
 )
 
-func EncodeClc(context *Context, classpath []string, deps []string, onHost bool) (string, error) {
+func EncodeClc(context *Context, classpath []DevicePath, deps []string, onHost bool) (string, error) {
 	encodedLibs, err := EncodeSharedLibraries(context, deps, onHost)
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("PCL[%s]%s", strings.Join(classpath, ":"), encodedLibs), nil
+	var stringClasspath []string
+	for _, p := range classpath {
+		stringClasspath = append(stringClasspath, p.String())
+	}
+	return fmt.Sprintf("PCL[%s]%s", strings.Join(stringClasspath, ":"), encodedLibs), nil
 }
 
 // EncodeSharedLibraries recursively constructs the Class Loader Context (CLC) string
@@ -43,12 +47,12 @@ func EncodeSharedLibraries(context *Context, deps []string, onHost bool) (string
 			return "", fmt.Errorf("shared library %q not found in context", name)
 		}
 
-		path := lib.Path
+		path := lib.Path.String()
 		if onHost {
-			path = string(context.GetFileOnHost(lib.Path))
+			path = context.GetFileOnHost(lib.Path).String()
 		}
 
-		encoded, err := EncodeClc(context, []string{path}, lib.Deps, onHost)
+		encoded, err := EncodeClc(context, []DevicePath{DevicePath(path)}, lib.Deps, onHost)
 		if err != nil {
 			return "", err
 		}

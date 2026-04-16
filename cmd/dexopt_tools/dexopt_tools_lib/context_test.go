@@ -13,13 +13,13 @@ type mockFsForContext struct {
 	dirs     map[string][]string
 }
 
-func (m *mockFsForContext) PullFiles(devicePaths []string) ([]HostPath, error) {
+func (m *mockFsForContext) PullFiles(devicePaths []DevicePath) ([]HostPath, error) {
 	var res []HostPath
 	for _, p := range devicePaths {
 		hostPath := m.GetFileOnHost(p)
-		if content, ok := m.files[p]; ok {
-			os.MkdirAll(filepath.Dir(string(hostPath)), 0755)
-			os.WriteFile(string(hostPath), []byte(content), 0644)
+		if content, ok := m.files[p.String()]; ok {
+			os.MkdirAll(hostPath.Dir().String(), 0755)
+			os.WriteFile(hostPath.String(), []byte(content), 0644)
 		} else {
 			return nil, os.ErrNotExist
 		}
@@ -28,25 +28,25 @@ func (m *mockFsForContext) PullFiles(devicePaths []string) ([]HostPath, error) {
 	return res, nil
 }
 
-func (m *mockFsForContext) GetFileOnHost(devicePath string) HostPath {
-	return HostPath(filepath.Join(m.hostRoot, devicePath))
+func (m *mockFsForContext) GetFileOnHost(devicePath DevicePath) HostPath {
+	return HostPath(filepath.Join(m.hostRoot, devicePath.String()))
 }
 
-func (m *mockFsForContext) ListDir(devicePath string, dirsOnly bool) ([]string, error) {
-	if entries, ok := m.dirs[devicePath]; ok {
-		var res []string
+func (m *mockFsForContext) ListDir(devicePath DevicePath, dirsOnly bool) ([]DevicePath, error) {
+	if entries, ok := m.dirs[devicePath.String()]; ok {
+		var res []DevicePath
 		for _, e := range entries {
-			res = append(res, filepath.Join(devicePath, e))
+			res = append(res, DevicePath(filepath.Join(devicePath.String(), e)))
 		}
 		return res, nil
 	}
 	return nil, nil
 }
 
-func (m *mockFsForContext) Exists(devicePath string) (bool, error) {
-	_, ok := m.files[devicePath]
+func (m *mockFsForContext) Exists(devicePath DevicePath) (bool, error) {
+	_, ok := m.files[devicePath.String()]
 	if !ok {
-		_, ok = m.dirs[devicePath]
+		_, ok = m.dirs[devicePath.String()]
 	}
 	return ok, nil
 }
@@ -152,8 +152,8 @@ echo "export BOOTCLASSPATH /system/framework/core-oj.jar:/system/framework/core-
 
 	ctx := Context{
 		Fs: fs,
-		ToolPaths: map[string]string{
-			"derive_classpath": derivePath,
+		ToolPaths: map[string]ToolPath{
+			"derive_classpath": ToolPath(derivePath),
 		},
 		Properties: map[string]string{
 			"ro.build.version.sdk": "34",
@@ -165,11 +165,11 @@ echo "export BOOTCLASSPATH /system/framework/core-oj.jar:/system/framework/core-
 		t.Fatalf("InitClasspaths failed: %v", err)
 	}
 
-	if !reflect.DeepEqual(classpaths["DEX2OATBOOTCLASSPATH"], []string{"/system/framework/core-oj.jar"}) {
+	if !reflect.DeepEqual(classpaths["DEX2OATBOOTCLASSPATH"], []DevicePath{"/system/framework/core-oj.jar"}) {
 		t.Errorf("unexpected DEX2OATBOOTCLASSPATH: %v", classpaths["DEX2OATBOOTCLASSPATH"])
 	}
 
-	if !reflect.DeepEqual(classpaths["BOOTCLASSPATH"], []string{"/system/framework/core-oj.jar", "/system/framework/core-libart.jar"}) {
+	if !reflect.DeepEqual(classpaths["BOOTCLASSPATH"], []DevicePath{"/system/framework/core-oj.jar", "/system/framework/core-libart.jar"}) {
 		t.Errorf("unexpected BOOTCLASSPATH: %v", classpaths["BOOTCLASSPATH"])
 	}
 }

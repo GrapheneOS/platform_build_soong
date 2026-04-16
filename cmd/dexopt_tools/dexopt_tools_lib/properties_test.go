@@ -11,13 +11,13 @@ type mockFsForProps struct {
 	hostRoot string
 }
 
-func (m *mockFsForProps) PullFiles(devicePaths []string) ([]HostPath, error) {
+func (m *mockFsForProps) PullFiles(devicePaths []DevicePath) ([]HostPath, error) {
 	var res []HostPath
 	for _, p := range devicePaths {
 		hostPath := m.GetFileOnHost(p)
-		if content, ok := m.files[p]; ok {
-			os.MkdirAll(filepath.Dir(string(hostPath)), 0755)
-			os.WriteFile(string(hostPath), []byte(content), 0644)
+		if content, ok := m.files[p.String()]; ok {
+			os.MkdirAll(hostPath.Dir().String(), 0755)
+			os.WriteFile(hostPath.String(), []byte(content), 0644)
 		} else {
 			return nil, os.ErrNotExist
 		}
@@ -26,16 +26,16 @@ func (m *mockFsForProps) PullFiles(devicePaths []string) ([]HostPath, error) {
 	return res, nil
 }
 
-func (m *mockFsForProps) GetFileOnHost(devicePath string) HostPath {
-	return HostPath(filepath.Join(m.hostRoot, devicePath))
+func (m *mockFsForProps) GetFileOnHost(devicePath DevicePath) HostPath {
+	return HostPath(filepath.Join(m.hostRoot, devicePath.String()))
 }
 
-func (m *mockFsForProps) ListDir(devicePath string, dirsOnly bool) ([]string, error) {
+func (m *mockFsForProps) ListDir(devicePath DevicePath, dirsOnly bool) ([]DevicePath, error) {
 	return nil, nil
 }
 
-func (m *mockFsForProps) Exists(devicePath string) (bool, error) {
-	_, ok := m.files[devicePath]
+func (m *mockFsForProps) Exists(devicePath DevicePath) (bool, error) {
+	_, ok := m.files[devicePath.String()]
 	return ok, nil
 }
 

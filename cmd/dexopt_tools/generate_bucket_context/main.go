@@ -28,7 +28,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -97,7 +96,7 @@ func parseConfig() config {
 }
 
 type appInfo struct {
-	DevicePath string
+	DevicePath dexopt_tools_lib.DevicePath
 	AppType    string
 }
 
@@ -109,14 +108,13 @@ type command struct {
 type manifest struct {
 	Commands []command `json:"commands"`
 }
-
 type bucketProcessor struct {
 	tempDir          string
 	outDir           string
 	partitionName    string
 	isPrebuilt       bool
 	ctx              *dexopt_tools_lib.Context
-	bcpJars          []string
+	bcpJars          []dexopt_tools_lib.DevicePath
 	bootImages       []string
 	defaultIsa       string
 	supportedIsas    map[string]bool
@@ -200,31 +198,31 @@ func main() {
 	}
 	defer os.RemoveAll(tempDir)
 
-	toolPaths := map[string]string{
-		"fsck.erofs":       cfg.FsckErofsPath,
-		"dump.erofs":       cfg.DumpErofsPath,
-		"aapt2":            cfg.Aapt2Path,
-		"aprotoc":          cfg.AprotocPath,
-		"derive_classpath": cfg.DeriveClasspathPath,
+	toolPaths := map[string]dexopt_tools_lib.ToolPath{
+		"fsck.erofs":       dexopt_tools_lib.ToolPath(cfg.FsckErofsPath),
+		"dump.erofs":       dexopt_tools_lib.ToolPath(cfg.DumpErofsPath),
+		"aapt2":            dexopt_tools_lib.ToolPath(cfg.Aapt2Path),
+		"aprotoc":          dexopt_tools_lib.ToolPath(cfg.AprotocPath),
+		"derive_classpath": dexopt_tools_lib.ToolPath(cfg.DeriveClasspathPath),
 	}
 
-	partitionImgs := map[string]string{
-		"/system": cfg.SystemImg,
+	partitionImgs := map[string]dexopt_tools_lib.HostPath{
+		"/system": dexopt_tools_lib.HostPath(cfg.SystemImg),
 	}
 	if cfg.SystemExtImg != "" {
-		partitionImgs["/system_ext"] = cfg.SystemExtImg
+		partitionImgs["/system_ext"] = dexopt_tools_lib.HostPath(cfg.SystemExtImg)
 	}
 	if cfg.ProductImg != "" {
-		partitionImgs["/product"] = cfg.ProductImg
+		partitionImgs["/product"] = dexopt_tools_lib.HostPath(cfg.ProductImg)
 	}
 	if cfg.VendorImg != "" {
-		partitionImgs["/vendor"] = cfg.VendorImg
+		partitionImgs["/vendor"] = dexopt_tools_lib.HostPath(cfg.VendorImg)
 	}
 	if cfg.OdmImg != "" {
-		partitionImgs["/odm"] = cfg.OdmImg
+		partitionImgs["/odm"] = dexopt_tools_lib.HostPath(cfg.OdmImg)
 	}
 
-	fs := dexopt_tools_lib.NewErofsFilesystem(tempDir, partitionImgs, toolPaths, cfg.ApexManifestProtoPath)
+	fs := dexopt_tools_lib.NewErofsFilesystem(dexopt_tools_lib.HostPath(tempDir), partitionImgs, toolPaths, dexopt_tools_lib.HostPath(cfg.ApexManifestProtoPath))
 
 	if err := run(fs, cfg, tempDir); err != nil {
 		log.Fatal(err)
@@ -236,15 +234,15 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 		return fmt.Errorf("failed to create output dir: %v", err)
 	}
 
-	toolPaths := map[string]string{
-		"fsck.erofs":       cfg.FsckErofsPath,
-		"dump.erofs":       cfg.DumpErofsPath,
-		"aapt2":            cfg.Aapt2Path,
-		"aprotoc":          cfg.AprotocPath,
-		"derive_classpath": cfg.DeriveClasspathPath,
+	toolPaths := map[string]dexopt_tools_lib.ToolPath{
+		"fsck.erofs":       dexopt_tools_lib.ToolPath(cfg.FsckErofsPath),
+		"dump.erofs":       dexopt_tools_lib.ToolPath(cfg.DumpErofsPath),
+		"aapt2":            dexopt_tools_lib.ToolPath(cfg.Aapt2Path),
+		"aprotoc":          dexopt_tools_lib.ToolPath(cfg.AprotocPath),
+		"derive_classpath": dexopt_tools_lib.ToolPath(cfg.DeriveClasspathPath),
 	}
 
-	ctx, err := dexopt_tools_lib.NewContext(filepath.Join(tempDir, "boot_images"), toolPaths, fs)
+	ctx, err := dexopt_tools_lib.NewContext(dexopt_tools_lib.HostPath(filepath.Join(tempDir, "boot_images")), toolPaths, fs)
 	if err != nil {
 		return fmt.Errorf("failed to initialize context: %v", err)
 	}
@@ -256,19 +254,19 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 	primaryBootImage := "boot.art"
 	bootImages := []string{primaryBootImage}
 
-	dex2oatBcpSet := make(map[string]bool)
+	dex2oatBcpSet := make(map[dexopt_tools_lib.DevicePath]bool)
 	for _, jar := range dex2oatBcp {
 		dex2oatBcpSet[jar] = true
 	}
 
-	var extensionJars []string
+	var extensionJars []dexopt_tools_lib.DevicePath
 	for _, jar := range bcpJars {
 		if !dex2oatBcpSet[jar] {
 			extensionJars = append(extensionJars, jar)
 		}
 	}
 	if len(extensionJars) > 0 {
-		extName := strings.TrimSuffix(filepath.Base(extensionJars[0]), filepath.Ext(extensionJars[0]))
+		extName := strings.TrimSuffix(extensionJars[0].Base(), extensionJars[0].Ext())
 		bootImages = append(bootImages, fmt.Sprintf("boot-%s.art", extName))
 	}
 
@@ -302,11 +300,11 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 	systemServerApps := make(map[string]bool)
 
 	// Use path for device locations
-	excludeFilePath := path.Join("/", cfg.Partition, "etc/dexpreopt_exclude.txt")
+	excludeFilePath := dexopt_tools_lib.DevicePath("/").Join(cfg.Partition, "etc/dexpreopt_exclude.txt")
 	if exists, _ := fs.Exists(excludeFilePath); exists {
-		hostPaths, err := fs.PullFiles([]string{excludeFilePath})
+		hostPaths, err := fs.PullFiles([]dexopt_tools_lib.DevicePath{excludeFilePath})
 		if err == nil && len(hostPaths) > 0 {
-			data, err := os.ReadFile(string(hostPaths[0]))
+			data, err := os.ReadFile(hostPaths[0].String())
 			if err != nil {
 				log.Printf("Warning: failed to read exclude file: %v", err)
 			} else {
@@ -348,7 +346,7 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 
 	for _, appType := range []string{"app", "priv-app"} {
 		// Use path.Join for device partitions
-		rootPath := path.Join("/", cfg.Partition, appType)
+		rootPath := dexopt_tools_lib.DevicePath("/").Join(cfg.Partition, appType)
 		if exists, _ := fs.Exists(rootPath); !exists {
 			continue
 		}
@@ -365,24 +363,24 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 			}
 
 			for _, item := range items {
-				if path.Ext(item) == ".apk" {
-					relPath := strings.TrimPrefix(item, path.Join("/", cfg.Partition))
+				if item.Ext() == ".apk" {
+					relPath := strings.TrimPrefix(item.String(), path.Join("/", cfg.Partition))
 					if !strings.HasPrefix(relPath, "/") {
 						relPath = "/" + relPath
 					}
 
-					itemName := path.Base(item)
+					itemName := item.Base()
 					itemStem := strings.TrimSuffix(itemName, ".apk")
 
 					if excludeList[itemName] || excludeList[itemStem] || excludeList[relPath] {
 						continue
 					}
 
-					if _, err := fs.PullFiles([]string{item}); err != nil {
+					if _, err := fs.PullFiles([]dexopt_tools_lib.DevicePath{item}); err != nil {
 						return fmt.Errorf("failed to pull %s: %v", item, err)
 					}
 
-					hostApk := string(fs.GetFileOnHost(item))
+					hostApk := fs.GetFileOnHost(item).String()
 					if !hasCode(hostApk) {
 						continue
 					}
@@ -394,7 +392,7 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 						bid = "dexopt" // Special bucket that gets merged back to the source partition
 					} else {
 						// Stable assignment ensures incremental changes don't cause massive recompilation
-						bid = strconv.Itoa(getBucketId(item, cfg.NumBuckets))
+						bid = strconv.Itoa(getBucketId(item.String(), cfg.NumBuckets))
 					}
 					appsByBucket[bid] = append(appsByBucket[bid], appInfo{item, appType})
 				}
@@ -456,17 +454,17 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 	commands := []command{}
 
 	for _, app := range apks {
-		appId := strings.TrimSuffix(path.Base(app.DevicePath), ".apk")
-		if _, err := p.ctx.Fs.PullFiles([]string{app.DevicePath}); err != nil {
+		appId := strings.TrimSuffix(app.DevicePath.Base(), ".apk")
+		if _, err := p.ctx.Fs.PullFiles([]dexopt_tools_lib.DevicePath{app.DevicePath}); err != nil {
 			return fmt.Errorf("failed to pull %s in bucket %s: %w", app.DevicePath, bid, err)
 		}
 
-		hostApk := string(p.ctx.GetFileOnHost(app.DevicePath))
+		hostApk := p.ctx.GetFileOnHost(app.DevicePath).String()
 
-		profilePath := app.DevicePath + ".prof"
+		profilePath := dexopt_tools_lib.DevicePath(app.DevicePath.String() + ".prof")
 		hasProfile, _ := p.ctx.Fs.Exists(profilePath)
 		if hasProfile {
-			p.ctx.Fs.PullFiles([]string{profilePath})
+			p.ctx.Fs.PullFiles([]dexopt_tools_lib.DevicePath{profilePath})
 		}
 
 		compilerFilter := "verify"
@@ -485,7 +483,7 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 		if err != nil {
 			return fmt.Errorf("aapt2 tool not found: %w", err)
 		}
-		cmd := exec.Command(aapt2, "dump", "badging", hostApk)
+		cmd := dexopt_tools_lib.Command(aapt2, "dump", "badging", hostApk)
 		output, err := cmd.CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("aapt2 dump badging failed for %s: %v", hostApk, err)
@@ -513,7 +511,7 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 		trackLib = func(name string) {
 			lib := p.ctx.GetSharedLibrary(name)
 			if lib != nil {
-				h := string(p.ctx.GetFileOnHost(lib.Path))
+				h := p.ctx.GetFileOnHost(lib.Path).String()
 				zipMap[h] = strings.TrimPrefix(h, p.tempDir+"/")
 				for _, dep := range lib.Deps {
 					trackLib(dep)
@@ -541,12 +539,14 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 			}
 
 			var bcpPaths []string
+			var bcpLocations []string
 			for _, jar := range p.bcpJars {
-				h := string(p.ctx.GetFileOnHost(jar))
+				h := p.ctx.GetFileOnHost(jar).String()
 				bcpPaths = append(bcpPaths, strings.TrimPrefix(h, p.tempDir+"/"))
+				bcpLocations = append(bcpLocations, jar.String())
 			}
 			dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xbootclasspath:"+strings.Join(bcpPaths, ":"))
-			dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xbootclasspath-locations:"+strings.Join(p.bcpJars, ":"))
+			dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xbootclasspath-locations:"+strings.Join(bcpLocations, ":"))
 
 			// We generate two versions of the CLC:
 			// 1. clcHost: Uses relative paths matching the staging directory structure so dex2oat can resolve files locally.
@@ -560,7 +560,7 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 
 			var bootImagePaths []string
 			for _, img := range p.bootImages {
-				hostPath := p.ctx.GetBootImage(img, false)
+				hostPath := p.ctx.GetBootImage(img, false).String()
 				relPath := strings.TrimPrefix(hostPath, p.tempDir+"/")
 				bootImagePaths = append(bootImagePaths, relPath)
 			}
@@ -568,7 +568,7 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 
 			dex2oatCmd = append(dex2oatCmd, "--compiler-filter="+compilerFilter)
 			if hasProfile {
-				profHost := string(p.ctx.GetFileOnHost(profilePath))
+				profHost := p.ctx.GetFileOnHost(profilePath).String()
 				relProf := strings.TrimPrefix(profHost, p.tempDir+"/")
 				zipMap[profHost] = relProf
 				dex2oatCmd = append(dex2oatCmd, "--profile-file="+relProf)

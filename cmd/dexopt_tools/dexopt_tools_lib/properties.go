@@ -46,7 +46,7 @@ func loadProperties(fs Filesystem) (map[string]string, error) {
 	}
 
 	for _, c := range configs {
-		if err := loadPropertiesFromFile(fs, c.path, "", props, c.required); err != nil {
+		if err := loadPropertiesFromFile(fs, DevicePath(c.path), "", props, c.required); err != nil {
 			return nil, err
 		}
 	}
@@ -55,7 +55,7 @@ func loadProperties(fs Filesystem) (map[string]string, error) {
 	return props, nil
 }
 
-func loadPropertiesFromFile(fs Filesystem, devicePath string, keyFilter string, props map[string]string, required bool) error {
+func loadPropertiesFromFile(fs Filesystem, devicePath DevicePath, keyFilter string, props map[string]string, required bool) error {
 	exists, err := fs.Exists(devicePath)
 	if err != nil {
 		return err
@@ -67,13 +67,13 @@ func loadPropertiesFromFile(fs Filesystem, devicePath string, keyFilter string, 
 		return nil
 	}
 
-	hostPaths, err := fs.PullFiles([]string{devicePath})
+	hostPaths, err := fs.PullFiles([]DevicePath{devicePath})
 	if err != nil {
 		return err
 	}
 	hostPath := hostPaths[0]
 
-	file, err := os.Open(string(hostPath))
+	file, err := os.Open(hostPath.String())
 	if err != nil {
 		if !required && os.IsNotExist(err) {
 			return nil
@@ -101,7 +101,7 @@ func loadPropertiesFromFile(fs Filesystem, devicePath string, keyFilter string, 
 				return err
 			}
 
-			if err := loadPropertiesFromFile(fs, resolvedPath, importFilter, props, false); err != nil {
+			if err := loadPropertiesFromFile(fs, DevicePath(resolvedPath), importFilter, props, false); err != nil {
 				return err
 			}
 			continue

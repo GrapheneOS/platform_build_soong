@@ -45,30 +45,30 @@ type mockFs struct {
 	failOnApks bool // Add this flag
 }
 
-func (m *mockFs) PullFiles(devicePaths []string) ([]dexopt_tools_lib.HostPath, error) {
+func (m *mockFs) PullFiles(devicePaths []dexopt_tools_lib.DevicePath) ([]dexopt_tools_lib.HostPath, error) {
 	var res []dexopt_tools_lib.HostPath
 	for _, p := range devicePaths {
 		// Simulate failure only when pulling APKs
-		if m.failOnApks && strings.HasSuffix(p, ".apk") {
+		if m.failOnApks && strings.HasSuffix(p.String(), ".apk") {
 			return nil, fmt.Errorf("mock error: simulated pull failure for %s", p)
 		}
 
 		hostPath := m.GetFileOnHost(p)
-		if _, err := os.Stat(string(hostPath)); os.IsNotExist(err) {
-			os.MkdirAll(filepath.Dir(string(hostPath)), 0755)
-			os.WriteFile(string(hostPath), []byte("mock pulled content"), 0644)
+		if _, err := os.Stat(hostPath.String()); os.IsNotExist(err) {
+			os.MkdirAll(filepath.Dir(hostPath.String()), 0755)
+			os.WriteFile(hostPath.String(), []byte("mock pulled content"), 0644)
 		}
 		res = append(res, hostPath)
 	}
 	return res, nil
 }
 
-func (m *mockFs) GetFileOnHost(devicePath string) dexopt_tools_lib.HostPath {
-	return dexopt_tools_lib.HostPath(filepath.Join(m.hostRoot, devicePath))
+func (m *mockFs) GetFileOnHost(devicePath dexopt_tools_lib.DevicePath) dexopt_tools_lib.HostPath {
+	return dexopt_tools_lib.HostPath(filepath.Join(m.hostRoot, devicePath.String()))
 }
 
-func (m *mockFs) ListDir(devicePath string, dirsOnly bool) ([]string, error) {
-	hostPath := string(m.GetFileOnHost(devicePath))
+func (m *mockFs) ListDir(devicePath dexopt_tools_lib.DevicePath, dirsOnly bool) ([]dexopt_tools_lib.DevicePath, error) {
+	hostPath := m.GetFileOnHost(devicePath).String()
 	entries, err := os.ReadDir(hostPath)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -76,18 +76,18 @@ func (m *mockFs) ListDir(devicePath string, dirsOnly bool) ([]string, error) {
 		}
 		return nil, err
 	}
-	var res []string
+	var res []dexopt_tools_lib.DevicePath
 	for _, e := range entries {
 		if dirsOnly && !e.IsDir() {
 			continue
 		}
-		res = append(res, filepath.Join(devicePath, e.Name()))
+		res = append(res, dexopt_tools_lib.DevicePath(filepath.Join(devicePath.String(), e.Name())))
 	}
 	return res, nil
 }
 
-func (m *mockFs) Exists(devicePath string) (bool, error) {
-	hostPath := string(m.GetFileOnHost(devicePath))
+func (m *mockFs) Exists(devicePath dexopt_tools_lib.DevicePath) (bool, error) {
+	hostPath := m.GetFileOnHost(devicePath).String()
 	_, err := os.Stat(hostPath)
 	return err == nil, nil
 }
