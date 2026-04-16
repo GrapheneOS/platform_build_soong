@@ -1630,6 +1630,14 @@ func getArchProperties(ctx BaseModuleContext, archProperties interface{}, arch A
 		//         key: value,
 		//     },
 		// },
+		if os.Linux() && os.Class == Host {
+			field := "Host_linux_" + archType.Name
+			userFriendlyField := "target.host_linux_" + archType.Name
+			if osArchProperties, ok := getChildPropertyStruct(ctx, targetProp, field, userFriendlyField); ok {
+				result = append(result, osArchProperties)
+			}
+		}
+
 		field := GetCompoundTargetField(os, archType)
 		userFriendlyField := "target." + os.Name + "_" + archType.Name
 		if osArchProperties, ok := getChildPropertyStruct(ctx, targetProp, field, userFriendlyField); ok {
@@ -1638,7 +1646,7 @@ func getArchProperties(ctx BaseModuleContext, archProperties interface{}, arch A
 
 		if os == Linux {
 			field := "Glibc_" + archType.Name
-			userFriendlyField := "target.glibc_" + "_" + archType.Name
+			userFriendlyField := "target.glibc_" + archType.Name
 			if osArchProperties, ok := getChildPropertyStruct(ctx, targetProp, field, userFriendlyField); ok {
 				result = append(result, osArchProperties)
 			}
@@ -1646,7 +1654,7 @@ func getArchProperties(ctx BaseModuleContext, archProperties interface{}, arch A
 
 		if os == LinuxMusl {
 			field := "Musl_" + archType.Name
-			userFriendlyField := "target.musl_" + "_" + archType.Name
+			userFriendlyField := "target.musl_" + archType.Name
 			if osArchProperties, ok := getChildPropertyStruct(ctx, targetProp, field, userFriendlyField); ok {
 				result = append(result, osArchProperties)
 			}
