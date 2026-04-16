@@ -246,7 +246,6 @@ func genSources(
 	var info generatedSourceInfo
 
 	var deps android.Paths
-	var rsFiles android.Paths
 
 	// aidlRule supports compiling aidl files from srcs prop while aidlLibraryRule supports
 	// compiling aidl files from aidl_library modules specified in aidl.libs prop.
@@ -327,10 +326,7 @@ func genSources(
 			info.aidlOrderOnlyDeps = append(info.aidlOrderOnlyDeps, aidlHeaders...)
 			generatedSources = append(generatedSources, cppFile)
 		case ".rscript", ".fs":
-			cppFile := rsGeneratedCppFile(ctx, srcFile)
-			rsFiles = append(rsFiles, srcFiles[i])
-			srcFiles[i] = cppFile
-			generatedSources = append(generatedSources, cppFile)
+			ctx.ModuleErrorf("%s: Renderscript is deprecated and build support has been removed from soong", srcFile)
 		case ".sysprop":
 			cppFile, headerFiles := genSysprop(ctx, srcFile)
 			srcFiles[i] = cppFile
@@ -385,10 +381,6 @@ func genSources(
 	deps = append(deps, info.protoOrderOnlyDeps...)
 	deps = append(deps, info.aidlOrderOnlyDeps...)
 	deps = append(deps, info.syspropOrderOnlyDeps...)
-
-	if len(rsFiles) > 0 {
-		deps = append(deps, rsGenerateCpp(ctx, rsFiles, buildFlags.rsFlags)...)
-	}
 
 	return srcFiles, deps, info
 }
