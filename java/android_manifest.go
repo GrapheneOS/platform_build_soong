@@ -99,6 +99,7 @@ type ManifestFixerParams struct {
 	TestOnly                       bool
 	LoggingParent                  string
 	EnforceDefaultTargetSdkVersion bool
+	IsPcc                          bool
 }
 
 // Uses manifest_fixer.py to inject minSdkVersion, etc. into an AndroidManifest.xml
@@ -153,6 +154,11 @@ func ManifestFixer(ctx android.ModuleContext, manifest android.Path,
 	if params.LoggingParent != "" {
 		args = append(args, "--logging-parent", params.LoggingParent)
 	}
+
+	if params.IsPcc {
+		args = append(args, "--pcc")
+	}
+
 	var deps android.Paths
 	var argsMapper = make(map[string]string)
 
@@ -194,7 +200,11 @@ func ManifestFixer(ctx android.ModuleContext, manifest android.Path,
 		args = append(args, "--override-placeholder-version", params.DefaultManifestVersion)
 	}
 
-	fixedManifest := android.PathForModuleOut(ctx, "manifest_fixer", "AndroidManifest.xml")
+	outputName := "AndroidManifest.xml"
+	if params.IsPcc {
+		outputName = "AndroidManifest-pcc.xml"
+	}
+	fixedManifest := android.PathForModuleOut(ctx, "manifest_fixer", outputName)
 	argsMapper["args"] = strings.Join(args, " ")
 
 	ctx.Build(pctx, android.BuildParams{

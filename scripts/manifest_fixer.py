@@ -62,6 +62,8 @@ def parse_args():
                             'already has a testOnly attribute.'))
   parser.add_argument('--override-placeholder-version', dest='new_version',
                       help='Overrides the versionCode if it\'s set to the placeholder value of 0')
+  parser.add_argument('--pcc', dest='pcc', action='store_true',
+                      help='inject PCC service into the manifest')
   parser.add_argument('input', help='input AndroidManifest.xml file')
   parser.add_argument('output', help='output AndroidManifest.xml file')
   return parser.parse_args()
@@ -287,6 +289,22 @@ def override_placeholder_version(doc, new_version):
     manifest.setAttribute("android:versionCode", new_version)
 
 
+def add_pcc_attributes(doc):
+  """Add android:privateComputeCore="true" attribute to all components.
+
+  Args:
+    doc: The XML document. May be modified by this function.
+  Raises:
+    RuntimeError: Invalid manifest
+  """
+  manifest = parse_manifest(doc)
+
+  for application in get_or_create_applications(doc, manifest):
+    for tag in ['activity', 'activity-alias', 'provider', 'service', 'receiver']:
+      for component in get_children_with_tag(application, tag):
+        component.setAttributeNS(android_ns, 'android:privateComputeCore', 'true')
+
+
 def main():
   """Program entry point."""
   try:
@@ -328,6 +346,9 @@ def main():
 
     if args.new_version:
       override_placeholder_version(doc, args.new_version)
+
+    if args.pcc:
+      add_pcc_attributes(doc)
 
     with open(args.output, 'w') as f:
       write_xml(f, doc)

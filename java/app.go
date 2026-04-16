@@ -207,6 +207,9 @@ type appProperties struct {
 
 	ProductCharacteristicsRROPackageName        *string `blueprint:"mutated"`
 	ProductCharacteristicsRROManifestModuleName *string `blueprint:"mutated"`
+
+	// If set, package a PCC version of the app alongside the standard one.
+	Create_pcc_variant *bool
 }
 
 // android_app properties that can be overridden by override_android_app
@@ -258,6 +261,8 @@ type AndroidApp struct {
 
 	// the install APK name is normally the same as the module name, but can be overridden with PRODUCT_PACKAGE_NAME_OVERRIDES.
 	installApkName string
+
+	pccOutputFile android.Path
 
 	installDir android.InstallPath
 
@@ -498,12 +503,17 @@ func (a *AndroidTestHelperApp) GenerateAndroidBuildActions(ctx android.ModuleCon
 	for _, d := range a.extraOutputFiles {
 		data = append(data, android.DataPath{SrcPath: d})
 	}
+	var archTestData []android.DataPath
+	if a.pccOutputFile != nil {
+		archTestData = append(archTestData, android.DataPath{SrcPath: a.pccOutputFile})
+	}
 	ctx.SetTestSuiteInfo(android.TestSuiteInfo{
 		TestSuites:           a.appTestHelperAppProperties.Test_suites,
 		MainFile:             a.outputFile,
 		MainFileStem:         a.installApkName,
 		MainFileExt:          ".apk",
 		NeedsArchFolder:      true,
+		Data:                 archTestData,
 		NonArchData:          data,
 		PerTestcaseDirectory: proptools.Bool(a.appTestHelperAppProperties.Per_testcase_directory),
 		DisableTestConfig:    true,
@@ -804,6 +814,8 @@ func (a *AndroidApp) aaptBuildActions(ctx android.ModuleContext) {
 
 	aconfigTextFilePaths := getAconfigFilePaths(ctx)
 
+	createPccVariant := proptools.Bool(a.appProperties.Create_pcc_variant)
+
 	a.aapt.buildActions(ctx,
 		aaptBuildActionOptions{
 			sdkContext:                     android.SdkContext(a),
@@ -815,6 +827,7 @@ func (a *AndroidApp) aaptBuildActions(ctx android.ModuleContext) {
 			extraLinkFlags:                 aaptLinkFlags,
 			aconfigTextFiles:               aconfigTextFilePaths,
 			usesLibrary:                    &a.usesLibrary,
+			createPccVariant:               createPccVariant,
 		},
 	)
 
@@ -1207,6 +1220,20 @@ func (a *AndroidApp) generateAndroidBuildActions(ctx android.ModuleContext) {
 		a.extraOutputFiles = append(a.extraOutputFiles, v4SignatureFile)
 	}
 
+	if a.aapt.pccExportPackage != nil {
+		pccPackageFile := android.PathForModuleOut(ctx, a.installApkName+"-pcc.apk")
+		var pccV4SignatureFile android.WritablePath = nil
+		if v4SigningRequested {
+			pccV4SignatureFile = android.PathForModuleOut(ctx, a.installApkName+"-pcc.apk.idsig")
+		}
+		CreateAndSignAppPackage(ctx, pccPackageFile, a.aapt.pccExportPackage, jniJarFile, dexJarFile, certificates, apkDeps,
+			pccV4SignatureFile, lineageFile, rotationMinSdkVersion, a.MinSdkVersion(ctx))
+		a.pccOutputFile = pccPackageFile
+		if pccV4SignatureFile != nil {
+			a.extraOutputFiles = append(a.extraOutputFiles, pccV4SignatureFile)
+		}
+	}
+
 	if a.aapt.noticeFile.Valid() {
 		// Generating the notice file rule has to be here after a.outputFile is known.
 		noticeFile := android.PathForModuleOut(ctx, "NOTICE.html.gz")
@@ -1362,6 +1389,9 @@ func (a *AndroidApp) setOutputFiles(ctx android.ModuleContext) {
 	}
 	if a.aapt.resIdsFile.Valid() {
 		ctx.SetOutputFiles([]android.Path{a.aapt.resIdsFile.Path()}, ".res-ids.txt")
+	}
+	if a.pccOutputFile != nil {
+		ctx.SetOutputFiles([]android.Path{a.pccOutputFile}, ".pcc.apk")
 	}
 	ctx.SetOutputFiles([]android.Path{a.outputFile}, ".apk")
 	ctx.SetOutputFiles([]android.Path{a.exportPackage}, ".export-package.apk")
@@ -1884,8 +1914,20 @@ func (a *AndroidTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		a.testProperties.Test_config_template, a.manifestPath, a.testProperties.Test_suites,
 		a.testProperties.Auto_gen_config, configs, a.testProperties.Test_options.Test_runner_options)
 	a.testConfig = a.FixTestConfig(ctx, testConfig)
+
 	a.extraTestConfigs = android.PathsForModuleSrc(ctx, a.testProperties.Test_options.Extra_test_configs)
 	a.data = android.PathsForModuleSrc(ctx, a.testProperties.Data.GetOrDefault(ctx, nil))
+	if a.pccOutputFile != nil {
+		// TODO(b/513117896): consider dependency traversal to be recursive.
+		ctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
+			if android.IsSourceDepTag(ctx.OtherModuleDependencyTag(dep)) {
+				pccApks, _ := android.OutputFilesForModuleOrErr(ctx, dep, ".pcc.apk")
+				if len(pccApks) > 0 {
+					a.data = append(a.data, pccApks...)
+				}
+			}
+		})
+	}
 	a.data = append(a.data, android.PathsForModuleSrc(ctx, a.testProperties.Device_common_data)...)
 	a.data = append(a.data, android.PathsForModuleSrc(ctx, a.testProperties.Device_first_data)...)
 	a.data = append(a.data, android.PathsForModuleSrc(ctx, a.testProperties.Device_first_prefer32_data)...)
@@ -1903,6 +1945,10 @@ func (a *AndroidTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	for _, d := range a.extraOutputFiles {
 		testData = append(testData, android.DataPath{SrcPath: d})
 	}
+	var archTestData []android.DataPath
+	if a.pccOutputFile != nil {
+		archTestData = append(archTestData, android.DataPath{SrcPath: a.pccOutputFile})
+	}
 	ctx.SetTestSuiteInfo(android.TestSuiteInfo{
 		TestSuites:                a.testProperties.Test_suites,
 		MainFile:                  a.outputFile,
@@ -1910,6 +1956,7 @@ func (a *AndroidTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		MainFileExt:               ".apk",
 		ConfigFile:                a.testConfig,
 		ExtraConfigs:              a.extraTestConfigs,
+		Data:                      archTestData,
 		NonArchData:               testData,
 		CompatibilitySupportFiles: a.data,
 		NeedsArchFolder:           true,

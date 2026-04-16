@@ -258,7 +258,11 @@ func aapt2Link(ctx android.ModuleContext,
 
 	if len(compiledRes) > 0 {
 		// Create a file that contains the list of all compiled resource file paths.
-		resFileList := android.PathForModuleOut(ctx, "aapt2", "res.list")
+		resListName := "res.list"
+		if packageRes.Base() != "package-res.apk" {
+			resListName = packageRes.Base() + "_res.list"
+		}
+		resFileList := android.PathForModuleOut(ctx, "aapt2", resListName)
 		// Write out file lists to files
 		ctx.Build(pctx, android.BuildParams{
 			Rule:        fileListToFileRule,
@@ -275,7 +279,11 @@ func aapt2Link(ctx android.ModuleContext,
 
 	if len(compiledOverlay) > 0 {
 		// Compiled overlay files are processed the same way as compiled resources.
-		overlayFileList := android.PathForModuleOut(ctx, "aapt2", "overlay.list")
+		overlayListName := "overlay.list"
+		if packageRes.Base() != "package-res.apk" {
+			overlayListName = packageRes.Base() + "_overlay.list"
+		}
+		overlayFileList := android.PathForModuleOut(ctx, "aapt2", overlayListName)
 		ctx.Build(pctx, android.BuildParams{
 			Rule:        fileListToFileRule,
 			Description: "overlay resource file list",
@@ -295,7 +303,7 @@ func aapt2Link(ctx android.ModuleContext,
 
 	// AAPT2 ignores assets in overlays. Merge them after linking.
 	if len(assetPackages) > 0 {
-		linkOutput = android.PathForModuleOut(ctx, "aapt2", "package-res.apk")
+		linkOutput = android.PathForModuleOut(ctx, "aapt2", packageRes.Base())
 		inputZips := append(android.Paths{linkOutput}, assetPackages...)
 		ctx.Build(pctx, android.BuildParams{
 			Rule:        mergeAssetsRule,
