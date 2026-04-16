@@ -27,6 +27,7 @@ import (
 	"android/soong/android"
 	"android/soong/cc"
 	"android/soong/dexpreopt"
+	"android/soong/fsverity"
 	"android/soong/java"
 	"android/soong/linkerconfig"
 
@@ -242,7 +243,7 @@ type FilesystemProperties struct {
 	// Install aconfig_flags.pb file for the modules installed in this partition.
 	Gen_aconfig_flags_pb *bool
 
-	Fsverity fsverityProperties
+	Fsverity fsverity.FsverityProperties
 
 	// If this property is set to true, the filesystem will call ctx.UncheckedModule(), causing
 	// it to not be built on checkbuilds. Used for the automatic migration from make to soong

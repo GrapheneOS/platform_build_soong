@@ -17,6 +17,7 @@ bootstrap_go_package {
         "soong-cc", // for testing
         "soong-dexpreopt",
         "soong-etc",
+        "soong-fsverity",
         "soong-filesystem-ramdisk_16k-common",
         "soong-java", // for testing
         "soong-java-config",
