@@ -40,9 +40,10 @@ func RegisterCipdPackageComponents(ctx android.RegistrationContext) {
 
 // @auto-generate: gob
 type CipdPackageInfo struct {
-	PackagePrefix   string
-	FullPackageName string
-	Version         string
+	PackagePrefix        string
+	FullPackageName      string
+	Version              string
+	ResolvedVersionsFile android.Path
 }
 
 var CipdPackageInfoProvider = blueprint.NewProvider[*CipdPackageInfo]()
@@ -198,10 +199,9 @@ func (p *cipdPackageModule) GenerateAndroidBuildActions(ctx android.ModuleContex
 	// The resolved versions file should be relative to the ensure file, so
 	// copy it to the output directory as well.
 	const resolvedVersionsTxt = "resolved_versions.txt"
-	resolvedVersionsFile := android.PathForModuleOut(ctx, resolvedVersionsTxt)
-	android.CopyFileRule(ctx,
-		android.PathForModuleSrc(ctx, p.properties.Resolved_versions_file),
-		resolvedVersionsFile.OutputPath)
+	resolvedVersionsFileSrc := android.PathForModuleSrc(ctx, p.properties.Resolved_versions_file)
+	resolvedVersionsFileDst := android.PathForModuleOut(ctx, resolvedVersionsTxt)
+	android.CopyFileRule(ctx, resolvedVersionsFileSrc, resolvedVersionsFileDst)
 
 	pkg, version, err := p.computePackageVersion(ctx)
 	if err != nil {
@@ -209,9 +209,10 @@ func (p *cipdPackageModule) GenerateAndroidBuildActions(ctx android.ModuleContex
 	} else {
 		android.WriteFileRule(ctx, ensureFile, fmt.Sprintf("$ResolvedVersions %s\n%s %s\n", resolvedVersionsTxt, pkg, version))
 		android.SetProvider(ctx, CipdPackageInfoProvider, &CipdPackageInfo{
-			PackagePrefix:   p.properties.Package_prefix,
-			FullPackageName: pkg,
-			Version:         version,
+			PackagePrefix:        p.properties.Package_prefix,
+			FullPackageName:      pkg,
+			Version:              version,
+			ResolvedVersionsFile: resolvedVersionsFileSrc,
 		})
 	}
 
@@ -226,7 +227,7 @@ func (p *cipdPackageModule) GenerateAndroidBuildActions(ctx android.ModuleContex
 			Rule:     cipdExportRule,
 			Input:    ensureFile,
 			Outputs:  outFiles,
-			Implicit: resolvedVersionsFile,
+			Implicit: resolvedVersionsFileDst,
 			Args: map[string]string{
 				"root":    outPath.String(),
 				"package": pkg,
@@ -244,7 +245,7 @@ func (p *cipdPackageModule) GenerateAndroidBuildActions(ctx android.ModuleContex
 		Rule:     soongZipFromDirRule,
 		Input:    ensureFile,
 		Output:   outputZipFile,
-		Implicit: resolvedVersionsFile,
+		Implicit: resolvedVersionsFileDst,
 		Args: map[string]string{
 			"tempZipDir": tempZipDir.String(),
 			"package":    pkg,
