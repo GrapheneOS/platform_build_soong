@@ -105,4 +105,5 @@ func (c *cipdManifestSingleton) GenerateBuildActions(ctx android.SingletonContex
 	ctx.Phony("cipd_manifest", prefixManifest)
 
 	ctx.DistForGoal("cipd_manifest", packageManifest, prefixManifest)
+	ctx.DistForGoal("droidcore", packageManifest, prefixManifest)
 }
