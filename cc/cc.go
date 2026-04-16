@@ -2470,11 +2470,19 @@ func (c *Module) stubLibraryMultipleApexViolation(ctx android.ModuleContext) boo
 
 	// Stub libraries should not have more than one apex_available
 	apexAvailable := android.FirstUniqueStrings(c.ApexAvailable())
+
+	// Allow the default combination of platform and non-updatable apex
+	if len(apexAvailable) == 2 &&
+		android.InList(android.AvailableToPlatform, apexAvailable) &&
+		android.InList(android.AvailableToAnyNonUpdatableApex, apexAvailable) {
+		return false
+	}
+
 	if len(apexAvailable) > 1 {
 		return true
 	}
 	// Stub libraries should not use the wildcard
-	if apexAvailable[0] == android.AvailableToAnyApex {
+	if android.InList(android.AvailableToAnyApex, apexAvailable) {
 		return true
 	}
 	// Default: no violation
