@@ -173,6 +173,7 @@ func processProductCopyFiles(ctx android.LoadHookContext) map[string]*prebuiltSr
 	// Filter out duplicate dest entries and non existing src entries
 	productCopyFileMap := uniqueExistingProductCopyFileMap(ctx)
 
+	partitionToInstallPath := getPartitionToInstallPathList(ctx)
 	groupedSources := map[string]*prebuiltSrcGroupByInstallPartition{}
 	for _, src := range android.SortedKeys(productCopyFileMap) {
 		destInfos := productCopyFileMap[src]
@@ -181,7 +182,7 @@ func processProductCopyFiles(ctx android.LoadHookContext) map[string]*prebuiltSr
 			groupedSources[srcFileDir] = newPrebuiltSrcGroupByInstallPartition()
 		}
 		for _, dest := range destInfos {
-			appendIfCorrectInstallPartition(getPartitionToInstallPathList(ctx), dest.DestPath, filepath.Base(src), dest.Owner, groupedSources[srcFileDir])
+			appendIfCorrectInstallPartition(partitionToInstallPath, dest.DestPath, filepath.Base(src), dest.Owner, groupedSources[srcFileDir])
 		}
 	}
 
