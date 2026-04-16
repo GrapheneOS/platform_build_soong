@@ -2883,9 +2883,16 @@ func (versionTransitionMutator) IncomingTransition(ctx android.IncomingTransitio
 	if library := moduleVersionedInterface(ctx.Module()); library != nil && canBeVersionVariant(m) {
 		if incomingVariation == "latest" {
 			latestVersion := ""
-			versions := library.AllStubsVersions()
-			if len(versions) > 0 {
-				latestVersion = versions[len(versions)-1]
+			if library.HasStubsVariants() {
+				if c, ok := ctx.Module().(*Module); ok && library.HasLLNDKStubs() && !c.InVendorOrProduct() {
+					if linker, linkerOk := c.linker.(*libraryDecorator); linkerOk {
+						latestVersion = linker.Properties.Stubs.Versions[len(linker.Properties.Stubs.Versions)-1]
+					}
+				} else {
+					// `current` is always the latest for non llndk libraries.
+					// https://cs.android.com/android/_/android/platform/build/soong/+/f389fa2a2a768a93bc99957e2288f3fbee032bff:cc/library.go;l=2054-2055;drc=b6a272c3c80f8dada20b9b9aa2b3694be310e51c;bpv=1;bpt=0
+					latestVersion = android.FutureApiLevel.String()
+				}
 			}
 			return latestVersion
 		}
