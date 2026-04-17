@@ -53,6 +53,16 @@ var (
 			Command:     "${ModifyPreinstallAllowlistCmd} $in $packageName $out",
 			CommandDeps: []string{"${ModifyPreinstallAllowlistCmd}"},
 		}, "packageName")
+
+	microdroidProvidedNativeLibs = []string{
+		"libc",
+		"libm",
+		"libdl",
+		"liblog",
+		"libstdc++",
+		"libbinder_ndk",
+		"libvm_payload",
+	}
 )
 
 // @auto-generate: gob
@@ -177,6 +187,10 @@ type appProperties struct {
 	// Prefer using other specific properties if build behaviour must be changed; avoid using this
 	// flag for anything but neverallow rules (unless the behaviour change is invisible to owners).
 	Updatable *bool
+
+	// Whether this app runs in microdroid or not. When set to true, this will enforce
+	// additional rules to make sure the jni_libs are provided by microdroid or bundled in the APK.
+	Runs_in_microdroid *bool
 
 	// Specifies the file that contains the allowlist for this app.
 	Privapp_allowlist *string `android:"path"`
@@ -906,7 +920,13 @@ func (a *AndroidApp) jniBuildActions(jniLibs []jniLib, prebuiltJniPackages andro
 	var jniJarFile android.WritablePath
 	if len(jniLibs) > 0 || len(prebuiltJniPackages) > 0 {
 		a.jniLibs = jniLibs
-		if a.shouldEmbedJnis(ctx) {
+		shouldEmbed := a.shouldEmbedJnis(ctx)
+
+		if proptools.Bool(a.appProperties.Runs_in_microdroid) {
+			checkMicrodroidDependencies(ctx, jniLibs, shouldEmbed)
+		}
+
+		if shouldEmbed {
 			jniJarFile = android.PathForModuleOut(ctx, "jnilibs.zip")
 			a.installPathForJNISymbols = a.installPath(ctx)
 			TransformJniLibsToJar(ctx, jniJarFile, jniLibs, prebuiltJniPackages, a.useEmbeddedNativeLibs(ctx))
@@ -996,6 +1016,22 @@ func processMainCert(m android.ModuleBase, certPropValue string, certificates []
 	}
 
 	return mainCertificate, certificates
+}
+
+func checkMicrodroidDependencies(ctx android.ModuleContext, jniLibs []jniLib, shouldEmbed bool) {
+	for _, jni := range jniLibs {
+		isProvided := false
+		for _, provided := range microdroidProvidedNativeLibs {
+			if jni.name == provided {
+				isProvided = true
+				break
+			}
+		}
+		if !isProvided && !shouldEmbed {
+			ctx.ModuleErrorf("JNI library %q is not provided by microdroid and is not embedded in the APK. "+
+				"To run in microdroid, all non-provided JNI libraries must be embedded in the APK.", jni.name)
+		}
+	}
 }
 
 func (a *AndroidApp) InstallApkName() string {
