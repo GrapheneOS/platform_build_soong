@@ -690,3 +690,52 @@ func TestRuleBuilderHashInputs(t *testing.T) {
 		})
 	}
 }
+
+func TestRuleBuilder_BuiltTools(t *testing.T) {
+	fs := map[string][]byte{
+		"input": nil,
+	}
+
+	pathCtx := PathContextForTesting(TestConfig("out_local", nil, "", fs))
+	ctx := builderContextForTests{
+		PathContext: pathCtx,
+	}
+
+	t.Run("implicit_built_tool", func(t *testing.T) {
+		rule := NewRuleBuilder(pctx, ctx)
+		cmd := rule.Command()
+
+		cmd.ImplicitBuiltTool("mytool").
+			Input(PathForSource(ctx, "input")).
+			Output(PathForOutput(ctx, "output"))
+
+		wantCommands := []string{
+			"input out_local/soong/output",
+		}
+
+		AssertDeepEquals(t, "rule.Commands()", wantCommands, rule.Commands())
+
+		os := ctx.Config().PrebuiltOS()
+		wantTools := []string{"out_local/host/" + os + "/bin/mytool"}
+		AssertArrayString(t, "rule.Tools()", wantTools, rule.Tools().Strings())
+	})
+
+	t.Run("built_tool", func(t *testing.T) {
+		rule := NewRuleBuilder(pctx, ctx)
+		cmd := rule.Command()
+
+		cmd.BuiltTool("mytool").
+			Input(PathForSource(ctx, "input")).
+			Output(PathForOutput(ctx, "output"))
+
+		os := ctx.Config().PrebuiltOS()
+		wantCommands := []string{
+			"out_local/host/" + os + "/bin/mytool input out_local/soong/output",
+		}
+
+		AssertDeepEquals(t, "rule.Commands()", wantCommands, rule.Commands())
+
+		wantTools := []string{"out_local/host/" + os + "/bin/mytool"}
+		AssertArrayString(t, "rule.Tools()", wantTools, rule.Tools().Strings())
+	})
+}
