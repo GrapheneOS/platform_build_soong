@@ -569,29 +569,30 @@ var kspProcessingRule = pctx.AndroidRemoteStaticRule("ksp", android.RemoteRuleSu
 
 var kaptStubs = pctx.AndroidRemoteStaticRule("kaptStubs", android.RemoteRuleSupports{},
 	blueprint.RuleParams{
-		Command: `rm -rf "$srcJarDir" "$kotlinBuildFile" "$kaptDir" && ` +
-			`mkdir -p "$srcJarDir" "$kaptDir/sources" "$kaptDir/classes" && ` +
-			// Only include java files in our src jar, so don't use kotlinZipSyncCmd
-			`${config.ZipSyncCmd} -d $srcJarDir -l $srcJarDir/list -f "*.java" $srcJars && ` +
-			`${config.FindInputDeltaCmd} --template '' --target "$out" --inputs_file "$out.rsp" && ` +
-			`${config.GenKotlinBuildFileCmd} --classpath "$classpath" $friendPathsArg --name "$name"` +
-			` --srcs "$out.rsp" --srcs "$srcJarDir/list"` +
-			` $commonSrcFilesArg --out "$kotlinBuildFile" && ` +
-			`${config.KotlincCmd} ${config.KotlincGlobalFlags} ` +
-			`${config.KaptSuppressJDK9Warnings} ${config.KotlincSuppressJDK9Warnings} ` +
-			`${config.JavacHeapFlags} $kotlincFlags ` +
-			`-Xplugin=${config.KotlinKaptJar} ` +
-			`-P plugin:org.jetbrains.kotlin.kapt3:sources=$kaptDir/sources ` +
-			`-P plugin:org.jetbrains.kotlin.kapt3:classes=$kaptDir/classes ` +
-			`-P plugin:org.jetbrains.kotlin.kapt3:stubs=$kaptDir/stubs ` +
-			`-P plugin:org.jetbrains.kotlin.kapt3:correctErrorTypes=true ` +
-			`-P plugin:org.jetbrains.kotlin.kapt3:aptMode=stubs ` +
-			`-P plugin:org.jetbrains.kotlin.kapt3:javacArguments=$encodedJavacFlags ` +
-			`$kaptProcessorPath ` +
-			`$kaptProcessor ` +
-			`-Xbuild-file=$kotlinBuildFile && ` +
-			`${config.SoongZipCmd} -jar -write_if_changed -o $out -C $kaptDir/stubs -D $kaptDir/stubs && ` +
-			`rm -rf "$srcJarDir"`,
+		Command2: blueprint.NewCommand(concat(
+			`rm -rf "$srcJarDir" "$kotlinBuildFile" "$kaptDir" && `+
+				`mkdir -p "$kaptDir/sources" "$kaptDir/classes" && `,
+			kotlinZipSyncCmd,
+			` && ${config.FindInputDeltaCmd} --template '' --target "$out"`+
+				` --inputs_file "$out.rsp" && `+
+				`${config.GenKotlinBuildFileCmd} --classpath "$classpath"`+
+				` $friendPathsArg --name "$name" --srcs "$out.rsp" --srcs `+
+				` "$srcJarDir/list" $commonSrcFilesArg --out "$kotlinBuildFile" && `+
+				`${config.KotlincCmd} ${config.KotlincGlobalFlags}`+
+				` ${config.KaptSuppressJDK9Warnings}`+
+				` ${config.KotlincSuppressJDK9Warnings} ${config.JavacHeapFlags}`+
+				` $kotlincFlags -Xplugin=${config.KotlinKaptJar}`+
+				` -P plugin:org.jetbrains.kotlin.kapt3:sources=$kaptDir/sources`+
+				` -P plugin:org.jetbrains.kotlin.kapt3:classes=$kaptDir/classes`+
+				` -P plugin:org.jetbrains.kotlin.kapt3:stubs=$kaptDir/stubs`+
+				` -P plugin:org.jetbrains.kotlin.kapt3:correctErrorTypes=true`+
+				` -P plugin:org.jetbrains.kotlin.kapt3:aptMode=stubs`+
+				` -P plugin:org.jetbrains.kotlin.kapt3:javacArguments=$encodedJavacFlags`+
+				` $kaptProcessorPath $kaptProcessor -Xbuild-file=$kotlinBuildFile && `+
+				`${config.SoongZipCmd} -jar -write_if_changed -o $out`+
+				` -C $kaptDir/stubs -D $kaptDir/stubs && `+
+				`rm -rf "$srcJarDir"`,
+		)...),
 		CommandDeps: []string{
 			"${config.FindInputDeltaCmd}",
 			"${config.KotlincCmd}",
