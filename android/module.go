@@ -2213,6 +2213,7 @@ type SourceFileGenerator interface {
 
 type HostToolDepTagType struct {
 	blueprint.BaseDependencyTag
+	LicenseAnnotationToolchainDependencyTag
 }
 
 func (HostToolDepTagType) ExcludeFromVisibilityEnforcement() {}
