@@ -155,6 +155,10 @@ func ProtoRule(rule *RuleBuilder, protoFile Path, flags ProtoFlags, deps Paths,
 	cmd := rule.Command().
 		BuiltTool("aprotoc").
 		FlagWithArg(flags.OutTypeFlag+"=", strings.Join(flags.OutParams, ",")+":"+outDir.String())
+	// Kotlin output requires Java output in the same directory and with the same parameters
+	if flags.OutTypeFlag == "--kotlin_out" {
+		cmd.FlagWithArg("--java_out=", strings.Join(flags.OutParams, ",")+":"+outDir.String())
+	}
 	if depFile != nil {
 		cmd.FlagWithDepFile("--dependency_out=", depFile)
 
