@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"android/soong/android"
+	"android/soong/java/config"
 
 	"github.com/google/blueprint"
 )
@@ -109,14 +110,15 @@ var kotlinc = pctx.AndroidRemoteStaticRule("kotlinc", android.RemoteRuleSupports
 	"classesDir", "headerClassesDir", "headerJar", "kotlinJvmTarget", "kotlinBuildFile", "emptyDir",
 	"newStateFile", "priorStateFile", "sourceDeltaFile", "name", "jarArgs", "friendPathsArg")
 
+var kotlinJarSnapshotTool = pctx.HostTool("kotlin-jar-snapshotter")
+
 var kotlinJarSnapshot = pctx.AndroidRemoteStaticRule("kotlin-jar-snapshot", android.RemoteRuleSupports{},
 	blueprint.RuleParams{
-		Command: `${config.KotlinJarSnapshotterBinary} -jar="$in"`,
-		CommandDeps: []string{
-			"${config.KotlinJarSnapshotterBinary}",
-		},
-		Restat:          true,
-		SandboxDisabled: true,
+		Command2: blueprint.NewCommand(
+			`PATH=${config.JavaToolchain}:$$PATH `,
+			kotlinJarSnapshotTool, ` -jar="$in"`,
+		),
+		Restat: true,
 	},
 )
 
@@ -514,6 +516,7 @@ var kspProcessingRule = pctx.AndroidRemoteStaticRule("ksp", android.RemoteRuleSu
 			` . ${config.UsePartialCompileFile} && `+
 			inputDeltaCmd+` && `,
 			kotlinZipSyncCmd, ` && `+
+				`PATH=${config.JavaToolchain}:$$PATH `+
 				`${config.KotlinKspClientBinary} `+
 				` -jvm-target=$kotlinJvmTarget `+
 				` -project-base-dir=. `+
@@ -552,14 +555,32 @@ var kspProcessingRule = pctx.AndroidRemoteStaticRule("ksp", android.RemoteRuleSu
 			"${config.KotlincCmd}",
 			"${config.KotlinCompilerJar}",
 			"${config.KotlinKspClientBinary}",
+			"${config.KotlinKspClientJar}",
+			"${config.KotlinPreloaderJar}",
+			"${config.KotlinReflectJar}",
+			"${config.KotlinScriptRuntimeJar}",
+			"${config.KotlinStdlibJar}",
+			"${config.KotlinTrove4jJar}",
+			"${config.KotlinAnnotationJar}",
+			"${config.KotlinXCoroutinesJar}",
+			"${config.KotlinAnnotationsJvmJar}",
+			"${config.KotlinStdlibJdk7Jar}",
+			"${config.KotlinStdlibJdk8Jar}",
 			"${config.SoongZipCmd}",
 			"${config.UsePartialCompileFile}",
 			"${config.ZipSyncCmd}",
 		},
-		Rspfile:         "$out.rsp",
-		RspfileContent:  `$in`,
-		Restat:          true,
-		SandboxDisabled: true,
+		CommandDepsTools: []blueprint.HostTool{
+			android.Mkdir,
+			android.Rm,
+			android.Dirname,
+			android.Basename,
+			config.Expr,
+			bash,
+		},
+		Rspfile:        "$out.rsp",
+		RspfileContent: `$in`,
+		Restat:         true,
 	},
 	"kotlincFlags", "kspProcessorPath", "kotlinJvmTarget",
 	"classpath", "fcp", "srcJars", "commonSrcFilesArg", "srcJarDir", "kspDir",
@@ -578,6 +599,7 @@ var kaptStubs = pctx.AndroidRemoteStaticRule("kaptStubs", android.RemoteRuleSupp
 				`${config.GenKotlinBuildFileCmd} --classpath "$classpath"`+
 				` $friendPathsArg --name "$name" --srcs "$out.rsp" --srcs `+
 				` "$srcJarDir/list" $commonSrcFilesArg --out "$kotlinBuildFile" && `+
+				`PATH=${config.JavaToolchain}:$$PATH `+
 				`${config.KotlincCmd} ${config.KotlincGlobalFlags}`+
 				` ${config.KaptSuppressJDK9Warnings}`+
 				` ${config.KotlincSuppressJDK9Warnings} ${config.JavacHeapFlags}`+
@@ -601,11 +623,29 @@ var kaptStubs = pctx.AndroidRemoteStaticRule("kaptStubs", android.RemoteRuleSupp
 			"${config.GenKotlinBuildFileCmd}",
 			"${config.SoongZipCmd}",
 			"${config.ZipSyncCmd}",
+			"${config.JavaCmd}",
+			"${config.KotlinCompilerJar}",
+			"${config.KotlinPreloaderJar}",
+			"${config.KotlinReflectJar}",
+			"${config.KotlinScriptRuntimeJar}",
+			"${config.KotlinStdlibJar}",
+			"${config.KotlinTrove4jJar}",
+			"${config.KotlinAnnotationJar}",
+			"${config.KotlinXCoroutinesJar}",
+			"${config.KotlinAnnotationsJvmJar}",
+			"${config.KotlinStdlibJdk7Jar}",
+			"${config.KotlinStdlibJdk8Jar}",
 		},
-		Rspfile:         "$out.rsp",
-		RspfileContent:  `$in`,
-		Restat:          true,
-		SandboxDisabled: true,
+		CommandDepsTools: []blueprint.HostTool{
+			android.Rm,
+			android.Mkdir,
+			android.Dirname,
+			android.Uname,
+			bash,
+		},
+		Rspfile:        "$out.rsp",
+		RspfileContent: `$in`,
+		Restat:         true,
 	},
 	"kotlincFlags", "encodedJavacFlags", "kaptProcessorPath", "kaptProcessor",
 	"classpath", "srcJars", "commonSrcFilesArg", "srcJarDir", "kaptDir",
@@ -624,6 +664,7 @@ func (j *Module) kotlinKsp(ctx android.ModuleContext, javaSrcJarOutputFile, kotl
 	deps = append(deps, srcJars...)
 	deps = append(deps, flags.processorPath...)
 	deps = append(deps, commonSrcFiles...)
+	deps = append(deps, roomSchemaPhonyDeps(ctx, processorFlags)...)
 
 	commonSrcsList := kotlinCommonSrcsList(ctx, commonSrcFiles)
 	commonSrcFilesArg := ""
