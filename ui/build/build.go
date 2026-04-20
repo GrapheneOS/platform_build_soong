@@ -428,6 +428,7 @@ func Build(ctx Context, config Config) {
 		runUpdateApi(ctx, config)
 		runUpdateAidlApi(ctx, config)
 		createCompDbSymlink(ctx, config)
+		createRustProjectSymlink(ctx, config)
 	}
 
 	if what&RunDistActions != 0 {
@@ -443,6 +444,17 @@ func createCompDbSymlink(ctx Context, config Config) {
 		compDBFilePath := filepath.Join(config.SoongOutDir(), "development/ide/compdb/compile_commands.json")
 		if err := os.Symlink(compDBFilePath, finalLinkPath); err != nil {
 			ctx.Printf("Unable to symlink %s to %s: %s", compDBFilePath, finalLinkPath, err)
+		}
+	}
+}
+
+func createRustProjectSymlink(ctx Context, config Config) {
+	if finalLinkDir, ok := config.environ.Get("SOONG_LINK_RUST_PROJECT_TO"); ok && finalLinkDir != "" {
+		finalLinkPath := filepath.Join(finalLinkDir, "rust-project.json")
+		os.Remove(finalLinkPath)
+		rustProjectPath := filepath.Join(config.SoongOutDir(), "rust-project.json")
+		if err := os.Symlink(rustProjectPath, finalLinkPath); err != nil {
+			ctx.Printf("Unable to symlink %s to %s: %s", rustProjectPath, finalLinkPath, err)
 		}
 	}
 }
