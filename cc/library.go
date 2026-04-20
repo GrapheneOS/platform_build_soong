@@ -1108,6 +1108,16 @@ func (library *libraryDecorator) targetBundle() string {
 	return String(library.Properties.Target_bundle)
 }
 
+// A minimal interface of BaseModuleContext, for use in IncomingTransition.
+type VersionedInterfaceContext interface {
+	android.ConfigContext
+	android.ModuleErrorContext
+	android.ArchModuleContext
+	Module() android.Module
+	HasMutatorFinished(mutatorName string) bool
+	OtherModulePropertyErrorf(module android.ModuleOrProxy, property string, fmt string, args ...interface{})
+}
+
 type VersionedInterface interface {
 	BuildStubs() bool
 	SetBuildStubs(isLatest bool)
@@ -1116,7 +1126,7 @@ type VersionedInterface interface {
 	SetStubsVersion(string)
 	StubsVersion() string
 
-	StubsVersions(ctx android.BaseModuleContext) []string
+	StubsVersions(ctx VersionedInterfaceContext) []string
 	SetAllStubsVersions([]string)
 	AllStubsVersions() []string
 
@@ -2351,7 +2361,7 @@ func (library *libraryDecorator) IsStubsImplementationRequired() bool {
 	return BoolDefault(library.Properties.Stubs.Implementation_installable, true)
 }
 
-func (library *libraryDecorator) StubsVersions(ctx android.BaseModuleContext) []string {
+func (library *libraryDecorator) StubsVersions(ctx VersionedInterfaceContext) []string {
 	if !library.HasStubsVariants() {
 		return nil
 	}
@@ -2738,7 +2748,7 @@ func (linkageTransitionMutator) Mutate(ctx android.BottomUpMutatorContext, varia
 // NormalizeVersions modifies `versions` in place, so that each raw version
 // string becomes its normalized canonical form.
 // Validates that the versions in `versions` are specified in least to greatest order.
-func NormalizeVersions(ctx android.BaseModuleContext, versions []string) {
+func NormalizeVersions(ctx VersionedInterfaceContext, versions []string) {
 	var previous android.ApiLevel
 	for i, v := range versions {
 		ver, err := android.ApiLevelFromUser(ctx, v)
@@ -2883,16 +2893,9 @@ func (versionTransitionMutator) IncomingTransition(ctx android.IncomingTransitio
 	if library := moduleVersionedInterface(ctx.Module()); library != nil && canBeVersionVariant(m) {
 		if incomingVariation == "latest" {
 			latestVersion := ""
-			if library.HasStubsVariants() {
-				if c, ok := ctx.Module().(*Module); ok && library.HasLLNDKStubs() && !c.InVendorOrProduct() {
-					if linker, linkerOk := c.linker.(*libraryDecorator); linkerOk {
-						latestVersion = linker.Properties.Stubs.Versions[len(linker.Properties.Stubs.Versions)-1]
-					}
-				} else {
-					// `current` is always the latest for non llndk libraries.
-					// https://cs.android.com/android/_/android/platform/build/soong/+/f389fa2a2a768a93bc99957e2288f3fbee032bff:cc/library.go;l=2054-2055;drc=b6a272c3c80f8dada20b9b9aa2b3694be310e51c;bpv=1;bpt=0
-					latestVersion = android.FutureApiLevel.String()
-				}
+			versions := library.StubsVersions(ctx)
+			if len(versions) > 0 {
+				latestVersion = versions[len(versions)-1]
 			}
 			return latestVersion
 		}
