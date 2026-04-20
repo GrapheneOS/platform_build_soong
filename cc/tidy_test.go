@@ -257,7 +257,7 @@ func TestWithGeneratedCode(t *testing.T) {
 		cc_library_shared {
 			name: "libfoo",
 			srcs: ["foo_1.y", "foo_2.yy", "foo_3.l", "foo_4.ll", "foo_5.proto",
-			       "foo_6.aidl", "foo_7.rscript", "foo_8.fs", "foo_9.sysprop",
+			       "foo_6.aidl", "foo_9.sysprop",
 			       "foo_src.cpp"],
 			tidy: true,
 		}`

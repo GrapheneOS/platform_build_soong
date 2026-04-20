@@ -48,7 +48,6 @@ bootstrap_go_package {
         "orderfile.go",
         "prebuilt.go",
         "proto.go",
-        "rs.go",
         "sanitize.go",
         "sabi.go",
         "sdk.go",
