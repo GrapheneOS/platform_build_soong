@@ -650,6 +650,16 @@ func (d *dexer) dexCommonFlags(ctx android.ModuleContext,
 		deps = append(deps, f)
 	}
 
+	// This should maybe be a dedicated property like main_dex_rules above, but there
+	// are already users via raw flags.
+	for i, f := range flags {
+		if f == "--main-dex-list" && i+1 < len(flags) {
+			deps = append(deps, android.PathForSource(ctx, flags[i+1]))
+		} else if after, ok := strings.CutPrefix(f, "--main-dex-list "); ok {
+			deps = append(deps, android.PathForSource(ctx, after))
+		}
+	}
+
 	var requestReleaseMode, requestDebugMode bool
 	requestReleaseMode, flags = android.RemoveFromList("--release", flags)
 	requestDebugMode, flags = android.RemoveFromList("--debug", flags)
