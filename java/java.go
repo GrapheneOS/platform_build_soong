@@ -913,12 +913,8 @@ func getJavaVersion(ctx android.ModuleContext, javaVersion string, sdkContext an
 		return normalizeJavaVersion(ctx, javaVersion)
 	} else if ctx.Device() {
 		return defaultJavaLanguageVersion(ctx, sdkContext.SdkVersion(ctx))
-	} else if ctx.Config().TargetsJava21() {
-		// Build flag that controls whether Java 21 is used as the default
-		// target version, or Java 17.
-		return JAVA_VERSION_21
 	} else {
-		return JAVA_VERSION_17
+		return JAVA_VERSION_21
 	}
 }
 

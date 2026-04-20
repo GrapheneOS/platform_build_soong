@@ -1213,10 +1213,6 @@ func (c *config) IsEnvFalse(key string) bool {
 	return value == "0" || value == "n" || value == "no" || value == "off" || value == "false"
 }
 
-func (c *config) TargetsJava21() bool {
-	return c.productVariables.GetBuildFlagBool("RELEASE_TARGET_JAVA_21")
-}
-
 func (c *config) BuildWithJdk25() bool {
 	return c.productVariables.GetBuildFlagBool("RELEASE_BUILD_WITH_JDK_25")
 }
