@@ -23,7 +23,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -60,7 +59,7 @@ const (
 var (
 	// Used during parallel update of symlinks in out directory to reflect new
 	// TOP dir.
-	symlinkWg            sync.WaitGroup
+	symlinkWg            shared.WaitGroupWithErrorCollector
 	numFound, numUpdated uint32
 )
 
@@ -464,12 +463,11 @@ func checkEnvironmentFile(ctx Context, config Config, currentEnv *Environment, e
 }
 
 func updateSymlinks(ctx Context, dir, prevCWD, cwd string, updateSemaphore chan struct{}) error {
-	defer symlinkWg.Done()
-
 	visit := func(path string, d fs.DirEntry, err error) error {
 		if d.IsDir() && path != dir {
-			symlinkWg.Add(1)
-			go updateSymlinks(ctx, path, prevCWD, cwd, updateSemaphore)
+			symlinkWg.Go(func() error {
+				return updateSymlinks(ctx, path, prevCWD, cwd, updateSemaphore)
+			})
 			return filepath.SkipDir
 		}
 		f, err := d.Info()
@@ -557,11 +555,13 @@ func fixOutDirSymlinks(ctx Context, config Config, outDir string) error {
 
 	ctx.Println(fmt.Sprintf("CWD directory changed from %v to %v, updating output symlinks", prevCWD, cwd))
 
-	symlinkWg.Add(1)
-	if err := updateSymlinks(ctx, outDir, prevCWD, cwd, newUpdateSemaphore()); err != nil {
-		return err
-	}
+	symlinkWg.Go(func() error {
+		return updateSymlinks(ctx, outDir, prevCWD, cwd, newUpdateSemaphore())
+	})
 	symlinkWg.Wait()
+	if errs := symlinkWg.Errors(); len(errs) > 0 {
+		return errors.Join(errs...)
+	}
 	ctx.Println(fmt.Sprintf("Updated %d/%d symlinks in dir %v", numUpdated, numFound, outDir))
 
 	return nil
