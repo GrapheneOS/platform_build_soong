@@ -93,6 +93,14 @@ func protoDeps(ctx android.BottomUpMutatorContext, p *android.ProtoProperties) {
 			} else {
 				ctx.PropertyErrorf("proto.type", "full java protos only supported on the host")
 			}
+		case "kotlin-lite":
+			ctx.AddVariationDependencies(nil, staticLibTag, "libprotobuf-kotlin-lite")
+		case "kotlin-full":
+			if ctx.Host() {
+				ctx.AddVariationDependencies(nil, staticLibTag, "libprotobuf-kotlin-full")
+			} else {
+				ctx.PropertyErrorf("proto.type", "full kotlin protos only supported on the host")
+			}
 		default:
 			ctx.PropertyErrorf("proto.type", "unknown proto type %q",
 				String(p.Proto.Type))
@@ -122,6 +130,14 @@ func protoFlags(ctx android.ModuleContext, j *CommonProperties, p *android.Proto
 			flags.proto.OutParams = append(flags.proto.OutParams, "lite")
 		case "full":
 			flags.proto.OutTypeFlag = "--java_out"
+
+		// Note: --kotlin_out is special-cased in android/proto.go to add a matching --java_out flag
+		case "kotlin-lite":
+			flags.proto.OutTypeFlag = "--kotlin_out"
+			flags.proto.OutParams = append(flags.proto.OutParams, "lite")
+		case "kotlin-full":
+			flags.proto.OutTypeFlag = "--kotlin_out"
+
 		default:
 			ctx.PropertyErrorf("proto.type", "unknown proto type %q",
 				String(p.Proto.Type))
