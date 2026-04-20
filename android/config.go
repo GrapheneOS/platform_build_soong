@@ -391,6 +391,8 @@ type config struct {
 	Targets                  map[OsType][]Target
 	BuildOSTarget            Target // the Target for tools run on the build machine
 	BuildOSCommonTarget      Target // the Target for common (java) tools run on the build machine
+	BuildOS32Target          Target // the Target for 32-bit host, if configured
+	BuildOSHas32Target       bool   // true if the a 32-bit host is configured
 	AndroidCommonTarget      Target // the Target for common modules for the Android device
 	AndroidFirstDeviceTarget Target // the first Target for modules for the Android device
 	AndroidLFITarget         Target
@@ -868,8 +870,14 @@ func initConfig(cmdArgs CmdArgs, availableEnv map[string]string) (*config, error
 	newConfig.Targets = targets
 
 	// Compilation targets for host tools.
-	newConfig.BuildOSTarget = newConfig.Targets[newConfig.BuildOS][0]
-	newConfig.BuildOSCommonTarget = getCommonTargets(newConfig.Targets[newConfig.BuildOS])[0]
+	hostTargets := newConfig.Targets[newConfig.BuildOS]
+	newConfig.BuildOSTarget = hostTargets[0]
+	newConfig.BuildOSCommonTarget = getCommonTargets(hostTargets)[0]
+	host32Targets, _ := decodeMultilibTargets("32", hostTargets, false)
+	if len(host32Targets) > 0 {
+		newConfig.BuildOS32Target = host32Targets[0]
+		newConfig.BuildOSHas32Target = true
+	}
 
 	// Compilation targets for Android.
 	if len(newConfig.Targets[Android]) > 0 {
