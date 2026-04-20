@@ -20,12 +20,8 @@ import (
 	"github.com/google/blueprint/proptools"
 )
 
-func RegisterPrebuiltFilesystemComponents(ctx android.RegistrationContext) {
-	ctx.RegisterModuleType("android_filesystem_prebuilt", PrebuiltFilesystemFactory)
-}
-
 type prebuiltFilesystemProperties struct {
-	// A prebuilt system image file
+	// The path to the prebuilt filesystem image.
 	Src *string `android:"path"`
 }
 
@@ -46,16 +42,6 @@ func (p *prebuiltFilesystem) GenerateAndroidBuildActions(ctx android.ModuleConte
 	}
 
 	// TODO: implement FilesystemInfo correctly to replace entire android_filesystem.
-	fsInfo := FilesystemInfo{
-		ModuleName:       ctx.ModuleName(),
-		PartitionName:    p.partitionName(),
-		RootDir:          rootDir,
-		RebasedDir:       rebasedDir,
-		Output:           p.OutputPath(),
-		SignedOutputPath: p.SignedOutputPath(),
-		Prebuilt:         true,
-	}
-	android.SetProvider(ctx, FilesystemProvider, fsInfo)
 
 	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
 	rootdirTimestamp := android.PathForModuleOut(ctx, p.rootDirString()+".timestamp")
@@ -81,9 +67,51 @@ func (p *prebuiltFilesystem) GenerateAndroidBuildActions(ctx android.ModuleConte
 
 	builder.Build("unpack_prebuilt_filesystem", "unpacking prebuilt filesystem image")
 
+	var dexoptSourceZip android.WritablePath
+
+	if ctx.Config().UseBuildTimeDexopt() {
+		dexoptSourceZip = android.PathForModuleOut(ctx, "dexopt_source_zip")
+		fileList := android.PathForModuleOut(ctx, "dexopt_files.list")
+
+		zipBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		zipBuilder.Command().
+			Text("find -L").
+			Text(rebasedDir.String()).
+			Text("-type f \\(").
+			Text("  -path '*/app/*.apk' -o -path '*/priv-app/*.apk'").
+			Text("-o -name '*.jar' -o -name '*.prof'").
+			Text("-o -name '*.vdex' -o -name '*.oat' -o -name '*.art'").
+			Text("-o -path '*/apex/*.apex' -o -path '*/apex/*.capex'").
+			Text("-o -path '*/etc/permissions/*.xml' -o -path '*/etc/classpaths/*.pb'").
+			Text("-o -path '*/etc/dexpreopt_exclude.txt' -o -name '*.prop'").
+			Text("\\) 2>/dev/null | sort >").
+			Output(fileList).
+			Implicit(rootdirTimestamp)
+		zipBuilder.Command().
+			BuiltTool("soong_zip").
+			FlagWithArg("-symlinks=", "false").
+			FlagWithOutput("-o ", dexoptSourceZip).
+			FlagWithArg("-C ", rebasedDir.String()).
+			FlagWithInput("-l ", fileList)
+		zipBuilder.Build("dexopt_source_zip", "Create dexopt source zip")
+	}
+
 	android.SetProvider(ctx, ApexKeyPathInfoProvider, ApexKeyPathInfo{
 		ApexKeyPath: apexKeys,
 	})
+
+	fsInfo := FilesystemInfo{
+		ModuleName:       ctx.ModuleName(),
+		PartitionName:    p.partitionName(),
+		RootDir:          rootDir,
+		RebasedDir:       rebasedDir,
+		Output:           p.OutputPath(),
+		SignedOutputPath: p.SignedOutputPath(),
+		DexoptSourceZip:  dexoptSourceZip,
+		RootDirTimestamp: rootdirTimestamp,
+		Prebuilt:         true,
+	}
+	android.SetProvider(ctx, FilesystemProvider, fsInfo)
 
 	ctx.Build(pctx, android.BuildParams{
 		Rule:        android.CpRule,

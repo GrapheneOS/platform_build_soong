@@ -363,7 +363,6 @@ func (f *filesystemCreator) createInternalModules(ctx android.LoadHookContext) {
 		// image generation and insert a "dexopt merger" module. This merger
 		// takes the original image and injects the compilation artifacts
 		// (from system_other) back into it before finalizing.
-		// TODO: skip packaging modules twice. add intermediate modules that don't package into .img.
 		for _, partitionType := range []string{"system", "system_ext", "product", "vendor", "odm"} {
 			if partitionType == "system" && ctx.Config().ProductSystemPrebuiltModule() != "" ||
 				partitionType == "system_ext" && ctx.Config().ProductSystemExtPrebuiltModule() != "" {
@@ -372,8 +371,8 @@ func (f *filesystemCreator) createInternalModules(ctx android.LoadHookContext) {
 			if moduleName := validPartitions.nameForType(partitionType); moduleName != "" {
 				mergerModuleName := generatedModuleNameForPartition(ctx.Config(), partitionType) + "_dexopt"
 				mergerProps := &filesystem.DexoptMergerProperties{
-					Base_image: proptools.StringPtr(moduleName),
-					Dexopt_zip: proptools.StringPtr(fmt.Sprintf(":%s{.%s_dexopt_zip}", generatedModuleNameForPartition(ctx.Config(), "system_other"), partitionType)),
+					Base_image:           proptools.StringPtr(moduleName),
+					Dexopt_artifacts_zip: proptools.StringPtr(fmt.Sprintf(":%s{.%s_dexopt_artifacts_zip}", generatedModuleNameForPartition(ctx.Config(), "system_other"), partitionType)),
 				}
 				mergerBaseProps := generateBaseProps(proptools.StringPtr(mergerModuleName), ctx.Config())
 				mergerModule := ctx.CreateModule(filesystem.DexoptMergerFactory, mergerBaseProps, mergerProps)
@@ -1806,6 +1805,16 @@ func generateFsProps(ctx android.EarlyModuleContext, partitions allGeneratedPart
 	fsProps.Enable_host_init_verifier_check = proptools.BoolPtr(false)
 
 	partitionSpecificFsProps(ctx, partitions, fsProps, partitionType)
+
+	// When USE_BUILD_TIME_DEXOPT is enabled, we skip packaging the initial
+	// filesystem image because the dexopt merger will re-package the partition
+	// image after injecting the dexopt artifacts.
+	if ctx.Config().UseBuildTimeDexopt() {
+		switch partitionType {
+		case "system", "system_ext", "product", "vendor", "odm":
+			fsProps.Skip_packaging = proptools.BoolPtr(true)
+		}
+	}
 
 	return fsProps, true
 }

@@ -57,9 +57,6 @@ type Filesystem interface {
 
 	// Exists checks whether a given path exists within the device filesystem.
 	Exists(devicePath DevicePath) (bool, error)
-
-	// Cleanup removes the host staging directories and any extracted files.
-	Cleanup() error
 }
 
 // Context holds the runtime environment state required by dex2oat.
@@ -118,11 +115,6 @@ func NewContext(bootImageDir HostPath, toolPaths map[string]ToolPath, fs Filesys
 	ctx.SharedLibraries = sharedLibs
 
 	return &ctx, nil
-}
-
-// Cleanup releases any temporary host resources and staging directories tied to this context.
-func (ctx *Context) Cleanup() error {
-	return ctx.Fs.Cleanup()
 }
 
 // GetBootImageDir returns the host path to the directory containing the extracted boot images.
@@ -470,6 +462,8 @@ func (ctx *Context) InitPrimaryBootImage() (string, error) {
 				return "", err
 			}
 		}
+	} else {
+		return "", err
 	}
 	return bootImageFile, nil
 }

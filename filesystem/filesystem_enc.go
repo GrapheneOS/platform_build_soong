@@ -1016,6 +1016,14 @@ func (r FilesystemInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error
 		return err
 	}
 
+	if err = gobtools.EncodeInterface(ctx, buf, r.DexoptSourceZip); err != nil {
+		return err
+	}
+
+	if err = gobtools.EncodeInterface(ctx, buf, r.RootDirTimestamp); err != nil {
+		return err
+	}
+
 	if err = gobtools.EncodeBool(buf, r.Prebuilt); err != nil {
 		return err
 	}
@@ -1024,7 +1032,7 @@ func (r FilesystemInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error
 
 func (r FilesystemInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":filesystem.FilesystemInfo")
-	hasher.WriteInt(28)
+	hasher.WriteInt(30)
 	hasher.WriteString(":filesystem.android.Path")
 	val1 := r.Output == nil
 	if val1 {
@@ -1416,6 +1424,56 @@ func (r FilesystemInfo) CustomHash(hasher *proptools.Hasher) error {
 			r.checkVintfLog.(proptools.CustomHash).CustomHash(hasher)
 		}
 	}
+	hasher.WriteString(":filesystem.android.Path")
+	val49 := r.DexoptSourceZip == nil
+	if val49 {
+		hasher.WriteByte(0)
+	} else {
+		if v := reflect.ValueOf(r.DexoptSourceZip); v.Kind() == reflect.Ptr {
+			if v.IsNil() {
+				panic(fmt.Errorf("nil pointer is not supported in interface"))
+			} else {
+				val50 := r.DexoptSourceZip == nil
+				if val50 {
+					hasher.WriteByte(0)
+				} else {
+					val51 := func(hasher *proptools.Hasher) error {
+						return r.DexoptSourceZip.(proptools.CustomHash).CustomHash(hasher)
+					}
+					if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val51); err != nil {
+						return err
+					}
+				}
+			}
+		} else {
+			r.DexoptSourceZip.(proptools.CustomHash).CustomHash(hasher)
+		}
+	}
+	hasher.WriteString(":filesystem.android.Path")
+	val52 := r.RootDirTimestamp == nil
+	if val52 {
+		hasher.WriteByte(0)
+	} else {
+		if v := reflect.ValueOf(r.RootDirTimestamp); v.Kind() == reflect.Ptr {
+			if v.IsNil() {
+				panic(fmt.Errorf("nil pointer is not supported in interface"))
+			} else {
+				val53 := r.RootDirTimestamp == nil
+				if val53 {
+					hasher.WriteByte(0)
+				} else {
+					val54 := func(hasher *proptools.Hasher) error {
+						return r.RootDirTimestamp.(proptools.CustomHash).CustomHash(hasher)
+					}
+					if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val54); err != nil {
+						return err
+					}
+				}
+			}
+		} else {
+			r.RootDirTimestamp.(proptools.CustomHash).CustomHash(hasher)
+		}
+	}
 	hasher.WriteString(":.bool")
 	if r.Prebuilt {
 		hasher.WriteByte(1)
@@ -1646,6 +1704,22 @@ func (r *FilesystemInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) erro
 		r.checkVintfLog = nil
 	} else {
 		r.checkVintfLog = val57.(android.Path)
+	}
+
+	if val59, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+		return err
+	} else if val59 == nil {
+		r.DexoptSourceZip = nil
+	} else {
+		r.DexoptSourceZip = val59.(android.Path)
+	}
+
+	if val61, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+		return err
+	} else if val61 == nil {
+		r.RootDirTimestamp = nil
+	} else {
+		r.RootDirTimestamp = val61.(android.Path)
 	}
 
 	err = gobtools.DecodeBool(buf, &r.Prebuilt)

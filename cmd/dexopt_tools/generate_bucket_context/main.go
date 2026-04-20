@@ -65,11 +65,11 @@ type config struct {
 	OutDir                string
 	Threads               int
 	FsckErofsPath         string
-	DumpErofsPath         string
 	Aapt2Path             string
 	AprotocPath           string
 	DeriveClasspathPath   string
 	ApexManifestProtoPath string
+	DebugfsPath           string
 	IsPrebuilt            bool
 }
 
@@ -85,11 +85,11 @@ func parseConfig() config {
 	flag.StringVar(&cfg.OutDir, "out-dir", "", "Output directory.")
 	flag.IntVar(&cfg.Threads, "threads", 4, "Number of threads.")
 	flag.StringVar(&cfg.FsckErofsPath, "fsck-erofs-path", "", "Path to fsck.erofs tool.")
-	flag.StringVar(&cfg.DumpErofsPath, "dump-erofs-path", "", "Path to dump.erofs tool.")
 	flag.StringVar(&cfg.Aapt2Path, "aapt2-path", "", "Path to aapt2 tool.")
 	flag.StringVar(&cfg.AprotocPath, "aprotoc-path", "", "Path to aprotoc tool.")
 	flag.StringVar(&cfg.DeriveClasspathPath, "derive-classpath-path", "", "Path to derive_classpath tool.")
 	flag.StringVar(&cfg.ApexManifestProtoPath, "apex-manifest-proto-path", "", "Path to apex_manifest.proto.")
+	flag.StringVar(&cfg.DebugfsPath, "debugfs-path", "", "Path to debugfs tool.")
 	flag.BoolVar(&cfg.IsPrebuilt, "is-prebuilt", false, "Whether it's a prebuilt build.")
 	flag.Parse()
 	return cfg
@@ -186,8 +186,8 @@ func main() {
 	cfg := parseConfig()
 
 	if cfg.SystemImg == "" || cfg.Partition == "" || cfg.OutDir == "" || cfg.FsckErofsPath == "" ||
-		cfg.DumpErofsPath == "" || cfg.Aapt2Path == "" || cfg.AprotocPath == "" ||
-		cfg.DeriveClasspathPath == "" || cfg.ApexManifestProtoPath == "" {
+		cfg.Aapt2Path == "" || cfg.AprotocPath == "" ||
+		cfg.DeriveClasspathPath == "" || cfg.ApexManifestProtoPath == "" || cfg.DebugfsPath == "" {
 		flag.Usage()
 		log.Fatal("missing required arguments")
 	}
@@ -200,10 +200,10 @@ func main() {
 
 	toolPaths := map[string]dexopt_tools_lib.ToolPath{
 		"fsck.erofs":       dexopt_tools_lib.ToolPath(cfg.FsckErofsPath),
-		"dump.erofs":       dexopt_tools_lib.ToolPath(cfg.DumpErofsPath),
 		"aapt2":            dexopt_tools_lib.ToolPath(cfg.Aapt2Path),
 		"aprotoc":          dexopt_tools_lib.ToolPath(cfg.AprotocPath),
 		"derive_classpath": dexopt_tools_lib.ToolPath(cfg.DeriveClasspathPath),
+		"debugfs":          dexopt_tools_lib.ToolPath(cfg.DebugfsPath),
 	}
 
 	partitionImgs := map[string]dexopt_tools_lib.HostPath{
@@ -222,7 +222,7 @@ func main() {
 		partitionImgs["/odm"] = dexopt_tools_lib.HostPath(cfg.OdmImg)
 	}
 
-	fs := dexopt_tools_lib.NewErofsFilesystem(dexopt_tools_lib.HostPath(tempDir), partitionImgs, toolPaths, dexopt_tools_lib.HostPath(cfg.ApexManifestProtoPath))
+	fs := dexopt_tools_lib.NewZipFilesystem(dexopt_tools_lib.HostPath(tempDir), partitionImgs, toolPaths, dexopt_tools_lib.HostPath(cfg.ApexManifestProtoPath))
 
 	if err := run(fs, cfg, tempDir); err != nil {
 		log.Fatal(err)
@@ -236,7 +236,6 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 
 	toolPaths := map[string]dexopt_tools_lib.ToolPath{
 		"fsck.erofs":       dexopt_tools_lib.ToolPath(cfg.FsckErofsPath),
-		"dump.erofs":       dexopt_tools_lib.ToolPath(cfg.DumpErofsPath),
 		"aapt2":            dexopt_tools_lib.ToolPath(cfg.Aapt2Path),
 		"aprotoc":          dexopt_tools_lib.ToolPath(cfg.AprotocPath),
 		"derive_classpath": dexopt_tools_lib.ToolPath(cfg.DeriveClasspathPath),
@@ -646,7 +645,7 @@ func writeBucketZip(outPath string, zipMap map[string]string, manifestPath strin
 		OutputFilePath:   outPath,
 		WriteIfChanged:   true,
 		NumParallelJobs:  runtime.NumCPU(),
-		CompressionLevel: 5,
+		CompressionLevel: 5, // 5 uses less space and (surprisingly) takes less time.
 		StoreSymlinks:    true,
 	})
 	if err != nil {

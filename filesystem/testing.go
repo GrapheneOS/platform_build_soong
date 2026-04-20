@@ -23,7 +23,7 @@ import (
 
 var PrepareForTestWithFilesystemBuildComponents = android.GroupFixturePreparers(
 	android.FixtureRegisterWithContext(registerBuildComponents),
-	android.PrepareForTestWithHostTools("conv_linker_config", "avbtool", "aapt2", "apksigner"),
+	android.PrepareForTestWithHostTools("conv_linker_config", "avbtool", "aapt2", "apksigner", "soong_zip", "sbox"),
 )
 var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 	android.FixtureRegisterWithContext(func(ctx android.RegistrationContext) {

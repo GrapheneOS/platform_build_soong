@@ -51,10 +51,6 @@ func (m *mockFsForContext) Exists(devicePath DevicePath) (bool, error) {
 	return ok, nil
 }
 
-func (m *mockFsForContext) Cleanup() error {
-	return nil
-}
-
 func TestGetInstructionSet(t *testing.T) {
 	ctx := Context{
 		Properties: map[string]string{

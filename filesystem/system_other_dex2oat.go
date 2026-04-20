@@ -111,14 +111,13 @@ func (m *systemOtherDex2oatImage) DepsMutator(ctx android.BottomUpMutatorContext
 		"aapt2",
 		"aprotoc",
 		"build_image",
+		"debugfs",
 		"dexopt_compile_bucket",
 		"derive_classpath",
 		dexpreopt.Dex2oatModuleName(ctx.Config()),
-		"dump.erofs",
 		"fsck.erofs",
 		"dexopt_generate_bucket_context",
 		"dexopt_generate_common_context",
-		"mkfs.erofs",
 		"profman",
 		"sbox",
 		"soong_zip",
@@ -130,7 +129,6 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 	dex2oatModuleName := dexpreopt.Dex2oatModuleName(ctx.Config())
 	var systemImg, systemExtImg, productImg, vendorImg, odmImg android.Path
 	var systemPrebuilt, systemExtPrebuilt, productPrebuilt, vendorPrebuilt, odmPrebuilt bool
-
 	ctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
 		tag := ctx.OtherModuleDependencyTag(dep)
 		fsInfo, ok := android.OtherModuleProvider(ctx, dep, FilesystemProvider)
@@ -139,19 +137,19 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 		}
 		switch tag {
 		case systemImageDex2oatTag:
-			systemImg = fsInfo.Output
+			systemImg = fsInfo.DexoptSourceZip
 			systemPrebuilt = fsInfo.Prebuilt
 		case systemExtImageDex2oatTag:
-			systemExtImg = fsInfo.Output
+			systemExtImg = fsInfo.DexoptSourceZip
 			systemExtPrebuilt = fsInfo.Prebuilt
 		case productImageDex2oatTag:
-			productImg = fsInfo.Output
+			productImg = fsInfo.DexoptSourceZip
 			productPrebuilt = fsInfo.Prebuilt
 		case vendorImageDex2oatTag:
-			vendorImg = fsInfo.Output
+			vendorImg = fsInfo.DexoptSourceZip
 			vendorPrebuilt = fsInfo.Prebuilt
 		case odmImageDex2oatTag:
-			odmImg = fsInfo.Output
+			odmImg = fsInfo.DexoptSourceZip
 			odmPrebuilt = fsInfo.Prebuilt
 		}
 	})
@@ -179,7 +177,7 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 	}
 
 	commonCmd.Flag("--fsck-erofs-path ").BuiltTool("fsck.erofs")
-	commonCmd.Flag("--dump-erofs-path ").BuiltTool("dump.erofs")
+	commonCmd.Flag("--debugfs-path ").BuiltTool("debugfs")
 	commonCmd.Flag("--dex2oat-path ").BuiltTool(dex2oatModuleName)
 	commonCmd.Flag("--derive-classpath-path ").BuiltTool("derive_classpath")
 	commonCmd.Flag("--aprotoc-path ").BuiltTool("aprotoc")
@@ -252,7 +250,7 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 		}
 
 		bucketCmd.Flag("--fsck-erofs-path ").BuiltTool("fsck.erofs")
-		bucketCmd.Flag("--dump-erofs-path ").BuiltTool("dump.erofs")
+		bucketCmd.Flag("--debugfs-path ").BuiltTool("debugfs")
 		bucketCmd.Flag("--aapt2-path ").BuiltTool("aapt2")
 		bucketCmd.Flag("--aprotoc-path ").BuiltTool("aprotoc")
 		bucketCmd.Flag("--derive-classpath-path ").BuiltTool("derive_classpath")
@@ -348,12 +346,13 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 			[]InstalledFilesStruct{buildInstalledFiles(ctx, "system-other", stagingDir, output)},
 			nil,
 		),
+		RootDirTimestamp: stagingDirTimestamp,
 	}
 	android.SetProvider(ctx, FilesystemProvider, fsInfo)
 
 	ctx.SetOutputFiles(android.Paths{output}, "")
 	for name, zip := range stayInPartitionZips {
-		ctx.SetOutputFiles(android.Paths{zip}, "."+name+"_dexopt_zip")
+		ctx.SetOutputFiles(android.Paths{zip}, "."+name+"_dexopt_artifacts_zip")
 	}
 }
 

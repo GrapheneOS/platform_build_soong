@@ -92,10 +92,6 @@ func (m *mockFs) Exists(devicePath dexopt_tools_lib.DevicePath) (bool, error) {
 	return err == nil, nil
 }
 
-func (m *mockFs) Cleanup() error {
-	return nil
-}
-
 func createApkWithDex(path string) error {
 	f, err := os.Create(path)
 	if err != nil {

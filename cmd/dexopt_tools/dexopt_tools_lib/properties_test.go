@@ -39,10 +39,6 @@ func (m *mockFsForProps) Exists(devicePath DevicePath) (bool, error) {
 	return ok, nil
 }
 
-func (m *mockFsForProps) Cleanup() error {
-	return nil
-}
-
 func TestLoadProperties(t *testing.T) {
 	tempDir, err := os.MkdirTemp("", "prop_test")
 	if err != nil {
