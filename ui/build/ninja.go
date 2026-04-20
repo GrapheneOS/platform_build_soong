@@ -144,9 +144,6 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 		// when action sandboxing enabled, sisoConfigVars
 		// has nsjail_path, which passed as template vars
 		// for main.star and add "sandbox" config in step_config.
-		// we share siso config between bootstrap and ninja,
-		// but enable sandbox only for ninja by
-		// `--config action_sandbox`.
 		if config.IsActionSandboxedBuild() {
 			sisoConfigs = append(sisoConfigs, "action_sandbox")
 		}
