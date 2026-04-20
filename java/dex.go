@@ -1405,7 +1405,8 @@ func CheckOptimizationRequirements(ctx android.ModuleContext, modules []android.
 		}
 
 		if len(unmetReqs) > 0 {
-			if LegacyOptimizationRequirementExemptionAllowlist[ctx.OtherModuleName(module)] {
+			if ctx.Config().IsEnvTrue("DISABLE_JAVA_OPTIMIZE_REQUIREMENTS") ||
+				LegacyOptimizationRequirementExemptionAllowlist[ctx.OtherModuleName(module)] {
 				continue
 			}
 
