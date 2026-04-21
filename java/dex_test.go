@@ -1296,4 +1296,23 @@ func TestRequiredDownstreamOptimization(t *testing.T) {
 			}
 		`)
 	})
+
+	t.Run("All modules exempted when DISABLE_JAVA_OPTIMIZE_REQUIREMENTS is true", func(t *testing.T) {
+		android.GroupFixturePreparers(
+			preparer,
+			android.FixtureMergeEnv(map[string]string{
+				"DISABLE_JAVA_OPTIMIZE_REQUIREMENTS": "true",
+			}),
+		).RunTestWithBp(t, baseBp+`
+			android_app {
+				name: "app_no_optimize",
+				srcs: ["foo.java"],
+				static_libs: ["lib_with_requirement"],
+				optimize: {
+					enabled: false,
+				},
+				platform_apis: true,
+			}
+		`)
+	})
 }
