@@ -1474,6 +1474,9 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 	var localImplementationJars android.Paths
 	var localImplementationJarsContainsDependencies bool
 
+	var extraDeps android.Paths
+	extraDeps = append(extraDeps, android.PathsForModuleSrc(ctx, j.properties.Compile_data)...)
+
 	// If compiling headers then compile them and skip the rest
 	if proptools.Bool(j.properties.Headers_only) {
 		if srcFiles.HasExt(".kt") {
@@ -1486,7 +1489,7 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 		transitiveStaticLibsHeaderJars := deps.transitiveStaticLibsHeaderJars
 
 		localHeaderJars, _, preJarjarHeaderJarFile := j.compileJavaHeader(ctx, uniqueJavaFiles, srcJars, deps, flags, jarName,
-			j.extraCombinedJars, manifest)
+			j.extraCombinedJars, manifest, extraDeps)
 
 		combinedHeaderJarFile, jarjared := j.jarjarIfNecessary(ctx, preJarjarHeaderJarFile, jarName, "turbine", false)
 		combinedHeaderJarFile, _ = j.repackageFlagsIfNecessary(ctx, combinedHeaderJarFile, jarName, "repackage-turbine")
@@ -1784,7 +1787,7 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 				}
 			}
 		}
-		localHeaderJars, shardingHeaderJars, combinedHeaderJarFile = j.compileJavaHeader(ctx, uniqueJavaFiles, srcJarsForTurbine, deps, flags, jarName, extraJars, manifest)
+		localHeaderJars, shardingHeaderJars, combinedHeaderJarFile = j.compileJavaHeader(ctx, uniqueJavaFiles, srcJarsForTurbine, deps, flags, jarName, extraJars, manifest, extraDeps)
 
 		var jarjared bool
 		j.headerJarFile, jarjared = j.jarjarIfNecessary(ctx, combinedHeaderJarFile, jarName, "turbine", false)
@@ -1828,10 +1831,9 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 			turbineExtraJars := slices.Clone(kotlinHeaderJars)
 			turbineExtraJars = append(turbineExtraJars, j.extraCombinedJars...)
 			_, shardingHeaderJars, _ = j.compileJavaHeader(ctx, uniqueJavaFiles, srcJarsForTurbine, deps, flags, jarName,
-				turbineExtraJars, manifest)
+				turbineExtraJars, manifest, extraDeps)
 		}
 
-		var extraJarDeps android.Paths
 		if errorproneExplicitlyEnabled {
 			// If error-prone is enabled, enable errorprone flags on the regular
 			// build.
@@ -1856,7 +1858,7 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 				transformJavaToClasses(ctx, errorprone, -1, uniqueJavaFiles, srcJars, errorproneAnnoSrcJar, false, errorproneFlags, nil,
 					"errorprone", "errorprone", nil)
 
-				extraJarDeps = append(extraJarDeps, errorprone)
+				extraDeps = append(extraDeps, errorprone)
 			}
 		}
 
@@ -1870,7 +1872,7 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 				shardSrcs = android.ShardPaths(uniqueJavaFiles, shardSize)
 				for idx, shardSrc := range shardSrcs {
 					classes := j.compileJavaClasses(ctx, jarName, idx, shardSrc,
-						nil, nil, crossModuleHeaderJars, flags, extraJarDeps, nil)
+						nil, nil, crossModuleHeaderJars, flags, extraDeps, nil)
 					classes, _ = j.repackageFlagsIfNecessary(ctx, classes, jarName, "javac-"+strconv.Itoa(idx))
 					localImplementationJars = append(localImplementationJars, classes)
 				}
@@ -1902,13 +1904,13 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 				}
 				for idx, shardSrcJars := range shardSrcJarsList {
 					classes := j.compileJavaClasses(ctx, jarName, startIdx+idx,
-						nil, shardSrcJars, nil, crossModuleHeaderJars, flags, extraJarDeps, nil)
+						nil, shardSrcJars, nil, crossModuleHeaderJars, flags, extraDeps, nil)
 					classes, _ = j.repackageFlagsIfNecessary(ctx, classes, jarName, "javac-"+strconv.Itoa(startIdx+idx))
 					localImplementationJars = append(localImplementationJars, classes)
 				}
 			}
 		} else {
-			classes := j.compileJavaClasses(ctx, jarName, -1, uniqueJavaFiles, srcJars, shardingHeaderJars, crossModuleHeaderJars, flags, extraJarDeps, genAnnoSrcJars)
+			classes := j.compileJavaClasses(ctx, jarName, -1, uniqueJavaFiles, srcJars, shardingHeaderJars, crossModuleHeaderJars, flags, extraDeps, genAnnoSrcJars)
 			classes, _ = j.repackageFlagsIfNecessary(ctx, classes, jarName, "javac")
 			localImplementationJars = append(localImplementationJars, classes)
 		}
@@ -2572,7 +2574,7 @@ func CheckKotlincFlags(ctx android.ModuleContext, flags []string) {
 
 func (j *Module) compileJavaHeader(ctx android.ModuleContext, srcFiles, srcJars android.Paths,
 	deps deps, flags javaBuilderFlags, jarName string,
-	extraJars android.Paths, manifest android.OptionalPath) (localHeaderJars, localHeaderJarsForSharding android.Paths, combinedHeaderJar android.Path) {
+	extraJars android.Paths, manifest android.OptionalPath, implicits android.Paths) (localHeaderJars, localHeaderJarsForSharding android.Paths, combinedHeaderJar android.Path) {
 
 	if deps.headerJarOverride.Valid() {
 		// If we are sharding, we need the pre-jarjar override path; localHeaderJars always
@@ -2591,7 +2593,7 @@ func (j *Module) compileJavaHeader(ctx android.ModuleContext, srcFiles, srcJars 
 	if len(srcFiles) > 0 || len(srcJars) > 0 {
 		// Compile java sources into turbine.jar.
 		turbineJar := android.PathForModuleOut(ctx, "turbine", jarName)
-		TransformJavaToHeaderClasses(ctx, turbineJar, srcFiles, srcJars, flags)
+		TransformJavaToHeaderClasses(ctx, turbineJar, srcFiles, srcJars, flags, implicits)
 		localHeaderJars = append(localHeaderJars, turbineJar)
 	}
 

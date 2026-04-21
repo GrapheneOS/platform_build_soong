@@ -587,6 +587,7 @@ func (r *RuleBuilder) Build(name string, desc string) {
 	outputs := r.Outputs()
 	inputs := r.Inputs()
 	rspFiles := r.rspFiles()
+	orderOnlys := r.OrderOnlys()
 
 	if len(commands) == 0 {
 		return
@@ -857,6 +858,7 @@ func (r *RuleBuilder) Build(name string, desc string) {
 		commandString = sboxCmd.buf.String()
 		tools = append(tools, sboxCmd.tools...)
 		inputs = append(inputs, sboxCmd.inputs...)
+		orderOnlys = append(orderOnlys, sboxCmd.orderOnlys...)
 
 		if len(r.toolchainPaths) > 0 {
 			// set PATH for java command etc here.
@@ -931,8 +933,6 @@ func (r *RuleBuilder) Build(name string, desc string) {
 	} else if r.ctx.Config().REWrapperRemoteBuild() {
 		pool = localPool
 	}
-
-	orderOnlys := r.OrderOnlys()
 
 	// If the command length is getting close to linux's maximum, dump it to a file, which allows
 	// for longer commands.
