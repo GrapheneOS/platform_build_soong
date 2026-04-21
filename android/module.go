@@ -3787,6 +3787,7 @@ type IdeInfo struct {
 	Libs                       []string          `json:"libs,omitempty"`
 	Asset_dirs                 []string          `json:"asset_dirs,omitempty"`
 	Resource_dirs              []string          `json:"resource_dirs,omitempty"`
+	Java_resource_dirs         []string          `json:"java_resource_dirs,omitempty"`
 	Associates                 []string          `json:"associates,omitempty"`
 	Kotlincflags               []string          `json:"kotlincflags,omitempty"`
 	Javacflags                 []string          `json:"javacflags,omitempty"`
@@ -3857,6 +3858,7 @@ func (i IdeInfo) Merge(other *IdeInfo) IdeInfo {
 		Libs:                       mergeStringLists(i.Libs, other.Libs),
 		Asset_dirs:                 mergeStringLists(i.Asset_dirs, other.Asset_dirs),
 		Resource_dirs:              mergeStringLists(i.Resource_dirs, other.Resource_dirs),
+		Java_resource_dirs:         mergeStringLists(i.Java_resource_dirs, other.Java_resource_dirs),
 		Associates:                 mergeStringLists(i.Associates, other.Associates),
 		Kotlincflags:               mergeStringLists(i.Kotlincflags, other.Kotlincflags),
 		Javacflags:                 mergeStringLists(i.Javacflags, other.Javacflags),

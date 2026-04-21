@@ -507,3 +507,20 @@ func TestCollectJavaLibraryPropertiesAddStrictDeps(t *testing.T) {
 
 	android.AssertStringEquals(t, "Library.IDEInfo() Strict_deps equal to", "error", dpInfo.Strict_deps)
 }
+
+func TestCollectAndroidLibraryPropertiesAddJavaResourceDirs(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t, `
+		android_library {
+			name: "androidlib",
+			java_resource_dirs: ["foo", "bar"],
+		}
+	`)
+	module := ctx.ModuleForTests(t, "androidlib", "android_common").Module().(*AndroidLibrary)
+	dpInfo := getIdeInfo(ctx, module)
+
+	expected := []string{"foo", "bar"}
+	if !reflect.DeepEqual(dpInfo.Java_resource_dirs, expected) {
+		t.Errorf("AndroidLibrary.IDEInfo() Java_resource_dirs = %v, want %v", dpInfo.Java_resource_dirs, expected)
+	}
+}
