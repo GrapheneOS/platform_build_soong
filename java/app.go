@@ -386,7 +386,7 @@ func (a *AndroidApp) DepsMutator(ctx android.BottomUpMutatorContext) {
 
 	// Only require APEX symbol tools if we are doing a full tree build,
 	// or if this app is explicitly requested in an unbundled build.
-	if !ctx.Config().UnbundledBuild() || slices.Contains(ctx.Config().UnbundledBuildApps(), a.Name()) {
+	if !ctx.Config().UnbundledBuild() || slices.Contains(ctx.Config().UnbundledBuildApps(), ctx.ModuleName()) {
 		ctx.AddHostToolDependencies("gen_apex_symbols", "dexdeps")
 	}
 }
