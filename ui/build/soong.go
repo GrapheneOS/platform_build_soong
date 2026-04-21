@@ -703,6 +703,9 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 					value = createSisoConfigDir(ctx, config, value)
 					ninjaArgs = append(ninjaArgs, fmt.Sprintf("--config_repo_dir=%s", value))
 				}
+				if config.IsActionSandboxedBuild() {
+					ninjaArgs = append(ninjaArgs, "--config", "action_sandbox")
+				}
 				sisoExperiments := []string{
 					"ignore-missing-out-in-depfile",
 					"fallback-on-exec-error",
