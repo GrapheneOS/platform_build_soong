@@ -561,6 +561,14 @@ func (linker *baseLinker) linkerFlags(ctx ModuleContext, flags Flags) Flags {
 	ldflags := linker.Properties.Ldflags.GetOrDefault(ctx, nil)
 	CheckBadLinkerFlags(ctx, "ldflags", ldflags)
 
+	// TODO(b/475013705): Remove after cronet switches to linker_scripts property.
+	// (see CheckBadLinkerFlags)
+	for _, flag := range ldflags {
+		if after, ok := strings.CutPrefix(flag, "-Wl,--script,"); ok {
+			flags.LdFlagsDeps = append(flags.LdFlagsDeps, android.PathForSource(ctx, after))
+		}
+	}
+
 	if !BoolDefault(linker.Properties.Pack_relocations, packRelocationsDefault) {
 		flags.Global.LdFlags = append(flags.Global.LdFlags, "-Wl,--pack-dyn-relocs=none")
 	} else if ctx.Device() {

@@ -27,7 +27,6 @@ import (
 	"strings"
 
 	"github.com/google/blueprint"
-	"github.com/google/blueprint/pathtools"
 
 	"android/soong/android"
 	"android/soong/cc/config"
@@ -78,8 +77,7 @@ var (
 			Rspfile:        "${out}.rsp",
 			RspfileContent: "${in} ${libFlags}",
 			// clang -Wl,--out-implib doesn't update its output file if it hasn't changed.
-			Restat:          true,
-			SandboxDisabled: true,
+			Restat: true,
 		},
 		&remoteexec.REParams{
 			Labels:          map[string]string{"type": "link", "tool": "clang"},
@@ -1018,12 +1016,14 @@ func transformObjToDynamicBinary(ctx android.ModuleContext,
 		libFlagsList = append(libFlagsList, "-Wl,--end-group")
 	}
 
+	orderOnlyDeps := make(android.Paths, 0, len(sharedLibs))
 	for _, lib := range sharedLibs {
-		libFile := lib.String()
 		if ctx.Windows() {
-			libFile = pathtools.ReplaceExtension(libFile, "lib")
+			// TODO: Plumb the lib file through normally instead of using this hack
+			lib = lib.(android.ModuleOutPath).ReplaceExtension(ctx, "lib")
 		}
-		libFlagsList = append(libFlagsList, libFile)
+		libFlagsList = append(libFlagsList, lib.String())
+		orderOnlyDeps = append(orderOnlyDeps, lib)
 	}
 
 	deps = append(deps, staticLibs...)
@@ -1031,6 +1031,8 @@ func transformObjToDynamicBinary(ctx android.ModuleContext,
 	deps = append(deps, wholeStaticLibs...)
 	deps = append(deps, crtBegin...)
 	deps = append(deps, crtEnd...)
+
+	deps = append(deps, clangToolchainDepsPhonyForLdRules(ctx))
 
 	rule := ld
 	args := map[string]string{
@@ -1064,9 +1066,18 @@ func transformObjToDynamicBinary(ctx android.ModuleContext,
 		ImplicitOutputs: implicitOutputs,
 		Inputs:          objFiles,
 		Implicits:       deps,
-		OrderOnly:       sharedLibs,
+		OrderOnly:       orderOnlyDeps,
 		Validations:     validations,
 		Args:            args,
+	})
+}
+
+func clangToolchainDepsPhonyForLdRules(ctx android.ModuleContext) android.Path {
+	clangPath := config.ClangPathString(ctx)
+	return ctx.CreateNinjaPhonyOnce("clangToolchainDepsPhonyForLdRules", []string{
+		filepath.Join(clangPath, "lib/clang/*/lib/**/*"),
+		filepath.Join(clangPath, "lib/libxml2.so*"),
+		filepath.Join(clangPath, "bin/*"),
 	})
 }
 
@@ -1186,12 +1197,7 @@ func transformObjsToObj(ctx android.ModuleContext, objFiles android.Paths,
 
 	ldCmd := "${config.ClangBin}/clang++"
 
-	clangPath := config.ClangPathString(ctx)
-	deps = append(deps, ctx.CreateNinjaPhonyOnce("partialLdClangToolchainDepsPhony", []string{
-		filepath.Join(clangPath, "lib/clang/*/lib/**/*"),
-		filepath.Join(clangPath, "lib/libxml2.so*"),
-		filepath.Join(clangPath, "bin/*"),
-	}))
+	deps = append(deps, clangToolchainDepsPhonyForLdRules(ctx))
 
 	rule := partialLd
 	args := map[string]string{
