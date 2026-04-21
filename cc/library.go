@@ -446,10 +446,17 @@ var bundleDepTag = struct {
 	blueprint.BaseDependencyTag
 }{}
 
+type bundleInstallDependencyTag struct {
+	blueprint.BaseDependencyTag
+	android.InstallAlwaysNeededDependencyTag
+}
+
+func (t bundleInstallDependencyTag) ExcludeFromApexContents() {}
+
 // bundleInstallDepTag is used for dependencies from a module using a bundled library
 // to the bundle itself. This is used when the bundled library is not redirected
 // to the bundle, but the bundle still needs to be installed.
-var bundleInstallDepTag = installDependencyTag{name: "bundle install"}
+var bundleInstallDepTag = bundleInstallDependencyTag{}
 
 func addBundleDependencyIfBundled(ctx android.BottomUpMutatorContext, variations []blueprint.Variation, depTag blueprint.DependencyTag, dep android.ModuleProxy, far bool) {
 	bundleName, redirect := getBundleReplacement(ctx, dep)

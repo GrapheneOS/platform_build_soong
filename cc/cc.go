@@ -4637,6 +4637,15 @@ func (c *Module) ApexAvailableFor() []string {
 	return android.FirstUniqueStrings(list)
 }
 
+func (c *Module) CanHaveApexVariants() bool {
+	if c.linker != nil {
+		if _, isBundle := c.linker.(*bundleLibraryDecorator); isBundle {
+			return false
+		}
+	}
+	return c.ApexModuleBase.CanHaveApexVariants()
+}
+
 func (c *Module) EverInstallable() bool {
 	return c.installer != nil &&
 		// Check to see whether the module is actually ever installable.
@@ -4701,6 +4710,9 @@ func (c CcDepInSameApexChecker) OutgoingDepIsInSameApex(depTag blueprint.Depende
 		// This dependency is for optimization (reuse *.o from the static lib). It doesn't
 		// actually mean that the static lib (and its dependencies) are copied into the
 		// APEX.
+		return false
+	}
+	if depTag == bundleDepTag {
 		return false
 	}
 
