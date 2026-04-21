@@ -968,3 +968,29 @@ func TestLibraryFeatureAndRustlibOverrides(t *testing.T) {
 }
 
 // TODO once we can enforce that rlib-core does not depend on rlib-std or dylib-std, test it
+
+func TestExportHeaderLibHeaders(t *testing.T) {
+	ctx := testRust(t, `
+		rust_ffi_shared {
+			name: "libfoo",
+			srcs: ["foo.rs"],
+			crate_name: "foo",
+			export_header_lib_headers: ["libbar_headers"],
+		}
+		cc_library_headers {
+			name: "libbar_headers",
+			export_include_dirs: ["bar_include"],
+		}
+		cc_library_shared {
+			name: "libcc",
+			srcs: ["foo.c"],
+			shared_libs: ["libfoo"],
+		}
+	`)
+
+	libcc := ctx.ModuleForTests(t, "libcc", "android_arm64_armv8-a_shared")
+	cFlags := libcc.Rule("cc").Args["cFlags"]
+	if !strings.Contains(cFlags, "-Ibar_include") {
+		t.Errorf("missing exported include dir from libfoo: %v", cFlags)
+	}
+}

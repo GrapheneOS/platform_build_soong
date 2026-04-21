@@ -98,6 +98,9 @@ type LibraryCompilerProperties struct {
 	// Generate stubs to make this library accessible to APEXes.
 	// Can only be set for modules producing shared libraries.
 	Stubs cc.StubsProperties `android:"arch_variant"`
+
+	// list of header libraries to re-export include directories from.
+	Export_header_lib_headers proptools.Configurable[[]string] `android:"arch_variant,variant_prepend"`
 }
 
 type LibraryMutatedProperties struct {
@@ -598,6 +601,8 @@ func (library *libraryDecorator) compilerProps() []any {
 func (library *libraryDecorator) compilerDeps(ctx DepsContext, deps Deps) Deps {
 	deps = library.baseCompiler.compilerDeps(ctx, deps)
 
+	deps.ExportedHeaderLibs = append(deps.ExportedHeaderLibs, library.Properties.Export_header_lib_headers.GetOrDefault(ctx, nil)...)
+
 	if library.dylib() || library.shared() {
 		if ctx.toolchain().Bionic() {
 			deps = bionicDeps(ctx, deps, false)
@@ -688,6 +693,8 @@ func (library *libraryDecorator) compile(ctx ModuleContext, flags Flags, deps Pa
 	if library.sourceProvider != nil {
 		deps.srcProviderFiles = append(deps.srcProviderFiles, library.sourceProvider.Srcs()...)
 	}
+
+	library.includeDirs = append(library.includeDirs, deps.reexportedHeaderLibHeaders...)
 
 	// Ensure link dirs are not duplicated
 	deps.linkDirs = android.FirstUniqueStrings(deps.linkDirs)

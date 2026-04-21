@@ -507,16 +507,17 @@ func (mod *Module) XrefRustFiles() android.Paths {
 }
 
 type Deps struct {
-	Dylibs          []string
-	Rlibs           []string
-	Rustlibs        []string
-	NoStdRlibs      []string
-	Stdlibs         []string
-	ProcMacros      []string
-	SharedLibs      []string
-	StaticLibs      []string
-	WholeStaticLibs []string
-	HeaderLibs      []string
+	Dylibs             []string
+	Rlibs              []string
+	Rustlibs           []string
+	NoStdRlibs         []string
+	Stdlibs            []string
+	ProcMacros         []string
+	SharedLibs         []string
+	StaticLibs         []string
+	WholeStaticLibs    []string
+	HeaderLibs         []string
+	ExportedHeaderLibs []string
 
 	// Used for data dependencies adjacent to tests
 	DataLibs []string
@@ -540,9 +541,10 @@ type PathDeps struct {
 	depLinkFlags []string
 
 	// track cc static-libs that have Rlib dependencies
-	reexportedCcRlibDeps      []cc.RustRlibDep
-	reexportedWholeCcRlibDeps []cc.RustRlibDep
-	ccRlibDeps                []cc.RustRlibDep
+	reexportedCcRlibDeps       []cc.RustRlibDep
+	reexportedWholeCcRlibDeps  []cc.RustRlibDep
+	reexportedHeaderLibHeaders android.Paths
+	ccRlibDeps                 []cc.RustRlibDep
 
 	// linkDirs are link paths passed via -L to rustc. linkObjects are objects passed directly to the linker
 	// Both of these are exported and propagate to dependencies.
@@ -1941,6 +1943,9 @@ func (mod *Module) depsToPaths(ctx android.ModuleContext) (PathDeps, []string) {
 				depPaths.depSystemIncludePaths = append(depPaths.depSystemIncludePaths, exportedInfo.SystemIncludeDirs...)
 				depPaths.depGeneratedHeaders = append(depPaths.depGeneratedHeaders, exportedInfo.GeneratedHeaders...)
 				mod.Properties.AndroidMkHeaderLibs = append(mod.Properties.AndroidMkHeaderLibs, makeLibName)
+				if cc.IsReexportedHeader(depTag) {
+					depPaths.reexportedHeaderLibHeaders = append(depPaths.reexportedHeaderLibHeaders, exportedInfo.IncludeDirs...)
+				}
 			case depTag == cc.CrtBeginDepTag:
 				depPaths.CrtBegin = append(depPaths.CrtBegin, ccLibPath.Path())
 			case depTag == cc.CrtEndDepTag:
@@ -2281,7 +2286,23 @@ func (mod *Module) DepsMutator(actx android.BottomUpMutatorContext) {
 		}, depTag, lib)
 	}
 
+	// Modules which use the Header_libs property are SourceProviders, which never
+	// produce rust_ffi modules and thus can never be a stubs module. Thus we don't
+	// have to handle the IsStubs() case as we do for Exported_header_libs.
 	actx.AddVariationDependencies(nil, cc.HeaderDepTag(), deps.HeaderLibs...)
+
+	for _, lib := range deps.ExportedHeaderLibs {
+		// This isn't combined as in CC with HeaderLibs because these
+		// properties are used for different purposes. HeaderLibs is
+		// used for rust_bindgen modules, whereas this is used for rust_ffi
+		depTag := cc.ReexportedHeaderDepTag()
+		if mod.IsStubs() {
+			actx.AddFarVariationDependencies(append(ctx.Target().Variations(), mod.ImageVariation()),
+				depTag, lib)
+		} else {
+			actx.AddVariationDependencies(nil, depTag, lib)
+		}
+	}
 
 	crtVariations := cc.GetCrtVariations(ctx, mod)
 	for _, crt := range deps.CrtBegin {

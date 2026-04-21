@@ -348,6 +348,18 @@ func HeaderDepTag() blueprint.DependencyTag {
 	return libraryDependencyTag{Kind: headerLibraryDependency}
 }
 
+func ReexportedHeaderDepTag() blueprint.DependencyTag {
+	return libraryDependencyTag{Kind: headerLibraryDependency, reexportFlags: true}
+}
+
+// IsReexportedHeader returns whether a dependency tag is a re-exported header library dependency.
+func IsReexportedHeader(depTag blueprint.DependencyTag) bool {
+	if tag, ok := depTag.(libraryDependencyTag); ok && tag.Kind == headerLibraryDependency {
+		return tag.reexportFlags
+	}
+	return false
+}
+
 // SharedLibraryInfo is a provider to propagate information about a shared C++ library.
 // @auto-generate: gob
 type SharedLibraryInfo struct {
