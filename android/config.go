@@ -2577,7 +2577,8 @@ func (c *config) RBEWrapper() string {
 
 // UseHostMusl returns true if the host target has been configured to build against musl libc.
 func (c *config) UseHostMusl() bool {
-	return Bool(c.productVariables.HostMusl)
+	const forceHostMusl = (runtime.GOOS == "linux" && runtime.GOARCH == "arm64")
+	return forceHostMusl || Bool(c.productVariables.HostMusl)
 }
 
 func (c *config) JavaCoverageEnabled() bool {

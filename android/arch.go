@@ -1729,7 +1729,7 @@ func determineBuildOS(config *config) {
 	config.BuildOS = func() OsType {
 		switch runtime.GOOS {
 		case "linux":
-			if Bool(config.productVariables.HostMusl) || runtime.GOARCH == "arm64" {
+			if config.UseHostMusl() {
 				return LinuxMusl
 			}
 			return Linux
