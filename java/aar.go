@@ -361,17 +361,17 @@ func (a *aapt) aapt2Flags(ctx android.ModuleContext, sdkContext android.SdkConte
 		// files and pass it to aapt2.
 		tmpAssetDir := android.PathForModuleOut(ctx, "tmp_asset_dir")
 
-		rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		rule := android.NewRuleBuilder(pctx, ctx)
 		rule.Command().
-			Text("rm -rf").Text(tmpAssetDir.String()).
+			BuiltTool("rm").Text("-rf").Text(tmpAssetDir.String()).
 			Text("&&").
-			Text("mkdir -p").Text(tmpAssetDir.String())
+			BuiltTool("mkdir").Text("-p").Text(tmpAssetDir.String())
 
 		for _, asset := range assets {
 			output := tmpAssetDir.Join(ctx, asset.Rel())
 			assetDeps = append(assetDeps, output)
-			rule.Command().Text("mkdir -p").Text(filepath.Dir(output.String()))
-			rule.Command().Text("cp").Input(asset).Output(output)
+			rule.Command().BuiltTool("mkdir").Text("-p").Text(filepath.Dir(output.String()))
+			rule.Command().BuiltTool("cp").Input(asset).Output(output)
 		}
 
 		rule.Build("tmp_asset_dir", "tmp_asset_dir")
