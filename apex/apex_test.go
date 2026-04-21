@@ -12347,3 +12347,53 @@ func TestNoPanicWithNilApexfile(t *testing.T) {
 		}
 	`)
 }
+
+func TestApexDependencyToBundledLib(t *testing.T) {
+	t.Parallel()
+	ctx := testApex(t, `
+		apex {
+			name: "myapex",
+			key: "myapex.key",
+			native_shared_libs: ["libfoo"],
+			updatable: true,
+			min_sdk_version: "29",
+		}
+
+		apex_key {
+			name: "myapex.key",
+			public_key: "testkey.avbpubkey",
+			private_key: "testkey.pem",
+		}
+
+		cc_library {
+			name: "libfoo",
+			srcs: ["foo.c"],
+			shared_libs: ["libbar"],
+			stl: "none",
+			apex_available: ["myapex"],
+			min_sdk_version: "29",
+		}
+
+		cc_library {
+			name: "libbar",
+			srcs: ["bar.c"],
+			target_bundle: "libbundle",
+			stl: "none",
+			apex_available: ["//apex_available:platform", "myapex"],
+			min_sdk_version: "29",
+		}
+
+		cc_library_bundle {
+			name: "libbundle",
+			bundled_libs: ["libbar"],
+			redirect_to_bundle: false,
+			stl: "none",
+		}
+	`)
+
+	// Let's check if libbundle has the apex variant.
+	ensureExactContents(t, ctx, "myapex", "android_common_myapex", []string{
+		"lib64/libfoo.so",
+		"lib64/libbar.so",
+	})
+}
