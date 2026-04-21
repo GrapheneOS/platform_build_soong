@@ -151,6 +151,8 @@ func (b *platformBootclasspathModule) DepsMutator(ctx android.BottomUpMutatorCon
 			ctx.AddFarVariationDependencies(nil, platformBootclasspathImplLibDepTag, implLibName)
 		}
 	}
+
+	ctx.AddHostToolDependencies("check_boot_jars")
 }
 
 func (b *platformBootclasspathModule) hiddenAPIDepsMutator(ctx android.BottomUpMutatorContext) {
