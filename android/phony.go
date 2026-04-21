@@ -100,14 +100,12 @@ func (p *phonySingleton) GenerateBuildActions(ctx SingletonContext) {
 	// Sorting the phony deps in parallel saves about 2 seconds. Nothing runs in parallel with
 	// the phony singleton so it's time off of wall clock.
 	for i := 0; i < 2*runtime.NumCPU(); i++ {
-		wg.Add(1)
-		go func() {
+		wg.Go(func() {
 			for toSort := range sortChan {
 				toSort.deps = SortedUniquePaths(toSort.deps)
 				resultsChan <- toSort
 			}
-			wg.Done()
-		}()
+		})
 	}
 
 	go func() {

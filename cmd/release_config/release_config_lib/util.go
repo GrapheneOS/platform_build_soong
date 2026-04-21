@@ -27,9 +27,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/google/blueprint/pathtools"
 	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/google/blueprint/pathtools"
 )
 
 var (

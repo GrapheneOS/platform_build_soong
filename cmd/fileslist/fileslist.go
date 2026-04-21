@@ -98,13 +98,10 @@ func main() {
 	ch := make(chan Node) // Pass nodes to goroutines.
 
 	var wg sync.WaitGroup // To wait for all goroutines.
-	wg.Add(*para)
 
 	// Scan files in multiple goroutines.
 	for i := 0; i < *para; i++ {
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			output := make([]Node, 0, 1024) // Local output list.
 			for node := range ch {
 				if node.scan() {
@@ -115,7 +112,7 @@ func main() {
 			mutex.Lock()
 			allOutput = append(allOutput, output...)
 			mutex.Unlock()
-		}()
+		})
 	}
 
 	// Walk the directories and find files to scan.

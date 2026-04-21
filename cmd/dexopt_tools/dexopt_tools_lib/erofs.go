@@ -133,11 +133,8 @@ func (fs *ErofsFilesystem) prefetch(deviceDirs []string) {
 	}
 
 	var wg sync.WaitGroup
-	for _, devicePath := range deviceDirs {
-		wg.Add(1)
-		go func(deviceDir string) {
-			defer wg.Done()
-
+	for _, deviceDir := range deviceDirs {
+		wg.Go(func() {
 			dest := fs.GetFileOnHost(DevicePath(deviceDir))
 
 			if _, err := os.Stat(dest.String()); err == nil {
@@ -155,7 +152,7 @@ func (fs *ErofsFilesystem) prefetch(deviceDirs []string) {
 
 			cmd := Command(fsckTool, "--extract="+dest.String(), "--path="+internalPath, "--force", "--overwrite", img.String())
 			_ = cmd.Run() // Ignore errors, it's an optimization
-		}(devicePath)
+		})
 	}
 
 	wg.Wait()
@@ -200,18 +197,15 @@ func (fs *ErofsFilesystem) identifyApexes() error {
 				continue
 			}
 
-			wg.Add(1)
-			go func(devicePath DevicePath) {
-				defer wg.Done()
-
-				hostPaths, err := fs.PullFiles([]DevicePath{devicePath})
+			wg.Go(func() {
+				hostPaths, err := fs.PullFiles([]DevicePath{apexDevicePath})
 				if err != nil {
-					errChan <- fmt.Errorf("failed to pull %s: %w", devicePath, err)
+					errChan <- fmt.Errorf("failed to pull %s: %w", apexDevicePath, err)
 					return
 				}
 
 				apexHostPath := hostPaths[0].String()
-				extractedDir := fs.ApexStagingDir.Join(strings.TrimSuffix(devicePath.Base(), ".apex"))
+				extractedDir := fs.ApexStagingDir.Join(strings.TrimSuffix(apexDevicePath.Base(), ".apex"))
 
 				if err := os.MkdirAll(extractedDir.String(), 0755); err != nil {
 					errChan <- err
@@ -219,13 +213,13 @@ func (fs *ErofsFilesystem) identifyApexes() error {
 				}
 
 				if err := fs.extractApex(apexHostPath, extractedDir); err != nil {
-					errChan <- fmt.Errorf("failed to extract apex %s: %w", devicePath, err)
+					errChan <- fmt.Errorf("failed to extract apex %s: %w", apexDevicePath, err)
 					return
 				}
 
 				moduleName, err := fs.getApexModuleName(extractedDir.Join("apex_manifest.pb").String())
 				if err != nil {
-					errChan <- fmt.Errorf("failed to get module name for %s: %w", devicePath, err)
+					errChan <- fmt.Errorf("failed to get module name for %s: %w", apexDevicePath, err)
 					return
 				}
 
@@ -244,7 +238,7 @@ func (fs *ErofsFilesystem) identifyApexes() error {
 				fs.Apexes[moduleName] = payloadImg
 				mapMu.Unlock()
 
-			}(apexDevicePath)
+			})
 		}
 	}
 

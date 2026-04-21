@@ -192,10 +192,7 @@ func logListener(ctx context.Context, logSocket string, lookup socketAddrFunc) (
 				break
 			}
 			conn.SetDeadline(time.Now().Add(timeoutDuration))
-			wg.Add(1)
-
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				defer conn.Close()
 
 				dec := gob.NewDecoder(conn)
@@ -204,7 +201,7 @@ func logListener(ctx context.Context, logSocket string, lookup socketAddrFunc) (
 					return
 				}
 				ret <- entry
-			}()
+			})
 		}
 	}()
 	return ret, nil

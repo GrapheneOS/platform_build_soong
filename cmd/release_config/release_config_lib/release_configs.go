@@ -403,13 +403,11 @@ func FileUsageFactory() *FileUsageContext {
 	fUsage := &FileUsageContext{}
 	fUsage.fileHashes = nil
 	fUsage.filesUsedChan = make(chan *fileHash, 40)
-	fUsage.filesWg.Add(1)
-	go func() {
-		defer fUsage.filesWg.Done()
+	fUsage.filesWg.Go(func() {
 		for u := range fUsage.filesUsedChan {
 			fUsage.fileHashes = append(fUsage.fileHashes, u)
 		}
-	}()
+	})
 	return fUsage
 }
 
@@ -462,16 +460,12 @@ func createLoadContext(configs *ReleaseConfigs, declarationsOnly bool) (ctx *loa
 	// Create several threads to read flag_declarations, release_configs,
 	// and flag_values files.
 	for i := 0; i < numCPU; i++ {
-		ctx.declReaderWg.Add(1)
-		go ctx.declReader()
-		ctx.valueReaderWg.Add(1)
-		go ctx.valueReader()
-		ctx.contribReaderWg.Add(1)
-		go ctx.contribReader()
+		ctx.declReaderWg.Go(ctx.declReader)
+		ctx.valueReaderWg.Go(ctx.valueReader)
+		ctx.contribReaderWg.Go(ctx.contribReader)
 	}
 	// Only one thread to process all of the info as it arrives.
-	ctx.infoHandlerWg.Add(1)
-	go ctx.infoHandler()
+	ctx.infoHandlerWg.Go(ctx.infoHandler)
 	// After we finish collecting all of the textproto files, Finalize() will
 	// do validation and set final values based on all the textproto files that
 	// were read.
@@ -479,7 +473,6 @@ func createLoadContext(configs *ReleaseConfigs, declarationsOnly bool) (ctx *loa
 }
 
 func (ctx *loadContext) declReader() {
-	defer ctx.declReaderWg.Done()
 	for req := range ctx.declReaderChan {
 		fa, err := FlagArtifactFactory(ctx.fUsage, *req.Path, req.Map.DirIndex, req.Map.proto.DefaultContainers)
 		if err != nil {
@@ -491,7 +484,6 @@ func (ctx *loadContext) declReader() {
 }
 
 func (ctx *loadContext) infoHandler() {
-	defer ctx.infoHandlerWg.Done()
 	for info := range ctx.infoHandlerChan {
 		if info.decl != nil {
 			m := info.decl.Req.Map
@@ -531,7 +523,6 @@ func (ctx *loadContext) infoHandler() {
 }
 
 func (ctx *loadContext) contribReader() {
-	defer ctx.contribReaderWg.Done()
 	for req := range ctx.contribReaderChan {
 		rcc, err := ReleaseConfigContributionFactory(ctx.fUsage, *req.Path, req.Map.DirIndex)
 		if err != nil {
@@ -543,7 +534,6 @@ func (ctx *loadContext) contribReader() {
 }
 
 func (ctx *loadContext) valueReader() {
-	defer ctx.valueReaderWg.Done()
 	for req := range ctx.valueReaderChan {
 		value, err := FlagValueFactory(ctx.fUsage, *req.Path)
 		if err != nil {
@@ -809,13 +799,11 @@ func ReadReleaseConfigMaps(releaseConfigMapPaths StringList, targetRelease, vari
 	ctx := createLoadContext(configs, declarationsOnly)
 
 	var loadErrors []error
-	ctx.errorsWg.Add(1)
-	go func() {
-		defer ctx.errorsWg.Done()
+	ctx.errorsWg.Go(func() {
 		for err := range ctx.errorsChan {
 			loadErrors = append(loadErrors, err)
 		}
-	}()
+	})
 
 	mapsRead := make(map[string]bool)
 	var idx int

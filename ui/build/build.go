@@ -545,13 +545,11 @@ func distGzipFile(ctx Context, config Config, src string, subDirs ...string) {
 		ctx.Printf("failed to mkdir %s: %s", destDir, err.Error())
 	}
 
-	distWaitGroup.Add(1)
-	go func() {
-		defer distWaitGroup.Done()
+	distWaitGroup.Go(func() {
 		if err := gzipFileToDir(src, destDir); err != nil {
 			ctx.Printf("failed to dist %s: %s", filepath.Base(src), err.Error())
 		}
-	}()
+	})
 }
 
 // distFile writes a copy of src to the distDir if dist is enabled.  Failures are printed but
@@ -579,13 +577,11 @@ func distFileToFile(ctx Context, config Config, src string, destParts ...string)
 		ctx.Printf("failed to mkdir %s: %s", destDir, err.Error())
 	}
 
-	distWaitGroup.Add(1)
-	go func() {
-		defer distWaitGroup.Done()
+	distWaitGroup.Go(func() {
 		if _, err := copyFile(src, dest); err != nil {
 			ctx.Printf("failed to dist %s: %s", filepath.Base(src), err.Error())
 		}
-	}()
+	})
 }
 
 // Actions to run on every build where 'dist' is in the actions.

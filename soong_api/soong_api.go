@@ -371,15 +371,14 @@ func (c *soongApiSingleton) exportRecords(ctx android.SingletonContext, records 
 			break
 		}
 
-		wg.Add(1)
-		go func(idx int, chunk []SoongApiModuleRecord) {
-			defer wg.Done()
-			fileName := fmt.Sprintf("modules-%d.json", idx)
+		wg.Go(func() {
+			chunk := records[start:end]
+			fileName := fmt.Sprintf("modules-%d.json", i)
 
 			// 1. JSON Serialization
 			jsonData, err := json.Marshal(chunk)
 			if err != nil {
-				results[idx] = jsonResult{err: fmt.Errorf("marshal failed: %w", err)}
+				results[i] = jsonResult{err: fmt.Errorf("marshal failed: %w", err)}
 				return
 			}
 
@@ -394,27 +393,27 @@ func (c *soongApiSingleton) exportRecords(ctx android.SingletonContext, records 
 
 			f, err := localZipWriter.Create(fileName)
 			if err != nil {
-				results[idx] = jsonResult{err: fmt.Errorf("create zip entry failed: %w", err)}
+				results[i] = jsonResult{err: fmt.Errorf("create zip entry failed: %w", err)}
 				return
 			}
 
 			if _, err := f.Write(jsonData); err != nil {
-				results[idx] = jsonResult{err: fmt.Errorf("write to zip failed: %w", err)}
+				results[i] = jsonResult{err: fmt.Errorf("write to zip failed: %w", err)}
 				return
 			}
 
 			// Must close the writer inside the goroutine to ensure the zip directory is written to the buffer
 			if err := localZipWriter.Close(); err != nil {
-				results[idx] = jsonResult{err: fmt.Errorf("close local zip failed: %w", err)}
+				results[i] = jsonResult{err: fmt.Errorf("close local zip failed: %w", err)}
 				return
 			}
 
 			// Store the compressed Zip buffer in the results
-			results[idx] = jsonResult{
+			results[i] = jsonResult{
 				fileName: fileName,
 				zipData:  &localZipBuf,
 			}
-		}(i, records[start:end])
+		})
 	}
 
 	// Wait for all goroutines to finish serialization and compression.
