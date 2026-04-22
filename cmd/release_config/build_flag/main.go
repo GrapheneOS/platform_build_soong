@@ -585,7 +585,7 @@ func main() {
 				return ret
 			}() +
 			"\nSupported global options:\n"
-		fmt.Fprintf(flag.CommandLine.Output(), helpHeader)
+		fmt.Fprint(flag.CommandLine.Output(), helpHeader)
 		flag.PrintDefaults()
 		for _, cmdName := range cmdNames {
 			cmd := commandMap[cmdName]
