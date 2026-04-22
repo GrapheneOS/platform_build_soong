@@ -99,6 +99,9 @@ var (
 		"exynos-m2": []string{
 			"-mcpu=exynos-m2",
 		},
+		"c1-pro": []string{
+			"-mcpu=c1-pro",
+		},
 	}
 )
 
@@ -130,6 +133,7 @@ func init() {
 	pctx.StaticVariable("Arm64KryoCflags", strings.Join(arm64CpuVariantCflags["kryo"], " "))
 	pctx.StaticVariable("Arm64ExynosM1Cflags", strings.Join(arm64CpuVariantCflags["exynos-m1"], " "))
 	pctx.StaticVariable("Arm64ExynosM2Cflags", strings.Join(arm64CpuVariantCflags["exynos-m2"], " "))
+	pctx.StaticVariable("Arm64C1ProCflags", strings.Join(arm64CpuVariantCflags["c1-pro"], " "))
 
 	pctx.StaticVariable("Arm64FixCortexA53Ldflags", "-Wl,--fix-cortex-a53-843419")
 }
@@ -146,6 +150,7 @@ var (
 		"kryo385":    "${config.Arm64CortexA53Cflags}",
 		"exynos-m1":  "${config.Arm64ExynosM1Cflags}",
 		"exynos-m2":  "${config.Arm64ExynosM2Cflags}",
+		"c1-pro":     "${config.Arm64C1ProCflags}",
 	}
 
 	arm64CpuVariantLdflags = map[string]string{

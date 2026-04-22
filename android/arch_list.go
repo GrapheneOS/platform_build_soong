@@ -113,6 +113,7 @@ var cpuVariants = map[ArchType][]string{
 		"exynos-m1",
 		"exynos-m2",
 		"oryon",
+		"c1-pro",
 	},
 	X86:    {},
 	X86_64: {},
