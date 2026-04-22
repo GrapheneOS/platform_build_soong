@@ -22,6 +22,8 @@ import (
 	"sync"
 
 	"github.com/google/blueprint"
+
+	"android/soong/shared"
 )
 
 //go:generate go run ../../blueprint/gobtools/codegen
@@ -136,7 +138,7 @@ func (p *phonySingleton) GenerateBuildActions(ctx SingletonContext) {
 		ctx.addSubninja(soongPhonyNinja.String())
 		ctx.addSubninja(PathForOutput(ctx).String() + "/build" + suffix + ".$dist.ninja")
 
-		wg := WaitGroupWithErrorCollector{}
+		wg := shared.WaitGroupWithErrorCollector{}
 
 		wg.Go(func() error {
 			f, err := openBufferedFile(absolutePath(soongPhonyNinja.String()))
