@@ -765,3 +765,67 @@ func TestBundleLibraryWithGeneratedHeader(t *testing.T) {
 		t.Errorf("expected user to have order-only dependency on generated header, but not found in %v", userCc.OrderOnly)
 	}
 }
+
+func TestHeaderLibDependencyOnBundledLib(t *testing.T) {
+	t.Parallel()
+
+	testCc(t, `
+		cc_library_headers {
+			name: "libheader",
+			shared_libs: ["libfoo"],
+		}
+		cc_library {
+			name: "libfoo",
+			target_bundle: "libbundle",
+		}
+		cc_library {
+			name: "libbar",
+			target_bundle: "libbundle",
+			shared_libs: ["libother"],
+		}
+		cc_library_bundle {
+			name: "libbundle",
+			bundled_libs: ["libfoo", "libbar"],
+			shared_libs: ["libother"],
+			redirect_to_bundle: true,
+		}
+		cc_library {
+			name: "libother",
+			header_libs: ["libheader"],
+		}
+	`)
+
+	ctx := testCc(t, `
+		cc_library_headers {
+			name: "libheader",
+			shared_libs: ["libfoo"],
+		}
+		cc_library {
+			name: "libfoo",
+			target_bundle: "libbundle",
+		}
+		cc_library_bundle {
+			name: "libbundle",
+			bundled_libs: ["libfoo"],
+			redirect_to_bundle: false,
+		}
+		cc_library {
+			name: "libuser",
+			header_libs: ["libheader"],
+		}
+	`)
+
+	// Verify that libuser does NOT depend on libbundle for installation
+	libuser := ctx.ModuleForTests(t, "libuser", "android_arm64_armv8-a_static").ModuleProxy()
+	found := false
+	ctx.VisitDirectDepsProxiesWithTags(libuser, func(dep blueprint.ModuleProxy, tag blueprint.DependencyTag) {
+		if dep.Name() == "libbundle" {
+			if android.IsInstallDepNeededTag(tag) {
+				found = true
+			}
+		}
+	})
+	if found {
+		t.Errorf("expected libuser NOT to depend on libbundle with an installation dependency tag")
+	}
+}

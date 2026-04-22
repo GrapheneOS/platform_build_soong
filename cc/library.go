@@ -413,6 +413,11 @@ func bundleLibraryFactory() android.Module {
 }
 
 func getBundleReplacement(ctx android.BaseModuleContext, dep android.ModuleProxy) (string, bool) {
+	// Header libs don't need bundle replacement.
+	if l, ok := ctx.Module().(LinkableInterface); ok && l.Header() {
+		return "", false
+	}
+
 	info, isBundled := android.OtherModuleProvider(ctx, dep, TargetBundleProvider)
 	if isBundled && !android.InList(ctx.ModuleName(), info.BundledLibs) {
 		return info.BundleName, info.RedirectToBundle
