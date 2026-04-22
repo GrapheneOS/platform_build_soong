@@ -114,7 +114,7 @@ type LibraryProperties struct {
 
 	// If this is an LLNDK library, properties to describe the LLNDK stubs.  Will be copied from
 	// the module pointed to by llndk_stubs if it is set.
-	Llndk llndkLibraryProperties `android:"arch_variant"`
+	Llndk LlndkLibraryProperties `android:"arch_variant"`
 
 	// If this is a vendor public library, properties to describe the vendor public library stubs.
 	Vendor_public_library vendorPublicLibraryProperties
@@ -910,7 +910,7 @@ func (library *libraryDecorator) compile(ctx ModuleContext, flags Flags, deps Pa
 		// This is the vendor variant of an LLNDK library, build the LLNDK stubs.
 		nativeAbiResult := ParseNativeAbiDefinition(ctx,
 			String(library.Properties.Llndk.Symbol_file),
-			nativeClampedApiLevel(ctx, version), llndkFlag)
+			NativeClampedApiLevel(ctx, version), llndkFlag)
 		objs := CompileStubLibrary(ctx, flags, nativeAbiResult.StubSrc, sharedFlags)
 		if !Bool(library.Properties.Llndk.Unversioned) {
 			library.versionScriptPath = android.OptionalPathForPath(
@@ -1064,7 +1064,7 @@ func (library *libraryDecorator) compileModuleLibApiStubs(ctx ModuleContext, fla
 		symbolFile,
 		// Raise the version to at least the minimum API level for the device architecture.
 		// This might mean that some old API level stubs contain the symbols from minimum API level.
-		nativeClampedApiLevel(ctx, android.ApiLevelOrPanic(ctx, library.MutatedProperties.StubsVersion)),
+		NativeClampedApiLevel(ctx, android.ApiLevelOrPanic(ctx, library.MutatedProperties.StubsVersion)),
 		flag,
 	)
 	objs := CompileStubLibrary(ctx, flags, nativeAbiResult.StubSrc, ctx.getSharedFlags())
@@ -1928,7 +1928,7 @@ func (library *libraryDecorator) linkSAbiDumpFiles(ctx ModuleContext, deps PathD
 						deps, objs.sAbiDumpFiles, soFile, fileName,
 						headerAbiChecker.Exclude_symbol_versions,
 						headerAbiChecker.Exclude_symbol_tags,
-						nativeClampedApiLevel(ctx, sdkVersion).String())
+						NativeClampedApiLevel(ctx, sdkVersion).String())
 				}
 				lsDumps = append(lsDumps, taggedLsDump{tag, llndkDump})
 			} else if tag == apexLsdumpTag {
@@ -2812,7 +2812,7 @@ func canBeVersionVariant(module interface {
 		module.CcLibraryInterface() && module.Shared()
 }
 
-func moduleVersionedInterface(module blueprint.Module) VersionedInterface {
+func ModuleVersionedInterface(module blueprint.Module) VersionedInterface {
 	if m, ok := module.(VersionedLinkableInterface); ok {
 		return m.VersionedInterface()
 	}
@@ -2909,7 +2909,7 @@ func (versionTransitionMutator) IncomingTransition(ctx android.IncomingTransitio
 		return ""
 	}
 	m, ok := ctx.Module().(VersionedLinkableInterface)
-	if library := moduleVersionedInterface(ctx.Module()); library != nil && canBeVersionVariant(m) {
+	if library := ModuleVersionedInterface(ctx.Module()); library != nil && canBeVersionVariant(m) {
 		if incomingVariation == "latest" {
 			latestVersion := ""
 			versions := library.StubsVersions(ctx)
@@ -2938,7 +2938,7 @@ func (versionTransitionMutator) Mutate(ctx android.BottomUpMutatorContext, varia
 	}
 
 	m, ok := ctx.Module().(VersionedLinkableInterface)
-	if library := moduleVersionedInterface(ctx.Module()); library != nil && canBeVersionVariant(m) {
+	if library := ModuleVersionedInterface(ctx.Module()); library != nil && canBeVersionVariant(m) {
 		isLLNDK := m.IsLlndk()
 		isVendorPublicLibrary := m.IsVendorPublicLibrary()
 

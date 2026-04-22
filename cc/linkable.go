@@ -88,6 +88,7 @@ type VersionedLinkableInterface interface {
 	SetSdkVariant()
 	ApexSdkVersion() android.ApiLevel
 	ImplementationModuleNameForMake() string
+	SetVendorIsLlndk()
 
 	// RustApexExclude returns ApexExclude() for Rust modules; always returns false for all non-Rust modules.
 	// TODO(b/362509506): remove this once all apex_exclude uses are switched to stubs.
@@ -99,7 +100,11 @@ type LinkableInterface interface {
 	android.Module
 
 	Module() android.Module
+
+	// CcLibrary indicates if this module is a library (of any type)
 	CcLibrary() bool
+
+	// Does this module expose a CC Library Interface
 	CcLibraryInterface() bool
 
 	// RustLibraryInterface returns true if this is a Rust library module
@@ -174,6 +179,9 @@ type LinkableInterface interface {
 	// NeedsLlndkVariants returns true if this module has LLNDK stubs or provides LLNDK headers.
 	NeedsLlndkVariants() bool
 
+	// HasLlndkStubs returns true if module provides LLNDK stubs
+	HasLlndkStubs() bool
+
 	// NeedsVendorPublicLibraryVariants returns true if this module has vendor public library stubs.
 	NeedsVendorPublicLibraryVariants() bool
 
@@ -190,6 +198,7 @@ type LinkableInterface interface {
 
 	IsVendorPublicLibrary() bool
 	IsVndkPrebuiltLibrary() bool
+	IsVndkPrebuiltLibraryEnabled() bool
 	HasVendorVariant() bool
 	HasProductVariant() bool
 	HasNonSystemVariants() bool

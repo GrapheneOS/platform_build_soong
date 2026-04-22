@@ -27,7 +27,7 @@ var (
 )
 
 // Holds properties to describe a stub shared library based on the provided version file.
-type llndkLibraryProperties struct {
+type LlndkLibraryProperties struct {
 	// Relative path to the symbol map.
 	// An example file can be seen here: TODO(danalbert): Make an example.
 	Symbol_file *string `android:"path,arch_variant"`
@@ -230,7 +230,7 @@ func (txt *llndkLibrariesTxtModule) SubDir() string {
 }
 
 func llndkMutator(mctx android.BottomUpMutatorContext) {
-	m, ok := mctx.Module().(*Module)
+	m, ok := mctx.Module().(VersionedLinkableInterface)
 	if !ok {
 		return
 	}
@@ -239,25 +239,25 @@ func llndkMutator(mctx android.BottomUpMutatorContext) {
 		return
 	}
 
-	lib, isLib := m.linker.(*libraryDecorator)
-	prebuiltLib, isPrebuiltLib := m.linker.(*prebuiltLibraryLinker)
-
-	if m.InVendorOrProduct() && isLib && lib.HasLLNDKStubs() {
-		m.VendorProperties.IsLLNDK = true
+	isLib := m.CcLibraryInterface()
+	isPrebuiltLib := m.IsPrebuilt()
+	if m.HasLlndkStubs() {
+		if m.InVendorOrProduct() && isLib {
+			m.SetVendorIsLlndk()
+		}
+		if m.InVendorOrProduct() && isPrebuiltLib {
+			m.SetVendorIsLlndk()
+		}
 	}
-	if m.InVendorOrProduct() && isPrebuiltLib && prebuiltLib.HasLLNDKStubs() {
-		m.VendorProperties.IsLLNDK = true
-	}
-
-	if vndkprebuilt, ok := m.linker.(*vndkPrebuiltLibraryDecorator); ok {
-		if !Bool(vndkprebuilt.properties.Vndk.Enabled) {
-			m.VendorProperties.IsLLNDK = true
+	if m.IsVndkPrebuiltLibrary() {
+		if !m.IsVndkPrebuiltLibraryEnabled() {
+			m.SetVendorIsLlndk()
 		}
 	}
 }
 
 // Check for modules that mustn't be LLNDK
-func shouldSkipLlndkMutator(mctx android.BottomUpMutatorContext, m *Module) bool {
+func shouldSkipLlndkMutator(mctx android.BottomUpMutatorContext, m VersionedLinkableInterface) bool {
 	if !m.Enabled(mctx) {
 		return true
 	}
