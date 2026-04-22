@@ -112,6 +112,14 @@ def __step_config(ctx, vars, step_config):
             "timeout": "2m",
             # "debug": True,
         },
+        {
+            "name": "g.cc.ld",
+            "action": "g.cc.ld",
+            "remote": True,
+            "canonicalize_dir": True,
+            "timeout": "10m",
+            # "debug": True,
+        },
     ])
     step_config["input_deps"].update({
         "prebuilts/clang/host/linux-x86/" + version + ":headers": [
