@@ -52,6 +52,14 @@ def __step_config(ctx, vars, step_config):
 
     step_config["rules"].extend([
         {
+            "name": "g.java.d8",
+            "action": "g.java.d8",
+            "remote": True,
+            "platform_ref": "java16",
+            "timeout": "8m",
+            "deps": "none",  # disable remote: failed to get gcc deps: failed to normalize args: unsupported commandline.
+        },
+	{
             "name": "g.java.d8Inc",
             "action": "g.java.d8Inc",
             "remote": True,
