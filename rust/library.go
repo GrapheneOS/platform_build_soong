@@ -1188,7 +1188,10 @@ func (libstdTransitionMutator) IncomingTransition(ctx android.IncomingTransition
 				if incomingVariation != "" {
 					return incomingVariation
 				}
-				if m.compiler.noStdlibs() || (ctx.Device() && library.buildNoStd()) {
+				if ctx.Host() {
+					// Hosts do not produce dylib variants, so there's only one std option.
+					return "rlib-std"
+				} else if m.compiler.noStdlibs() || (ctx.Device() && library.buildNoStd()) {
 					return "rlib-core"
 				} else {
 					return "rlib-std"
