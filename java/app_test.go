@@ -5338,3 +5338,67 @@ my_custom_override_android_app {
 		})
 	}
 }
+
+func TestRunsInMicrodroid(t *testing.T) {
+	t.Parallel()
+	bp := `
+		android_app {
+			name: "foo",
+			srcs: ["a.java"],
+			sdk_version: "current",
+			jni_libs: ["libexternal"],
+			runs_in_microdroid: true,
+		}
+
+		cc_library {
+			name: "libexternal",
+			srcs: ["libexternal.cpp"],
+			sdk_version: "current",
+			stl: "none",
+		}
+	`
+	errorHandler := android.FixtureExpectsAtLeastOneErrorMatchingPattern(`JNI library "libexternal" is not provided by microdroid and is not embedded in the APK`)
+	android.GroupFixturePreparers(
+		prepareForJavaTest,
+		cc.PrepareForTestWithCcDefaultModules,
+	).ExtendWithErrorHandler(errorHandler).RunTestWithBp(t, bp)
+
+	// Test success cases
+	successBp := `
+		android_app {
+			name: "bar",
+			srcs: ["a.java"],
+			sdk_version: "current",
+			jni_libs: ["libbinder_ndk"],
+			runs_in_microdroid: true,
+		}
+
+		cc_library {
+			name: "libbinder_ndk",
+			srcs: ["libbinder_ndk.cpp"],
+			sdk_version: "current",
+			stl: "none",
+		}
+
+		android_app {
+			name: "baz",
+			srcs: ["a.java"],
+			sdk_version: "current",
+			jni_libs: ["libexternal"],
+			runs_in_microdroid: true,
+			use_embedded_native_libs: true,
+		}
+
+		cc_library {
+			name: "libexternal",
+			srcs: ["libexternal.cpp"],
+			sdk_version: "current",
+			stl: "none",
+		}
+	`
+
+	android.GroupFixturePreparers(
+		prepareForJavaTest,
+		cc.PrepareForTestWithCcDefaultModules,
+	).RunTestWithBp(t, successBp)
+}
