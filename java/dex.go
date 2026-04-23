@@ -1247,17 +1247,17 @@ type ProguardZips struct {
 
 func BuildProguardZips(ctx android.ModuleContext, modules []android.ModuleProxy) ProguardZips {
 	dictZip := android.PathForModuleOut(ctx, "proguard-dict.zip")
-	dictZipBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	dictZipBuilder := android.NewRuleBuilder(pctx, ctx)
 	dictZipCmd := dictZipBuilder.Command().BuiltTool("soong_zip").Flag("-d").FlagWithOutput("-o ", dictZip)
 
 	dictMapping := android.PathForModuleOut(ctx, "proguard-dict-mapping.textproto")
-	dictMappingBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	dictMappingBuilder := android.NewRuleBuilder(pctx, ctx)
 	dictMappingCmd := dictMappingBuilder.Command().BuiltTool("symbols_map").Flag("-merge").Output(dictMapping)
 
 	protosDir := android.PathForModuleOut(ctx, "proguard_mapping_protos")
 
 	usageZip := android.PathForModuleOut(ctx, "proguard-usage.zip")
-	usageZipBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	usageZipBuilder := android.NewRuleBuilder(pctx, ctx)
 	usageZipCmd := usageZipBuilder.Command().BuiltTool("merge_zips").Output(usageZip)
 
 	visitedProguardInfo := make(map[string]bool)
