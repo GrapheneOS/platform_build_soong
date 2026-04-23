@@ -1285,10 +1285,10 @@ func (d *Droidstubs) exportableStubCmd(ctx android.ModuleContext, params stubsCo
 		d.exportableRemovedApiFile = android.PathForModuleOut(ctx, params.stubsType.String(), filename)
 	}
 
-	d.optionalStubCmd(ctx, optionalCmdParams)
+	d.exportableOptionalStubCmd(ctx, optionalCmdParams)
 }
 
-func (d *Droidstubs) optionalStubCmd(ctx android.ModuleContext, params stubsCommandParams) {
+func (d *Droidstubs) exportableOptionalStubCmd(ctx android.ModuleContext, params stubsCommandParams) {
 
 	params.srcJarDir = android.PathForModuleOut(ctx, params.stubConfig.stubsType.String(), "srcjars")
 	rule := android.NewRuleBuilder(pctx, ctx)
