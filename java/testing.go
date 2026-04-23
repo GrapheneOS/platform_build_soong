@@ -126,6 +126,7 @@ var prepareForTestWithJavaDefaultModulesBase = android.GroupFixturePreparers(
 	dexpreopt.PrepareForTestWithDexpreoptCompatLibs,
 	android.PrepareForTestWithHostTools(
 		"check_boot_jars",
+		"conv_classpaths_proto",
 		"dexdeps",
 		"gen_apex_symbols",
 		"test_config_fixer",
