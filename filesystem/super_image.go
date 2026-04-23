@@ -179,17 +179,19 @@ func (s *superImage) DepsMutator(ctx android.BottomUpMutatorContext) {
 	if s.properties.System_other_partition != nil {
 		ctx.AddDependency(ctx.Module(), systemOtherDepTag, *s.properties.System_other_partition)
 	}
+	ctx.AddHostToolDependencies("build_super_image", "lpmake")
 }
 
 func (s *superImage) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	miscInfo, deps, subImageInfos := s.buildMiscInfo(ctx, false)
-	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	builder := android.NewRuleBuilder(pctx, ctx)
 	output := android.PathForModuleOut(ctx, s.installFileName())
 	lpMake := ctx.Config().HostToolPath(ctx, "lpmake")
 	lpMakeDir := filepath.Dir(lpMake.String())
-	deps = append(deps, lpMake)
-	builder.Command().Textf("PATH=%s:\\$PATH", lpMakeDir).
+	builder.Command().
+		Textf("PATH=%s:\\$PATH", lpMakeDir).
 		BuiltTool("build_super_image").
+		ImplicitBuiltTool("lpmake").
 		Text("-v").
 		Input(miscInfo).
 		Implicits(deps).
@@ -197,17 +199,18 @@ func (s *superImage) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	builder.Build("build_super_image", fmt.Sprintf("Creating super image %s", s.BaseModuleName()))
 	var superEmptyImage android.WritablePath
 	if proptools.Bool(s.properties.Create_super_empty) {
-		superEmptyImageBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		superEmptyImageBuilder := android.NewRuleBuilder(pctx, ctx)
 		superEmptyImage = android.PathForModuleOut(ctx, "super_empty.img")
 		superEmptyMiscInfo, superEmptyDeps, _ := s.buildMiscInfo(ctx, true)
 		if superEmptyDeps != nil {
 			ctx.ModuleErrorf("TODO: Handle additional deps when building super_empty.img")
 		}
-		superEmptyImageBuilder.Command().Textf("PATH=%s:\\$PATH", lpMakeDir).
+		superEmptyImageBuilder.Command().
+			Textf("PATH=%s:\\$PATH", lpMakeDir).
 			BuiltTool("build_super_image").
+			ImplicitBuiltTool("lpmake").
 			Text("-v").
 			Input(superEmptyMiscInfo).
-			Implicit(lpMake).
 			Output(superEmptyImage)
 		superEmptyImageBuilder.Build("build_super_empty_image", fmt.Sprintf("Creating super empty image %s", s.BaseModuleName()))
 	}
