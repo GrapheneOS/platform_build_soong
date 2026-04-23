@@ -35,15 +35,12 @@ import (
 	"strings"
 
 	"android/soong/android"
+	"android/soong/dexpreopt"
 
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/depset"
 	"github.com/google/blueprint/proptools"
 )
-
-func init() {
-	android.RegisterModuleType("system_other_dex2oat", SystemOtherDex2oatImageFactory)
-}
 
 type SystemOtherDex2oatImageProperties struct {
 	System_image *string
@@ -116,19 +113,21 @@ func (m *systemOtherDex2oatImage) DepsMutator(ctx android.BottomUpMutatorContext
 		"build_image",
 		"dexopt_compile_bucket",
 		"derive_classpath",
-		"dex2oat",
+		dexpreopt.Dex2oatModuleName(ctx.Config()),
 		"dump.erofs",
 		"fsck.erofs",
 		"dexopt_generate_bucket_context",
 		"dexopt_generate_common_context",
 		"mkfs.erofs",
 		"profman",
+		"sbox",
 		"soong_zip",
 		"zipsync",
 	)
 }
 
 func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.ModuleContext) {
+	dex2oatModuleName := dexpreopt.Dex2oatModuleName(ctx.Config())
 	var systemImg, systemExtImg, productImg, vendorImg, odmImg android.Path
 	var systemPrebuilt, systemExtPrebuilt, productPrebuilt, vendorPrebuilt, odmPrebuilt bool
 
@@ -181,7 +180,7 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 
 	commonCmd.Flag("--fsck-erofs-path ").BuiltTool("fsck.erofs")
 	commonCmd.Flag("--dump-erofs-path ").BuiltTool("dump.erofs")
-	commonCmd.Flag("--dex2oat-path ").BuiltTool("dex2oat")
+	commonCmd.Flag("--dex2oat-path ").BuiltTool(dex2oatModuleName)
 	commonCmd.Flag("--derive-classpath-path ").BuiltTool("derive_classpath")
 	commonCmd.Flag("--aprotoc-path ").BuiltTool("aprotoc")
 	commonCmd.Flag("--profman-path ").BuiltTool("profman")
@@ -279,7 +278,7 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 				FlagWithInput("--common-zip ", commonZip).
 				FlagWithInput("--bucket-zip ", bucketZipPath).
 				FlagWithOutput("--out-zip ", bucketZip).
-				Flag("--dex2oat-path ").BuiltTool("dex2oat")
+				Flag("--dex2oat-path ").BuiltTool(dex2oatModuleName)
 			compileBuilder.Restat()
 
 			compileBuilder.Build(

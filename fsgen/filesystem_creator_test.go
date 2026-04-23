@@ -1300,3 +1300,50 @@ cc_binary {
 		exists,
 	)
 }
+
+func TestFileSystemCreatorPrebuilt(t *testing.T) {
+	result := android.GroupFixturePreparers(
+		android.PrepareForIntegrationTestWithAndroid,
+		android.PrepareForTestWithAndroidBuildComponents,
+		android.PrepareForTestWithAllowMissingDependencies,
+		filesystem.PrepareForTestWithFilesystemBuildComponents,
+		prepareForTestWithFsgenBuildComponents,
+		android.FixtureModifyConfig(func(config android.Config) {
+			config.TestProductVariables.ProductSystemPrebuiltModule = proptools.StringPtr("myprebuilt")
+			config.TestProductVariables.ProductDex2oatPrebuiltModule = proptools.StringPtr("mydex2oat")
+			config.TestProductVariables.UseBuildTimeDexopt = proptools.BoolPtr(true)
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.PartitionQualifiedVariables =
+				map[string]android.PartitionQualifiedVariablesType{
+					"system": {
+						BoardFileSystemType: "erofs",
+						BuildingImage:       true,
+					},
+				}
+		}),
+		prepareMockRamdiksNodeList,
+		android.FixtureMergeMockFs(android.MockFS{
+			"build/soong/fsgen/Android.bp": []byte(`
+			soong_filesystem_creator {
+				name: "foo",
+			}
+			`),
+		}),
+	).RunTestWithBp(t, `
+		android_filesystem_prebuilt {
+			name: "myprebuilt",
+			src: "system.img",
+			type: "erofs",
+			partition_name: "system",
+		}
+	`)
+
+	module := result.ModuleForTests(t, "test_product_generated_system_image", "android_common").Module()
+
+	// Verify that the generated system image uses the info from the prebuilt module
+	fsInfo, ok := android.OtherModuleProvider(result.TestContext, module, filesystem.FilesystemProvider)
+	android.AssertBoolEquals(t, "FilesystemProvider should be set", true, ok)
+	android.AssertBoolEquals(t, "Prebuilt should be true", true, fsInfo.Prebuilt)
+	android.AssertStringDoesContain(t, "Output should match myprebuilt", fsInfo.Output.String(), "myprebuilt.img")
+	android.AssertStringDoesContain(t, "RootDir should match myprebuilt", fsInfo.RootDir.String(), "myprebuilt/android_common/system")
+	android.AssertStringDoesContain(t, "RebasedDir should match myprebuilt", fsInfo.RebasedDir.String(), "myprebuilt/android_common/system/system")
+}

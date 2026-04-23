@@ -443,10 +443,14 @@ func WriteModuleConfig(ctx android.ModuleContext, config *ModuleConfig, path and
 	android.WriteFileRule(ctx, path, string(data))
 }
 
-// dex2oatModuleName returns the name of the module to use for the dex2oat host
+// Dex2oatModuleName returns the name of the module to use for the dex2oat host
 // tool. It should be a binary module with public visibility that is compiled
 // and installed for host.
-func dex2oatModuleName(config android.Config) string {
+func Dex2oatModuleName(config android.Config) string {
+	if prebuilt := config.ProductDex2oatPrebuiltModule(); prebuilt != "" {
+		return prebuilt
+	}
+
 	// Default to the debug variant of dex2oat to help find bugs.
 	// Set USE_DEX2OAT_DEBUG to false for only building non-debug versions.
 	if config.Getenv("USE_DEX2OAT_DEBUG") == "false" {
@@ -496,7 +500,7 @@ var _ android.AllowDisabledModuleDependency = Dex2oatDepTag
 // should be called from a mutator that's registered with
 // android.RegistrationContext.FinalDepsMutators.
 func RegisterToolDeps(ctx android.BottomUpMutatorContext) {
-	dex2oatBin := dex2oatModuleName(ctx.Config())
+	dex2oatBin := Dex2oatModuleName(ctx.Config())
 	v := ctx.Config().BuildOSTarget.Variations()
 	ctx.AddFarVariationDependencies(v, Dex2oatDepTag, dex2oatBin)
 }
@@ -511,7 +515,7 @@ func dex2oatPathFromDep(ctx android.ModuleContext) android.Path {
 		return nil
 	}
 
-	dex2oatBin := dex2oatModuleName(ctx.Config())
+	dex2oatBin := Dex2oatModuleName(ctx.Config())
 
 	// Find the right dex2oat module, trying to follow PrebuiltDepTag from source
 	// to prebuilt if there is one. We wouldn't have to do this if the

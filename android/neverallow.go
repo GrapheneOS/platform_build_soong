@@ -68,7 +68,6 @@ func init() {
 	AddNeverAllowRules(createPrebuiltEtcBpDefineRule())
 	AddNeverAllowRules(createAutogenRroBpDefineRule())
 	AddNeverAllowRules(createNoSha1HashRule())
-	AddNeverAllowRules(createNoPrebuiltImageRule())
 	AddNeverAllowRules(createUncheckedModuleRule())
 }
 
@@ -351,17 +350,6 @@ func createNoSha1HashRule() Rule {
 		ModuleType("filesystem", "android_system_image").
 		With("avb_hash_algorithm", "sha1").
 		Because("sha1 is discouraged")
-}
-
-func createNoPrebuiltImageRule() Rule {
-	return NeverAllow().
-		ModuleType(
-			"filesystem",
-			"android_filesystem",
-			"android_system_image",
-		).
-		WithMatcher("prebuilt_module_name", isSetMatcherInstance).
-		Because("in development and must not be used")
 }
 
 func createKotlinPluginRule() []Rule {

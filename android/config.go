@@ -2842,3 +2842,15 @@ func (c *config) BuildOTAPackage() bool {
 func (c *config) UseBuildTimeDexopt() bool {
 	return Bool(c.productVariables.UseBuildTimeDexopt)
 }
+
+func (c *config) ProductSystemPrebuiltModule() string {
+	return String(c.productVariables.ProductSystemPrebuiltModule)
+}
+
+func (c *config) ProductSystemExtPrebuiltModule() string {
+	return String(c.productVariables.ProductSystemExtPrebuiltModule)
+}
+
+func (c *config) ProductDex2oatPrebuiltModule() string {
+	return String(c.productVariables.ProductDex2oatPrebuiltModule)
+}

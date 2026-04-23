@@ -564,7 +564,10 @@ type ProductVariables struct {
 
 	RestrictsAshmemUsage bool `json:",omitempty"`
 
-	UseBuildTimeDexopt *bool `json:",omitempty"`
+	UseBuildTimeDexopt             *bool   `json:",omitempty"`
+	ProductSystemPrebuiltModule    *string `json:",omitempty"`
+	ProductSystemExtPrebuiltModule *string `json:",omitempty"`
+	ProductDex2oatPrebuiltModule   *string `json:",omitempty"`
 }
 
 type CompatibilityTestcaseJSON struct {

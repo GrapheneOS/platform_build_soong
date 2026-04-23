@@ -24,10 +24,6 @@ import (
 	"github.com/google/blueprint/proptools"
 )
 
-func init() {
-	android.RegisterModuleType("android_filesystem_dexopt_merger", DexoptMergerFactory)
-}
-
 type DexoptMergerProperties struct {
 	// The base filesystem image to merge dexopt artifacts into.
 	Base_image *string
