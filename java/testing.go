@@ -44,7 +44,7 @@ const testDefaultUpdatableModuleVersion = "340090000"
 var PrepareForTestWithJavaBuildComponents = android.GroupFixturePreparers(
 	// Make sure that mutators and module types, e.g. prebuilt mutators available.
 	android.PrepareForTestWithAndroidBuildComponents,
-	android.PrepareForTestWithHostTools("metalava"),
+	android.PrepareForTestWithHostTools("manifest_check", "metalava"),
 	// Make java build components available to the test.
 	android.FixtureRegisterWithContext(registerRequiredBuildComponentsForTest),
 	android.FixtureRegisterWithContext(registerJavaPluginBuildComponents),
@@ -127,6 +127,7 @@ var prepareForTestWithJavaDefaultModulesBase = android.GroupFixturePreparers(
 	android.PrepareForTestWithHostTools(
 		"dexdeps",
 		"gen_apex_symbols",
+		"test_config_fixer",
 	),
 )
 
