@@ -80,14 +80,14 @@ type LibraryProperties struct {
 	Suffix *string `android:"arch_variant"`
 
 	// Properties for ABI compatibility checker.
-	Header_abi_checker headerAbiCheckerProperties
+	Header_abi_checker HeaderAbiCheckerProperties
 
 	Target struct {
 		Vendor, Product struct {
 			// set suffix of the name of the output
 			Suffix *string `android:"arch_variant"`
 
-			Header_abi_checker headerAbiCheckerProperties
+			Header_abi_checker HeaderAbiCheckerProperties
 
 			// Disable stubs for vendor/product variants
 			// This is a workaround to keep `stubs` only for "core" variant (not product/vendor).
@@ -98,7 +98,7 @@ type LibraryProperties struct {
 		}
 
 		Platform struct {
-			Header_abi_checker headerAbiCheckerProperties
+			Header_abi_checker HeaderAbiCheckerProperties
 		}
 	}
 
@@ -870,7 +870,7 @@ func (library *libraryDecorator) compilerFlags(ctx ModuleContext, flags Flags, d
 	return flags
 }
 
-func (library *libraryDecorator) getHeaderAbiCheckerProperties(m *Module) headerAbiCheckerProperties {
+func (library *libraryDecorator) getHeaderAbiCheckerProperties(m *Module) HeaderAbiCheckerProperties {
 	variantProps := &library.Properties.Target.Platform.Header_abi_checker
 	if m.InVendor() {
 		variantProps = &library.Properties.Target.Vendor.Header_abi_checker
@@ -1097,7 +1097,7 @@ type libraryInterface interface {
 	setShared()
 
 	// Gets the ABI properties for vendor, product, or platform variant
-	getHeaderAbiCheckerProperties(m *Module) headerAbiCheckerProperties
+	getHeaderAbiCheckerProperties(m *Module) HeaderAbiCheckerProperties
 
 	apexAvailable() []string
 
@@ -1606,7 +1606,7 @@ func (library *libraryDecorator) linkShared(ctx ModuleContext,
 
 	objs.sAbiDumpFiles = append(objs.sAbiDumpFiles, deps.StaticLibObjs.sAbiDumpFiles...)
 	objs.sAbiDumpFiles = append(objs.sAbiDumpFiles, deps.WholeStaticLibObjs.sAbiDumpFiles...)
-	library.linkSAbiDumpFiles(ctx, deps, objs, fileName, finalOutputFile)
+	LinkSAbiDumpFiles(ctx, deps.LlndkIncludeDirs, deps.LlndkSystemIncludeDirs, objs.sAbiDumpFiles, fileName, finalOutputFile)
 
 	transformObjToDynamicBinary(ctx, objs.objFiles, sharedLibs,
 		deps.StaticLibs, deps.LateStaticLibs, deps.WholeStaticLibs, linkerDeps, deps.CrtBegin,
@@ -1713,54 +1713,64 @@ func (library *libraryDecorator) exportedIncludeDirsForAbiCheck(ctx ModuleContex
 	return append(exportIncludeDirs, exportSystemIncludeDirs...)
 }
 
-func (library *libraryDecorator) llndkIncludeDirsForAbiCheck(ctx ModuleContext, deps PathDeps) []string {
+func LlndkIncludeDirsForAbiCheck(ctx android.ModuleContext, llndkIncludeDirs, llndkSystemIncludeDirs android.Paths) []string {
 	var includeDirs, systemIncludeDirs []string
-
-	if library.Properties.Llndk.Override_export_include_dirs != nil {
+	library, ok := ctx.Module().(VersionedLinkableInterface)
+	if !ok {
+		ctx.ModuleErrorf("Called LlndkIncludeDirs on non-versioned module")
+		return nil
+	}
+	if library.OverrideExportIncludeDirs() != nil {
 		includeDirs = append(includeDirs, android.PathsForModuleSrc(
-			ctx, library.Properties.Llndk.Override_export_include_dirs).Strings()...)
+			ctx, library.OverrideExportIncludeDirs()).Strings()...)
 	} else {
-		includeDirs = append(includeDirs, library.flagExporter.exportedIncludes(ctx).Strings()...)
+		includeDirs = append(includeDirs, library.ExportedIncludes(ctx).Strings()...)
 		// Ignore library.sabi.Properties.ReexportedIncludes because
 		// LLNDK does not reexport the implementation's dependencies, such as export_header_libs.
 	}
 
 	systemIncludeDirs = append(systemIncludeDirs,
-		library.flagExporter.exportedSystemIncludes(ctx).Strings()...)
-	if Bool(library.Properties.Llndk.Export_headers_as_system) {
+		library.ExportedSystemIncludes(ctx).Strings()...)
+	if Bool(library.ExportHeadersAsSystem()) {
 		systemIncludeDirs = append(systemIncludeDirs, includeDirs...)
 		includeDirs = nil
 	}
 	// Header libs.
-	includeDirs = append(includeDirs, deps.LlndkIncludeDirs.Strings()...)
-	systemIncludeDirs = append(systemIncludeDirs, deps.LlndkSystemIncludeDirs.Strings()...)
+	includeDirs = append(includeDirs, llndkIncludeDirs.Strings()...)
+	systemIncludeDirs = append(systemIncludeDirs, llndkSystemIncludeDirs.Strings()...)
 	// The ABI checker does not distinguish normal and system headers.
 	return append(includeDirs, systemIncludeDirs...)
 }
 
-func (library *libraryDecorator) linkLlndkSAbiDumpFiles(ctx ModuleContext,
-	deps PathDeps, sAbiDumpFiles android.Paths, soFile android.Path, libFileName string,
+func LinkLlndkSAbiDumpFiles(ctx android.ModuleContext,
+	llndkIncludeDirs, llndkSystemIncludeDirs, sAbiDumpFiles android.Paths, soFile android.Path, libFileName string,
 	excludeSymbolVersions, excludeSymbolTags []string,
 	sdkVersionForVendorApiLevel string) android.Path {
 	// Though LLNDK is implemented in system, the callers in vendor cannot include CommonGlobalIncludes,
 	// so commonGlobalIncludes is false.
+	library, ok := ctx.Module().(VersionedLinkableInterface)
+	if !ok {
+		ctx.ModuleErrorf("Called LinkLlndkSAbiDumpFiles on non-versioned module")
+		return nil
+	}
+
 	return transformDumpToLinkedDump(ctx,
 		sAbiDumpFiles, soFile, libFileName+".llndk",
-		library.llndkIncludeDirsForAbiCheck(ctx, deps),
-		android.OptionalPathForModuleSrc(ctx, library.Properties.Llndk.Symbol_file),
+		LlndkIncludeDirsForAbiCheck(ctx, llndkIncludeDirs, llndkSystemIncludeDirs),
+		android.OptionalPathForModuleSrc(ctx, library.LlndkSymbolFile()),
 		append([]string{"*_PLATFORM", "*_PRIVATE"}, excludeSymbolVersions...),
 		append([]string{"platform-only", "draft"}, excludeSymbolTags...),
 		[]string{"llndk"}, sdkVersionForVendorApiLevel, false /* commonGlobalIncludes */)
 }
 
-func (library *libraryDecorator) linkApexSAbiDumpFiles(ctx ModuleContext,
-	deps PathDeps, sAbiDumpFiles android.Paths, soFile android.Path, libFileName string,
+func linkApexSAbiDumpFiles(ctx android.ModuleContext, library VersionedLinkableInterface,
+	sAbiDumpFiles android.Paths, soFile android.Path, libFileName string,
 	excludeSymbolVersions, excludeSymbolTags []string,
 	sdkVersion string) android.Path {
 	return transformDumpToLinkedDump(ctx,
 		sAbiDumpFiles, soFile, libFileName+".apex",
-		library.exportedIncludeDirsForAbiCheck(ctx),
-		android.OptionalPathForModuleSrc(ctx, library.Properties.Stubs.Symbol_file),
+		library.ExportedIncludeDirsForAbiCheck(ctx),
+		android.OptionalPathForModuleSrc(ctx, library.StubsSymbolFile()),
 		append([]string{"*_PLATFORM", "*_PRIVATE"}, excludeSymbolVersions...),
 		append([]string{"platform-only", "draft"}, excludeSymbolTags...),
 		[]string{"apex", "systemapi"}, sdkVersion, requiresGlobalIncludes(ctx))
@@ -1781,7 +1791,7 @@ func getRefAbiDumpFile(ctx android.ModuleInstallPathContext,
 }
 
 // Return the previous and current SDK versions for cross-version ABI diff.
-func crossVersionAbiDiffSdkVersions(ctx ModuleContext, dumpDir string) (int, int) {
+func crossVersionAbiDiffSdkVersions(ctx android.ModuleContext, dumpDir string) (int, int) {
 	sdkVersionInt := ctx.Config().PlatformSdkVersion().FinalInt()
 
 	if ctx.Config().PlatformSdkFinal() {
@@ -1801,7 +1811,7 @@ func crossVersionAbiDiffSdkVersions(ctx ModuleContext, dumpDir string) (int, int
 }
 
 // Return the SDK version for same-version ABI diff.
-func currRefAbiDumpSdkVersion(ctx ModuleContext) string {
+func currRefAbiDumpSdkVersion(ctx android.ModuleContext) string {
 	if ctx.Config().PlatformSdkFinal() {
 		// After sdk finalization, the ABI of the latest API level must be consistent with the source code,
 		// so choose PLATFORM_SDK_VERSION as the current version.
@@ -1812,13 +1822,17 @@ func currRefAbiDumpSdkVersion(ctx ModuleContext) string {
 }
 
 // sourceAbiDiff registers a build statement to compare linked sAbi dump files (.lsdump).
-func (library *libraryDecorator) sourceAbiDiff(ctx android.ModuleContext,
+func sourceAbiDiff(ctx android.ModuleContext,
 	sourceDump, referenceDump android.Path,
 	baseName, nameExt string, isLlndk, allowExtensions bool,
 	sourceVersion, errorMessage string) {
+	library, ok := ctx.Module().(VersionedLinkableInterface)
+	if !ok {
+		ctx.ModuleErrorf("Called SourceAbiDiff on non-versioned module")
+	}
 
 	extraFlags := []string{"-target-version", sourceVersion}
-	headerAbiChecker := library.getHeaderAbiCheckerProperties(ctx.Module().(*Module))
+	headerAbiChecker := library.GetHeaderAbiCheckerProperties()
 	if Bool(headerAbiChecker.Check_all_apis) {
 		extraFlags = append(extraFlags, "-check-all-apis")
 	} else {
@@ -1839,23 +1853,23 @@ func (library *libraryDecorator) sourceAbiDiff(ctx android.ModuleContext,
 	}
 	extraFlags = append(extraFlags, headerAbiChecker.Diff_flags...)
 
-	library.sAbiDiff = append(
-		library.sAbiDiff,
+	library.SetSAbiDiff(append(
+		library.SAbiDiff(),
 		transformAbiDumpToAbiDiff(ctx, sourceDump, referenceDump,
-			baseName, nameExt, extraFlags, errorMessage))
+			baseName, nameExt, extraFlags, errorMessage)))
 }
 
-func (library *libraryDecorator) crossVersionAbiDiff(ctx android.ModuleContext,
+func crossVersionAbiDiff(ctx android.ModuleContext,
 	sourceDump, referenceDump android.Path,
 	baseName, nameExt string, isLlndk bool, sourceVersion, prevDumpDir string) {
 
 	errorMessage := "error: Please follow https://android.googlesource.com/platform/development/+/main/vndk/tools/header-checker/README.md#configure-cross_version-abi-check to resolve the difference between your source code and the ABI dumps in " + prevDumpDir
 
-	library.sourceAbiDiff(ctx, sourceDump, referenceDump, baseName, nameExt,
+	sourceAbiDiff(ctx, sourceDump, referenceDump, baseName, nameExt,
 		isLlndk, true /* allowExtensions */, sourceVersion, errorMessage)
 }
 
-func (library *libraryDecorator) sameVersionAbiDiff(ctx android.ModuleContext,
+func sameVersionAbiDiff(ctx android.ModuleContext,
 	sourceDump, referenceDump android.Path,
 	baseName, nameExt string, isLlndk bool, lsdumpTagName string) {
 
@@ -1867,14 +1881,13 @@ func (library *libraryDecorator) sameVersionAbiDiff(ctx android.ModuleContext,
 		errorMessage += " --release " + targetRelease
 	}
 
-	library.sourceAbiDiff(ctx, sourceDump, referenceDump, baseName, nameExt,
+	sourceAbiDiff(ctx, sourceDump, referenceDump, baseName, nameExt,
 		isLlndk, false /* allowExtensions */, "current", errorMessage)
 }
 
-func (library *libraryDecorator) optInAbiDiff(ctx android.ModuleContext,
+func optInAbiDiff(ctx android.ModuleContext,
 	sourceDump, referenceDump android.Path,
 	baseName, nameExt string, refDumpDir string, lsdumpTagName string) {
-
 	libName := strings.TrimSuffix(baseName, filepath.Ext(baseName))
 	errorMessage := "error: Please update ABI references with: $$ANDROID_BUILD_TOP/development/vndk/tools/header-checker/utils/create_reference_dumps.py --lib " + libName + " --lib-variant " + lsdumpTagName + " --ref-dump-dir $$ANDROID_BUILD_TOP/" + refDumpDir
 
@@ -1891,28 +1904,32 @@ func (library *libraryDecorator) optInAbiDiff(ctx android.ModuleContext,
 		errorMessage += " --product $$TARGET_PRODUCT"
 	}
 
-	library.sourceAbiDiff(ctx, sourceDump, referenceDump, baseName, nameExt,
+	sourceAbiDiff(ctx, sourceDump, referenceDump, baseName, nameExt,
 		false /* isLlndk */, false /* allowExtensions */, "current", errorMessage)
 }
 
-func (library *libraryDecorator) linkSAbiDumpFiles(ctx ModuleContext, deps PathDeps, objs Objects, fileName string, soFile android.Path) {
-	if library.sabi.shouldCreateSourceAbiDump() {
-		exportedIncludeDirs := library.exportedIncludeDirsForAbiCheck(ctx)
-		headerAbiChecker := library.getHeaderAbiCheckerProperties(ctx.Module().(*Module))
+func LinkSAbiDumpFiles(ctx android.ModuleContext, llndkIncludeDirs, llndkSystemIncludeDirs, sAbiDumpFiles android.Paths, fileName string, soFile android.Path) {
+	library, ok := ctx.Module().(VersionedLinkableInterface)
+	if !ok {
+		ctx.ModuleErrorf("LinkSAbiDumpFiles called on non-VersionedLinkableInterface")
+	}
+	if library.ShouldCreateSourceAbiDump() {
+		exportedIncludeDirs := library.ExportedIncludeDirsForAbiCheck(ctx)
+		headerAbiChecker := library.GetHeaderAbiCheckerProperties()
 		currSdkVersion := currRefAbiDumpSdkVersion(ctx)
 		currVendorVersion := ctx.Config().VendorApiLevel()
 
 		// Generate source dumps.
 		implDump := transformDumpToLinkedDump(ctx,
-			objs.sAbiDumpFiles, soFile, fileName,
+			sAbiDumpFiles, soFile, fileName,
 			exportedIncludeDirs,
-			android.OptionalPathForModuleSrc(ctx, library.symbolFileForAbiCheck(ctx)),
+			android.OptionalPathForModuleSrc(ctx, library.SymbolFileForAbiCheck(ctx)),
 			headerAbiChecker.Exclude_symbol_versions,
 			headerAbiChecker.Exclude_symbol_tags,
 			[]string{} /* includeSymbolTags */, currSdkVersion, requiresGlobalIncludes(ctx))
 
 		var llndkDump, apexVariantDump android.Path
-		tags := classifySourceAbiDump(ctx.Module().(*Module))
+		tags := classifySourceAbiDump(library)
 		optInTags := []lsdumpTag{}
 		lsDumps := TaggedLsDumpsInfo{}
 		for _, tag := range tags {
@@ -1924,8 +1941,9 @@ func (library *libraryDecorator) linkSAbiDumpFiles(ctx ModuleContext, deps PathD
 						return
 					}
 					// TODO(b/323447559): Evaluate if replacing sAbiDumpFiles with implDump is faster
-					llndkDump = library.linkLlndkSAbiDumpFiles(ctx,
-						deps, objs.sAbiDumpFiles, soFile, fileName,
+					llndkDump = LinkLlndkSAbiDumpFiles(ctx,
+						llndkIncludeDirs, llndkSystemIncludeDirs,
+						sAbiDumpFiles, soFile, fileName,
 						headerAbiChecker.Exclude_symbol_versions,
 						headerAbiChecker.Exclude_symbol_tags,
 						NativeClampedApiLevel(ctx, sdkVersion).String())
@@ -1933,8 +1951,9 @@ func (library *libraryDecorator) linkSAbiDumpFiles(ctx ModuleContext, deps PathD
 				lsDumps = append(lsDumps, taggedLsDump{tag, llndkDump})
 			} else if tag == apexLsdumpTag {
 				if apexVariantDump == nil {
-					apexVariantDump = library.linkApexSAbiDumpFiles(ctx,
-						deps, objs.sAbiDumpFiles, soFile, fileName,
+
+					apexVariantDump = linkApexSAbiDumpFiles(ctx, library,
+						sAbiDumpFiles, soFile, fileName,
 						headerAbiChecker.Exclude_symbol_versions,
 						headerAbiChecker.Exclude_symbol_tags,
 						currSdkVersion)
@@ -1988,7 +2007,7 @@ func (library *libraryDecorator) linkSAbiDumpFiles(ctx ModuleContext, deps PathD
 			prevDumpDir := filepath.Join(dumpDir, prevVersion, binderBitness)
 			prevDumpFile := getRefAbiDumpFile(ctx, prevDumpDir, fileName)
 			if prevDumpFile.Valid() {
-				library.crossVersionAbiDiff(ctx, sourceDump, prevDumpFile.Path(),
+				crossVersionAbiDiff(ctx, sourceDump, prevDumpFile.Path(),
 					fileName, nameExt+prevVersion, isLlndk, currVersion, prevDumpDir)
 			}
 			// Check against the current version.
@@ -2008,7 +2027,7 @@ func (library *libraryDecorator) linkSAbiDumpFiles(ctx ModuleContext, deps PathD
 			currDumpDir := filepath.Join(dumpDir, currVersion, binderBitness)
 			currDumpFile := getRefAbiDumpFile(ctx, currDumpDir, fileName)
 			if currDumpFile.Valid() {
-				library.sameVersionAbiDiff(ctx, sourceDump, currDumpFile.Path(),
+				sameVersionAbiDiff(ctx, sourceDump, currDumpFile.Path(),
 					fileName, nameExt, isLlndk, string(tag))
 			}
 		}
@@ -2022,6 +2041,7 @@ func (library *libraryDecorator) linkSAbiDumpFiles(ctx ModuleContext, deps PathD
 		// Android.bp in vendor projects should be cleaned up before this is enforced for vendorLsdumpTag and productLsdumpTag.
 		if len(headerAbiChecker.Ref_dump_dirs) == 0 && len(tags) == 1 && tags[0] == platformLsdumpTag {
 			ctx.ModuleErrorf("header_abi_checker is explicitly enabled, but no ref_dump_dirs are specified.")
+			return
 		}
 		// Check against the opt-in reference dumps.
 		for i, optInDumpDir := range headerAbiChecker.Ref_dump_dirs {
@@ -2032,7 +2052,7 @@ func (library *libraryDecorator) linkSAbiDumpFiles(ctx ModuleContext, deps PathD
 			if !optInDumpFile.Valid() {
 				continue
 			}
-			library.optInAbiDiff(ctx,
+			optInAbiDiff(ctx,
 				implDump, optInDumpFile.Path(),
 				fileName, "opt"+strconv.Itoa(i), optInDumpDirPath.String(), string(optInTags[0]))
 		}

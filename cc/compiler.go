@@ -326,8 +326,12 @@ func addToModuleList(ctx ModuleContext, key android.OnceKey, module string) {
 	getNamedMapForConfig(ctx.Config(), key).Store(module, true)
 }
 
-func requiresGlobalIncludes(ctx ModuleContext) bool {
-	return !(ctx.useSdk() || ctx.InVendorOrProduct()) || ctx.Host()
+func requiresGlobalIncludes(ctx android.ModuleContext) bool {
+	lib, ok := ctx.Module().(VersionedLinkableInterface)
+	if !ok {
+		ctx.ModuleErrorf("requiresGlobalIncludes called on non-VersionedLinkableInterface")
+	}
+	return !(lib.UseSdk() || lib.InVendorOrProduct()) || ctx.Host()
 }
 
 func useGnuExtensions(gnuExtensions *bool) bool {

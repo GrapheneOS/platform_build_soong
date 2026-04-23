@@ -1619,7 +1619,7 @@ func (c *Module) UseSdk() bool {
 	return false
 }
 
-func (c *Module) isCoverageVariant() bool {
+func (c *Module) IsCoverageVariant() bool {
 	return c.coverage.Properties.IsCoverageVariant
 }
 
@@ -1701,7 +1701,7 @@ func (c *Module) StubsVersion() string {
 
 // isImplementationForLLNDKPublic returns true for any variant of a cc_library that has LLNDK stubs
 // and does not set llndk.vendor_available: false.
-func (c *Module) isImplementationForLLNDKPublic() bool {
+func (c *Module) IsImplementationForLLNDKPublic() bool {
 	library, _ := c.library.(*libraryDecorator)
 	return library != nil && library.HasLLNDKStubs() &&
 		!Bool(library.Properties.Llndk.Private)
@@ -1729,7 +1729,7 @@ func (c *Module) isFuzzer() bool {
 	return c.sanitize.isSanitizerEnabled(Fuzzer)
 }
 
-func (c *Module) isNDKStubLibrary() bool {
+func (c *Module) IsNDKStubLibrary() bool {
 	if _, ok := c.compiler.(*stubDecorator); ok {
 		return true
 	}
@@ -1753,9 +1753,101 @@ func (c *Module) HasStubsVariants() bool {
 	}
 	return false
 }
+func (c *Module) StubsSymbolFile() *string {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.Properties.Stubs.Symbol_file
+	}
+	return nil
+}
 
 func (c *Module) RustApexExclude() bool {
 	return false
+}
+
+func (c *Module) LlndkSymbolFile() *string {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.Properties.Llndk.Symbol_file
+	}
+	return nil
+}
+
+func (c *Module) OverrideExportIncludeDirs() []string {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.Properties.Llndk.Override_export_include_dirs
+	}
+	return nil
+}
+
+func (c *Module) ExportedIncludes(ctx android.ModuleContext) android.Paths {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.flagExporter.exportedIncludes(ctx.(ModuleContext))
+	}
+	return nil
+}
+
+func (c *Module) ExportedSystemIncludes(ctx android.ModuleContext) android.Paths {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.flagExporter.exportedSystemIncludes(ctx.(ModuleContext))
+	}
+	return nil
+}
+
+func (c *Module) ExportHeadersAsSystem() *bool {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.Properties.Llndk.Export_headers_as_system
+	}
+	return nil
+}
+
+func (c *Module) ShouldCreateSourceAbiDump() bool {
+	return c.sabi.shouldCreateSourceAbiDump()
+}
+
+func (c *Module) SetShouldCreateSourceAbiDump() {
+	if c.sabi != nil {
+		c.sabi.Properties.ShouldCreateSourceAbiDump = true
+	}
+}
+
+func (c *Module) SabiProperties() *SAbiProperties {
+	if c.sabi != nil {
+		return &c.sabi.Properties
+	}
+	return nil
+}
+
+func (c *Module) ExportedIncludeDirsForAbiCheck(ctx android.ModuleContext) []string {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.exportedIncludeDirsForAbiCheck(ctx.(ModuleContext))
+	}
+	return nil
+}
+
+func (c *Module) GetHeaderAbiCheckerProperties() HeaderAbiCheckerProperties {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.getHeaderAbiCheckerProperties(c)
+	}
+	return HeaderAbiCheckerProperties{}
+}
+
+func (c *Module) SymbolFileForAbiCheck(ctx android.ModuleContext) *string {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.symbolFileForAbiCheck(ctx.(ModuleContext))
+	}
+	return nil
+}
+
+func (c *Module) SetSAbiDiff(sAbiDiff android.Paths) {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		library.sAbiDiff = sAbiDiff
+	}
+}
+
+func (c *Module) SAbiDiff() android.Paths {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.sAbiDiff
+	}
+	return nil
 }
 
 func (c *Module) IsStubsImplementationRequired() bool {
@@ -1763,6 +1855,13 @@ func (c *Module) IsStubsImplementationRequired() bool {
 		return lib.IsStubsImplementationRequired()
 	}
 	return false
+}
+
+func (c *Module) IsSanitizerProductionSafe() bool {
+	if c.sanitize != nil {
+		return c.sanitize.isVariantOnProductionDevice()
+	}
+	return true
 }
 
 // If this is a stubs library, ImplementationModuleName returns the name of the module that contains
@@ -2042,7 +2141,7 @@ func (ctx *moduleContextImpl) IsLlndk() bool {
 }
 
 func (ctx *moduleContextImpl) isImplementationForLLNDKPublic() bool {
-	return ctx.mod.isImplementationForLLNDKPublic()
+	return ctx.mod.IsImplementationForLLNDKPublic()
 }
 
 func (ctx *moduleContextImpl) isAfdoCompile(mctx ModuleContext) bool {
@@ -2062,7 +2161,7 @@ func (ctx *moduleContextImpl) isFuzzer() bool {
 }
 
 func (ctx *moduleContextImpl) isNDKStubLibrary() bool {
-	return ctx.mod.isNDKStubLibrary()
+	return ctx.mod.IsNDKStubLibrary()
 }
 
 func (ctx *moduleContextImpl) IsVendorPublicLibrary() bool {
@@ -3085,7 +3184,7 @@ func (c *Module) maybeUnhideFromMake() {
 	// is explicitly referenced via .bootstrap suffix or the module is marked with
 	// 'bootstrap: true').
 	if c.HasStubsVariants() && c.NotInPlatform() && !c.InRamdisk() &&
-		!c.InRecovery() && !c.InVendorOrProduct() && !c.static() && !c.isCoverageVariant() &&
+		!c.InRecovery() && !c.InVendorOrProduct() && !c.static() && !c.IsCoverageVariant() &&
 		c.IsStubs() && !c.InVendorRamdisk() {
 		c.Properties.HideFromMake = false // unhide
 		// Note: this is still non-installable
@@ -3422,7 +3521,7 @@ func (c *Module) DepsMutator(actx android.BottomUpMutatorContext) {
 			depTag.reexportFlags = true
 		}
 
-		if c.isNDKStubLibrary() {
+		if c.IsNDKStubLibrary() {
 			variationExists := actx.OtherModuleDependencyVariantExists(nil, lib)
 			if variationExists {
 				actx.AddVariationDependencies(nil, depTag, lib)
@@ -3439,7 +3538,7 @@ func (c *Module) DepsMutator(actx android.BottomUpMutatorContext) {
 		}
 	}
 
-	if c.isNDKStubLibrary() {
+	if c.IsNDKStubLibrary() {
 		// NDK stubs depend on their implementation because the ABI dumps are
 		// generated from the implementation library.
 
@@ -4894,7 +4993,7 @@ func (c *Module) typ() moduleType {
 			return staticLibrary
 		}
 		return sharedLibrary
-	} else if c.isNDKStubLibrary() {
+	} else if c.IsNDKStubLibrary() {
 		return ndkLibrary
 	}
 	return unknownType

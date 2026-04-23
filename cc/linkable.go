@@ -58,6 +58,9 @@ type PlatformSanitizeable interface {
 
 	// ForceDisableSanitizers sets the ForceDisable sanitize property
 	ForceDisableSanitizers()
+
+	// IsSanitizerProductionSafe returns true if non-production sanitizer variants are disabled (true if no sanitizers enabled).
+	IsSanitizerProductionSafe() bool
 }
 
 // SantizableDependencyTagChecker functions check whether or not a dependency
@@ -79,6 +82,7 @@ type VersionedLinkableInterface interface {
 	// HasStubsVariants true if this module is a stub or has a sibling variant
 	// that is a stub.
 	HasStubsVariants() bool
+	StubsSymbolFile() *string
 
 	// SetStl sets the stl property for CC modules. Does not panic if for other module types.
 	SetStl(string)
@@ -94,6 +98,22 @@ type VersionedLinkableInterface interface {
 	// RustApexExclude returns ApexExclude() for Rust modules; always returns false for all non-Rust modules.
 	// TODO(b/362509506): remove this once all apex_exclude uses are switched to stubs.
 	RustApexExclude() bool
+
+	// LLNK/Source ABI functions
+	LlndkSymbolFile() *string
+	OverrideExportIncludeDirs() []string
+	ExportedIncludes(ctx android.ModuleContext) android.Paths
+	ExportedSystemIncludes(ctx android.ModuleContext) android.Paths
+	ExportHeadersAsSystem() *bool
+	ShouldCreateSourceAbiDump() bool
+	ExportedIncludeDirsForAbiCheck(ctx android.ModuleContext) []string
+	GetHeaderAbiCheckerProperties() HeaderAbiCheckerProperties
+	SymbolFileForAbiCheck(ctx android.ModuleContext) *string
+	SetSAbiDiff(sAbiDiff android.Paths)
+	SAbiDiff() android.Paths
+	IsImplementationForLLNDKPublic() bool
+	SetShouldCreateSourceAbiDump()
+	SabiProperties() *SAbiProperties
 }
 
 // LinkableInterface is an interface for a type of module that is linkable in a C++ library.
@@ -290,6 +310,10 @@ type LinkableInterface interface {
 	Xom() *bool
 
 	TargetBundle() string
+
+	IsSnapshotPrebuilt() bool
+	IsCoverageVariant() bool
+	IsNDKStubLibrary() bool
 }
 
 var (

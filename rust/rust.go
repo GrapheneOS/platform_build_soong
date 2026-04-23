@@ -731,6 +731,13 @@ func (mod *Module) EnableCoverageIfNeeded() {
 	mod.coverage.Properties.CoverageEnabled = mod.coverage.Properties.NeedCoverageBuild
 }
 
+func (mod *Module) IsCoverageVariant() bool {
+	if mod.coverage != nil {
+		return mod.coverage.Properties.IsCoverageVariant
+	}
+	return false
+}
+
 func defaultsFactory() android.Module {
 	return DefaultsFactory()
 }
@@ -946,6 +953,104 @@ func (mod *Module) ApexAvailableFor() []string {
 	}
 
 	return android.FirstUniqueStrings(list)
+}
+
+func (mod *Module) LlndkSymbolFile() *string {
+	if library, ok := mod.compiler.(*libraryDecorator); ok {
+		return library.Properties.Llndk.Symbol_file
+	}
+	return nil
+}
+
+func (mod *Module) OverrideExportIncludeDirs() []string {
+	if library, ok := mod.compiler.(*libraryDecorator); ok {
+		return library.Properties.Llndk.Override_export_include_dirs
+	}
+	return nil
+}
+
+func (mod *Module) ExportedIncludes(ctx android.ModuleContext) android.Paths {
+	if library, ok := mod.compiler.(*libraryDecorator); ok {
+		return android.PathsForModuleSrc(ctx, library.Properties.Export_include_dirs)
+	}
+	return nil
+}
+
+func (mod *Module) ExportedSystemIncludes(ctx android.ModuleContext) android.Paths {
+	// Rust does not export system includes
+	return nil
+}
+
+func (mod *Module) ExportHeadersAsSystem() *bool {
+	if library, ok := mod.compiler.(*libraryDecorator); ok {
+		return library.Properties.Llndk.Export_headers_as_system
+	}
+	return nil
+}
+
+func (mod *Module) ShouldCreateSourceAbiDump() bool {
+	// Rust by definition cannot produce Source ABI dumps using todays tooling
+	// which reads cc files to produce the ABI.
+	return false
+}
+
+func (mod *Module) SetShouldCreateSourceAbiDump() {
+	panic(fmt.Errorf("SetShouldCreateSourceAbiDump not supported for rust modules: %q", mod.BaseModuleName()))
+}
+
+func (mod *Module) SabiProperties() *cc.SAbiProperties {
+	return nil
+}
+
+func (mod *Module) ExportedIncludeDirsForAbiCheck(ctx android.ModuleContext) []string {
+	if library, ok := mod.compiler.(*libraryDecorator); ok {
+		var includeDirs []string
+		if library.Properties.Llndk.Override_export_include_dirs != nil {
+			includeDirs = append(includeDirs, android.PathsForModuleSrc(
+				ctx, library.Properties.Llndk.Override_export_include_dirs).Strings()...)
+		} else {
+			includeDirs = append(includeDirs, android.PathsForModuleSrc(
+				ctx, library.Properties.Export_include_dirs).Strings()...)
+		}
+		return android.FirstUniqueStrings(includeDirs)
+	}
+	return nil
+}
+
+func (mod *Module) GetHeaderAbiCheckerProperties() cc.HeaderAbiCheckerProperties {
+	panic(fmt.Errorf("GetHeaderAbiCheckerProperties not supported for rust modules: %q", mod.BaseModuleName()))
+}
+
+func (mod *Module) SymbolFileForAbiCheck(ctx android.ModuleContext) *string {
+	// ABI checking is not supported yet for Rust modules outside of LL-NDK modules.
+	return nil
+}
+
+func (mod *Module) SetSAbiDiff(sAbiDiff android.Paths) {
+	panic(fmt.Errorf("SetSAbiDiff not supported for rust modules: %q", mod.BaseModuleName()))
+}
+
+func (mod *Module) SAbiDiff() android.Paths {
+	panic(fmt.Errorf("SAbiDiff not supported for rust modules: %q", mod.BaseModuleName()))
+}
+
+func (mod *Module) IsNDKStubLibrary() bool {
+	// Rust does not yet support NDK libraries
+	return false
+}
+
+func (mod *Module) StubsSymbolFile() *string {
+	if library, ok := mod.compiler.(*libraryDecorator); ok {
+		return library.Properties.Stubs.Symbol_file
+	}
+	return nil
+}
+
+func (mod *Module) IsImplementationForLLNDKPublic() bool {
+	if library, ok := mod.compiler.(*libraryDecorator); ok {
+		return library.HasLLNDKStubs() && !Bool(library.Properties.Llndk.Private)
+	}
+	return false
 }
 
 func (mod *Module) getSharedFlags() *cc.SharedFlags {
