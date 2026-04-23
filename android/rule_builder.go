@@ -57,6 +57,7 @@ type RuleBuilder struct {
 	restat           bool
 	sbox             bool
 	highmem          bool
+	midmem           bool
 	remoteable       RemoteRuleSupports
 	toolchainPaths   []string
 	rbeParams        *remoteexec.REParams
@@ -145,6 +146,15 @@ func (r *RuleBuilder) Restat() *RuleBuilder {
 // rules.
 func (r *RuleBuilder) HighMem() *RuleBuilder {
 	r.highmem = true
+	r.midmem = false
+	return r
+}
+
+// MidMem marks the rule as a mid memory rule, which will limit how many run in parallel with other mid memory
+// rules.
+func (r *RuleBuilder) MidMem() *RuleBuilder {
+	r.highmem = false
+	r.midmem = true
 	return r
 }
 
@@ -916,6 +926,8 @@ func (r *RuleBuilder) Build(name string, desc string) {
 		pool = remotePool
 	} else if r.highmem {
 		pool = highmemPool
+	} else if r.midmem {
+		pool = midmemPool
 	} else if r.ctx.Config().REWrapperRemoteBuild() {
 		pool = localPool
 	}

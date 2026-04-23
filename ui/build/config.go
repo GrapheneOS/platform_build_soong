@@ -1602,13 +1602,24 @@ func (c *configImpl) SetLogsPrefix(prefix string) {
 }
 
 func (c *configImpl) HighmemParallel() int {
-	if i, ok := c.environ.GetInt("NINJA_HIGHMEM_NUM_JOBS"); ok {
+	return c.memParallel("NINJA_HIGHMEM_NUM_JOBS", false, 8*1024*1024*1024)
+}
+
+// Since midmem_pool is run locally, use the lower of "one job per 3GB" and "20% of c.Parallel()".
+func (c *configImpl) MidmemParallel() int {
+	return min(
+		c.memParallel("NINJA_MIDMEM_NUM_JOBS", true, 3*1024*1024*1024),
+		(c.Parallel()+4)/5,
+	)
+}
+
+func (c *configImpl) memParallel(envVar string, ignoreRemote bool, minMemPerPoolProcess uint64) int {
+	if i, ok := c.environ.GetInt(envVar); ok {
 		return i
 	}
 
-	const minMemPerHighmemProcess = 8 * 1024 * 1024 * 1024
 	parallel := c.Parallel()
-	if c.UseRemoteBuild() {
+	if !ignoreRemote && c.UseRemoteBuild() {
 		// Ninja doesn't support nested pools, and when remote builds are enabled the total ninja parallelism
 		// is set very high (i.e. 500).  Using a large value here would cause the total number of running jobs
 		// to be the sum of the sizes of the local and highmem pools, which will cause extra CPU contention.
@@ -1618,16 +1629,16 @@ func (c *configImpl) HighmemParallel() int {
 		// Couldn't detect the total RAM, don't restrict highmem processes.
 		return parallel
 	} else if c.totalRAM <= 16*1024*1024*1024 {
-		// Less than 16GB of ram, restrict to 1 highmem processes
+		// Less than 16GB of ram, restrict pool to 1 processes
 		return 1
 	} else if c.totalRAM <= 32*1024*1024*1024 {
-		// Less than 32GB of ram, restrict to 2 highmem processes
+		// Less than 32GB of ram, restrict pool to 2 processes
 		return 2
-	} else if p := int(c.totalRAM / minMemPerHighmemProcess); p < parallel {
-		// If less than 8GB total RAM per process, reduce the number of highmem processes
+	} else if p := int(c.totalRAM / minMemPerPoolProcess); p < parallel {
+		// If less than minMemPerPoolProcess total RAM per process, reduce the number of processes for this pool.
 		return p
 	}
-	// No restriction on highmem processes
+	// No restriction on pool processes
 	return parallel
 }
 
