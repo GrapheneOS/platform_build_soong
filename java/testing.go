@@ -125,6 +125,7 @@ var prepareForTestWithJavaDefaultModulesBase = android.GroupFixturePreparers(
 	// Add dexpreopt compat libs (android.test.base, etc.) and a fake dex2oatd module.
 	dexpreopt.PrepareForTestWithDexpreoptCompatLibs,
 	android.PrepareForTestWithHostTools(
+		"check_boot_jars",
 		"dexdeps",
 		"gen_apex_symbols",
 		"test_config_fixer",

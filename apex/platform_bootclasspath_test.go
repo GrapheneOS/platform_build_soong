@@ -417,6 +417,9 @@ func TestPlatformBootclasspathDependencies(t *testing.T) {
 
 		// Impl lib of sdk_library for transitive srcjar generation
 		`platform:foo.impl`,
+
+		// The boot jars package check rule.
+		"platform:check_boot_jars",
 	})
 }
 
@@ -571,6 +574,9 @@ func TestPlatformBootclasspath_AlwaysUsePrebuiltSdks(t *testing.T) {
 
 		// Impl lib of sdk_library for transitive srcjar generation
 		"platform:foo.impl",
+
+		// The boot jars package check rule.
+		"platform:check_boot_jars",
 	})
 }
 
