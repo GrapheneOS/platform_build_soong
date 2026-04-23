@@ -827,6 +827,8 @@ type PartitionVariables struct {
 
 	AllDistGoalOutputPairs []string `json:",omitempty"`
 	AllDistSrcDstPairs     []string `json:",omitempty"`
+
+	AdditionalUpdatePackageFiles []string `json:",omitempty"`
 }
 
 func boolPtr(v bool) *bool {

@@ -721,6 +721,7 @@ func (f *filesystemCreator) createDeviceModule(
 		Vendor_product_restrict_vendor_files: proptools.StringPtr(partitionVars.VendorProductRestrictVendorFiles),
 		Vendor_exception_paths:               partitionVars.VendorExceptionPaths,
 		Vendor_exception_modules:             partitionVars.VendorExceptionModules,
+		Additional_update_package_files:      partitionVars.AdditionalUpdatePackageFiles,
 	}
 
 	if buildingInitBootImage(partitionVars) {
