@@ -79,6 +79,7 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 		}
 	case NINJA_SISO:
 		executable = config.SisoBin()
+		local_jobs := config.Parallel()
 		args = []string{
 			"--log_dir", config.LogsDir(), // for glog, e.g. siso.*INFO*
 			"ninja",
@@ -88,7 +89,6 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 			"-d", "keeprsp",
 			//"-d", "stats",
 			"--frontend_file", fifo,
-			"--local_jobs", strconv.Itoa(config.Parallel()),
 			"--log_dir", config.LogsDir(),
 		}
 		if value := config.SisoConfigDir(); value != "" {
@@ -122,6 +122,13 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 			// Explicitly turn off reapi in Siso.
 			args = append(args, "--project=", "--reapi_address=", "--reapi_instance=")
 		case config.UseRBEproxy():
+
+			// TODO(b/504977899): forcibly lowering local jobs for now to try to fix OOM errors
+			local_jobs = local_jobs * 3 / 4
+			if local_jobs == 0 {
+				local_jobs = 1
+			}
+
 			ctx.Verbosef("with rbeproxy\n")
 			args = append(args, "--write_reclient_metrics_logs")
 			if config.RemoteParallel() != 0 {
@@ -150,6 +157,7 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 		if len(sisoConfigs) > 0 {
 			args = append(args, "--config", strings.Join(sisoConfigs, ","))
 		}
+		args = append(args, "--local_jobs", strconv.Itoa(local_jobs))
 	default:
 		// NINJA_NINJA or NINJA_NINJAGO.
 		executable = config.NinjaBin()
