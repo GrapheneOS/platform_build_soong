@@ -334,8 +334,8 @@ func preProductConfigSetup(buildCtx build.Context, config build.Config) {
 	stat.AddOutput(status.NewBuildProgressLog(log, filepath.Join(logsDir, logsPrefix+"build_progress.pb")))
 
 	buildCtx.Verbosef("Detected %.3v GB total RAM", float32(config.TotalRAM())/(1024*1024*1024))
-	buildCtx.Verbosef("Parallelism (local/remote/highmem): %v/%v/%v",
-		config.Parallel(), config.RemoteParallel(), config.HighmemParallel())
+	buildCtx.Verbosef("Parallelism (local/remote/highmem/midmem): %v/%v/%v/%v",
+		config.Parallel(), config.RemoteParallel(), config.HighmemParallel(), config.MidmemParallel())
 
 	setMaxFiles(buildCtx)
 

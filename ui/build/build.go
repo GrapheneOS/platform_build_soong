@@ -104,6 +104,8 @@ builddir = {{.OutDir}}
 {{end -}}
 pool highmem_pool
  depth = {{.HighmemParallel}}
+pool midmem_pool
+ depth = {{.MidmemParallel}}
 {{if and (not .SkipKatiNinja) .HasKatiSuffix}}
 subninja {{.KatiBuildNinjaFile}}
 subninja {{.KatiPackageNinjaFile}}
