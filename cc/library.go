@@ -413,6 +413,11 @@ func bundleLibraryFactory() android.Module {
 }
 
 func getBundleReplacement(ctx android.BaseModuleContext, dep android.ModuleProxy) (string, bool) {
+	// Header libs don't need bundle replacement.
+	if l, ok := ctx.Module().(LinkableInterface); ok && l.Header() {
+		return "", false
+	}
+
 	info, isBundled := android.OtherModuleProvider(ctx, dep, TargetBundleProvider)
 	if isBundled && !android.InList(ctx.ModuleName(), info.BundledLibs) {
 		return info.BundleName, info.RedirectToBundle
@@ -520,8 +525,15 @@ func bundleMarkMutator(ctx android.BottomUpMutatorContext) {
 		return
 	}
 
+	if !ctx.Device() {
+		return
+	}
+	if ctx.Target().NativeBridge == android.NativeBridgeEnabled {
+		return
+	}
+
 	if c, ok := ctx.Module().(LinkableInterface); ok && c.CcLibrary() {
-		if ctx.Device() && c.Shared() && c.ImageVariation().Variation == android.CoreVariation {
+		if c.Shared() && c.ImageVariation().Variation == android.CoreVariation {
 			ctx.VisitDirectDepsProxyWithTag(bundleDepTag, func(m android.ModuleProxy) {
 				info, _ := android.OtherModuleProvider(ctx, m, TargetBundleProvider)
 				// Check if bundled_libs contains the bundled library.
@@ -544,7 +556,7 @@ func bundleMarkMutator(ctx android.BottomUpMutatorContext) {
 
 	if c, ok := ctx.Module().(*Module); ok {
 		if _, ok := c.linker.(*bundleLibraryDecorator); ok {
-			if ctx.Device() && c.Shared() && c.ImageVariation().Variation == android.CoreVariation {
+			if c.Shared() && c.ImageVariation().Variation == android.CoreVariation {
 				ctx.VisitDirectDepsProxyWithTag(bundleDepTag, func(m android.ModuleProxy) {
 					info, isBundledIn := android.OtherModuleProvider(ctx, m, TargetBundleProvider)
 					// Check if a bundled library sets target_bundle correctly.

@@ -362,6 +362,43 @@ func TestBundleLibrary(t *testing.T) {
 	})
 }
 
+func TestBundleLibrary_NativeBridgeNotSupported(t *testing.T) {
+	t.Parallel()
+	android.GroupFixturePreparers(
+		prepareForCcTest,
+		android.FixtureModifyConfig(func(config android.Config) {
+			config.Targets[android.Android] = []android.Target{
+				{Os: android.Android, Arch: android.Arch{ArchType: android.X86_64, ArchVariant: "", Abi: []string{"x86_64"}}},
+				{Os: android.Android, Arch: android.Arch{ArchType: android.Arm64, ArchVariant: "armv8-a", Abi: []string{"arm64-v8a"}}, NativeBridge: android.NativeBridgeEnabled},
+			}
+		}),
+	).RunTestWithBp(t, `
+		cc_library {
+			name: "libfoo",
+			srcs: ["foo.c"],
+			stl: "none",
+			system_shared_libs: [],
+			target_bundle: "libbundle",
+
+			native_bridge_supported: true,
+		}
+		cc_library {
+			name: "libuser",
+			srcs: ["user.c"],
+			stl: "none",
+			system_shared_libs: [],
+			shared_libs: ["libfoo"],
+
+			native_bridge_supported: true,
+			split_all_variants: true,
+		}
+		cc_library_bundle {
+			name: "libbundle",
+			bundled_libs: ["libfoo"],
+			redirect_to_bundle: true,
+		}`)
+}
+
 func TestBundleLibrary_NoRedirect(t *testing.T) {
 	t.Parallel()
 	ctx := testCc(t, `
@@ -726,5 +763,69 @@ func TestBundleLibraryWithGeneratedHeader(t *testing.T) {
 	userCc := user.Rule("cc")
 	if !android.SubstringInList(userCc.OrderOnly.Strings(), "generated.h") {
 		t.Errorf("expected user to have order-only dependency on generated header, but not found in %v", userCc.OrderOnly)
+	}
+}
+
+func TestHeaderLibDependencyOnBundledLib(t *testing.T) {
+	t.Parallel()
+
+	testCc(t, `
+		cc_library_headers {
+			name: "libheader",
+			shared_libs: ["libfoo"],
+		}
+		cc_library {
+			name: "libfoo",
+			target_bundle: "libbundle",
+		}
+		cc_library {
+			name: "libbar",
+			target_bundle: "libbundle",
+			shared_libs: ["libother"],
+		}
+		cc_library_bundle {
+			name: "libbundle",
+			bundled_libs: ["libfoo", "libbar"],
+			shared_libs: ["libother"],
+			redirect_to_bundle: true,
+		}
+		cc_library {
+			name: "libother",
+			header_libs: ["libheader"],
+		}
+	`)
+
+	ctx := testCc(t, `
+		cc_library_headers {
+			name: "libheader",
+			shared_libs: ["libfoo"],
+		}
+		cc_library {
+			name: "libfoo",
+			target_bundle: "libbundle",
+		}
+		cc_library_bundle {
+			name: "libbundle",
+			bundled_libs: ["libfoo"],
+			redirect_to_bundle: false,
+		}
+		cc_library {
+			name: "libuser",
+			header_libs: ["libheader"],
+		}
+	`)
+
+	// Verify that libuser does NOT depend on libbundle for installation
+	libuser := ctx.ModuleForTests(t, "libuser", "android_arm64_armv8-a_static").ModuleProxy()
+	found := false
+	ctx.VisitDirectDepsProxiesWithTags(libuser, func(dep blueprint.ModuleProxy, tag blueprint.DependencyTag) {
+		if dep.Name() == "libbundle" {
+			if android.IsInstallDepNeededTag(tag) {
+				found = true
+			}
+		}
+	})
+	if found {
+		t.Errorf("expected libuser NOT to depend on libbundle with an installation dependency tag")
 	}
 }
