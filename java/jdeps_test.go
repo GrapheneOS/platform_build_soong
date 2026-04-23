@@ -510,14 +510,18 @@ func TestCollectJavaLibraryPropertiesAddStrictDeps(t *testing.T) {
 
 func TestCollectAndroidLibraryPropertiesAddJavaResourceDirs(t *testing.T) {
 	t.Parallel()
-	ctx, _ := testJava(t, `
+	result := android.GroupFixturePreparers(
+		PrepareForTestWithJavaDefaultModules,
+		android.FixtureAddFile("foo/values/strings.xml", nil),
+		android.FixtureAddFile("bar/values/strings.xml", nil),
+	).RunTestWithBp(t, `
 		android_library {
 			name: "androidlib",
 			java_resource_dirs: ["foo", "bar"],
 		}
 	`)
-	module := ctx.ModuleForTests(t, "androidlib", "android_common").Module().(*AndroidLibrary)
-	dpInfo := getIdeInfo(ctx, module)
+	module := result.ModuleForTests(t, "androidlib", "android_common").Module().(*AndroidLibrary)
+	dpInfo := getIdeInfo(result.TestContext, module)
 
 	expected := []string{"foo", "bar"}
 	if !reflect.DeepEqual(dpInfo.Java_resource_dirs, expected) {
