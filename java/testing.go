@@ -129,6 +129,8 @@ var prepareForTestWithJavaDefaultModulesBase = android.GroupFixturePreparers(
 		"conv_classpaths_proto",
 		"dexdeps",
 		"gen_apex_symbols",
+		"merge_zips",
+		"symbols_map",
 		"test_config_fixer",
 	),
 )

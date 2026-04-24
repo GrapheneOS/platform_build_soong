@@ -958,6 +958,7 @@ type testBuildProguardZipsModule struct {
 
 func (t *testBuildProguardZipsModule) DepsMutator(ctx android.BottomUpMutatorContext) {
 	ctx.AddDependency(ctx.Module(), nil, "app")
+	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map")
 }
 
 func (t *testBuildProguardZipsModule) GenerateAndroidBuildActions(ctx android.ModuleContext) {

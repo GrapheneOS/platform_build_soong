@@ -356,6 +356,7 @@ func (a *androidDevice) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	a.hostInitVerifierCheckDepsMutator(ctx)
+	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map")
 }
 
 func (a *androidDevice) addDepsForTargetFilesMetadata(ctx android.BottomUpMutatorContext) {

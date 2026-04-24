@@ -34,6 +34,11 @@ var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 	cc.PrepareForTestWithCcBuildComponents,
 	cc.PrepareForTestWithCcDefaultModules,
 	etc.PrepareForTestWithPrebuiltEtc,
+	android.PrepareForTestWithHostTools(
+		"merge_zips",
+		"soong_zip",
+		"symbols_map",
+	),
 	android.SetBuildDateFileEnvVarForTests(),
 	android.FixtureMergeMockFs(android.MockFS{
 		"images/Android.bp": []byte(`
