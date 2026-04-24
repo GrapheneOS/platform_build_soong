@@ -536,7 +536,7 @@ func (b *BootclasspathFragmentModule) DepsMutator(ctx android.BottomUpMutatorCon
 	for _, name := range b.properties.Contents.GetOrDefault(ctx, nil) {
 		ctx.AddDependency(ctx.Module(), moduleInFragmentDepTag, name)
 	}
-	ctx.AddHostToolDependencies("metalava")
+	ctx.AddHostToolDependencies("metalava", "soong_zip")
 	b.classpathFragmentBase().DepsMutator(ctx)
 }
 
@@ -574,9 +574,9 @@ func (b *BootclasspathFragmentModule) GenerateAndroidBuildActions(ctx android.Mo
 	// Zip all encoded jars and set an output tag for other modules to use.
 	encodedJars := hiddenAPIOutput.EncodedBootDexFilesByModule.bootDexJars()
 	outputZipPath := android.PathForModuleOut(ctx, "encoded-jars.zip")
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 	cmd := rule.Command().
-		Tool(ctx.Config().HostToolPath(ctx, "soong_zip")).
+		BuiltTool("soong_zip").
 		Flag("-o").Output(outputZipPath).
 		Flag("-j")
 
