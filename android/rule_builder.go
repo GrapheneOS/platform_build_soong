@@ -932,15 +932,19 @@ func (r *RuleBuilder) Build(name string, desc string) {
 		pool = localPool
 	}
 
+	orderOnlys := r.OrderOnlys()
+
 	// If the command length is getting close to linux's maximum, dump it to a file, which allows
 	// for longer commands.
 	if len(commandString) > 100000 {
 		hasher := sha256.New()
 		hasher.Write([]byte(output.String()))
 		script := PathForOutput(r.ctx, "rule_builder_scripts", fmt.Sprintf("%x.sh", hasher.Sum(nil)))
-		commandString = "#!/usr/bin/env sh\nset -eu\n\n" + commandString + "\n"
+		commandString = "#!/usr/bin/env bash\nset -eu\n\n" + commandString + "\n"
 		WriteExecutableFileRuleVerbatim(r.ctx, script, commandString)
 		inputs = append(inputs, script)
+		inputs = append(inputs, pathInterposerToolDeps(r.ctx, "bash")...)
+		orderOnlys = append(orderOnlys, pathInterposerToolOrderOnlys(r.ctx, "bash")...)
 		commandString = script.String()
 	}
 
@@ -979,7 +983,7 @@ func (r *RuleBuilder) Build(name string, desc string) {
 		}, args_vars...),
 		Inputs:          rspFileInputs,
 		Implicits:       inputs,
-		OrderOnly:       r.OrderOnlys(),
+		OrderOnly:       orderOnlys,
 		Validations:     r.Validations(),
 		Output:          output,
 		ImplicitOutputs: implicitOutputs,
