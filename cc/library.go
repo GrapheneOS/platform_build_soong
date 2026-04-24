@@ -82,6 +82,10 @@ type LibraryProperties struct {
 	// Properties for ABI compatibility checker.
 	Header_abi_checker HeaderAbiCheckerProperties
 
+	// In cases where a CC library is simply a wrapper for a Rust FFI static library,
+	// indicate that the SABI dumps from the static library should be used.
+	Use_whole_static_sabidumps *bool
+
 	Target struct {
 		Vendor, Product struct {
 			// set suffix of the name of the output

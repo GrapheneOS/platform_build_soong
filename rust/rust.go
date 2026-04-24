@@ -270,6 +270,10 @@ type Module struct {
 
 	// Shared flags among stubs build rules of this module
 	sharedFlags cc.SharedFlags
+
+	sabi          *cc.SAbiProperties
+	sAbiDiff      android.Paths
+	sAbiDumpFiles android.Paths
 }
 
 func (mod *Module) Header() bool {
@@ -770,6 +774,7 @@ func DefaultsFactory(props ...any) android.Module {
 		&ClippyProperties{},
 		&SanitizeProperties{},
 		&cc.StripProperties{},
+		&cc.SAbiProperties{},
 		&fuzz.FuzzProperties{},
 	)
 
@@ -989,17 +994,17 @@ func (mod *Module) ExportHeadersAsSystem() *bool {
 }
 
 func (mod *Module) ShouldCreateSourceAbiDump() bool {
-	// Rust by definition cannot produce Source ABI dumps using todays tooling
-	// which reads cc files to produce the ABI.
-	return false
+	return mod.sabi != nil && mod.sabi.ShouldCreateSourceAbiDump
 }
 
 func (mod *Module) SetShouldCreateSourceAbiDump() {
-	panic(fmt.Errorf("SetShouldCreateSourceAbiDump not supported for rust modules: %q", mod.BaseModuleName()))
+	if mod.sabi != nil {
+		mod.sabi.ShouldCreateSourceAbiDump = true
+	}
 }
 
 func (mod *Module) SabiProperties() *cc.SAbiProperties {
-	return nil
+	return mod.sabi
 }
 
 func (mod *Module) ExportedIncludeDirsForAbiCheck(ctx android.ModuleContext) []string {
@@ -1018,20 +1023,30 @@ func (mod *Module) ExportedIncludeDirsForAbiCheck(ctx android.ModuleContext) []s
 }
 
 func (mod *Module) GetHeaderAbiCheckerProperties() cc.HeaderAbiCheckerProperties {
-	panic(fmt.Errorf("GetHeaderAbiCheckerProperties not supported for rust modules: %q", mod.BaseModuleName()))
+	if library, ok := mod.compiler.(*libraryDecorator); ok {
+		return library.Properties.Header_abi_checker
+	}
+	return cc.HeaderAbiCheckerProperties{}
 }
 
 func (mod *Module) SymbolFileForAbiCheck(ctx android.ModuleContext) *string {
-	// ABI checking is not supported yet for Rust modules outside of LL-NDK modules.
+	if library, ok := mod.compiler.(*libraryDecorator); ok {
+		if library.Properties.Header_abi_checker.Symbol_file != nil {
+			return library.Properties.Header_abi_checker.Symbol_file
+		}
+		if library.HasLLNDKStubs() {
+			return library.Properties.Llndk.Symbol_file
+		}
+	}
 	return nil
 }
 
 func (mod *Module) SetSAbiDiff(sAbiDiff android.Paths) {
-	panic(fmt.Errorf("SetSAbiDiff not supported for rust modules: %q", mod.BaseModuleName()))
+	mod.sAbiDiff = sAbiDiff
 }
 
 func (mod *Module) SAbiDiff() android.Paths {
-	panic(fmt.Errorf("SAbiDiff not supported for rust modules: %q", mod.BaseModuleName()))
+	return mod.sAbiDiff
 }
 
 func (mod *Module) IsNDKStubLibrary() bool {
@@ -1108,6 +1123,9 @@ var _ cc.VersionedLinkableInterface = (*Module)(nil)
 func (mod *Module) Init() android.Module {
 	mod.AddProperties(&mod.Properties)
 	mod.AddProperties(&mod.VendorProperties)
+
+	mod.sabi = &cc.SAbiProperties{}
+	mod.AddProperties(mod.sabi)
 
 	if mod.afdo != nil {
 		mod.AddProperties(mod.afdo.props()...)
@@ -1359,6 +1377,7 @@ func (mod *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 			return
 		}
 		mod.outputFile = android.OptionalPathForPath(buildOutput.outputFile)
+		mod.sAbiDumpFiles = buildOutput.sAbiDumpFiles
 		ctx.CheckbuildFile(buildOutput.outputFile)
 		if buildOutput.kytheFile != nil {
 			mod.kytheFiles = append(mod.kytheFiles, buildOutput.kytheFile)
@@ -1415,6 +1434,7 @@ func (mod *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 		linkableInfo.StubsVersion = lib.StubsVersion()
 	}
 	linkableInfo.FuzzDependencies = cc.PropagateSharedLibraryFuzzerDependencies(ctx, android.OptionalPath{}, false)
+	linkableInfo.SAbiDumpFiles = mod.sAbiDumpFiles
 
 	android.SetProvider(ctx, cc.LinkableInfoProvider, linkableInfo)
 
@@ -2122,8 +2142,8 @@ func (mod *Module) depsToPaths(ctx android.ModuleContext) (PathDeps, []string) {
 					} else {
 						depPaths.reexportedHeaderLibHeaders = append(depPaths.reexportedHeaderLibHeaders, exportedInfo.IncludeDirs...)
 					}
-				}
 
+				}
 			case depTag == cc.LlndkHeaderLibTag:
 				exportedInfo, _ := android.OtherModuleProvider(ctx, dep, cc.FlagExporterInfoProvider)
 				depPaths.LlndkIncludeDirs = append(depPaths.LlndkIncludeDirs, exportedInfo.IncludeDirs...)

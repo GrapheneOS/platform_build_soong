@@ -4193,6 +4193,19 @@ func (c *Module) depsToPaths(ctx ModuleContext) PathDeps {
 						depPaths.ReexportedDirs = append(depPaths.ReexportedDirs, depExporterInfo.IncludeDirs...)
 						depPaths.ReexportedRustRlibDeps = append(depPaths.ReexportedRustRlibDeps, rlibDep)
 
+						// Normally CC collects static dep SABI dumps through the Objects structs sAbiDUmpFiles.
+						// Objects are normally collected for all CC static module dependencies for linking, and
+						// thus are already available to collect individual object file SABI dumps when calling the
+						// SABI dumper.
+
+						// Unlike CC modules, Rust static libs do not provide an Objects struct when they're dependents
+						// so we need to collect the SABI dumps for Rust modules here if the intention is to re-expose
+						// the Rust static library interface (such as when wrapping a rust_ffi_static in a cc_library).
+						if lib, ok := c.compiler.(*libraryDecorator); ok && Bool(lib.Properties.Use_whole_static_sabidumps) {
+							depPaths.WholeStaticLibObjs.sAbiDumpFiles = append(depPaths.WholeStaticLibObjs.sAbiDumpFiles,
+								linkableInfo.SAbiDumpFiles...)
+						}
+
 						// If whole_static, track this as we want to make sure that in a final linkage for a shared library,
 						// exported functions from the rust generated staticlib still exported.
 						if c.CcLibrary() && c.Shared() {
@@ -4234,6 +4247,9 @@ func (c *Module) depsToPaths(ctx ModuleContext) PathDeps {
 							// error rule for the missing transitive
 							// dependency.
 							depPaths.WholeStaticLibsFromPrebuilts = append(depPaths.WholeStaticLibsFromPrebuilts, linkFile.Path())
+							depPaths.WholeStaticLibObjs.sAbiDumpFiles = append(depPaths.WholeStaticLibObjs.sAbiDumpFiles,
+								linkableInfo.SAbiDumpFiles...)
+
 						}
 						depPaths.WholeStaticLibsFromPrebuilts = append(depPaths.WholeStaticLibsFromPrebuilts,
 							staticLibraryInfo.WholeStaticLibsFromPrebuilts...)
@@ -4281,6 +4297,8 @@ func (c *Module) depsToPaths(ctx ModuleContext) PathDeps {
 					// Handle non-CC modules here
 					depPaths.StaticLibObjs.coverageFiles = append(depPaths.StaticLibObjs.coverageFiles,
 						linkableInfo.CoverageFiles...)
+					depPaths.StaticLibObjs.sAbiDumpFiles = append(depPaths.StaticLibObjs.sAbiDumpFiles,
+						linkableInfo.SAbiDumpFiles...)
 				}
 			}
 

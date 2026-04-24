@@ -190,7 +190,10 @@ func shouldCreateSourceAbiDumpForLibrary(ctx shouldCreateAbiDumpContext) bool {
 
 	// Don't create ABI dump for static libraries
 	// The sabi variant will be propagated to dependencies of ABI checked libraries.
-	if m.Static() {
+	// We don't exclude Rust libraries here because they may be whole-static'd by
+	// CC libraries. Because they don't provide object files for the CC library
+	// to produce ABI dumps for, they need to provide their own ABI dump files.
+	if m.Static() && !m.RustLibraryInterface() {
 		return false
 	}
 
