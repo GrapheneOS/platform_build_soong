@@ -1163,10 +1163,20 @@ func (j *Module) collectBuilderFlags(ctx android.ModuleContext, deps deps) javaB
 			"-Xplugin:ErrorProne",
 			"${config.ErrorProneChecks}",
 		}
-		errorProneFlags = append(errorProneFlags, j.properties.Errorprone.Javacflags...)
 
-		flags.errorProneExtraJavacFlags = "${config.ErrorProneHeapFlags} ${config.ErrorProneFlags} " +
-			"'" + strings.Join(errorProneFlags, " ") + "'"
+		var errorProneJavaFlags []string
+		for _, flag := range j.properties.Errorprone.Javacflags {
+			if strings.HasPrefix(flag, "-Xep") {
+				errorProneFlags = append(errorProneFlags, flag)
+			} else {
+				errorProneJavaFlags = append(errorProneJavaFlags, flag)
+			}
+		}
+
+		flags.errorProneExtraJavacHeapFlags = "${config.ErrorProneHeapFlags}"
+		flags.errorProneExtraJavacFlags = "${config.ErrorProneFlags} " +
+			"'" + strings.Join(errorProneFlags, " ") + "' " +
+			strings.Join(errorProneJavaFlags, " ")
 	}
 
 	// classpath
@@ -2481,18 +2491,25 @@ func (j *Module) collectProguardSpecInfo(ctx android.ModuleContext) ProguardSpec
 
 }
 
+func concatWithSpaceIfNotEmpty(strs ...string) string {
+	sb := strings.Builder{}
+	for _, s := range strs {
+		if s != "" {
+			if sb.Len() > 0 {
+				sb.WriteRune(' ')
+			}
+			sb.WriteString(s)
+		}
+	}
+	return sb.String()
+}
+
 // Returns a copy of the supplied flags, but with all the errorprone-related
 // fields copied to the regular build's fields.
 func enableErrorproneFlags(flags javaBuilderFlags) javaBuilderFlags {
 	flags.processorPath = append(flags.errorProneProcessorPath, flags.processorPath...)
 
-	if len(flags.errorProneExtraJavacFlags) > 0 {
-		if len(flags.javacFlags) > 0 {
-			flags.javacFlags += " " + flags.errorProneExtraJavacFlags
-		} else {
-			flags.javacFlags = flags.errorProneExtraJavacFlags
-		}
-	}
+	flags.javacFlags = concatWithSpaceIfNotEmpty(flags.errorProneExtraJavacHeapFlags, flags.javacFlags, flags.errorProneExtraJavacFlags)
 	return flags
 }
 
