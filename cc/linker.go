@@ -561,11 +561,19 @@ func (linker *baseLinker) linkerFlags(ctx ModuleContext, flags Flags) Flags {
 	ldflags := linker.Properties.Ldflags.GetOrDefault(ctx, nil)
 	CheckBadLinkerFlags(ctx, "ldflags", ldflags)
 
-	// TODO(b/475013705): Remove after cronet switches to linker_scripts property.
-	// (see CheckBadLinkerFlags)
 	for _, flag := range ldflags {
+		flag = strings.TrimSpace(flag)
+
+		// TODO(b/475013705): Remove after cronet switches to linker_scripts property.
+		// (see CheckBadLinkerFlags)
 		if after, ok := strings.CutPrefix(flag, "-Wl,--script,"); ok {
 			flags.LdFlagsDeps = append(flags.LdFlagsDeps, android.PathForSource(ctx, after))
+		}
+
+		// TODO(b/475013705): Remove after vendor code switches to linker_scripts property.
+		// (see CheckBadLinkerFlags)
+		if noLinkerFilesRe.MatchString(flag) {
+			flags.LdFlagsDeps = append(flags.LdFlagsDeps, android.PathForSource(ctx, strings.TrimPrefix(flag, "-Wl,")))
 		}
 	}
 

@@ -19,6 +19,7 @@ package cc
 
 import (
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"android/soong/cc/config"
@@ -84,11 +85,14 @@ func CheckBadCompilerFlags(ctx BaseModuleContext, prop string, flags []string) {
 	}
 }
 
+var noLinkerFilesRe = regexp.MustCompile("-Wl,[^-]+")
+
 // Check for bad ldflags and suggest alternatives. Only use this for flags
 // explicitly passed by the user, since these flags may be used internally.
 func CheckBadLinkerFlags(ctx BaseModuleContext, prop string, flags []string) {
 	// The fix is in cronets bp generation code but has only rolled out to the "tot" release, not stable
 	isCronet := strings.HasPrefix(ctx.ModuleDir(), "external/cronet/stable")
+	isMali := strings.HasPrefix(ctx.ModuleDir(), "vendor/arm/mali")
 	for _, flag := range flags {
 		flag = strings.TrimSpace(flag)
 
@@ -104,7 +108,11 @@ func CheckBadLinkerFlags(ctx BaseModuleContext, prop string, flags []string) {
 			ctx.PropertyErrorf(prop, "Bad flag: `%s` is not allowed", flag)
 		} else if strings.HasPrefix(flag, "-Wl,--version-script") {
 			ctx.PropertyErrorf(prop, "Bad flag: `%s`, use version_script instead", flag)
-		} else if flag == "-T" || strings.HasPrefix(flag, "--script") || strings.HasPrefix(flag, "-Wl,-T") || (strings.HasPrefix(flag, "-Wl,--script") && !isCronet) {
+		} else if flag == "-T" ||
+			strings.HasPrefix(flag, "--script") ||
+			strings.HasPrefix(flag, "-Wl,-T") ||
+			(!isCronet && strings.HasPrefix(flag, "-Wl,--script")) ||
+			(!isMali && noLinkerFilesRe.MatchString(flag)) {
 			ctx.PropertyErrorf(prop, "Bad flag: `%s`, use linker_scripts instead", flag)
 		} else if flag == "--coverage" {
 			ctx.PropertyErrorf(prop, "Bad flag: `%s`, use native_coverage instead", flag)
