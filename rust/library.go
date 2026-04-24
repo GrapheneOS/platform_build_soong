@@ -425,7 +425,7 @@ func (library *libraryDecorator) StubsVersion() string {
 }
 
 // stubsVersions implements cc.VersionedInterface.
-func (library *libraryDecorator) StubsVersions(ctx android.BaseModuleContext) []string {
+func (library *libraryDecorator) StubsVersions(ctx cc.VersionedInterfaceContext) []string {
 	if !library.HasStubsVariants() {
 		return nil
 	}

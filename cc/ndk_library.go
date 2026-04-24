@@ -155,7 +155,7 @@ func (stub *stubDecorator) ImplementationModuleName(name string) string {
 	return strings.TrimSuffix(name, ndkLibrarySuffix)
 }
 
-func ndkLibraryVersions(ctx android.BaseModuleContext, from android.ApiLevel) []string {
+func ndkLibraryVersions(ctx VersionedInterfaceContext, from android.ApiLevel) []string {
 	versionStrs := []string{}
 	for _, version := range ctx.Config().FinalApiLevels() {
 		if version.GreaterThanOrEqualTo(from) {
@@ -167,7 +167,7 @@ func ndkLibraryVersions(ctx android.BaseModuleContext, from android.ApiLevel) []
 	return versionStrs
 }
 
-func (this *stubDecorator) StubsVersions(ctx android.BaseModuleContext) []string {
+func (this *stubDecorator) StubsVersions(ctx VersionedInterfaceContext) []string {
 	if !ctx.Module().Enabled(ctx) {
 		return nil
 	}
