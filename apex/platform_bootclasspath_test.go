@@ -420,6 +420,9 @@ func TestPlatformBootclasspathDependencies(t *testing.T) {
 
 		// The boot jars package check rule.
 		"platform:check_boot_jars",
+
+		// The classpaths protobuf conversion tool.
+		"platform:conv_classpaths_proto",
 	})
 }
 
@@ -577,6 +580,9 @@ func TestPlatformBootclasspath_AlwaysUsePrebuiltSdks(t *testing.T) {
 
 		// The boot jars package check rule.
 		"platform:check_boot_jars",
+
+		// The classpaths protobuf conversion tool.
+		"platform:conv_classpaths_proto",
 	})
 }
 

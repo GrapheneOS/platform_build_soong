@@ -537,6 +537,7 @@ func (b *BootclasspathFragmentModule) DepsMutator(ctx android.BottomUpMutatorCon
 		ctx.AddDependency(ctx.Module(), moduleInFragmentDepTag, name)
 	}
 	ctx.AddHostToolDependencies("metalava")
+	b.classpathFragmentBase().DepsMutator(ctx)
 }
 
 func (b *BootclasspathFragmentModule) GenerateAndroidBuildActions(ctx android.ModuleContext) {
