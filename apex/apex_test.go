@@ -7345,6 +7345,9 @@ func TestApexValidation_UsesProperPartitionTag(t *testing.T) {
 	android.AssertStringEquals(t, "partition tag for apex_sepolicy_tests",
 		"vendor",
 		module.Output("apex_sepolicy_tests.timestamp").Args["partition_tag"])
+	android.AssertStringEquals(t, "apex name for apex_sepolicy_tests",
+		"myapex",
+		module.Output("apex_sepolicy_tests.timestamp").Args["apex_name"])
 }
 
 func TestApexValidation_TestApexCanSkipInitRcCheck(t *testing.T) {

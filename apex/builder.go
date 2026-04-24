@@ -233,11 +233,11 @@ var (
 	apexSepolicyTestsRule = pctx.StaticRule("apexSepolicyTestsRule", blueprint.RuleParams{
 		Command2: blueprint.NewCommand(
 			apex_ls, ` -Z ${in} > ${out}.fc`,
-			` &&`, apex_sepolicy_tests, ` -f ${out}.fc --partition ${partition_tag}`,
+			` &&`, apex_sepolicy_tests, ` -f ${out}.fc --partition ${partition_tag} --apex_name ${apex_name}`,
 			` &&`, android.Touch, ` ${out}`,
 		),
 		Description: "run apex_sepolicy_tests",
-	}, "partition_tag")
+	}, "partition_tag", "apex_name")
 
 	apexLinkerconfigValidationRule = pctx.StaticRule("apexLinkerconfigValidationRule", blueprint.RuleParams{
 		Command2: blueprint.NewCommand(
@@ -1401,6 +1401,7 @@ func runApexSepolicyTests(ctx android.ModuleContext, a *apexBundle, apexFile and
 		Output: timestamp,
 		Args: map[string]string{
 			"partition_tag": a.partition(),
+			"apex_name":     ctx.ModuleName(),
 		},
 	})
 	return timestamp
