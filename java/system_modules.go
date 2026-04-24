@@ -199,7 +199,7 @@ func (system *SystemModules) commonBuildActions(ctx android.ModuleContext) *Syst
 	zipFileName := ctx.ModuleName() + ".zip"
 	zipOutputFile := android.PathForModuleOut(ctx, zipFileName)
 
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 	cmd := rule.Command()
 	cmd.BuiltTool("soong_zip")
 	cmd.FlagWithOutput("-o ", zipOutputFile)
@@ -219,6 +219,10 @@ func (system *SystemModules) commonBuildActions(ctx android.ModuleContext) *Syst
 		TransitiveStaticLibsHeaderJars: depset.New(depset.PREORDER, nil, transitiveStaticLibsHeaderJars),
 		Libs:                           system.properties.Libs,
 	}
+}
+
+func (system *SystemModules) DepsMutator(ctx android.BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("soong_zip")
 }
 
 // ComponentDepsMutator is called before prebuilt modules without a corresponding source module are
