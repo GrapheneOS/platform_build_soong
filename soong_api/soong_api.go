@@ -217,6 +217,11 @@ func (c *soongApiSingleton) fillTestMetadata(ctx android.SingletonContext, m and
 		record.TestImports = trigger.Imports
 		record.TestFilePatterns = trigger.File_patterns
 		record.TestWorkflows = trigger.Test_workflows
+
+		if trigger.Owners.Team != "" {
+			record.TrendyTeamId = trigger.Owners.Team
+		}
+
 		// Map inline configurations to the same generic fields
 		if !trigger.TestTriggerInlineProperties.IsEmpty() {
 			record.TestModules = trigger.Tests
