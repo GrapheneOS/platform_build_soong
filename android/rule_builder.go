@@ -963,10 +963,17 @@ func (r *RuleBuilder) Build(name string, desc string) {
 	}
 	// absSrcDir is "" in tests
 	if absSrcDir != "" {
-		var err error
-		file, err = filepath.Rel(absSrcDir, file)
-		if err != nil {
-			panic(err)
+		absSrcDirWithSlash := absSrcDir
+		if !strings.HasSuffix(absSrcDirWithSlash, "/") {
+			absSrcDirWithSlash += "/"
+		}
+		if after, ok := strings.CutPrefix(file, absSrcDirWithSlash); ok {
+			file = after
+		} else if after, ok := strings.CutPrefix(file, "/src/"); ok {
+			// Builds run with action sandboxing will return /src/... from runtime.Caller()
+			file = after
+		} else {
+			panic(fmt.Sprintf("Could not relitivize path %s", file))
 		}
 	}
 
