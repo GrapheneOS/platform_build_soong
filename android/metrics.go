@@ -93,11 +93,11 @@ func (soongMetricsSingleton) GenerateBuildActions(ctx SingletonContext) {
 		if info.IncrementalRestored {
 			metrics.incrementalModules.cacheHit++
 
-			for i, unRestored := range info.HasUnrestoredProvider {
+			for i := range info.HasUnrestoredProvider {
 				if info.ProviderInitialValueHashes[i] != proptools.ZeroHash && blueprint.ProviderMutator(i) == "" {
 					metrics.incrementalModules.providersCached[blueprint.ProviderType(i)]++
 					metrics.incrementalModules.totalProvidersCached++
-					if !unRestored {
+					if !info.HasUnrestoredProvider[i].Load() {
 						metrics.incrementalModules.providersRestored[blueprint.ProviderType(i)]++
 						metrics.incrementalModules.totalProvidersRestored++
 					}
