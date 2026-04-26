@@ -274,9 +274,9 @@ func (j *Javadoc) TargetSdkVersion(ctx android.EarlyModuleContext) android.ApiLe
 	return j.SdkVersion(ctx).ApiLevel
 }
 
-func (j *Javadoc) addDeps(ctx android.BottomUpMutatorContext) {
+func (j *Javadoc) addDeps(ctx android.BottomUpMutatorContext, sdkContext SdkVersionContext) {
 	if ctx.Device() {
-		sdkDep := decodeSdkDep(ctx, android.SdkContext(j))
+		sdkDep := decodeSdkDep(ctx, sdkContext)
 		if sdkDep.useModule {
 			ctx.AddVariationDependencies(nil, bootClasspathTag, sdkDep.bootclasspath...)
 			ctx.AddVariationDependencies(nil, systemModulesTag, sdkDep.systemModules)
@@ -546,7 +546,7 @@ func (j *Javadoc) expandArgs(ctx android.ModuleContext, cmd *android.RuleBuilder
 }
 
 func (j *Javadoc) DepsMutator(ctx android.BottomUpMutatorContext) {
-	j.addDeps(ctx)
+	j.addDeps(ctx, j)
 }
 
 func (j *Javadoc) GenerateAndroidBuildActions(ctx android.ModuleContext) {
@@ -625,7 +625,7 @@ func DroiddocHostFactory() android.Module {
 }
 
 func (d *Droiddoc) DepsMutator(ctx android.BottomUpMutatorContext) {
-	d.Javadoc.addDeps(ctx)
+	d.Javadoc.addDeps(ctx, d)
 
 	if String(d.properties.Custom_template) != "" {
 		ctx.AddDependency(ctx.Module(), droiddocTemplateTag, String(d.properties.Custom_template))

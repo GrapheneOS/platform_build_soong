@@ -35,6 +35,13 @@ import (
 
 //go:generate go run ../../blueprint/gobtools/codegen
 
+type ForceFromSourceStubForSdkDepsContext interface {
+	// A module can implement this to force depending on from-source SDK stubs for its
+	// dependencies. If it isn't implemented then it's the same as if it returns
+	// false, to let it be decided by the build configuration.
+	ForceFromSourceStubForSdkDeps(ctx android.ConfigContext) bool
+}
+
 // A tag to associated a dependency with a specific api scope.
 type scopeDependencyTag struct {
 	blueprint.BaseDependencyTag

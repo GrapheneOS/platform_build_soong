@@ -2584,6 +2584,10 @@ func (c *deviceConfig) BuildFromSourceStub() bool {
 	return Bool(c.config.productVariables.BuildFromSourceStub)
 }
 
+func (c *config) DroidstubsFromSourceStub() bool {
+	return Bool(c.productVariables.DroidstubsFromSourceStub)
+}
+
 func (c *config) BuildFromTextStub() bool {
 	// TODO: b/302320354 - Remove the coverage build specific logic once the
 	// robust solution for handling native properties in from-text stub build

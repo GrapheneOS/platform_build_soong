@@ -448,7 +448,7 @@ var metalavaAPILevelsModuleTag = dependencyTag{name: "metalava-api-levels-module
 var metalavaCurrentApiTimestampTag = dependencyTag{name: "metalava-current-api-timestamp-tag"}
 
 func (d *Droidstubs) DepsMutator(ctx android.BottomUpMutatorContext) {
-	d.Javadoc.addDeps(ctx)
+	d.Javadoc.addDeps(ctx, d)
 
 	if len(d.properties.Merge_annotations_dirs) != 0 {
 		for _, mergeAnnotationsDir := range d.properties.Merge_annotations_dirs {
@@ -1377,6 +1377,10 @@ func (d *Droidstubs) setPhonyRules(ctx android.ModuleContext) {
 	if d.checkNullabilityWarningsTimestamp != nil {
 		ctx.Phony(fmt.Sprintf("%s-check-nullability-warnings", d.Name()), d.checkNullabilityWarningsTimestamp)
 	}
+}
+
+func (d *Droidstubs) ForceFromSourceStubForSdkDeps(ctx android.ConfigContext) bool {
+	return ctx.Config().DroidstubsFromSourceStub()
 }
 
 func (d *Droidstubs) GenerateAndroidBuildActions(ctx android.ModuleContext) {
