@@ -611,12 +611,16 @@ func (r RustInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 	if err = gobtools.EncodeBool(buf, r.CollectDoc); err != nil {
 		return err
 	}
+
+	if err = r.DocPartsDir.Encode(ctx, buf); err != nil {
+		return err
+	}
 	return err
 }
 
 func (r RustInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":rust.RustInfo")
-	hasher.WriteInt(10)
+	hasher.WriteInt(11)
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.AndroidMkSuffix)
 	hasher.WriteString(":.string")
@@ -728,6 +732,9 @@ func (r RustInfo) CustomHash(hasher *proptools.Hasher) error {
 	} else {
 		hasher.WriteByte(0)
 	}
+	if err := r.DocPartsDir.CustomHash(hasher); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -820,6 +827,10 @@ func (r *RustInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 
 	err = gobtools.DecodeBool(buf, &r.CollectDoc)
 	if err != nil {
+		return err
+	}
+
+	if err = r.DocPartsDir.Decode(ctx, buf); err != nil {
 		return err
 	}
 

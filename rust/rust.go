@@ -84,6 +84,7 @@ type RustInfo struct {
 	XrefRustFiles                 android.Paths
 	DocTimestampFile              android.OptionalPath
 	CollectDoc                    bool
+	DocPartsDir                   android.OptionalPath
 }
 
 var RustInfoProvider = blueprint.NewProvider[*RustInfo]()
@@ -1258,6 +1259,9 @@ func (mod *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 		XrefRustFiles:                 mod.XrefRustFiles(),
 		DocTimestampFile:              mod.docTimestampFile,
 		CollectDoc:                    config.DocConfigForDir(ctx.ModuleDir()),
+	}
+	if mod.docTimestampFile.Valid() {
+		rustInfo.DocPartsDir = android.OptionalPathForPath(android.PathForModuleOut(ctx, "doc.parts"))
 	}
 	if mod.compiler != nil {
 		rustInfo.CompilerInfo = &CompilerInfo{

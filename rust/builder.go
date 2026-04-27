@@ -633,9 +633,11 @@ func Rustdoc(ctx ModuleContext, main android.Path, deps PathDeps,
 	implicits = append(implicits, flags.GlobalRustFlags.Deps...)
 	rustdocFlags = append(rustdocFlags, "--sysroot=/dev/null")
 
-	// Build an index for all our crates. -Z unstable options is required to use
-	// this flag.
-	rustdocFlags = append(rustdocFlags, "-Z", "unstable-options", "--enable-index-page")
+	// Do not use a shared output dir
+	rustdocFlags = append(rustdocFlags, "-Z", "unstable-options", "--merge=none")
+
+	docPartsDir := android.PathForModuleOut(ctx, "doc.parts")
+	rustdocFlags = append(rustdocFlags, "--parts-out-dir="+docPartsDir.String())
 
 	// Ensure we use any special-case code-paths for Soong.
 	rustdocFlags = append(rustdocFlags, "--cfg", "soong")
