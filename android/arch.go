@@ -1755,6 +1755,9 @@ func determineBuildOS(config *config) {
 			switch runtime.GOARCH {
 			case "amd64":
 				return X86_64
+			case "arm64":
+				// TODO(490514232): use X86_64 for now even on Arm64 hosts.
+				return X86_64
 			default:
 				panic(fmt.Sprintf("unsupported arch: %s", runtime.GOARCH))
 			}
