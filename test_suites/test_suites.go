@@ -472,11 +472,16 @@ func gatherHostSharedLibs(ctx android.SingletonContext, sharedLibRoots, sharedLi
 	return hostSharedLibs
 }
 
+type sharedLibForSymlink struct {
+	path   android.Path
+	target android.Target
+}
+
 // Gather shared library dependencies of host tests that are not installed algonside the test.
 // These common dependencies are installed in testcases/lib[64]/ (to reduce duplication).
-func gatherCommonHostSharedLibsForSymlinks(ctx android.SingletonContext, suite string) map[string]android.Paths {
+func gatherCommonHostSharedLibsForSymlinks(ctx android.SingletonContext, suite string) map[string][]sharedLibForSymlink {
 	hostOut32And64 := android.PathForHostInstall(ctx, "lib").String()
-	moduleNameToCommonHostSharedLibs := make(map[string]android.Paths)
+	moduleNameToCommonHostSharedLibs := make(map[string][]sharedLibForSymlink)
 	ctx.VisitAllModuleProxies(func(m android.ModuleProxy) {
 		commonInfo := android.OtherModuleProviderOrDefault(ctx, m, android.CommonModuleInfoProvider)
 		testInfo := android.OtherModuleProviderOrDefault(ctx, m, android.TestSuiteInfoProvider)
@@ -488,7 +493,10 @@ func gatherCommonHostSharedLibsForSymlinks(ctx android.SingletonContext, suite s
 			transitivePathString := transitive.String()
 			if strings.HasPrefix(transitivePathString, hostOut32And64) &&
 				strings.HasSuffix(transitivePathString, ".so") {
-				moduleNameToCommonHostSharedLibs[m.Name()] = append(moduleNameToCommonHostSharedLibs[m.Name()], transitive)
+				moduleNameToCommonHostSharedLibs[m.Name()] = append(moduleNameToCommonHostSharedLibs[m.Name()], sharedLibForSymlink{
+					path:   transitive,
+					target: commonInfo.Target,
+				})
 			}
 		}
 	})
@@ -645,19 +653,19 @@ func packageTestSuite(
 		for _, moduleName := range android.SortedKeys(commonHostSharedLibsForSymlinks) {
 			var symlinksForModuleTarget []android.Path
 			for _, common := range commonHostSharedLibsForSymlinks[moduleName] {
-				if !android.InList(common, hostSharedLibs) {
+				if !android.InList(common.path, hostSharedLibs) {
 					continue
 				}
 				var symlink, libInTestCase android.WritablePath
 				var symlinkTargetPrefix string
-				if strings.Contains(common.String(), "/lib64/") {
-					symlink = android.PathForHostInstall(ctx, "testcases", moduleName, "x86_64", "shared_libs", common.Base())
+				arch := common.target.Arch.ArchType.String()
+				symlink = android.PathForHostInstall(ctx, "testcases", moduleName, arch, "shared_libs", common.path.Base())
+				if common.target.Arch.ArchType.Multilib == "lib64" {
 					symlinkTargetPrefix = "../../../lib64"
-					libInTestCase = android.PathForHostInstall(ctx, "testcases", "lib64", common.Base())
+					libInTestCase = android.PathForHostInstall(ctx, "testcases", "lib64", common.path.Base())
 				} else {
-					symlink = android.PathForHostInstall(ctx, "testcases", moduleName, "x86", "shared_libs", common.Base())
 					symlinkTargetPrefix = "../../../lib"
-					libInTestCase = android.PathForHostInstall(ctx, "testcases", "lib", common.Base())
+					libInTestCase = android.PathForHostInstall(ctx, "testcases", "lib", common.path.Base())
 				}
 
 				testsZipCmdHostFileInputContent = append(testsZipCmdHostFileInputContent, symlink.String())
@@ -678,7 +686,7 @@ func packageTestSuite(
 					Rule:   android.Symlink,
 					Output: symlink,
 					Args: map[string]string{
-						"fromPath": fmt.Sprintf("%s/%s", symlinkTargetPrefix, common.Base()),
+						"fromPath": fmt.Sprintf("%s/%s", symlinkTargetPrefix, common.path.Base()),
 					},
 				})
 			}
