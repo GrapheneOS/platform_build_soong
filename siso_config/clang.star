@@ -161,6 +161,9 @@ def __step_config(ctx, vars, step_config):
 
         # #if __has_include(<android/binder_ibinder.h>)
         "frameworks/native/libs/binder/ndk/include_cpp/android/binder_to_string.h",
+
+        # .include
+        "external/libvpx/config/arm-neon/vpx_dsp/arm/idct_neon.asm.S",
     ])
     return step_config
 
