@@ -43,7 +43,11 @@ def __generate(ctx, vars, dir_modules):
     step_config = {
         "platforms": {},
         "input_deps": {},
+        # for vendor siso_config.
         "inputs_requiring_clang_scandeps": [],
+        "scandeps": {
+            "inputs_requiring_clang": [],
+        },
         "rules": [],
     }
     filegroups = {}
@@ -77,6 +81,9 @@ def __generate(ctx, vars, dir_modules):
             "nsjail_workdir": path.join(vars.OUT_DIR, "soong", ".siso_action_sandboxing_workdir"),
             "nsjail_outdir": vars.OUT_DIR,
         }
+    step_config["scandeps"]["inputs_requiring_clang"].extend(
+        step_config.pop("inputs_requiring_clang_scandeps"),
+    )
     return module(
         "config",
         step_config = json.encode(step_config),
