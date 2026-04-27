@@ -7020,7 +7020,7 @@ func (r DexpreoptInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error 
 		return err
 	}
 
-	if err = gobtools.EncodeString(buf, r.OutputFileName); err != nil {
+	if err = gobtools.EncodeString(buf, r.InstallFileName); err != nil {
 		return err
 	}
 	return err
@@ -7042,7 +7042,7 @@ func (r DexpreoptInfo) CustomHash(hasher *proptools.Hasher) error {
 		hasher.WriteByte(0)
 	}
 	hasher.WriteString(":.string")
-	hasher.WriteString(r.OutputFileName)
+	hasher.WriteString(r.InstallFileName)
 	return nil
 }
 
@@ -7059,7 +7059,7 @@ func (r *DexpreoptInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error
 		return err
 	}
 
-	err = gobtools.DecodeString(buf, &r.OutputFileName)
+	err = gobtools.DecodeString(buf, &r.InstallFileName)
 	if err != nil {
 		return err
 	}
@@ -7634,16 +7634,12 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 	if err = r.MaxSdkVersion.Encode(ctx, buf); err != nil {
 		return err
 	}
-
-	if err = gobtools.EncodeBool(buf, r.DexpreoptDisabled); err != nil {
-		return err
-	}
 	return err
 }
 
 func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":java.JavaInfo")
-	hasher.WriteInt(62)
+	hasher.WriteInt(61)
 	hasher.WriteString(":java.android.Paths")
 	hasher.WriteString(":.[]Path")
 	hasher.WriteInt(len(r.HeaderJars))
@@ -8770,12 +8766,6 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 	if err := r.MaxSdkVersion.CustomHash(hasher); err != nil {
 		return err
 	}
-	hasher.WriteString(":.bool")
-	if r.DexpreoptDisabled {
-		hasher.WriteByte(1)
-	} else {
-		hasher.WriteByte(0)
-	}
 	return nil
 }
 
@@ -9446,11 +9436,6 @@ func (r *JavaInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 	}
 
 	if err = r.MaxSdkVersion.Decode(ctx, buf); err != nil {
-		return err
-	}
-
-	err = gobtools.DecodeBool(buf, &r.DexpreoptDisabled)
-	if err != nil {
 		return err
 	}
 

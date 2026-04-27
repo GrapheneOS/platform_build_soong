@@ -14,7 +14,7 @@
 
 // Generates dexopt buckets of a given partition for build-time dexopt.
 // It extracts the necessary context from the filesystem images (like boot jars,
-// properties, and supported ISAs), reads the dexpreopt_exclude.txt configuration,
+// properties, and supported ISAs), reads the dexpreopt_config.json configuration,
 // groups the target APKs into separate buckets, and dispatches them to be processed
 // in parallel. By partitioning the workload into buckets, it ensures that Ninja
 // can distribute the compilation actions and maintain incremental build performance.
@@ -108,20 +108,26 @@ type command struct {
 type manifest struct {
 	Commands []command `json:"commands"`
 }
+
+type dexpreoptConfig struct {
+	Excluded        []string `json:"excluded"`
+	StayInPartition []string `json:"stay_in_partition"`
+	SpeedApps       []string `json:"speed_apps"`
+}
+
 type bucketProcessor struct {
-	tempDir          string
-	outDir           string
-	partitionName    string
-	isPrebuilt       bool
-	ctx              *dexopt_tools_lib.Context
-	bcpJars          []dexopt_tools_lib.DevicePath
-	bootImages       []string
-	defaultIsa       string
-	supportedIsas    map[string]bool
-	speedApps        map[string]bool
-	systemServerApps map[string]bool
-	bid              string
-	apks             []appInfo
+	tempDir       string
+	outDir        string
+	partitionName string
+	isPrebuilt    bool
+	ctx           *dexopt_tools_lib.Context
+	bcpJars       []dexopt_tools_lib.DevicePath
+	bootImages    []string
+	defaultIsa    string
+	supportedIsas map[string]bool
+	speedApps     map[string]bool
+	bid           string
+	apks          []appInfo
 }
 
 func getIsasForApk(hostApkPath string, defaultIsa string, supportedIsas map[string]bool) []string {
@@ -296,45 +302,28 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 	excludeList := make(map[string]bool)
 	stayInPartitionList := make(map[string]bool)
 	speedApps := make(map[string]bool)
-	systemServerApps := make(map[string]bool)
 
 	// Use path for device locations
-	excludeFilePath := dexopt_tools_lib.DevicePath("/").Join(cfg.Partition, "etc/dexpreopt_exclude.txt")
-	if exists, _ := fs.Exists(excludeFilePath); exists {
-		hostPaths, err := fs.PullFiles([]dexopt_tools_lib.DevicePath{excludeFilePath})
+	configFilePath := dexopt_tools_lib.DevicePath("/").Join(cfg.Partition, "etc/dexpreopt_config.json")
+	if exists, _ := fs.Exists(configFilePath); exists {
+		hostPaths, err := fs.PullFiles([]dexopt_tools_lib.DevicePath{configFilePath})
 		if err == nil && len(hostPaths) > 0 {
 			data, err := os.ReadFile(hostPaths[0].String())
 			if err != nil {
-				log.Printf("Warning: failed to read exclude file: %v", err)
+				log.Printf("Warning: failed to read config file: %v", err)
 			} else {
-				currentSection := ""
-				for _, line := range strings.Split(string(data), "\n") {
-					line = strings.TrimSpace(line)
-					if line == "" || strings.HasPrefix(line, "#") {
-						continue
+				var cfg dexpreoptConfig
+				if err := json.Unmarshal(data, &cfg); err != nil {
+					log.Printf("Warning: failed to parse config JSON: %v", err)
+				} else {
+					for _, line := range cfg.Excluded {
+						excludeList[line] = true
 					}
-					switch line {
-					case "[EXCLUDED]":
-						currentSection = "EXCLUDED"
-					case "[STAY_IN_PARTITION]":
-						currentSection = "STAY_IN_PARTITION"
-					case "[SPEED_APPS]":
-						currentSection = "SPEED_APPS"
-					case "[SYSTEM_SERVER_APPS]":
-						currentSection = "SYSTEM_SERVER_APPS"
-					default:
-						switch currentSection {
-						case "EXCLUDED":
-							excludeList[line] = true
-						case "STAY_IN_PARTITION":
-							stayInPartitionList[line] = true
-						case "SPEED_APPS":
-							speedApps[line] = true
-						case "SYSTEM_SERVER_APPS":
-							systemServerApps[line] = true
-						case "":
-							excludeList[line] = true
-						}
+					for _, line := range cfg.StayInPartition {
+						stayInPartitionList[line] = true
+					}
+					for _, line := range cfg.SpeedApps {
+						speedApps[line] = true
 					}
 				}
 			}
@@ -364,14 +353,7 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 			for _, item := range items {
 				if item.Ext() == ".apk" {
 					relPath := strings.TrimPrefix(item.String(), path.Join("/", cfg.Partition))
-					if !strings.HasPrefix(relPath, "/") {
-						relPath = "/" + relPath
-					}
-
-					itemName := item.Base()
-					itemStem := strings.TrimSuffix(itemName, ".apk")
-
-					if excludeList[itemName] || excludeList[itemStem] || excludeList[relPath] {
+					if excludeList[relPath] {
 						continue
 					}
 
@@ -387,7 +369,7 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 					bid := ""
 					// Prebuilt flows don't support stay-in-partition because we can't easily merge
 					// artifacts back into a pre-signed, pre-compiled partition image.
-					if !cfg.IsPrebuilt && (stayInPartitionList[itemName] || stayInPartitionList[itemStem] || stayInPartitionList[relPath]) {
+					if !cfg.IsPrebuilt && stayInPartitionList[relPath] {
 						bid = "dexopt" // Special bucket that gets merged back to the source partition
 					} else {
 						// Stable assignment ensures incremental changes don't cause massive recompilation
@@ -400,17 +382,16 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 	}
 
 	processor := &bucketProcessor{
-		tempDir:          tempDir,
-		outDir:           cfg.OutDir,
-		partitionName:    cfg.Partition,
-		isPrebuilt:       cfg.IsPrebuilt,
-		ctx:              ctx,
-		bcpJars:          bcpJars,
-		bootImages:       bootImages,
-		defaultIsa:       defaultIsa,
-		supportedIsas:    supportedIsas,
-		speedApps:        speedApps,
-		systemServerApps: systemServerApps,
+		tempDir:       tempDir,
+		outDir:        cfg.OutDir,
+		partitionName: cfg.Partition,
+		isPrebuilt:    cfg.IsPrebuilt,
+		ctx:           ctx,
+		bcpJars:       bcpJars,
+		bootImages:    bootImages,
+		defaultIsa:    defaultIsa,
+		supportedIsas: supportedIsas,
+		speedApps:     speedApps,
 	}
 
 	var wg sync.WaitGroup
@@ -452,6 +433,7 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 
 	for _, app := range apks {
 		appId := strings.TrimSuffix(app.DevicePath.Base(), ".apk")
+		relPath := strings.TrimPrefix(app.DevicePath.String(), path.Join("/", p.partitionName))
 		if _, err := p.ctx.Fs.PullFiles([]dexopt_tools_lib.DevicePath{app.DevicePath}); err != nil {
 			return fmt.Errorf("failed to pull %s in bucket %s: %w", app.DevicePath, bid, err)
 		}
@@ -465,7 +447,7 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 		}
 
 		compilerFilter := "verify"
-		if p.speedApps[appId] || p.systemServerApps[appId] {
+		if p.speedApps[relPath] {
 			compilerFilter = "speed"
 		} else if hasProfile {
 			compilerFilter = "speed-profile"
@@ -535,6 +517,7 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 				"--dex-location=" + relApk,
 			}
 
+			// bcpPaths are packed into the common context zip. No need to pack to buckets.
 			var bcpPaths []string
 			var bcpLocations []string
 			for _, jar := range p.bcpJars {
@@ -555,6 +538,7 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 			dex2oatCmd = append(dex2oatCmd, "--class-loader-context="+clcHost)
 			dex2oatCmd = append(dex2oatCmd, "--stored-class-loader-context="+clcDevice)
 
+			// bootImagePaths are packed into the common context zip. No need to pack to buckets.
 			var bootImagePaths []string
 			for _, img := range p.bootImages {
 				hostPath := p.ctx.GetBootImage(img, false).String()

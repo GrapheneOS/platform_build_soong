@@ -1323,7 +1323,7 @@ func (a *AndroidApp) generateAndroidBuildActions(ctx android.ModuleContext) {
 	android.SetProvider(ctx, DexpreoptInfoProvider, DexpreoptInfo{
 		DexpreoptDisabled: a.dexpreopter.dexpreoptDisabled(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())),
 		OdexOnSystemOther: a.dexpreopter.odexOnSystemOther(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())),
-		OutputFileName:    a.outputFile.Base(),
+		InstallFileName:   a.outputFile.Base(),
 	})
 
 	moduleInfoJSON := ctx.ModuleInfoJSON()

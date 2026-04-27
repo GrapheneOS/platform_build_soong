@@ -83,7 +83,7 @@ func (p *prebuiltFilesystem) GenerateAndroidBuildActions(ctx android.ModuleConte
 			Text("-o -name '*.vdex' -o -name '*.oat' -o -name '*.art'").
 			Text("-o -path '*/apex/*.apex' -o -path '*/apex/*.capex'").
 			Text("-o -path '*/etc/permissions/*.xml' -o -path '*/etc/classpaths/*.pb'").
-			Text("-o -path '*/etc/dexpreopt_exclude.txt' -o -name '*.prop'").
+			Text("-o -path '*/etc/dexpreopt_config.json' -o -name '*.prop'").
 			Text("\\) 2>/dev/null | sort >").
 			Output(fileList).
 			Implicit(rootdirTimestamp)

@@ -1032,7 +1032,7 @@ func TestDexpreoptExcludeText(t *testing.T) {
 	for _, moduleName := range []string{"myfilesystem", "myfilesystem_vendor"} {
 		partition := result.ModuleForTests(t, moduleName, "android_common")
 		fileList := android.ContentFromFileRuleForTests(t, result.TestContext, partition.Output("fileList"))
-		android.AssertStringEquals(t, "filesystem with dexpreopt", "app/myapp/myapp.apk\netc/dexpreopt_exclude.txt\nlib64/libfoo.so\n", fileList)
+		android.AssertStringEquals(t, "filesystem with dexpreopt", "app/myapp/myapp.apk\netc/dexpreopt_config.json\nlib64/libfoo.so\n", fileList)
 	}
 
 	for _, moduleName := range []string{"myfilesystem_without_partition_name", "myfilesystem_recovery"} {

@@ -16,6 +16,7 @@ package filesystem
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -969,7 +970,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 				`(app|priv-app)/.*\.apk|` + // Apps
 				`.*\.(jar|prof|vdex|oat|art|prop)|` + // Binaries/Metadata
 				`apex/.*\.(apex|capex)|` + // Apex
-				`etc/(permissions/.*\.xml|classpaths/.*\.pb|dexpreopt_exclude\.txt)` + // Etc
+				`etc/(permissions/.*\.xml|classpaths/.*\.pb|dexpreopt_config\.json)` + // Etc
 				`)$`)
 			for _, info := range fullInstallPaths {
 				if info.IsDir {
@@ -1144,9 +1145,9 @@ func (f *filesystem) buildDexpreoptExcludeList(
 		}
 
 		if info, ok := android.OtherModuleProvider(ctx, child, java.DexpreoptInfoProvider); ok {
-			if info.OutputFileName != "" {
+			if info.InstallFileName != "" {
 				for _, relPath := range packagedPathsByModule[key] {
-					if filepath.Base(relPath) == info.OutputFileName {
+					if filepath.Base(relPath) == info.InstallFileName {
 						// e.g. "/priv-app/DocumentsUIGoogle/DocumentsUIGoogle.apk"
 						path := "/" + relPath
 						if info.DexpreoptDisabled {
@@ -1163,68 +1164,65 @@ func (f *filesystem) buildDexpreoptExcludeList(
 
 	global := dexpreopt.GetGlobalConfig(ctx)
 	var speedApps []string
-	var systemServerApps []string
+
+	addModuleToSpeedApps := func(app string) {
+		key := packagedModuleKey{name: app, isPrebuilt: false}
+		prebuiltKey := packagedModuleKey{name: app, isPrebuilt: true}
+		for _, relPath := range packagedPathsByModule[key] {
+			speedApps = append(speedApps, "/"+relPath)
+		}
+		for _, relPath := range packagedPathsByModule[prebuiltKey] {
+			speedApps = append(speedApps, "/"+relPath)
+		}
+	}
 
 	for _, app := range global.SpeedApps {
-		key := packagedModuleKey{name: app, isPrebuilt: false}
-		prebuiltKey := packagedModuleKey{name: app, isPrebuilt: true}
-		if packagedModules[key] || packagedModules[prebuiltKey] {
-			speedApps = append(speedApps, app)
-		}
+		addModuleToSpeedApps(app)
 	}
 	for _, app := range global.SystemServerApps {
-		key := packagedModuleKey{name: app, isPrebuilt: false}
-		prebuiltKey := packagedModuleKey{name: app, isPrebuilt: true}
-		if packagedModules[key] || packagedModules[prebuiltKey] {
-			systemServerApps = append(systemServerApps, app)
-		}
+		addModuleToSpeedApps(app)
 	}
 
-	if len(excluded) == 0 && len(stayInPartition) == 0 && len(speedApps) == 0 && len(systemServerApps) == 0 {
+	if len(excluded) == 0 && len(stayInPartition) == 0 && len(speedApps) == 0 {
 		return
 	}
 
-	var content strings.Builder
-	if len(excluded) > 0 {
-		excluded = android.FirstUniqueStrings(excluded)
-		slices.Sort(excluded)
-		content.WriteString("[EXCLUDED]\n")
-		content.WriteString(strings.Join(excluded, "\n"))
-		content.WriteString("\n")
-	}
-	if len(stayInPartition) > 0 {
-		stayInPartition = android.FirstUniqueStrings(stayInPartition)
-		slices.Sort(stayInPartition)
-		content.WriteString("[STAY_IN_PARTITION]\n")
-		content.WriteString(strings.Join(stayInPartition, "\n"))
-		content.WriteString("\n")
-	}
-	if len(speedApps) > 0 {
-		content.WriteString("[SPEED_APPS]\n")
-		content.WriteString(strings.Join(speedApps, "\n"))
-		content.WriteString("\n")
-	}
-	if len(systemServerApps) > 0 {
-		content.WriteString("[SYSTEM_SERVER_APPS]\n")
-		content.WriteString(strings.Join(systemServerApps, "\n"))
-		content.WriteString("\n")
+	type Config struct {
+		Excluded        []string `json:"excluded,omitempty"`
+		StayInPartition []string `json:"stay_in_partition,omitempty"`
+		SpeedApps       []string `json:"speed_apps,omitempty"`
 	}
 
-	excludeFile := android.PathForModuleOut(ctx, "dexpreopt_exclude.txt")
-	android.WriteFileRule(ctx, excludeFile, content.String())
+	cfg := Config{
+		Excluded:        android.FirstUniqueStrings(excluded),
+		StayInPartition: android.FirstUniqueStrings(stayInPartition),
+		SpeedApps:       android.FirstUniqueStrings(speedApps),
+	}
+	slices.Sort(cfg.Excluded)
+	slices.Sort(cfg.StayInPartition)
+	slices.Sort(cfg.SpeedApps)
+
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		ctx.ModuleErrorf("failed to marshal JSON: %v", err)
+		return
+	}
+
+	configFile := android.PathForModuleOut(ctx, "dexpreopt_config.json")
+	android.WriteFileRule(ctx, configFile, string(data))
 
 	installEtcDir := dir.Join(ctx, "etc")
-	installExcludePath := installEtcDir.Join(ctx, "dexpreopt_exclude.txt")
+	installConfigPath := installEtcDir.Join(ctx, "dexpreopt_config.json")
 	builder.Command().Text("mkdir -p").Text(installEtcDir.String())
-	builder.Command().Text("cp").Input(excludeFile).Text(installExcludePath.String())
+	builder.Command().Text("cp").Input(configFile).Text(installConfigPath.String())
 
 	partition := f.PartitionType()
-	fullInstallPath := android.PathForModuleInPartitionInstall(ctx, partition).Join(ctx, "etc/dexpreopt_exclude.txt")
+	fullInstallPath := android.PathForModuleInPartitionInstall(ctx, partition).Join(ctx, "etc/dexpreopt_config.json")
 	*fullInstallPaths = append(*fullInstallPaths, FullInstallPathInfo{
 		FullInstallPath: fullInstallPath,
-		SourcePath:      excludeFile,
+		SourcePath:      configFile,
 	})
-	f.appendToEntry(ctx, installExcludePath)
+	f.appendToEntry(ctx, installConfigPath)
 	*platformGeneratedFiles = append(*platformGeneratedFiles, fullInstallPath.String())
 }
 
