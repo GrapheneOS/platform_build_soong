@@ -4284,11 +4284,6 @@ func ShouldUseStubForApex(ctx android.ModuleContext, parent android.ModuleProxy,
 		}
 	}
 
-	// With Bionic in /system, no bootstrap needed. Ignore "bootstrap: true".
-	if ctx.Config().GetBuildFlagBool("RELEASE_DEPRECATE_RUNTIME_APEX") {
-		bootstrap = false
-	}
-
 	apexInfo, _ := android.OtherModuleProvider(ctx, parent, android.ApexInfoProvider)
 
 	useStubs := false
