@@ -2003,6 +2003,7 @@ func (a *AndroidTestHelperApp) DepsMutator(ctx android.BottomUpMutatorContext) {
 		a.setApiMapper(true)
 	}
 	a.AndroidApp.DepsMutator(ctx)
+	ctx.AddHostToolDependencies("aconfig")
 }
 
 func (a *AndroidTest) DepsMutator(ctx android.BottomUpMutatorContext) {
@@ -2013,7 +2014,10 @@ func (a *AndroidTest) DepsMutator(ctx android.BottomUpMutatorContext) {
 		a.setApiMapper(true)
 	}
 	a.AndroidApp.DepsMutator(ctx)
-	ctx.AddHostToolDependencies("test_config_fixer")
+	ctx.AddHostToolDependencies(
+		"aconfig",
+		"test_config_fixer",
+	)
 }
 
 func (a *AndroidTest) OverridablePropertiesDepsMutator(ctx android.BottomUpMutatorContext) {
