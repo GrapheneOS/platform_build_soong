@@ -339,8 +339,8 @@ func (overrideTransitionMutator) Mutate(ctx BottomUpMutatorContext, info overrid
 	}
 }
 
-func (overrideTransitionMutator) TransitionInfoFromVariation(variation string) overrideTransitionMutatorInfo {
-	return overrideTransitionMutatorInfo{name: variation}
+func (overrideTransitionMutator) TransitionInfoFromVariation(variation string) (overrideTransitionMutatorInfo, error) {
+	return overrideTransitionMutatorInfo{name: variation}, nil
 }
 
 func checkPrebuiltReplacesOverride(ctx BottomUpMutatorContext, bm OverridableModule, info overrideTransitionMutatorInfo) {
