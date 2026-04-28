@@ -1066,7 +1066,12 @@ func (j *Module) deps(ctx android.BottomUpMutatorContext) {
 
 	j.EmbeddableSdkLibraryComponent.setComponentDependencyInfoProvider(ctx)
 
-	ctx.AddHostToolDependencies("cp_if_changed")
+	ctx.AddHostToolDependencies(
+		"aidl",
+		"cp_if_changed",
+		"dep_fixer",
+		"soong_zip",
+	)
 }
 
 func hasSrcExt(srcs []string, ext string) bool {
@@ -1159,7 +1164,9 @@ func (j *Module) aidlFlags(ctx android.ModuleContext, aidlPreprocess android.Opt
 
 	flags = append(flags, "--min_sdk_version="+aidlMinSdkVersion.String())
 
-	return strings.Join(flags, " "), deps
+	aidlGlobalFlags := strings.Join(flags, " ")
+	deps = append(deps, getAidlIncludesAsPhonies(ctx, aidlGlobalFlags)...)
+	return aidlGlobalFlags, deps
 }
 
 func (j *Module) collectBuilderFlags(ctx android.ModuleContext, deps deps) javaBuilderFlags {

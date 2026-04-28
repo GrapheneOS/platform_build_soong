@@ -22,6 +22,7 @@ function extend_mock_top_for_java_or_kotlin_partial_compile_test {
   symlink_directory external/kotlinc
   symlink_directory system/logging/liblog
   symlink_directory external/abseil-cpp
+  symlink_directory system/tools/aidl
 
   mkdir -p "$MOCK_TOP"/tools/lint_checks
   cat > "$MOCK_TOP"/tools/lint_checks/Android.bp <<EOF
