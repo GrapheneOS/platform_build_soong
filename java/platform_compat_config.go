@@ -120,8 +120,12 @@ type PlatformCompatConfigIntf interface {
 var _ PlatformCompatConfigIntf = (*platformCompatConfig)(nil)
 var _ platformCompatConfigMetadataProvider = (*platformCompatConfig)(nil)
 
+func (p *platformCompatConfig) DepsMutator(ctx android.BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("process-compat-config")
+}
+
 func (p *platformCompatConfig) GenerateAndroidBuildActions(ctx android.ModuleContext) {
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 
 	configFileName := p.Name() + ".xml"
 	metadataFileName := p.Name() + "_meta.xml"
@@ -299,7 +303,7 @@ func (p *platformCompatConfigSingleton) GenerateBuildActions(ctx android.Singlet
 		return
 	}
 
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 	outputPath := platformCompatConfigPath(ctx)
 
 	rule.Command().
