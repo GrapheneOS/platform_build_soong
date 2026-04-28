@@ -578,12 +578,14 @@ func (linker *baseLinker) linkerFlags(ctx ModuleContext, flags Flags) Flags {
 	}
 
 	if !BoolDefault(linker.Properties.Pack_relocations, packRelocationsDefault) {
+		// bionic disables relocation packing for compatibility with old apps.
 		flags.Global.LdFlags = append(flags.Global.LdFlags, "-Wl,--pack-dyn-relocs=none")
 	} else if ctx.Device() {
 		// SHT_RELR relocations are only supported at API level >= 30.
 		// ANDROID_RELR relocations were supported at API level >= 28.
 		// Relocation packer was supported at API level >= 23.
 		// Do the best we can...
+		// TODO: delete this when our llvm prebuilts have https://github.com/llvm/llvm-project/pull/189758
 		if (!ctx.useSdk() && ctx.minSdkVersion() == "") || CheckSdkVersionAtLeast(ctx, android.FirstShtRelrVersion) {
 			flags.Global.LdFlags = append(flags.Global.LdFlags, "-Wl,--pack-dyn-relocs=android+relr")
 		} else if CheckSdkVersionAtLeast(ctx, android.FirstAndroidRelrVersion) {
