@@ -114,6 +114,10 @@ var (
 		"uuid",
 		"version",
 		"ws2_32",
+		"winusb",
+		"setupapi",
+		"user32",
+		"cfgmgr32",
 		"windowscodecs",
 	}, "-l")
 )
