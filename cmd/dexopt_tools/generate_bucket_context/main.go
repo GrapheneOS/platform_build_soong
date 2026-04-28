@@ -32,6 +32,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -484,21 +485,34 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 			}
 		}
 
-		// Recursively track and bundle all shared libraries in the CLC dependency tree
-		// so that dex2oat has local access to them during compilation.
-		var trackLib func(string)
-		trackLib = func(name string) {
-			lib := p.ctx.GetSharedLibrary(name)
-			if lib != nil {
-				h := p.ctx.GetFileOnHost(lib.Path).String()
-				zipMap[h] = strings.TrimPrefix(h, p.tempDir+"/")
-				for _, dep := range lib.Deps {
-					trackLib(dep)
+		targetSdkVersionInt, _ := strconv.Atoi(targetSdkVersion)
+		var compatLibs []string
+		addCompatLib := func(lib string, required bool) {
+			if required || p.ctx.GetSharedLibrary(lib) != nil {
+				if !slices.Contains(sharedLibraryDeps, lib) {
+					compatLibs = append(compatLibs, lib)
 				}
 			}
 		}
-		for _, lib := range sharedLibraryDeps {
-			trackLib(lib)
+		if targetSdkVersionInt < 30 {
+			addCompatLib("android.test.base", false)
+			addCompatLib("android.test.mock", false)
+		}
+		if targetSdkVersionInt < 29 {
+			addCompatLib("android.hidl.manager-V1.0-java", true)
+			addCompatLib("android.hidl.base-V1.0-java", true)
+		}
+		if targetSdkVersionInt < 28 {
+			addCompatLib("org.apache.http.legacy", false)
+		}
+
+		sharedLibraryDeps = append(compatLibs, sharedLibraryDeps...)
+
+		// Recursively track and bundle all shared libraries in the CLC dependency tree
+		// so that dex2oat has local access to them during compilation.
+		_, clcFiles, _ := dexopt_tools_lib.EncodeClc(p.ctx, nil, sharedLibraryDeps, true)
+		for _, h := range clcFiles {
+			zipMap[h] = strings.TrimPrefix(h, p.tempDir+"/")
 		}
 
 		targetIsas := getIsasForApk(hostApk, p.defaultIsa, p.supportedIsas)
@@ -514,7 +528,7 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 
 			dex2oatCmd := []string{
 				"--dex-file=" + relApk,
-				"--dex-location=" + relApk,
+				"--dex-location=" + app.DevicePath.String(),
 			}
 
 			// bcpPaths are packed into the common context zip. No need to pack to buckets.
@@ -531,9 +545,9 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 			// We generate two versions of the CLC:
 			// 1. clcHost: Uses relative paths matching the staging directory structure so dex2oat can resolve files locally.
 			// 2. clcDevice: Uses absolute device paths which gets recorded into the .odex file for runtime validation.
-			clcHost, _ := dexopt_tools_lib.EncodeClc(p.ctx, nil, sharedLibraryDeps, true)
+			clcHost, _, _ := dexopt_tools_lib.EncodeClc(p.ctx, nil, sharedLibraryDeps, true)
 			clcHost = strings.ReplaceAll(clcHost, p.tempDir+"/", "")
-			clcDevice, _ := dexopt_tools_lib.EncodeClc(p.ctx, nil, sharedLibraryDeps, false)
+			clcDevice, _, _ := dexopt_tools_lib.EncodeClc(p.ctx, nil, sharedLibraryDeps, false)
 
 			dex2oatCmd = append(dex2oatCmd, "--class-loader-context="+clcHost)
 			dex2oatCmd = append(dex2oatCmd, "--stored-class-loader-context="+clcDevice)
@@ -566,10 +580,10 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 				dex2oatCmd = append(dex2oatCmd, "--instruction-set-variant="+vari)
 			}
 
-			if xms := p.ctx.GetProperty("dalvik.vm.image-dex2oat-Xms"); xms != "" {
+			if xms := p.ctx.GetProperty("dalvik.vm.dex2oat-Xms"); xms != "" {
 				dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xms"+xms)
 			}
-			if xmx := p.ctx.GetProperty("dalvik.vm.image-dex2oat-Xmx"); xmx != "" {
+			if xmx := p.ctx.GetProperty("dalvik.vm.dex2oat-Xmx"); xmx != "" {
 				dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xmx"+xmx)
 			}
 			if p.ctx.GetProperty("ro.dalvik.vm.enable_uffd_gc") == "true" {
@@ -579,6 +593,34 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 			dex2oatCmd = append(dex2oatCmd, "--android-root=out/empty", "--compilation-reason=prebuilt", "--force-determinism")
 			dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xtarget-sdk-version:"+targetSdkVersion)
 			dex2oatCmd = append(dex2oatCmd, "--no-inline-from=core-oj.jar")
+
+			if p.ctx.GetProperty("dalvik.vm.allow_profile_code") == "true" {
+				dex2oatCmd = append(dex2oatCmd, "--allow-profile-code")
+			}
+			if sdk := p.ctx.GetProperty("ro.build.version.sdk"); sdk != "" {
+				dex2oatCmd = append(dex2oatCmd, fmt.Sprintf("--assume-value=Landroid/os/Build$VERSION;->SDK_INT:%s", sdk))
+			}
+			dex2oatCmd = append(dex2oatCmd, "--generate-build-id", "--abort-on-hard-verifier-error")
+
+			if fmt := p.ctx.GetProperty("dalvik.vm.appimageformat"); fmt != "" {
+				dex2oatCmd = append(dex2oatCmd, "--image-format="+fmt)
+			}
+			if rscs := p.ctx.GetProperty("dalvik.vm.dex2oat-resolve-startup-strings"); rscs != "" {
+				dex2oatCmd = append(dex2oatCmd, "--resolve-startup-const-strings="+rscs)
+			}
+			if p.ctx.GetProperty("debug.generate-debug-info") == "true" {
+				dex2oatCmd = append(dex2oatCmd, "--generate-debug-info")
+			}
+			if p.ctx.GetProperty("dalvik.vm.dex2oat-minidebuginfo") == "true" {
+				dex2oatCmd = append(dex2oatCmd, "--generate-mini-debug-info")
+			}
+			if mibs := p.ctx.GetProperty("dalvik.vm.dex2oat-max-image-block-size"); mibs != "" {
+				dex2oatCmd = append(dex2oatCmd, "--max-image-block-size="+mibs)
+			}
+			if vlat := p.ctx.GetProperty("dalvik.vm.dex2oat-very-large"); vlat != "" {
+				dex2oatCmd = append(dex2oatCmd, "--very-large-app-threshold="+vlat)
+			}
+			dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xhidden-api-policy:enabled")
 
 			commands = append(commands, command{
 				OutDir: appOutDir,

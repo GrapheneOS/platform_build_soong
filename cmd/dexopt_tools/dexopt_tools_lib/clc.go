@@ -19,45 +19,51 @@ import (
 	"strings"
 )
 
-func EncodeClc(context *Context, classpath []DevicePath, deps []string, onHost bool) (string, error) {
-	encodedLibs, err := EncodeSharedLibraries(context, deps, onHost)
+// EncodeClc constructs the full Class Loader Context string and returns it along with
+// the list of host paths of all shared libraries in the dependency tree.
+func EncodeClc(context *Context, classpath []DevicePath, deps []string, onHost bool) (clcStr string, filePaths []string, err error) {
+	encodedLibs, filePaths, err := EncodeSharedLibraries(context, deps, onHost)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	var stringClasspath []string
 	for _, p := range classpath {
 		stringClasspath = append(stringClasspath, p.String())
 	}
-	return fmt.Sprintf("PCL[%s]%s", strings.Join(stringClasspath, ":"), encodedLibs), nil
+	return fmt.Sprintf("PCL[%s]%s", strings.Join(stringClasspath, ":"), encodedLibs), filePaths, nil
 }
 
 // EncodeSharedLibraries recursively constructs the Class Loader Context (CLC) string
-// in the "PCL[lib1:lib2]{dep1#dep2}" format expected by ART.
+// in the "PCL[lib1:lib2]{dep1#dep2}" format expected by ART, and returns the list
+// of host paths of all shared libraries in the dependency tree.
 // This is necessary because ART requires a full tree of dependencies to correctly
 // validate class loader isolation at runtime.
-func EncodeSharedLibraries(context *Context, deps []string, onHost bool) (string, error) {
+func EncodeSharedLibraries(context *Context, deps []string, onHost bool) (clcStr string, filePaths []string, err error) {
 	if len(deps) == 0 {
-		return "", nil
+		return "", nil, nil
 	}
 
 	var encodedLibs []string
 	for _, name := range deps {
 		lib := context.GetSharedLibrary(name)
 		if lib == nil {
-			return "", fmt.Errorf("shared library %q not found in context", name)
+			return "", nil, fmt.Errorf("shared library %q not found in context", name)
 		}
 
 		path := lib.Path.String()
+		hostPath := context.GetFileOnHost(lib.Path).String()
 		if onHost {
-			path = context.GetFileOnHost(lib.Path).String()
+			path = hostPath
 		}
+		filePaths = append(filePaths, hostPath)
 
-		encoded, err := EncodeClc(context, []DevicePath{DevicePath(path)}, lib.Deps, onHost)
+		encoded, subFiles, err := EncodeClc(context, []DevicePath{DevicePath(path)}, lib.Deps, onHost)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		encodedLibs = append(encodedLibs, encoded)
+		filePaths = append(filePaths, subFiles...)
 	}
 
-	return fmt.Sprintf("{%s}", strings.Join(encodedLibs, "#")), nil
+	return fmt.Sprintf("{%s}", strings.Join(encodedLibs, "#")), filePaths, nil
 }
