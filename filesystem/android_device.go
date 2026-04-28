@@ -2297,6 +2297,7 @@ func (a *androidDevice) runApexSepolicyTests(ctx android.ModuleContext, allInsta
 			Text("|").
 			BuiltTool("apex_sepolicy_tests").
 			Flag("--all").
+			FlagWithArg("--apex_name ", apexName).
 			FlagWithArg("-f ", "-")
 		rule.Command().
 			Text("touch").
