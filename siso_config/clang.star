@@ -153,8 +153,8 @@ def __step_config(ctx, vars, step_config):
             "device/google/cuttlefish/host/libs/confui/Shield.ttf",
         ],
     })
-    step_config["clang_scandeps"] = "unsupported-macro"
-    step_config["inputs_requiring_clang_scandeps"].extend([
+    step_config["scandeps"]["use_clang"] = "unsupported-macro"
+    step_config["scandeps"]["inputs_requiring_clang"].extend([
         # #define RELOC_TYPES STRINGIFIED_PASTE (BACKEND, reloc.def)
         # #include RELOC_TYPES
         "external/elfutils/backends/common-reloc.c",
@@ -165,6 +165,7 @@ def __step_config(ctx, vars, step_config):
         # .include
         "external/libvpx/config/arm-neon/vpx_dsp/arm/idct_neon.asm.S",
     ])
+    step_config["scandeps"]["step_inputs"] = {}
     return step_config
 
 clang = module(
