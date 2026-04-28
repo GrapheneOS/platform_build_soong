@@ -206,13 +206,13 @@ func (p sdkLibraryFromSourceRedirectPostProcessor) PostProcess(list []string) []
 		for _, sdkLib := range *p.javaSdkLibraries {
 			if lib == sdkLib {
 				// Rewrite e.g. "framework-wifi" to "framework-wifi.stubs.from-source".
-				rewritten = append(rewritten, sdkLib+".stubs.from-source")
+				rewritten = append(rewritten, StubKindFromSource.AddModuleNameSuffix(sdkLib+".stubs"))
 				matched = true
 				break
 			} else if strings.HasPrefix(lib, sdkLib+".stubs") {
 				// Rewrite e.g. "framework-wifi.stubs.system" to "framework-wifi.stubs.system.from-source".
 				suffix := strings.TrimPrefix(lib, sdkLib+".stubs")
-				rewritten = append(rewritten, sdkLib+".stubs"+suffix+".from-source")
+				rewritten = append(rewritten, StubKindFromSource.AddModuleNameSuffix(sdkLib+".stubs"+suffix))
 				matched = true
 				break
 			}
@@ -221,7 +221,7 @@ func (p sdkLibraryFromSourceRedirectPostProcessor) PostProcess(list []string) []
 			if _, ok := android.JavaLibraryNameToSdkKind(lib); ok {
 				// In case there is an explicit reference to an android stub meta-module like
 				// "android_stubs_current".
-				rewritten = append(rewritten, lib+".from-source")
+				rewritten = append(rewritten, StubKindFromSource.AddModuleNameSuffix(lib))
 			} else {
 				// Don't touch other libs.
 				rewritten = append(rewritten, lib)
