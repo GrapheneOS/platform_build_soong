@@ -65,6 +65,10 @@ var (
 		// uninlined_format_args was moved from "pedantic" to "style" in 1.88.0, but then back to pedantic.
 		"-A clippy::uninlined_format_args",
 		"-D clippy::undocumented_unsafe_blocks",
+		// TODO(b/507551572): Enable this lint.
+		// This is a lint that only applies to edition 2024, so we need to enable it
+		// after switching to edition 2024.
+		"-A clippy::collapsible_if",
 	}
 
 	extraDesktopClippyLints = []string{
