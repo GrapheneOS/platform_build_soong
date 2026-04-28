@@ -6,6 +6,7 @@ bootstrap_go_package {
     name: "soong-java-config",
     pkgPath: "android/soong/java/config",
     deps: [
+        "blueprint",
         "blueprint-proptools",
         "soong-android",
         "soong-remoteexec",

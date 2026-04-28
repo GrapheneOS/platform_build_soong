@@ -22,6 +22,7 @@ import (
 	"github.com/google/blueprint/proptools"
 
 	"android/soong/android"
+	"android/soong/java/config"
 )
 
 // OpenJDK 9 introduces the concept of "system modules", which replace the bootclasspath.  This
@@ -55,7 +56,7 @@ var (
 			android.Rm, ` -rf ${outDir} ${workDir} && `,
 			android.Mkdir, ` -p ${workDir}/jmod && `,
 			`${moduleInfoJavaPath} java.base $in > ${workDir}/module-info.java && `,
-			`${config.JavacCmd} --system=none --patch-module=java.base=${classpath} ${workDir}/module-info.java && `,
+			config.JavacCmdTool, ` --system=none --patch-module=java.base=${classpath} ${workDir}/module-info.java && `,
 			android.SoongZip, ` -jar -o ${workDir}/classes.jar -C ${workDir} -f ${workDir}/module-info.class && `,
 			android.MergeZips, ` -j ${workDir}/module.jar ${workDir}/classes.jar $in && `,
 			// Note: The version of the java.base module created must match the version
@@ -73,7 +74,6 @@ var (
 		),
 		CommandDeps: []string{
 			"${moduleInfoJavaPath}",
-			"${config.JavacCmd}",
 			"${config.JmodCmd}",
 			"${config.JlinkCmd}",
 			"${config.JrtFsJar}",

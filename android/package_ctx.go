@@ -382,6 +382,11 @@ func (p PackageContext) PathInterposerTool(name string) blueprint.HostTool {
 }
 
 func isPathInterposerTool(toolName string) bool {
+	if toolName == "java" {
+		// Java is allowed in the path interposer configuration, but it shouldn't be.
+		// We should use the in-tree java instead.
+		return false
+	}
 	val, ok := paths.Configuration[toolName]
 	return ok && InList(val, []paths.PathConfig{paths.Allowed, paths.LinuxOnlyPrebuilt})
 }

@@ -27,6 +27,7 @@ import (
 	"github.com/google/blueprint/proptools"
 
 	"android/soong/android"
+	"android/soong/java/config"
 	"android/soong/remoteexec"
 )
 
@@ -36,13 +37,13 @@ var (
 			Command: `rm -f $out && $reTemplate${config.JavaCmd} ${config.JavaVmFlags} -Djava.library.path=$$(dirname ${config.SignapkJniLibrary}) ` +
 				`-jar ${config.SignapkCmd} $flags $certificates $in $out`,
 			CommandDeps: []string{
-				"${config.JavaCmd}",
 				"${config.SignapkCmd}",
 				"${config.SignapkJniLibrary}",
 			},
 			CommandDepsTools: []blueprint.HostTool{
 				android.Rm,
 				android.Dirname,
+				config.JavaCmdTool,
 			},
 		},
 		&remoteexec.REParams{Labels: map[string]string{"type": "tool", "name": "signapk"},
