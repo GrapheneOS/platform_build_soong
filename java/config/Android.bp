@@ -20,5 +20,6 @@ bootstrap_go_package {
     visibility: [
         "//build/soong:__subpackages__",
         "//external/error_prone/soong",
+        "//system/tools/xsdc/build",
     ],
 }
