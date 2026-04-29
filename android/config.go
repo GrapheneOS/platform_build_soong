@@ -2854,3 +2854,17 @@ func (c *config) ProductSystemExtPrebuiltModule() string {
 func (c *config) ProductDex2oatPrebuiltModule() string {
 	return String(c.productVariables.ProductDex2oatPrebuiltModule)
 }
+
+// This is a limited form of reading files at analysis time, that just lets you check
+// that a file has specific contents. Useful for keeping files in the source tree in
+// sync with soong.
+func (c *config) DoesFileHaveContents(ctx PathContext, path string, contents string) (bool, error) {
+	data, err := os.ReadFile(absolutePath(path))
+	if err != nil {
+		return false, err
+	}
+	ctx.AddNinjaFileDeps(path)
+	dataString := string(data)
+	// Be lenient about trailing newlines
+	return strings.TrimSuffix(dataString, "\n") == strings.TrimSuffix(contents, "\n"), nil
+}

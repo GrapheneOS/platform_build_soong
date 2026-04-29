@@ -29,6 +29,7 @@ import (
 
 	"android/soong/aconfig"
 	"android/soong/android"
+	"android/soong/java/config"
 	"android/soong/remoteexec"
 )
 
@@ -202,6 +203,7 @@ var (
 				android.Mkdir,
 				android.Cmp,
 				android.Mv,
+				config.JavacCmdTool,
 			},
 			CommandOrderOnly: []string{"${config.SoongJavacWrapper}"},
 			Restat:           true,
@@ -305,12 +307,12 @@ var (
 				`(for o in $outputs; do if cmp -s $${o}.tmp $${o} ; then rm $${o}.tmp ; else mv $${o}.tmp $${o} ; fi; done )`,
 			CommandDeps: []string{
 				"${config.TurbineJar}",
-				"${config.JavaCmd}",
 			},
 			CommandDepsTools: []blueprint.HostTool{
 				android.Cmp,
 				android.Rm,
 				android.Mv,
+				config.JavaCmdTool,
 			},
 			Rspfile:        "$out.rsp",
 			RspfileContent: "$in_newline",
@@ -394,10 +396,11 @@ var (
 				" -jar ${config.JarjarCmd} process $rulesFile $in $out $total_shards $shard_index && " +
 				// Turn a missing output file into a ninja error
 				`[ -e ${out} ] || (echo "Missing output file"; exit 1)`,
-			CommandDeps: []string{"${config.JavaCmd}", "${config.JarjarCmd}", "$rulesFile"},
+			CommandDeps: []string{"${config.JarjarCmd}", "$rulesFile"},
 			CommandDepsTools: []blueprint.HostTool{
 				android.Rm,
 				android.Echo,
+				config.JavaCmdTool,
 			},
 		},
 		"rulesFile", "total_shards", "shard_index")
@@ -414,8 +417,8 @@ var (
 
 	jetifier = pctx.AndroidStaticRule("jetifier",
 		blueprint.RuleParams{
-			Command:     "${config.JavaCmd}  ${config.JavaVmFlags} -jar ${config.JetifierJar} -l error -o $out -i $in -t epoch",
-			CommandDeps: []string{"${config.JavaCmd}", "${config.JetifierJar}"},
+			Command2:    blueprint.NewCommand(config.JavaCmdTool, ` ${config.JavaVmFlags} -jar ${config.JetifierJar} -l error -o $out -i $in -t epoch`),
+			CommandDeps: []string{"${config.JetifierJar}"},
 		},
 	)
 
@@ -490,8 +493,8 @@ var (
 
 	generateApiXMLRule = pctx.AndroidStaticRule("generateApiXMLRule",
 		blueprint.RuleParams{
-			Command:     `${config.JavaCmd} ${config.JavaVmFlags} -Xmx4g -jar ${config.MetalavaJar} jar-to-jdiff ${in} ${out}`,
-			CommandDeps: []string{"${config.JavaCmd}", "${config.MetalavaJar}"},
+			Command2:    blueprint.NewCommand(config.JavaCmdTool, ` ${config.JavaVmFlags} -Xmx4g -jar ${config.MetalavaJar} jar-to-jdiff ${in} ${out}`),
+			CommandDeps: []string{"${config.MetalavaJar}"},
 			Description: "Converting API file to XML",
 		})
 )

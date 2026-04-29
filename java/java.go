@@ -2477,7 +2477,7 @@ func (j *Binary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		ctx.ModuleName()+ext, j.wrapperFile, j.getJarInstallDir(ctx).Join(ctx, j.Stem()+".jar"))
 
 	ctx.AddRuntimeHostToolDeps(wrapperRuntimeHostToolDeps...)
-	ctx.AddRuntimeDeps(config.JavaCmd(ctx))
+	ctx.AddRuntimeHostToolDeps(config.JavaCmdTool)
 
 	// Set the jniLibs of this binary.
 	// These will be added to `LOCAL_REQUIRED_MODULES`, and the kati packaging system will

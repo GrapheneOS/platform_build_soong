@@ -41,12 +41,11 @@ var (
 			android.Rm, ` -rf $tmpDir && `,
 			android.Mkdir, ` -p $tmpDir && `,
 			android.Zip2zip, ` -i $in -o $strippedJar $stripSpec && `,
-			`${config.JavaCmd} ${config.JavaVmFlags} -jar ${config.JacocoCLIJar} `,
+			config.JavaCmdTool, ` ${config.JavaVmFlags} -jar ${config.JacocoCLIJar} `,
 			`  instrument --quiet --dest $tmpDir $strippedJar && `,
 			android.MergeZips, ` --ignore-duplicates -j $out $tmpJar $in`,
 		),
 		CommandDeps: []string{
-			"${config.JavaCmd}",
 			"${config.JacocoCLIJar}",
 		},
 	},

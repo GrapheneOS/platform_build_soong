@@ -15,12 +15,17 @@
 package config
 
 import (
+	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 
 	"android/soong/android"
 	"android/soong/remoteexec"
+
+	"github.com/google/blueprint"
 )
 
 var (
@@ -147,8 +152,7 @@ func init() {
 	})
 
 	pctx.SourcePathVariable("JavaToolchain", "${JavaHome}/bin")
-	pctx.SourcePathVariableWithEnvOverride("JavacCmd",
-		"${JavaToolchain}/javac", "ALTERNATE_JAVAC")
+	pctx.SourcePathVariable("JavacCmd", "${JavaToolchain}/javac")
 	pctx.SourcePathVariable("JavaCmd", "${JavaToolchain}/java")
 	pctx.SourcePathVariable("JarCmd", "${JavaToolchain}/jar")
 	pctx.SourcePathVariable("JavadocCmd", "${JavaToolchain}/javadoc")
@@ -289,6 +293,122 @@ func hostBinToolVariableWithBuildToolsPrebuilt(name, tool string) {
 	})
 }
 
+// The contents of the <file>_remote_toolchain_inputs files that were historically
+// used for specifying extra deps to rewrapper, folded into soong.
+var javaRemoteToolchainInputs = map[string][]string{
+	"prebuilts/jdk/jdk25/linux-x86/bin/java": {
+		"lib/libjli.so",
+		"lib/jrt-fs.jar",
+		"lib/jvm.cfg",
+		"lib/server/libjvm.so",
+		"lib/libverify.so",
+		"lib/libjava.so",
+		"lib/libzip.so",
+		"lib/libjimage.so",
+		"lib/modules",
+		"lib/libnio.so",
+		"lib/libjimage.so",
+		"lib/libnet.so",
+		"lib/tzdb.dat",
+		"lib/libawt.so",
+		"lib/libawt_headless.so",
+		"lib/libjavajpeg.so",
+		"lib/liblcms.so",
+		"lib/libmanagement.so",
+		"lib/libmanagement_ext.so",
+		"conf/security/java.security",
+	},
+	"prebuilts/jdk/jdk21/linux-x86/bin/java": {
+		"lib/libjli.so",
+		"lib/jrt-fs.jar",
+		"lib/jvm.cfg",
+		"lib/server/libjvm.so",
+		"lib/libverify.so",
+		"lib/libjava.so",
+		"lib/libzip.so",
+		"lib/libjimage.so",
+		"lib/modules",
+		"lib/libnio.so",
+		"lib/libjimage.so",
+		"lib/libnet.so",
+		"lib/tzdb.dat",
+		"lib/libawt.so",
+		"lib/libawt_headless.so",
+		"lib/libjavajpeg.so",
+		"lib/liblcms.so",
+		"lib/libmanagement.so",
+		"lib/libmanagement_ext.so",
+		"conf/security/java.security",
+	},
+	"prebuilts/jdk/jdk25/linux-x86/bin/javac": {
+		"lib/libjli.so",
+		"lib/jvm.cfg",
+		"lib/server/libjvm.so",
+		"lib/libverify.so",
+		"lib/libjava.so",
+		"lib/libzip.so",
+		"lib/libjimage.so",
+		"lib/modules",
+		"lib/libnio.so",
+		"lib/libjimage.so",
+		"lib/libnet.so",
+		"lib/tzdb.dat",
+		"conf/security/java.security",
+	},
+	"prebuilts/jdk/jdk21/linux-x86/bin/javac": {
+		"lib/libjli.so",
+		"lib/jvm.cfg",
+		"lib/server/libjvm.so",
+		"lib/libverify.so",
+		"lib/libjava.so",
+		"lib/libzip.so",
+		"lib/libjimage.so",
+		"lib/modules",
+		"lib/libnio.so",
+		"lib/libjimage.so",
+		"lib/libnet.so",
+		"lib/tzdb.dat",
+		"conf/security/java.security",
+	},
+}
+
+var JavaCmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.HostToolParams {
+	return createJavaHostTool(ctx, "java")
+})
+
+var JavacCmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.HostToolParams {
+	return createJavaHostTool(ctx, "javac")
+})
+
+func createJavaHostTool(ctx android.PathContext, name string) blueprint.HostToolParams {
+	jh := javaHomeString(ctx)
+	result := filepath.Join(jh, "bin/"+name)
+	var depsPaths []string
+	depsPaths = append(depsPaths, result)
+	deps, ok := javaRemoteToolchainInputs[result]
+	// TODO: The darwin tools probably need to specify remote inputs too
+	if ok {
+		var expectedContents strings.Builder
+		for _, dep := range deps {
+			expectedContents.WriteString("../" + dep)
+			expectedContents.WriteString("\n")
+			depsPaths = append(depsPaths, filepath.Join(jh, dep))
+		}
+		remoteToolchainInputsFile := filepath.Join(jh, "bin/"+name+"_remote_toolchain_inputs")
+		same, err := ctx.Config().DoesFileHaveContents(ctx, remoteToolchainInputsFile, expectedContents.String())
+		// Allow nonexistent files for the build tools branch
+		if !errors.Is(err, os.ErrNotExist) && (!same || err != nil) {
+			panic(fmt.Errorf("%s does not match expected contents\n", remoteToolchainInputsFile))
+		}
+	}
+
+	return blueprint.HostToolParams{
+		Name:  name,
+		Value: result,
+		Deps:  depsPaths,
+	}
+}
+
 // JavaCmd returns a SourcePath object with the path to the java command.
 func JavaCmd(ctx android.PathContext) android.SourcePath {
 	return javaTool(ctx, "java")
@@ -311,12 +431,16 @@ func JavaToolchain(ctx android.PathContext) android.SourcePath {
 
 var javaHomeKey = android.NewOnceKey("javaHome")
 
-func javaHome(ctx android.PathContext) android.SourcePath {
+func javaHomeString(ctx android.PathContext) string {
 	path := ctx.Config().Once(javaHomeKey, func() interface{} {
 		// This is set up and guaranteed by soong_ui
 		return ctx.Config().Getenv("ANDROID_JAVA_HOME")
 	}).(string)
-	return android.PathForSource(ctx, path)
+	return path
+}
+
+func javaHome(ctx android.PathContext) android.SourcePath {
+	return android.PathForSource(ctx, javaHomeString(ctx))
 }
 
 var Expr = pctx.PathInterposerTool("expr")

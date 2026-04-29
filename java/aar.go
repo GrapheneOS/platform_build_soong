@@ -24,6 +24,7 @@ import (
 
 	"android/soong/android"
 	"android/soong/dexpreopt"
+	"android/soong/java/config"
 
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/depset"
@@ -821,14 +822,13 @@ func (a *aapt) compileResInDir(ctx android.ModuleContext, dirs android.Paths, co
 var resourceProcessorBusyBox = pctx.AndroidStaticRule("resourceProcessorBusyBox",
 	blueprint.RuleParams{
 		Command2: blueprint.NewCommand(
-			`${config.JavaCmd} ${config.ResourceProcessorBusyBoxSuppressJDKWarnings} `,
+			config.JavaCmdTool, ` ${config.ResourceProcessorBusyBoxSuppressJDKWarnings} `,
 			`-cp ${config.ResourceProcessorBusyBox} `,
 			`com.google.devtools.build.android.ResourceProcessorBusyBox --tool=GENERATE_BINARY_R -- @${out}.args && `,
 			`if `, android.Cmp, ` -s ${out}.tmp ${out} ; then `, android.Rm, ` ${out}.tmp ; `,
 			`else `, android.Mv, ` ${out}.tmp ${out}; fi`,
 		),
 		CommandDeps: []string{
-			"${config.JavaCmd}",
 			"${config.ResourceProcessorBusyBox}",
 		},
 		Rspfile:        "${out}.args",

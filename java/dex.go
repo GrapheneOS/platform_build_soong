@@ -461,7 +461,6 @@ var d8, d8RE = pctx.MultiCommandRemoteStaticRules("d8",
 		CommandDeps: []string{
 			"${config.D8Cmd}",
 			"${config.D8Jar}",
-			"${config.JavaCmd}",
 			"${config.SoongZipCmd}",
 			"${config.MergeZipsCmd}",
 		},
@@ -471,6 +470,7 @@ var d8, d8RE = pctx.MultiCommandRemoteStaticRules("d8",
 			android.Basename,
 			android.Dirname,
 			config.Expr,
+			config.JavaCmdTool,
 		},
 	}, map[string]*remoteexec.REParams{
 		"$d8Template": &remoteexec.REParams{
@@ -590,7 +590,6 @@ var r8, r8RE = pctx.MultiCommandRemoteStaticRules("r8",
 		CommandDeps: []string{
 			"${config.R8Cmd}",
 			"${config.R8Jar}",
-			"${config.JavaCmd}",
 			"${config.SoongZipCmd}",
 			"${config.MergeZipsCmd}",
 		},
@@ -602,6 +601,7 @@ var r8, r8RE = pctx.MultiCommandRemoteStaticRules("r8",
 			android.Cp,
 			android.Touch,
 			config.Expr,
+			config.JavaCmdTool,
 		},
 	}, map[string]*remoteexec.REParams{
 		"$r8Template": &remoteexec.REParams{
