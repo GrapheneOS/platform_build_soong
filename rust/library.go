@@ -98,6 +98,12 @@ type LibraryCompilerProperties struct {
 	// Generate stubs to make this library accessible to APEXes.
 	// Can only be set for modules producing shared libraries.
 	Stubs cc.StubsProperties `android:"arch_variant"`
+
+	// list of header libraries to re-export include directories from.
+	Export_header_lib_headers proptools.Configurable[[]string] `android:"arch_variant,variant_prepend"`
+
+	// If this is an LLNDK library, properties to describe the LLNDK stubs.
+	Llndk cc.LlndkLibraryProperties `android:"arch_variant"`
 }
 
 type LibraryMutatedProperties struct {
@@ -361,8 +367,7 @@ var _ exportedFlagsProducer = (*libraryDecorator)(nil)
 var _ cc.VersionedInterface = (*libraryDecorator)(nil)
 
 func (library *libraryDecorator) HasLLNDKStubs() bool {
-	// Rust LLNDK is currently unsupported
-	return false
+	return String(library.Properties.Llndk.Symbol_file) != ""
 }
 
 func (library *libraryDecorator) HasVendorPublicLibrary() bool {
@@ -371,8 +376,7 @@ func (library *libraryDecorator) HasVendorPublicLibrary() bool {
 }
 
 func (library *libraryDecorator) HasLLNDKHeaders() bool {
-	// Rust LLNDK is currently unsupported
-	return false
+	return Bool(library.Properties.Llndk.Llndk_headers)
 }
 
 func (library *libraryDecorator) HasStubsVariants() bool {
@@ -416,8 +420,7 @@ func (library *libraryDecorator) ImplementationModuleName(name string) string {
 }
 
 func (library *libraryDecorator) IsLLNDKMovedToApex() bool {
-	// Rust does not support LLNDK.
-	return false
+	return Bool(library.Properties.Llndk.Moved_to_apex)
 }
 
 func (library *libraryDecorator) StubsVersion() string {
@@ -427,6 +430,10 @@ func (library *libraryDecorator) StubsVersion() string {
 // stubsVersions implements cc.VersionedInterface.
 func (library *libraryDecorator) StubsVersions(ctx cc.VersionedInterfaceContext) []string {
 	if !library.HasStubsVariants() {
+		return nil
+	}
+
+	if library.HasLLNDKStubs() && ctx.Module().(*Module).InVendorOrProduct() {
 		return nil
 	}
 
@@ -522,6 +529,10 @@ func CheckRustLibraryProperties(mctx android.DefaultableHookContext) {
 
 			mctx.PropertyErrorf("stubs", "stubs properties can only be set for rust_ffi or rust_ffi_shared modules")
 		}
+
+		if lib.libraryProperties().Llndk.Symbol_file != nil {
+			mctx.PropertyErrorf("llndk", "llndk properties can only be set for rust_ffi or rust_ffi_shared modules")
+		}
 	}
 }
 
@@ -598,6 +609,8 @@ func (library *libraryDecorator) compilerProps() []any {
 func (library *libraryDecorator) compilerDeps(ctx DepsContext, deps Deps) Deps {
 	deps = library.baseCompiler.compilerDeps(ctx, deps)
 
+	deps.ExportedHeaderLibs = append(deps.ExportedHeaderLibs, library.Properties.Export_header_lib_headers.GetOrDefault(ctx, nil)...)
+
 	if library.dylib() || library.shared() {
 		if ctx.toolchain().Bionic() {
 			deps = bionicDeps(ctx, deps, false)
@@ -609,7 +622,13 @@ func (library *libraryDecorator) compilerDeps(ctx DepsContext, deps Deps) Deps {
 			deps.CrtEnd = []string{"libc_musl_crtend_so"}
 		}
 	}
-
+	if ctx.Module().(*Module).IsLlndk() {
+		deps.ExportedHeaderLibs = append(deps.ExportedHeaderLibs, library.Properties.Llndk.Export_llndk_headers...)
+		deps.LlndkHeaderLibs = append(deps.LlndkHeaderLibs, library.Properties.Llndk.Export_llndk_headers...)
+		if Bool(library.Properties.Llndk.Export_headers_as_system) {
+			ctx.PropertyErrorf("llndk.export_headers_as_system", "Rust modules do not support exporting headers as system")
+		}
+	}
 	return deps
 }
 
@@ -688,6 +707,8 @@ func (library *libraryDecorator) compile(ctx ModuleContext, flags Flags, deps Pa
 	if library.sourceProvider != nil {
 		deps.srcProviderFiles = append(deps.srcProviderFiles, library.sourceProvider.Srcs()...)
 	}
+
+	library.includeDirs = append(library.includeDirs, deps.reexportedHeaderLibHeaders...)
 
 	// Ensure link dirs are not duplicated
 	deps.linkDirs = android.FirstUniqueStrings(deps.linkDirs)
@@ -777,7 +798,27 @@ func (library *libraryDecorator) compile(ctx ModuleContext, flags Flags, deps Pa
 	}
 
 	// Call the appropriate builder for this library type
-	if library.stubs() {
+	if ctx.IsLlndk() {
+		// Get the matching SDK version for the vendor API level.
+		version, err := android.GetSdkVersionForVendorApiLevel(ctx.Config().VendorApiLevel())
+		if err != nil {
+			panic(err)
+		}
+
+		llndkFlag := "--llndk"
+		// This is the vendor variant of an LLNDK library, build the LLNDK stubs.
+		ccFlags := library.getApiStubsCcFlags(ctx)
+
+		nativeAbiResult := cc.ParseNativeAbiDefinition(ctx,
+			String(library.Properties.Llndk.Symbol_file),
+			cc.NativeClampedApiLevel(ctx, version), llndkFlag)
+		stubObjs := cc.CompileStubLibrary(ctx, ccFlags, nativeAbiResult.StubSrc, ctx.RustModule().getSharedFlags())
+		if !Bool(library.Properties.Llndk.Unversioned) {
+			library.versionScriptPath = android.OptionalPathForPath(
+				nativeAbiResult.VersionScript)
+		}
+		cc.BuildRustStubs(ctx, outputFile, stubObjs, ccFlags)
+	} else if library.stubs() {
 		ccFlags := library.getApiStubsCcFlags(ctx)
 		stubObjs := library.compileModuleLibApiStubs(ctx, ccFlags)
 		cc.BuildRustStubs(ctx, outputFile, stubObjs, ccFlags)
@@ -805,13 +846,25 @@ func (library *libraryDecorator) compile(ctx ModuleContext, flags Flags, deps Pa
 	}
 	// Since we have FFI rlibs, we need to collect their includes as well
 	if library.static() || library.shared() || library.rlib() || library.stubs() {
-		ccExporter := cc.FlagExporterInfo{
-			IncludeDirs: android.FirstUniquePaths(library.includeDirs),
+		ccExporter := cc.FlagExporterInfo{}
+
+		if ctx.IsLlndk() {
+			if library.Properties.Llndk.Override_export_include_dirs != nil {
+				ccExporter.IncludeDirs = append(ccExporter.IncludeDirs, android.PathsForModuleSrc(ctx, library.Properties.Llndk.Override_export_include_dirs)...)
+			} else {
+				ccExporter.IncludeDirs = android.FirstUniquePaths(library.includeDirs)
+			}
+			ccExporter.IncludeDirs = append(ccExporter.IncludeDirs, deps.reexportedLlndkIncludeDirs...)
+			ccExporter.SystemIncludeDirs = append(ccExporter.SystemIncludeDirs, deps.reexportedLlndkSystemIncludeDirs...)
+		} else {
+			ccExporter.IncludeDirs = android.FirstUniquePaths(library.includeDirs)
 		}
+
 		if library.rlib() {
 			ccExporter.RustRlibDeps = append(ccExporter.RustRlibDeps, deps.reexportedCcRlibDeps...)
 			ccExporter.RustRlibDeps = append(ccExporter.RustRlibDeps, deps.reexportedWholeCcRlibDeps...)
 		}
+
 		android.SetProvider(ctx, cc.FlagExporterInfoProvider, ccExporter)
 	}
 

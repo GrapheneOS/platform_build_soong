@@ -37,7 +37,7 @@ func MinApiForArch(ctx VersionedInterfaceContext,
 
 // Native API levels cannot be less than the MinApiLevelForArch. This function
 // sets the lower bound of the API level with the MinApiLevelForArch.
-func nativeClampedApiLevel(ctx VersionedInterfaceContext,
+func NativeClampedApiLevel(ctx VersionedInterfaceContext,
 	apiLevel android.ApiLevel) android.ApiLevel {
 
 	min := MinApiForArch(ctx, ctx.Arch().ArchType)
@@ -61,7 +61,7 @@ func NativeApiLevelFromUser(ctx VersionedInterfaceContext,
 		return android.NoneApiLevel, err
 	}
 
-	return nativeClampedApiLevel(ctx, value), nil
+	return NativeClampedApiLevel(ctx, value), nil
 }
 
 func nativeApiLevelOrPanic(ctx android.BaseModuleContext,

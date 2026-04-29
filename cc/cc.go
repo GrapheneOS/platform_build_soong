@@ -1116,7 +1116,7 @@ var (
 	JniFuzzLibTag         = dependencyTag{name: "jni_fuzz_lib_tag"}
 	FdoProfileTag         = dependencyTag{name: "fdo_profile"}
 	aidlLibraryTag        = dependencyTag{name: "aidl_library"}
-	llndkHeaderLibTag     = dependencyTag{name: "llndk_header_lib"}
+	LlndkHeaderLibTag     = dependencyTag{name: "llndk_header_lib"}
 )
 
 func IsExplicitImplSharedDepTag(depTag blueprint.DependencyTag) bool {
@@ -1630,8 +1630,12 @@ func (c *Module) IsLlndk() bool {
 	return c.VendorProperties.IsLLNDK
 }
 
+func (c *Module) SetVendorIsLlndk() {
+	c.VendorProperties.IsLLNDK = true
+}
+
 func (m *Module) NeedsLlndkVariants() bool {
-	lib := moduleVersionedInterface(m)
+	lib := ModuleVersionedInterface(m)
 	return lib != nil && (lib.HasLLNDKStubs() || lib.HasLLNDKHeaders())
 }
 
@@ -1652,7 +1656,7 @@ func (c *Module) SplitAllVariants() bool {
 }
 
 func (m *Module) NeedsVendorPublicLibraryVariants() bool {
-	lib := moduleVersionedInterface(m)
+	lib := ModuleVersionedInterface(m)
 	return lib != nil && (lib.HasVendorPublicLibrary())
 }
 
@@ -1668,12 +1672,19 @@ func (c *Module) IsVndkPrebuiltLibrary() bool {
 	return false
 }
 
+func (c *Module) IsVndkPrebuiltLibraryEnabled() bool {
+	if vndkprebuilt, ok := c.linker.(*vndkPrebuiltLibraryDecorator); ok {
+		return Bool(vndkprebuilt.properties.Vndk.Enabled)
+	}
+	return false
+}
+
 func (c *Module) SdkAndPlatformVariantVisibleToMake() bool {
 	return c.Properties.SdkAndPlatformVariantVisibleToMake
 }
 
 func (c *Module) HasLlndkStubs() bool {
-	lib := moduleVersionedInterface(c)
+	lib := ModuleVersionedInterface(c)
 	return lib != nil && lib.HasLLNDKStubs()
 }
 
@@ -3420,7 +3431,7 @@ func (c *Module) DepsMutator(actx android.BottomUpMutatorContext) {
 		c.Target().NativeBridge == android.NativeBridgeDisabled {
 		actx.AddVariationDependencies(
 			[]blueprint.Variation{{Mutator: "image", Variation: android.VendorVariation}},
-			llndkHeaderLibTag,
+			LlndkHeaderLibTag,
 			deps.LlndkHeaderLibs...)
 	}
 
@@ -3941,7 +3952,7 @@ func (c *Module) depsToPaths(ctx ModuleContext) PathDeps {
 			return
 		}
 
-		if depTag == llndkHeaderLibTag {
+		if depTag == LlndkHeaderLibTag {
 			depExporterInfo, _ := android.OtherModuleProvider(ctx, dep, FlagExporterInfoProvider)
 			depPaths.LlndkIncludeDirs = append(depPaths.LlndkIncludeDirs, depExporterInfo.IncludeDirs...)
 			depPaths.LlndkSystemIncludeDirs = append(depPaths.LlndkSystemIncludeDirs, depExporterInfo.SystemIncludeDirs...)

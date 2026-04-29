@@ -449,6 +449,11 @@ func (mod *Module) IsVndkPrebuiltLibrary() bool {
 	return false
 }
 
+func (mod *Module) IsVndkPrebuiltLibraryEnabled() bool {
+	// Rust modules do not provide VNDK prebuilts
+	return false
+}
+
 func (mod *Module) IsVendorPublicLibrary() bool {
 	// Rust modules do not currently support vendor_public_library
 	return false
@@ -458,33 +463,36 @@ func (mod *Module) SdkAndPlatformVariantVisibleToMake() bool {
 	return mod.Properties.SdkAndPlatformVariantVisibleToMake
 }
 
-func (c *Module) IsVndkPrivate() bool {
+func (mod *Module) IsVndkPrivate() bool {
 	// Rust modules do not currently support VNDK variants
 	return false
 }
 
-func (c *Module) IsLlndk() bool {
-	// Rust modules do not currently support LLNDK variants
-	return false
+func (mod *Module) IsLlndk() bool {
+	return mod.VendorProperties.IsLLNDK
+}
+
+func (mod *Module) SetVendorIsLlndk() {
+	mod.VendorProperties.IsLLNDK = true
 }
 
 func (mod *Module) KernelHeadersDecorator() bool {
 	return false
 }
 
-func (m *Module) NeedsLlndkVariants() bool {
-	// Rust modules do not currently support LLNDK variants
-	return false
+func (mod *Module) NeedsLlndkVariants() bool {
+	lib := cc.ModuleVersionedInterface(mod)
+	return lib != nil && (lib.HasLLNDKStubs() || lib.HasLLNDKHeaders())
 }
 
-func (m *Module) NeedsVendorPublicLibraryVariants() bool {
+func (mod *Module) NeedsVendorPublicLibraryVariants() bool {
 	// Rust modules do not currently support vendor_public_library
 	return false
 }
 
 func (mod *Module) HasLlndkStubs() bool {
-	// Rust modules do not currently support LLNDK stubs
-	return false
+	lib := cc.ModuleVersionedInterface(mod)
+	return lib != nil && lib.HasLLNDKStubs()
 }
 
 func (mod *Module) SdkVersion() string {
@@ -508,22 +516,29 @@ func (mod *Module) XrefRustFiles() android.Paths {
 }
 
 type Deps struct {
-	Dylibs          []string
-	Rlibs           []string
-	Rustlibs        []string
-	NoStdRlibs      []string
-	Stdlibs         []string
-	ProcMacros      []string
-	SharedLibs      []string
-	StaticLibs      []string
-	WholeStaticLibs []string
-	HeaderLibs      []string
+	Dylibs             []string
+	Rlibs              []string
+	Rustlibs           []string
+	NoStdRlibs         []string
+	Stdlibs            []string
+	ProcMacros         []string
+	SharedLibs         []string
+	StaticLibs         []string
+	WholeStaticLibs    []string
+	HeaderLibs         []string
+	ExportedHeaderLibs []string
 
 	// Used for data dependencies adjacent to tests
 	DataLibs []string
 	DataBins []string
 
 	CrtBegin, CrtEnd []string
+
+	// LLNDK headers for the ABI checker to check LLNDK implementation library.
+	// An LLNDK implementation is the core variant. LLNDK header libs are reexported by the vendor variant.
+	// The core variant cannot depend on the vendor variant because of the order of imageTransitionMutator.Split().
+	// Instead, the LLNDK implementation depends on the LLNDK header libs.
+	LlndkHeaderLibs []string
 }
 
 type PathDeps struct {
@@ -541,9 +556,18 @@ type PathDeps struct {
 	depLinkFlags []string
 
 	// track cc static-libs that have Rlib dependencies
-	reexportedCcRlibDeps      []cc.RustRlibDep
-	reexportedWholeCcRlibDeps []cc.RustRlibDep
-	ccRlibDeps                []cc.RustRlibDep
+	reexportedCcRlibDeps       []cc.RustRlibDep
+	reexportedWholeCcRlibDeps  []cc.RustRlibDep
+	reexportedHeaderLibHeaders android.Paths
+	ccRlibDeps                 []cc.RustRlibDep
+
+	// Re-exported header dirs for LLNDK libraries
+	reexportedLlndkIncludeDirs       android.Paths
+	reexportedLlndkSystemIncludeDirs android.Paths
+
+	// Include dirs for LLNDK ABI check
+	LlndkIncludeDirs       android.Paths
+	LlndkSystemIncludeDirs android.Paths
 
 	// linkDirs are link paths passed via -L to rustc. linkObjects are objects passed directly to the linker
 	// Both of these are exported and propagate to dependencies.
@@ -557,8 +581,9 @@ type PathDeps struct {
 	// exportedLinkDirs are exported linkDirs for direct rlib dependencies to
 	// cc_library_static dependants of rlibs.
 	// Track them separately from linkDirs so superfluous -L flags don't get emitted.
-	exportedLinkDirs     []string
-	exportedLinkDirsDeps []android.Path
+	exportedLinkDirs       []string
+	exportedLinkDirsDeps   []android.Path
+	reexportedLinkDirsDeps []android.Path
 
 	// Used by bindgen modules which call clang
 	depClangFlags         []string
@@ -1001,6 +1026,8 @@ func newModule(hod android.HostOrDeviceSupported, multilib android.Multilib) *Mo
 type ModuleContext interface {
 	android.ModuleContext
 	ModuleContextIntf
+
+	IsLlndk() bool
 }
 
 type BaseModuleContext interface {
@@ -1036,6 +1063,10 @@ func (ctx *moduleContext) RustModule() *Module {
 
 func (ctx *moduleContext) toolchain() config.Toolchain {
 	return ctx.RustModule().toolchain(ctx)
+}
+
+func (ctx *moduleContext) IsLlndk() bool {
+	return ctx.RustModule().IsLlndk()
 }
 
 func (ctx *depsContext) RustModule() *Module {
@@ -1463,6 +1494,9 @@ func (mod *Module) deps(ctx DepsContext) Deps {
 	deps.Rustlibs = android.LastUniqueStrings(deps.Rustlibs)
 	deps.NoStdRlibs = android.LastUniqueStrings(deps.NoStdRlibs)
 	deps.ProcMacros = android.LastUniqueStrings(deps.ProcMacros)
+	deps.HeaderLibs = android.LastUniqueStrings(deps.HeaderLibs)
+	deps.ExportedHeaderLibs = android.LastUniqueStrings(deps.ExportedHeaderLibs)
+	deps.LlndkHeaderLibs = android.LastUniqueStrings(deps.LlndkHeaderLibs)
 	deps.SharedLibs = android.LastUniqueStrings(deps.SharedLibs)
 	deps.StaticLibs = android.LastUniqueStrings(deps.StaticLibs)
 	deps.Stdlibs = android.LastUniqueStrings(deps.Stdlibs)
@@ -1945,6 +1979,21 @@ func (mod *Module) depsToPaths(ctx android.ModuleContext) (PathDeps, []string) {
 				depPaths.depSystemIncludePaths = append(depPaths.depSystemIncludePaths, exportedInfo.SystemIncludeDirs...)
 				depPaths.depGeneratedHeaders = append(depPaths.depGeneratedHeaders, exportedInfo.GeneratedHeaders...)
 				mod.Properties.AndroidMkHeaderLibs = append(mod.Properties.AndroidMkHeaderLibs, makeLibName)
+
+				if cc.IsReexportedHeader(depTag) {
+					if mod.IsLlndk() {
+						depPaths.reexportedLlndkIncludeDirs = append(depPaths.reexportedLlndkIncludeDirs, exportedInfo.IncludeDirs...)
+						depPaths.reexportedLlndkSystemIncludeDirs = append(depPaths.reexportedLlndkSystemIncludeDirs, exportedInfo.SystemIncludeDirs...)
+					} else {
+						depPaths.reexportedHeaderLibHeaders = append(depPaths.reexportedHeaderLibHeaders, exportedInfo.IncludeDirs...)
+					}
+				}
+
+			case depTag == cc.LlndkHeaderLibTag:
+				exportedInfo, _ := android.OtherModuleProvider(ctx, dep, cc.FlagExporterInfoProvider)
+				depPaths.LlndkIncludeDirs = append(depPaths.LlndkIncludeDirs, exportedInfo.IncludeDirs...)
+				depPaths.LlndkSystemIncludeDirs = append(depPaths.LlndkSystemIncludeDirs, exportedInfo.SystemIncludeDirs...)
+
 			case depTag == cc.CrtBeginDepTag:
 				depPaths.CrtBegin = append(depPaths.CrtBegin, ccLibPath.Path())
 			case depTag == cc.CrtEndDepTag:
@@ -2285,7 +2334,32 @@ func (mod *Module) DepsMutator(actx android.BottomUpMutatorContext) {
 		}, depTag, lib)
 	}
 
+	// Modules which use the Header_libs property are SourceProviders, which never
+	// produce rust_ffi modules and thus can never be a stubs module. Thus we don't
+	// have to handle the IsStubs() case as we do for Exported_header_libs.
 	actx.AddVariationDependencies(nil, cc.HeaderDepTag(), deps.HeaderLibs...)
+
+	for _, lib := range deps.ExportedHeaderLibs {
+		// This isn't combined as in CC with HeaderLibs because these
+		// properties are used for different purposes. HeaderLibs is
+		// used for rust_bindgen modules, whereas this is used for rust_ffi
+		depTag := cc.ReexportedHeaderDepTag()
+		if mod.IsStubs() {
+			actx.AddFarVariationDependencies(append(ctx.Target().Variations(), mod.ImageVariation()),
+				depTag, lib)
+		} else {
+			actx.AddVariationDependencies(nil, depTag, lib)
+		}
+	}
+
+	// If this module is an LLNDK implementation library, let it depend on LlndkHeaderLibs.
+	if mod.ImageVariation().Variation == android.CoreVariation && mod.Device() &&
+		mod.Target().NativeBridge == android.NativeBridgeDisabled {
+		actx.AddVariationDependencies(
+			[]blueprint.Variation{{Mutator: "image", Variation: android.VendorVariation}},
+			cc.LlndkHeaderLibTag,
+			deps.LlndkHeaderLibs...)
+	}
 
 	crtVariations := cc.GetCrtVariations(ctx, mod)
 	for _, crt := range deps.CrtBegin {
