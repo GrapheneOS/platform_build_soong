@@ -536,7 +536,13 @@ func (b *BootclasspathFragmentModule) DepsMutator(ctx android.BottomUpMutatorCon
 	for _, name := range b.properties.Contents.GetOrDefault(ctx, nil) {
 		ctx.AddDependency(ctx.Module(), moduleInFragmentDepTag, name)
 	}
-	ctx.AddHostToolDependencies("metalava", "soong_zip")
+	ctx.AddHostToolDependencies(
+		"generate_hiddenapi_lists",
+		"hiddenapi",
+		"metalava",
+		"signature_patterns",
+		"soong_zip",
+	)
 	b.classpathFragmentBase().DepsMutator(ctx)
 }
 

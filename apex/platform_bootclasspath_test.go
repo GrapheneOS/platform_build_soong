@@ -421,6 +421,12 @@ func TestPlatformBootclasspathDependencies(t *testing.T) {
 		// The boot jars package check rule.
 		"platform:check_boot_jars",
 
+		// The rule that generates the lists of hidden API flags.
+		"platform:generate_hiddenapi_lists",
+
+		// The tool that encodes hidden API flags into dex files.
+		"platform:hiddenapi",
+
 		// The classpaths protobuf conversion tool.
 		"platform:conv_classpaths_proto",
 	})
@@ -580,6 +586,12 @@ func TestPlatformBootclasspath_AlwaysUsePrebuiltSdks(t *testing.T) {
 
 		// The boot jars package check rule.
 		"platform:check_boot_jars",
+
+		// The rule that generates the lists of hidden API flags.
+		"platform:generate_hiddenapi_lists",
+
+		// The tool that encodes hidden API flags into dex files.
+		"platform:hiddenapi",
 
 		// The classpaths protobuf conversion tool.
 		"platform:conv_classpaths_proto",
