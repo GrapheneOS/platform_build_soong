@@ -12,19 +12,19 @@ def __step_config(ctx, vars, step_config):
             {
                 "name": "g.java.d8",
                 "action": "g.java.d8RE",
-                "timeout": "2m",
+                "timeout": "20m",
                 "use_remote_exec_wrapper": True,
             },
             {
                 "name": "g.java.javac",
                 "action": "g.java.javacRE",
-                "timeout": "2m",
+                "timeout": "20m",
                 "use_remote_exec_wrapper": True,
             },
             {
                 "name": "g.java.r8",
                 "action": "g.java.r8RE",
-                "timeout": "2m",
+                "timeout": "20m",
                 "use_remote_exec_wrapper": True,
             },
         ])
@@ -36,7 +36,7 @@ def __step_config(ctx, vars, step_config):
             "action": "g.java.d8",
             "remote": True,
             "platform_ref": "java16",
-            "timeout": "8m",
+            "timeout": "20m",
             "deps": "none",  # disable remote: failed to get gcc deps: failed to normalize args: unsupported commandline.
         },
 	{
@@ -44,14 +44,14 @@ def __step_config(ctx, vars, step_config):
             "action": "g.java.d8Inc",
             "remote": True,
             "platform_ref": "java16",
-            "timeout": "8m",
+            "timeout": "20m",
         },
         {
             "name": "g.java.r8",
             "action": "g.java.r8",
             "remote": True,
             "platform_ref": "java16",
-            "timeout": "8m",
+            "timeout": "20m",
             "deps": "none",  # disable remote: failed to get gcc deps: failed to normalize args: unsupported commandline.
         },
         {
@@ -59,14 +59,14 @@ def __step_config(ctx, vars, step_config):
             "action": "g.java.javac",
             "remote": True,
             "platform_ref": "java16",
-            "timeout": "8m",
+            "timeout": "20m",
         },
         {
             "name": "m.*.metalava",
             "action": "m.*.metalava",
             "remote": True,
             "platform_ref": "java16",
-            "timeout": "8m",
+            "timeout": "20m",
         },
     ])
     return step_config
