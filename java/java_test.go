@@ -66,7 +66,9 @@ func TestMain(m *testing.M) {
 func testJavaError(t *testing.T, pattern string, bp string) (*android.TestContext, android.Config) {
 	t.Helper()
 	result := android.GroupFixturePreparers(
-		prepareForJavaTest, dexpreopt.PrepareForTestByEnablingDexpreopt).
+		prepareForJavaTest,
+		dexpreopt.PrepareForTestByEnablingDexpreopt,
+		android.PrepareForTestWithHostTools("dokka")).
 		ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(pattern)).
 		RunTestWithBp(t, bp)
 	return result.TestContext, result.Config

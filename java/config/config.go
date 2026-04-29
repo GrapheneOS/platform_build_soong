@@ -370,6 +370,34 @@ var javaRemoteToolchainInputs = map[string][]string{
 		"lib/tzdb.dat",
 		"conf/security/java.security",
 	},
+	"prebuilts/jdk/jdk25/linux-x86/bin/javadoc": {
+		"lib/libjli.so",
+		"lib/jvm.cfg",
+		"lib/server/libjvm.so",
+		"lib/libverify.so",
+		"lib/libjava.so",
+		"lib/libzip.so",
+		"lib/libjimage.so",
+		"lib/modules",
+		"lib/libnio.so",
+		"lib/libnet.so",
+		"lib/tzdb.dat",
+		"conf/security/java.security",
+	},
+	"prebuilts/jdk/jdk21/linux-x86/bin/javadoc": {
+		"lib/libjli.so",
+		"lib/jvm.cfg",
+		"lib/server/libjvm.so",
+		"lib/libverify.so",
+		"lib/libjava.so",
+		"lib/libzip.so",
+		"lib/libjimage.so",
+		"lib/modules",
+		"lib/libnio.so",
+		"lib/libnet.so",
+		"lib/tzdb.dat",
+		"conf/security/java.security",
+	},
 }
 
 var JavaCmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.HostToolParams {
@@ -378,6 +406,10 @@ var JavaCmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.Host
 
 var JavacCmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.HostToolParams {
 	return createJavaHostTool(ctx, "javac")
+})
+
+var JavadocCmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.HostToolParams {
+	return createJavaHostTool(ctx, "javadoc")
 })
 
 func createJavaHostTool(ctx android.PathContext, name string) blueprint.HostToolParams {

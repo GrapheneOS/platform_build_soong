@@ -547,6 +547,7 @@ func (j *Javadoc) expandArgs(ctx android.ModuleContext, cmd *android.RuleBuilder
 
 func (j *Javadoc) DepsMutator(ctx android.BottomUpMutatorContext) {
 	j.addDeps(ctx, j)
+	ctx.AddHostToolDependencies("soong_javac_wrapper")
 }
 
 func (j *Javadoc) GenerateAndroidBuildActions(ctx android.ModuleContext) {
@@ -559,17 +560,25 @@ func (j *Javadoc) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	j.stubsSrcJar = nil
 
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 
-	rule.Command().Text("rm -rf").Text(outDir.String())
-	rule.Command().Text("mkdir -p").Text(outDir.String())
+	rule.Command().BuiltTool("rm").Text("-rf").Text(outDir.String())
+	rule.Command().BuiltTool("mkdir").Text("-p").Text(outDir.String())
 
 	srcJarList := zipSyncCmd(ctx, rule, srcJarDir, j.srcJars)
 
 	javaVersion := getJavaVersion(ctx, String(j.properties.Java_version), android.SdkContext(j))
 
-	cmd := javadocSystemModulesCmd(ctx, rule, j.srcFiles, outDir, srcJarDir, srcJarList,
-		deps.systemModules, deps.classpath, j.sourcepaths)
+	var cmd *android.RuleBuilderCommand
+	if javaVersion.usesJavaModules() {
+		// Use Java 9+ System Modules
+		cmd = javadocSystemModulesCmd(ctx, rule, j.srcFiles, outDir, srcJarDir, srcJarList,
+			deps.systemModules, deps.classpath, j.sourcepaths)
+	} else {
+		// Use Java 8 Bootclasspath
+		cmd = javadocBootclasspathCmd(ctx, rule, j.srcFiles, outDir, srcJarDir, srcJarList,
+			deps.bootClasspath, deps.classpath, j.sourcepaths)
+	}
 
 	cmd.FlagWithArg("-source ", javaVersion.String()).
 		Flag("-J-Xmx1024m").
@@ -629,6 +638,10 @@ func (d *Droiddoc) DepsMutator(ctx android.BottomUpMutatorContext) {
 
 	if String(d.properties.Custom_template) != "" {
 		ctx.AddDependency(ctx.Module(), droiddocTemplateTag, String(d.properties.Custom_template))
+	}
+
+	if Bool(d.properties.Dokka_enabled) {
+		ctx.AddHostToolDependencies("dokka")
 	}
 }
 
@@ -724,14 +737,14 @@ func (d *Droiddoc) doclavaDocsFlags(ctx android.ModuleContext, cmd *android.Rule
 func (d *Droiddoc) postDoclavaCmds(ctx android.ModuleContext, rule *android.RuleBuilder) {
 	if String(d.properties.Static_doc_index_redirect) != "" {
 		staticDocIndexRedirect := android.PathForModuleSrc(ctx, String(d.properties.Static_doc_index_redirect))
-		rule.Command().Text("cp").
+		rule.Command().BuiltTool("cp").
 			Input(staticDocIndexRedirect).
 			Output(android.PathForModuleOut(ctx, "out", "index.html"))
 	}
 
 	if String(d.properties.Static_doc_properties) != "" {
 		staticDocProperties := android.PathForModuleSrc(ctx, String(d.properties.Static_doc_properties))
-		rule.Command().Text("cp").
+		rule.Command().BuiltTool("cp").
 			Input(staticDocProperties).
 			Output(android.PathForModuleOut(ctx, "out", "source.properties"))
 	}
@@ -739,9 +752,14 @@ func (d *Droiddoc) postDoclavaCmds(ctx android.ModuleContext, rule *android.Rule
 
 func javadocCmd(ctx android.ModuleContext, rule *android.RuleBuilder, srcs android.Paths,
 	outDir, srcJarDir, srcJarList android.Path, sourcepaths android.Paths) *android.RuleBuilderCommand {
+	javadocToolValue, javadocToolDeps, _, _ := config.JavadocCmdTool.GetValueAndDeps(ctx.Config())
+	javadocCmdPath := android.PathForSource(ctx, javadocToolValue)
+	javadocCmdDeps := android.PathsForSource(ctx, javadocToolDeps)
 
 	cmd := rule.Command().
-		BuiltTool("soong_javac_wrapper").Tool(config.JavadocCmd(ctx)).
+		BuiltTool("soong_javac_wrapper").
+		Tool(javadocCmdPath).
+		Implicits(javadocCmdDeps).
 		Flag(config.JavacVmFlags).
 		FlagWithRspFileInputList("@", android.PathForModuleOut(ctx, "javadoc.rsp"), srcs).
 		FlagWithInput("@", srcJarList)
@@ -950,9 +968,9 @@ func zipSyncCmd(ctx android.ModuleContext, rule *android.RuleBuilder,
 	srcJarDir android.ModuleOutPath, srcJars android.Paths) android.OutputPath {
 
 	cmd := rule.Command()
-	cmd.Text("rm -rf").Text(cmd.PathForOutput(srcJarDir))
+	cmd.BuiltTool("rm").Text("-rf").Text(cmd.PathForOutput(srcJarDir))
 	cmd = rule.Command()
-	cmd.Text("mkdir -p").Text(cmd.PathForOutput(srcJarDir))
+	cmd.BuiltTool("mkdir").Text("-p").Text(cmd.PathForOutput(srcJarDir))
 	srcJarList := srcJarDir.Join(ctx, "list")
 
 	rule.Temporary(srcJarList)
@@ -968,5 +986,5 @@ func zipSyncCmd(ctx android.ModuleContext, rule *android.RuleBuilder,
 }
 
 func zipSyncCleanupCmd(rule *android.RuleBuilder, srcJarDir android.ModuleOutPath) {
-	rule.Command().Text("rm -rf").Text(srcJarDir.String())
+	rule.Command().BuiltTool("rm").Text("-rf").Text(srcJarDir.String())
 }
