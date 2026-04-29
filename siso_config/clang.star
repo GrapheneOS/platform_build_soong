@@ -95,7 +95,7 @@ def __step_config(ctx, vars, step_config):
             {
                 "name": "g.cc.cc",
                 "action": "g.cc.cc",
-                "timeout": "2m",
+                "timeout": "20m",
                 "use_remote_exec_wrapper": True,
                 # "debug": True,
             },
@@ -109,7 +109,7 @@ def __step_config(ctx, vars, step_config):
             "action": "g.cc.cc",
             "remote": True,
             "canonicalize_dir": True,
-            "timeout": "2m",
+            "timeout": "20m",
             # "debug": True,
         },
         {
@@ -117,7 +117,8 @@ def __step_config(ctx, vars, step_config):
             "action": "g.cc.ld",
             "remote": True,
             "canonicalize_dir": True,
-            "timeout": "10m",
+            "platform_ref": "java16",
+            "timeout": "30m",
             # "debug": True,
         },
     ])
@@ -164,6 +165,9 @@ def __step_config(ctx, vars, step_config):
 
         # .include
         "external/libvpx/config/arm-neon/vpx_dsp/arm/idct_neon.asm.S",
+
+        # #include <sys/cdefs.h>
+	"libnativehelper/ExpandableString.c",
     ])
     step_config["scandeps"]["step_inputs"] = {}
     return step_config
