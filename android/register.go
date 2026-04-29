@@ -69,6 +69,9 @@ type singleton struct {
 	// True if this singleton supports partial analysis.
 	supportsPartial bool
 
+	// Tool modules this singleton depends on.
+	toolDeps []string
+
 	name    string
 	factory SingletonFactory
 }
@@ -87,14 +90,23 @@ func (s *singleton) register(ctx *Context) {
 	if s.supportsPartial {
 		handle.SupportsPartial()
 	}
+	if len(s.toolDeps) > 0 {
+		handle.AddToolDeps(s.toolDeps...)
+	}
 }
 
 type SingletonHandle interface {
 	SupportsPartial() SingletonHandle
+	AddToolDeps(tools ...string) SingletonHandle
 }
 
 func (s *singleton) SupportsPartial() SingletonHandle {
 	s.supportsPartial = true
+	return s
+}
+
+func (s *singleton) AddToolDeps(tools ...string) SingletonHandle {
+	s.toolDeps = append(s.toolDeps, tools...)
 	return s
 }
 
@@ -345,7 +357,6 @@ func (ctx *initRegistrationContext) RegisterSingletonType(name string, factory S
 func (ctx *initRegistrationContext) RegisterParallelSingletonType(name string, factory SingletonFactory) SingletonHandle {
 	return RegisterParallelSingletonType(name, factory)
 }
-
 
 func (ctx *initRegistrationContext) PrePartialMutators(f RegisterMutatorFunc) {
 	PrePartialMutators(f)
