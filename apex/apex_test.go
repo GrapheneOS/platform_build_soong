@@ -11885,6 +11885,99 @@ func TestErofsApexGlobalDefaults(t *testing.T) {
 	android.AssertStringDoesContain(t, "--erofs_pcluster_size", optFlags, "--erofs_pcluster_size 4096")
 }
 
+func TestForceApexPayloadType(t *testing.T) {
+	t.Parallel()
+	ctx := testApex(t, `
+		apex {
+			name: "myapex",
+			key: "myapex.key",
+			updatable: false,
+			payload_fs_type: "ext4",
+		}
+
+		apex_key {
+			name: "myapex.key",
+			public_key: "testkey.avbpubkey",
+			private_key: "testkey.pem",
+		}
+	`, android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+		variables.ForceApexPayloadType = proptools.StringPtr("erofs")
+	}))
+	apexRule := ctx.ModuleForTests(t, "myapex", "android_common_myapex").Rule("apexRule")
+	optFlags := apexRule.Args["opt_flags"]
+	android.AssertStringDoesContain(t, "--payload_fs_type", optFlags, "--payload_fs_type erofs")
+}
+
+func TestForceApexPayloadTypeOverridesDefault(t *testing.T) {
+	t.Parallel()
+	ctx := testApex(t, `
+		apex {
+			name: "myapex",
+			key: "myapex.key",
+			updatable: false,
+		}
+
+		apex_key {
+			name: "myapex.key",
+			public_key: "testkey.avbpubkey",
+			private_key: "testkey.pem",
+		}
+	`, android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+		variables.DefaultApexPayloadType = proptools.StringPtr("erofs")
+		variables.ForceApexPayloadType = proptools.StringPtr("ext4")
+	}))
+	apexRule := ctx.ModuleForTests(t, "myapex", "android_common_myapex").Rule("apexRule")
+	optFlags := apexRule.Args["opt_flags"]
+	android.AssertStringDoesContain(t, "--payload_fs_type", optFlags, "--payload_fs_type ext4")
+}
+
+func TestPayloadFsTypeOverridesDefault(t *testing.T) {
+	t.Parallel()
+	ctx := testApex(t, `
+		apex {
+			name: "myapex",
+			key: "myapex.key",
+			updatable: false,
+			payload_fs_type: "erofs",
+		}
+
+		apex_key {
+			name: "myapex.key",
+			public_key: "testkey.avbpubkey",
+			private_key: "testkey.pem",
+		}
+	`, android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+		variables.DefaultApexPayloadType = proptools.StringPtr("ext4")
+	}))
+	apexRule := ctx.ModuleForTests(t, "myapex", "android_common_myapex").Rule("apexRule")
+	optFlags := apexRule.Args["opt_flags"]
+	android.AssertStringDoesContain(t, "--payload_fs_type", optFlags, "--payload_fs_type erofs")
+}
+
+func TestForceApexPayloadTypeOverridesTypeAndDefault(t *testing.T) {
+	t.Parallel()
+	ctx := testApex(t, `
+		apex {
+			name: "myapex",
+			key: "myapex.key",
+			updatable: false,
+			payload_fs_type: "erofs",
+		}
+
+		apex_key {
+			name: "myapex.key",
+			public_key: "testkey.avbpubkey",
+			private_key: "testkey.pem",
+		}
+	`, android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+		variables.DefaultApexPayloadType = proptools.StringPtr("ext4")
+		variables.ForceApexPayloadType = proptools.StringPtr("f2fs")
+	}))
+	apexRule := ctx.ModuleForTests(t, "myapex", "android_common_myapex").Rule("apexRule")
+	optFlags := apexRule.Args["opt_flags"]
+	android.AssertStringDoesContain(t, "--payload_fs_type", optFlags, "--payload_fs_type f2fs")
+}
+
 func TestExt4ApexDoesntGetGlobalDefaults(t *testing.T) {
 	t.Parallel()
 	ctx := testApex(t, `

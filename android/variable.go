@@ -410,7 +410,9 @@ type ProductVariables struct {
 	CompressedApex               *bool `json:",omitempty"`
 	Aml_abis                     *bool `json:",omitempty"`
 
-	DefaultApexPayloadType               *string `json:",omitempty"`
+	DefaultApexPayloadType *string `json:",omitempty"`
+	ForceApexPayloadType   *string `json:",omitempty"`
+
 	DefaultApexPayloadErofsCompressor    *string `json:",omitempty"`
 	DefaultApexPayloadErofsCompressHints *string `json:",omitempty"`
 	DefaultApexPayloadErofsPclusterSize  int64   `json:",omitempty"`

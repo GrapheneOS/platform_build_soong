@@ -2317,6 +2317,10 @@ func (c *config) DefaultApexPayloadType() string {
 	return StringDefault(c.productVariables.DefaultApexPayloadType, "ext4")
 }
 
+func (c *config) ForceApexPayloadType() string {
+	return String(c.productVariables.ForceApexPayloadType)
+}
+
 func (c *config) DefaultApexPayloadErofsCompressor() string {
 	return String(c.productVariables.DefaultApexPayloadErofsCompressor)
 }
