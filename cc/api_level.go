@@ -26,10 +26,8 @@ func MinApiForArch(ctx VersionedInterfaceContext,
 	arch android.ArchType) android.ApiLevel {
 
 	switch arch {
-	case android.Arm, android.X86:
+	case android.Arm, android.Arm64, android.X86, android.X86_64:
 		return ctx.Config().MinSupportedSdkVersion()
-	case android.Arm64, android.X86_64:
-		return android.FirstLp64Version
 	case android.Riscv64:
 		return android.FutureApiLevel
 	default:

@@ -320,9 +320,6 @@ func NewInvalidApiLevel(raw string) ApiLevel {
 	}
 }
 
-// The first version that introduced 64-bit ABIs.
-var FirstLp64Version = UncheckedFinalApiLevel(21)
-
 // Android has had various kinds of packed relocations over the years
 // (http://b/187907243).
 //
