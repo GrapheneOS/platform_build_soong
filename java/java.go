@@ -1986,6 +1986,7 @@ func (j *TestHost) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	j.addDataDeviceBinsDeps(ctx)
+	ctx.AddHostToolDependencies("aconfig")
 	j.deps(ctx)
 }
 
@@ -2048,6 +2049,11 @@ func (j *TestHost) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	if proptools.Bool(j.testProperties.Test_options.Unit_test) {
 		moduleInfoJSON.CompatibilitySuites = append(moduleInfoJSON.CompatibilitySuites, "host-unit-tests")
 	}
+}
+
+func (j *Test) DepsMutator(ctx android.BottomUpMutatorContext) {
+	j.Library.DepsMutator(ctx)
+	ctx.AddHostToolDependencies("aconfig")
 }
 
 func (j *Test) GenerateAndroidBuildActions(ctx android.ModuleContext) {
@@ -2835,7 +2841,12 @@ func (al *ApiLibrary) DepsMutator(ctx android.BottomUpMutatorContext) {
 
 	al.EmbeddableSdkLibraryComponent.setComponentDependencyInfoProvider(ctx)
 
-	ctx.AddHostToolDependencies("metalava", "soong_zip", "sbox")
+	ctx.AddHostToolDependencies(
+		"merge_zips",
+		"metalava",
+		"sbox",
+		"soong_zip",
+	)
 }
 
 // Map where key is the api scope name and value is the int value
@@ -3013,7 +3024,7 @@ func (al *ApiLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	TransformJavaToClasses(ctx, al.stubsJarWithoutStaticLibs, 0, android.Paths{},
 		android.Paths{al.stubsSrcJar}, annoSrcJar, javacFlags, android.Paths{}, nil)
 
-	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	builder := android.NewRuleBuilder(pctx, ctx)
 	builder.Command().
 		BuiltTool("merge_zips").
 		Output(al.stubsJar).
@@ -4237,7 +4248,7 @@ func getCombinedAconfigProtoFile(ctx android.ModuleContext) android.Path {
 
 	if len(aconfigProtoFiles) > 0 {
 		combinedAconfigProtoFile := android.PathForModuleOut(ctx, "aconfig.pb")
-		rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		rule := android.NewRuleBuilder(pctx, ctx)
 		rule.Command().
 			BuiltTool("aconfig").
 			Text("dump-cache").
