@@ -63,7 +63,7 @@ type SoongApiModuleRecord struct {
 	Variant       string `json:"variant,omitempty"`
 
 	// Status
-	Enabled *bool `json:"enabled,omitempty"`
+	Disabled bool `json:"disabled,omitempty"`
 
 	// Artifacts
 	TrendyTeamId                     string   `json:"trendy_team_id,omitempty"`
@@ -157,7 +157,7 @@ func (c *soongApiSingleton) GenerateBuildActions(ctx android.SingletonContext) {
 // fillCommonMetadata extracts basic platform and build artifact information.
 func (c *soongApiSingleton) fillCommonMetadata(record *SoongApiModuleRecord, common *android.CommonModuleInfo) {
 	if !common.Enabled {
-		record.Enabled = proptools.BoolPtr(false)
+		record.Disabled = true
 	}
 	if common.BaseModuleType != "" {
 		record.BaseType = common.BaseModuleType
