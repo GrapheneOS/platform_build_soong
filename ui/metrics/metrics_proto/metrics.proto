@@ -214,6 +214,15 @@ message SoongEnvVars {
 
   // SOONG_NINJA
   optional string soong_ninja = 6;
+
+  // SOONG_SISO_RACING
+  optional string soong_siso_racing = 7;
+
+  // SOONG_SISO_FALLBACK_ON_ERROR
+  optional string soong_siso_fallback_on_error = 8;
+
+  // SISO_EXPERIMENTS
+  optional string siso_experiments = 9;
 }
 
 message SystemResourceInfo {
