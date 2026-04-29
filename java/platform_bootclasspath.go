@@ -152,7 +152,11 @@ func (b *platformBootclasspathModule) DepsMutator(ctx android.BottomUpMutatorCon
 		}
 	}
 
-	ctx.AddHostToolDependencies("check_boot_jars")
+	ctx.AddHostToolDependencies(
+		"check_boot_jars",
+		"generate_hiddenapi_lists",
+		"hiddenapi",
+	)
 	b.classpathFragmentBase().DepsMutator(ctx)
 }
 
