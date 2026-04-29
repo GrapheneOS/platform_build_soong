@@ -383,6 +383,10 @@ func checkDepModuleInMultipleNamespaces(mctx android.BottomUpMutatorContext, fou
 }
 
 func appendDepIfAppropriate(mctx android.BottomUpMutatorContext, deps *multilibDeps, installPartition string, nbs android.NativeBridgeSupport, moduleName string) {
+	fsGenState := mctx.Config().Get(fsGenStateOnceKey).(*FsGenState)
+	if android.InList(fullyQualifiedModuleName(moduleName, mctx.Namespace().Path), fsGenState.overriddenModuleNames[installPartition]) {
+		return
+	}
 	checkDepModuleInMultipleNamespaces(mctx, *deps, moduleName, installPartition)
 	if !mctx.OtherModuleExists(fullyQualifiedModuleName(moduleName, mctx.Namespace().Path)) {
 		return
