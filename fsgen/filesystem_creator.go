@@ -1230,6 +1230,26 @@ func (f *filesystemCreator) createMiscFilegroups(ctx android.LoadHookContext) {
 			},
 		)
 	}
+
+	for partitionType, specificVars := range partitionVars.PartitionQualifiedVariables {
+		if specificVars.BoardErofsCompressHints != "" {
+			dir := filepath.Dir(specificVars.BoardErofsCompressHints)
+			base := filepath.Base(specificVars.BoardErofsCompressHints)
+			ctx.CreateModuleInDirectory(
+				android.FileGroupFactory,
+				dir,
+				&struct {
+					Name       *string
+					Srcs       []string
+					Visibility []string
+				}{
+					Name:       proptools.StringPtr(fmt.Sprintf("soong_generated_%s_erofs_compress_hints_filegroup", partitionType)),
+					Srcs:       []string{base},
+					Visibility: []string{"//visibility:public"},
+				},
+			)
+		}
+	}
 }
 
 // Creates genrules for dist rules defined in product config
@@ -1615,11 +1635,25 @@ func generateFsProps(ctx android.EarlyModuleContext, partitions allGeneratedPart
 
 	switch fsType {
 	case "erofs":
-		if partitionVars.BoardErofsCompressor != "" {
-			fsProps.Erofs.Compressor = proptools.NewSimpleConfigurable(partitionVars.BoardErofsCompressor)
+		specificPartitionVars := partitionVars.PartitionQualifiedVariables[partitionType]
+		compressor := partitionVars.BoardErofsCompressor
+		if specificPartitionVars.BoardErofsCompressor != "" {
+			compressor = specificPartitionVars.BoardErofsCompressor
 		}
-		if partitionVars.BoardErofsCompressorHints != "" {
-			fsProps.Erofs.Compress_hints = proptools.NewSimpleConfigurable(":soong_generated_board_erofs_compress_hints_filegroup")
+		if compressor != "" && compressor != "none" {
+			fsProps.Erofs.Compressor = proptools.NewSimpleConfigurable(compressor)
+
+			hints := partitionVars.BoardErofsCompressorHints
+			hintsFilegroup := "soong_generated_board_erofs_compress_hints_filegroup"
+			if specificPartitionVars.BoardErofsCompressHints != "" {
+				hints = specificPartitionVars.BoardErofsCompressHints
+				hintsFilegroup = fmt.Sprintf("soong_generated_%s_erofs_compress_hints_filegroup", partitionType)
+			}
+			if hints != "" {
+				fsProps.Erofs.Compress_hints = proptools.NewSimpleConfigurable(":" + hintsFilegroup)
+			}
+		} else if compressor == "none" {
+			fsProps.Erofs.Compressor = proptools.NewSimpleConfigurable("none")
 		}
 		if s, err := strconv.ParseBool(partitionVars.BoardErofsShareDupBlocks); err == nil {
 			fsProps.Share_dup_blocks = proptools.BoolPtr(s)
@@ -1639,7 +1673,6 @@ func generateFsProps(ctx android.EarlyModuleContext, partitions allGeneratedPart
 			fsProps.Erofs.Pcluster_size = &parsed
 		}
 		// BOARD_*IMAGE_PCLUSTER_SIZE overrides BOARD_EROFS_PCLUSTER_SIZE
-		specificPartitionVars := partitionVars.PartitionQualifiedVariables[partitionType]
 		if len(specificPartitionVars.BoardErofsPclusterSize) > 0 {
 			parsed, err := strconv.ParseInt(specificPartitionVars.BoardErofsPclusterSize, 10, 64)
 			if err != nil {

@@ -1262,17 +1262,14 @@ func (a *androidDevice) copyMetadataToTargetZip(ctx android.ModuleContext, build
 		})
 		builder.Command().Textf("cp").Input(android.PathForSource(ctx, "external/zucchini/version_info.h")).Textf(" %s/META/zucchini_config.txt", targetFilesDir.String())
 		builder.Command().Textf("cp").Input(android.PathForSource(ctx, "system/update_engine/update_engine.conf")).Textf(" %s/META/update_engine_config.txt", targetFilesDir.String())
-		// erofs_default_compress_hints.txt
+		// erofs_default_compress_hints.txt and partition-specific erofs_compress_hints.txt
 		fsInfos := a.getFsInfos(ctx)
 		if fsInfos["system"].ErofsCompressHints != nil {
 			builder.Command().Textf("cp").Input(fsInfos["system"].ErofsCompressHints).Textf(" %s/META/erofs_default_compress_hints.txt", targetFilesDir.String())
-		} else {
-			// Use other partitions' ErofsCompressHints if system partition's not exist.
-			for _, partition := range android.SortedKeys(fsInfos) {
-				if fsInfos[partition].ErofsCompressHints != nil {
-					builder.Command().Textf("cp").Input(fsInfos[partition].ErofsCompressHints).Textf(" %s/META/erofs_default_compress_hints.txt", targetFilesDir.String())
-					break
-				}
+		}
+		for _, partition := range android.SortedKeys(fsInfos) {
+			if fsInfos[partition].ErofsCompressHints != nil {
+				builder.Command().Textf("cp").Input(fsInfos[partition].ErofsCompressHints).Textf(" %s/META/%s_erofs_compress_hints.txt", targetFilesDir.String(), partition)
 			}
 		}
 
@@ -1570,13 +1567,10 @@ func (a *androidDevice) addMiscInfo(ctx android.ModuleContext) android.Path {
 	}
 	if fsInfos["system"].ErofsCompressHints != nil {
 		builder.Command().Textf("echo erofs_default_compress_hints=%s >> %s", fsInfos["system"].ErofsCompressHints, miscInfo)
-	} else {
-		// Use other partitions' ErofsCompressHints if system partition's not exist.
-		for _, partition := range android.SortedKeys(fsInfos) {
-			if fsInfos[partition].ErofsCompressHints != nil {
-				builder.Command().Textf("echo erofs_default_compress_hints=%s >> %s", fsInfos[partition].ErofsCompressHints, miscInfo)
-				break
-			}
+	}
+	for _, partition := range android.SortedKeys(fsInfos) {
+		if fsInfos[partition].ErofsCompressHints != nil {
+			builder.Command().Textf("echo %s_erofs_compress_hints=%s >> %s", partition, fsInfos[partition].ErofsCompressHints, miscInfo)
 		}
 	}
 	if proptools.String(a.deviceProps.Releasetools_extension) != "" {
