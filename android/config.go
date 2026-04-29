@@ -1426,7 +1426,8 @@ func (c *config) PlatformVersionKnownCodenames() string {
 }
 
 func (c *config) MinSupportedSdkVersion() ApiLevel {
-	return UncheckedFinalApiLevel(21)
+	// As of NDK r31 in 2026, the NDK doesn't support anything lower than 23.
+	return UncheckedFinalApiLevel(23)
 }
 
 func (c *config) FinalApiLevels() []ApiLevel {

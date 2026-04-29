@@ -2692,7 +2692,7 @@ func TestIncludeDirectoryOrdering(t *testing.T) {
 
 	expectedTargetNDKFlags := []string{
 		"-target",
-		"armv7a-linux-androideabi21",
+		"armv7a-linux-androideabi23",
 	}
 
 	expectedTargetPlatformFlags := []string{
