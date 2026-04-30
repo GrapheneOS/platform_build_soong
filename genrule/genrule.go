@@ -73,19 +73,14 @@ var (
 	// Used by gensrcs when there is more than 1 shard to merge the outputs
 	// of each shard into a zip file.
 	gensrcsMerge = pctx.AndroidStaticRule("gensrcsMerge", blueprint.RuleParams{
-		Command:         "${soongZip} -o ${tmpZip} @${tmpZip}.rsp && ${zipSync} -d ${genDir} ${tmpZip}",
-		CommandDeps:     []string{"${soongZip}", "${zipSync}"},
-		Rspfile:         "${tmpZip}.rsp",
-		RspfileContent:  "${zipArgs}",
-		SandboxDisabled: true,
+		Command2:       blueprint.NewCommand(android.SoongZip, " -o ${tmpZip} @${tmpZip}.rsp && ", android.ZipSync, " -d ${genDir} ${tmpZip}"),
+		Rspfile:        "${tmpZip}.rsp",
+		RspfileContent: "${zipArgs}",
 	}, "tmpZip", "genDir", "zipArgs")
 )
 
 func init() {
 	pctx.Import("android/soong/android")
-
-	pctx.HostBinToolVariable("soongZip", "soong_zip")
-	pctx.HostBinToolVariable("zipSync", "zipsync")
 }
 
 type SourceFileGenerator interface {
