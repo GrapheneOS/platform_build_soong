@@ -427,6 +427,9 @@ func TestPlatformBootclasspathDependencies(t *testing.T) {
 		// The tool that encodes hidden API flags into dex files.
 		"platform:hiddenapi",
 
+		// The tool that merges multiple CSV files for hidden API processing.
+		"platform:merge_csv",
+
 		// The classpaths protobuf conversion tool.
 		"platform:conv_classpaths_proto",
 	})
@@ -592,6 +595,9 @@ func TestPlatformBootclasspath_AlwaysUsePrebuiltSdks(t *testing.T) {
 
 		// The tool that encodes hidden API flags into dex files.
 		"platform:hiddenapi",
+
+		// The tool that merges multiple CSV files for hidden API processing.
+		"platform:merge_csv",
 
 		// The classpaths protobuf conversion tool.
 		"platform:conv_classpaths_proto",

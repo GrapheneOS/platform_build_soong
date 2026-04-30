@@ -149,6 +149,7 @@ var prepareForTestWithJavaDefaultModulesBase = android.GroupFixturePreparers(
 		"lint_project_xml",
 		"lint_strict_updatability_checks",
 		"lint",
+		"merge_csv",
 		"merge_zips",
 		"sbox",
 		"signature_patterns",
