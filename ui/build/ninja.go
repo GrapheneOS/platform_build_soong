@@ -107,9 +107,13 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 			"allow-unexpected-rsp-remove",
 			// set oom-score-adj=1000 on local action.
 			"oom-score-adj",
-			// allow local fallback by exec error.
-			"fallback-on-exec-error",
 		)
+		if config.FallbackOnExecError() {
+			sisoExperiments = append(sisoExperiments,
+				// allow local fallback by exec error.
+				"fallback-on-exec-error",
+			)
+		}
 		if config.EnableSisoRacing() {
 			sisoExperiments = append(sisoExperiments, "racing")
 		}

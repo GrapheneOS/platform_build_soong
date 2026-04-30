@@ -926,6 +926,15 @@ func buildConfig(config Config) *smpb.BuildConfig {
 	if value, ok := config.environ.Get("SOONG_INCREMENTAL_ANALYSIS"); ok {
 		ensure().SoongIncrementalAnalysis = proto.String(value)
 	}
+	if value, ok := config.environ.Get("SOONG_SISO_RACING"); ok {
+		ensure().SoongSisoRacing = proto.String(value)
+	}
+	if value, ok := config.environ.Get("SOONG_SISO_FALLBACK_ON_ERROR"); ok {
+		ensure().SoongSisoFallbackOnError = proto.String(value)
+	}
+	if value, ok := config.environ.Get("SISO_EXPERIMENTS"); ok {
+		ensure().SisoExperiments = proto.String(value)
+	}
 	ensure().SoongNinja = proto.String(config.ninjaCommand.String())
 	c := &smpb.BuildConfig{
 		UseRbe:                       proto.Bool(config.UseRBE()),
@@ -1159,6 +1168,10 @@ func (c *configImpl) EnforceNoReanalysis() bool {
 
 func (c *configImpl) EnableSisoRacing() bool {
 	return c.Environment().IsEnvTrue("SOONG_SISO_RACING")
+}
+
+func (c *configImpl) FallbackOnExecError() bool {
+	return !c.Environment().IsFalse("SOONG_SISO_FALLBACK_ON_ERROR")
 }
 
 func (c *configImpl) parseArgs(ctx Context, args []string) {
