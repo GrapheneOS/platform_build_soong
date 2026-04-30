@@ -356,6 +356,14 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 		}
 	}
 
+	// Force soong-only for linux arm64 host builds
+	if runtime.GOOS == "linux" && runtime.GOARCH == "arm64" {
+		ret.soongOnlyRequested = true
+		ret.skipKatiControlledByFlags = true
+		ret.skipKati = true
+		ret.skipKatiNinja = true
+	}
+
 	if ret.environ.IsEnvTrue("SOONG_INCREMENTAL_ANALYSIS") {
 		ret.incrementalBuildActions = true
 		ret.incrementalBuildActionsExplicitlySet = true
