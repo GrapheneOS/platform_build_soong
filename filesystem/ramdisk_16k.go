@@ -108,7 +108,6 @@ func (p *ramdisk16kImg) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	llvmStrip := config.ClangPath(ctx, "bin/llvm-strip")
 	// llvm-strip is a symlink to llvm-objcopy
 	llvmObjcopy := config.ClangPath(ctx, "bin/llvm-objcopy")
-	llvmLib := config.ClangPath(ctx, "lib/x86_64-unknown-linux-gnu/libc++.so")
 
 	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled().Sbox(
 		outputDir,
@@ -125,7 +124,7 @@ func (p *ramdisk16kImg) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	cmd.BuiltTool("ramdisk_16k_builder").
 		Flag("--extract_kernel").BuiltTool("extract_kernel").
 		Flag("--depmod").BuiltTool("depmod").
-		Flag("--llvm-strip").Input(llvmStrip).Implicit(llvmLib).Implicit(llvmObjcopy).
+		Flag("--llvm-strip").Input(llvmStrip).Implicit(llvmObjcopy).
 		Flag("--lz4").BuiltTool("lz4").
 		Flag("--mkbootfs").BuiltTool("mkbootfs").
 		// depmod needs libc++
