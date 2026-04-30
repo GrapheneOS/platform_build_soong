@@ -1442,7 +1442,7 @@ func (d *Droidstubs) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 			`       and submitting the updated file as part of your change.`,
 			d.everythingArtifacts.nullabilityWarningsFile, checkNullabilityWarningsPath)
 
-		rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		rule := android.NewRuleBuilder(pctx, ctx)
 
 		rule.Command().
 			Text("(").
@@ -1475,7 +1475,7 @@ func (d *Droidstubs) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 		d.checkCurrentApiTimestamp = android.PathForModuleOut(ctx, Everything.String(), "check_current_api.timestamp")
 
-		rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		rule := android.NewRuleBuilder(pctx, ctx)
 
 		// Diff command line.
 		// -F matches the closest "opening" line, such as "package android {"
@@ -1702,6 +1702,7 @@ func (d *PrebuiltStubsSources) StubsSrcJar(_ StubsType) (android.Path, error) {
 
 func (p *PrebuiltStubsSources) DepsMutator(ctx android.BottomUpMutatorContext) {
 	p.EmbeddableSdkLibraryComponent.setComponentDependencyInfoProvider(ctx)
+	ctx.AddHostToolDependencies("soong_zip")
 }
 
 func (p *PrebuiltStubsSources) GenerateAndroidBuildActions(ctx android.ModuleContext) {
@@ -1726,7 +1727,7 @@ func (p *PrebuiltStubsSources) GenerateAndroidBuildActions(ctx android.ModuleCon
 		// are specified and the module directory must exist in order to get this far.
 		srcDir := android.PathForModuleSrc(ctx).(android.SourcePath).Join(ctx, src)
 
-		rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		rule := android.NewRuleBuilder(pctx, ctx)
 		rule.Command().
 			BuiltTool("soong_zip").
 			Flag("-write_if_changed").
