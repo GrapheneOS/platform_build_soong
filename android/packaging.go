@@ -769,19 +769,19 @@ func (p *PackagingBase) CopySpecsToDirs(ctx ModuleContext, builder *RuleBuilder,
 			entries = append(entries, ps.relPathInPackage)
 			if _, ok := seenDir[destDir]; !ok {
 				seenDir[destDir] = true
-				builder.Command().Textf("mkdir -p %s", destDir)
+				builder.Command().BuiltTool("mkdir").Textf(" -p %s", destDir)
 			}
 			if ps.symlinkTarget == "" {
-				cmd := builder.Command().Text("cp").Text(ctx.Config().CpPreserveSymlinksFlags())
+				cmd := builder.Command().BuiltTool("cp").Text(ctx.Config().CpPreserveSymlinksFlags())
 				if preserveTimestamps {
 					cmd.Flag("-p")
 				}
 				cmd.Input(ps.srcPath).Text(destPath)
 			} else {
-				builder.Command().Textf("ln -sf %s %s", ps.symlinkTarget, destPath)
+				builder.Command().BuiltTool("ln").Textf(" -sf %s %s", ps.symlinkTarget, destPath)
 			}
 			if ps.executable {
-				builder.Command().Textf("chmod a+x %s", destPath)
+				builder.Command().BuiltTool("chmod").Textf(" a+x %s", destPath)
 			}
 			if ps.extraZip.Valid() {
 				builder.Command().BuiltTool("zipsync").
