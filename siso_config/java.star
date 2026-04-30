@@ -68,6 +68,13 @@ def __step_config(ctx, vars, step_config):
             "platform_ref": "java16",
             "timeout": "20m",
         },
+        {
+            "name": "m.*.lint",
+            "action": "m.*.lint",
+            "remote": True,
+            "platform_ref": "java16",
+            "timeout": "20m",
+        },
     ])
     return step_config
 
