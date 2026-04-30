@@ -51,7 +51,7 @@ var (
 	linuxMuslCflags = []string{
 		"-DANDROID_HOST_MUSL",
 		"-nostdlibinc",
-		"--sysroot /dev/null",
+		"--sysroot ${NullGccRoot}",
 	}
 
 	linuxLdflags = []string{
@@ -73,7 +73,7 @@ var (
 
 	linuxMuslLdflags = []string{
 		"-nostdlib",
-		"--sysroot /dev/null",
+		"--sysroot ${NullGccRoot}",
 	}
 
 	// Extended cflags
@@ -150,6 +150,7 @@ func init() {
 	pctx.StaticVariable("LinuxGlibcVersion", linuxGlibcVersion)
 
 	pctx.SourcePathVariable("LinuxGccRoot", LinuxGccRoot())
+	pctx.SourcePathVariable("NullGccRoot", NullGccRoot())
 
 	pctx.StaticVariable("LinuxGccTriple", linuxGccTriple)
 
@@ -391,6 +392,14 @@ func init() {
 	registerToolchainFactory(android.Linux, android.X86_64, linuxGlibcX8664ToolchainFactory)
 	registerToolchainFactory(android.LinuxMusl, android.X86, linuxMuslX86ToolchainFactory)
 	registerToolchainFactory(android.LinuxMusl, android.X86_64, linuxMuslX8664ToolchainFactory)
+}
+
+// Return a non-existent path.  In the past, we used `/dev/null`, but that is
+// outside of the workspace, resulting in errors with Siso.  By choosing a
+// location within the workspace but outside of ${OUT_DIR}, the build cannot
+// add anything inside of the sysroot. b/508262840
+func NullGccRoot() string {
+	return "prebuilts/gcc/linux-x86/host/NULL"
 }
 
 func LinuxGccRoot() string {
