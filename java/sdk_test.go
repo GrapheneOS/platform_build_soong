@@ -238,7 +238,7 @@ func TestClasspath(t *testing.T) {
 			moduleType:     "java_library_host",
 			properties:     ``,
 			host:           android.Host,
-			bootclasspath:  []string{"jdk8/jre/lib/jce.jar", "jdk8/jre/lib/rt.jar"},
+			bootclasspath:  []string{"prebuilts/jdk/jdk8/linux-x86/jre/lib/jce.jar", "prebuilts/jdk/jdk8/linux-x86/jre/lib/rt.jar"},
 			java8classpath: []string{},
 		},
 		{
@@ -247,7 +247,7 @@ func TestClasspath(t *testing.T) {
 			host:           android.Host,
 			properties:     `host_supported: true,`,
 			java8classpath: []string{},
-			bootclasspath:  []string{"jdk8/jre/lib/jce.jar", "jdk8/jre/lib/rt.jar"},
+			bootclasspath:  []string{"prebuilts/jdk/jdk8/linux-x86/jre/lib/jce.jar", "prebuilts/jdk/jdk8/linux-x86/jre/lib/rt.jar"},
 		},
 		{
 			name:           "host supported nostdlib",
@@ -551,11 +551,6 @@ func testClasspathTestCases(t *testing.T, classpathTestcases []classpathTestCase
 					if testcase.unbundled {
 						variables.Unbundled_build = proptools.BoolPtr(true)
 						variables.Always_use_prebuilt_sdks = proptools.BoolPtr(true)
-					}
-				}),
-				android.FixtureModifyEnv(func(env map[string]string) {
-					if env["ANDROID_JAVA8_HOME"] == "" {
-						env["ANDROID_JAVA8_HOME"] = "jdk8"
 					}
 				}),
 				preparer,
