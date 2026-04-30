@@ -95,8 +95,9 @@ var (
 	clippyDriver = generateClippyRule("clippy", "")
 
 	// Same as clippyDriver, but outputting any errors or warnings in a JSON schema to a
-	// $out.error file. This file will then be parsed by rust_check.py to provide clippy-driver
-	// errors and warnings to rust-analyzer.
+	// $out.error file. This file will then be parsed by grab_clippy.py to provide clippy-driver
+	// errors and warnings to rust-analyzer. grab_clippy.py is added by users to their IDE configs,
+	// as advised by go/android-rust-ide
 	clippyJsonDriver = generateClippyRule("clippyJson", "--error-format=json 2> $out.error")
 
 	cp = pctx.AndroidStaticRule("cp",
@@ -554,9 +555,12 @@ func transformSrctoCrate(ctx android.ModuleContext, main android.Path, deps Path
 				Rule:        clippyJsonDriver,
 				Description: "clippy check json " + main.Rel(),
 				Output:      checkJsonFile,
-				Inputs:      inputs,
-				Implicits:   implicits,
-				Args:        args,
+				// Add an implicit output so that this file is downloaded if the action
+				// is run on RBE.
+				ImplicitOutput: checkJsonFile.AddExtension(ctx, "error"),
+				Inputs:         inputs,
+				Implicits:      implicits,
+				Args:           args,
 			})
 			ctx.Phony("rustClippyJson", checkJsonFile)
 			clippyFile := android.PathForModuleOut(ctx, outputFile.Base()+".clippy")
