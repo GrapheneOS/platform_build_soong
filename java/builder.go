@@ -121,6 +121,7 @@ var (
 				`rm -rf $out.headers.pc_state.new; fi && ` +
 				`if [ -f "$out.crossModuleDeps.pc_state.new" ]; then mv "$out.crossModuleDeps.pc_state.new" "$out.crossModuleDeps.pc_state" && ` +
 				`rm -rf $out.crossModuleDeps.pc_state.new; fi && ` +
+				`if [ -n "$processorOutputs" ]; then touch "$processorOutputs"; fi &&` +
 				`if [ -f $out.rsp ] && [ -f $out ]; then ` +
 				`${config.DependencyMapperJavacCmd} --src-path $out.rsp --jar-path $out --dependency-map-path $out.proto --cross-module-jar-list $crossModuleJars; fi`,
 			CommandDeps: []string{
@@ -164,7 +165,7 @@ var (
 				ExecStrategy: "${config.REJavacExecStrategy}",
 				Platform:     map[string]string{remoteexec.PoolKey: "${config.REJavaPool}"},
 			},
-		}, []string{"javacFlags", "bootClasspath", "classpath", "processorpath", "processor", "srcJarList", "genAnnoSrcJarList",
+		}, []string{"javacFlags", "bootClasspath", "classpath", "processorpath", "processor", "processorOutputs", "srcJarList", "genAnnoSrcJarList",
 			"outDir", "annoDir", "annoSrcJar", "javaVersion", "javacDeps", "localHeaderJars", "crossModuleJars"}, nil)
 
 	// Compiling java is not conducive to proper dependency tracking.  The path-matches-class-name
@@ -191,7 +192,8 @@ var (
 				`if ! cmp -s "$out.tmp" "$out"; then mv "$out.tmp" "$out"; fi && ` +
 				`if ! cmp -s "$annoSrcJar.tmp" "$annoSrcJar"; then mv "$annoSrcJar.tmp" "$annoSrcJar"; fi && ` +
 				`if [ -f "$out.pc_state.new" ]; then mv "$out.pc_state.new" "$out.pc_state"; fi && ` +
-				`rm -rf "$srcJarDir" "$outDir"`,
+				`rm -rf "$srcJarDir" "$outDir" && ` +
+				`if [ -n "$processorOutputs" ]; then touch "$processorOutputs"; fi`,
 			CommandDeps: []string{
 				"${config.FindInputDeltaCmd}",
 				"${config.JavacCmd}",
@@ -229,7 +231,7 @@ var (
 				ExecStrategy: "${config.REJavacExecStrategy}",
 				Platform:     map[string]string{remoteexec.PoolKey: "${config.REJavaPool}"},
 			},
-		}, []string{"javacFlags", "bootClasspath", "classpath", "processorpath", "processor", "srcJars", "srcJarDir",
+		}, []string{"javacFlags", "bootClasspath", "classpath", "processorpath", "processor", "processorOutputs", "srcJars", "srcJarDir",
 			"outDir", "annoDir", "annoSrcJar", "genAnnoSrcJars", "javaVersion"}, nil)
 
 	_ = pctx.VariableFunc("kytheCorpus",
@@ -538,6 +540,7 @@ type javaBuilderFlags struct {
 
 	processorPath classpath
 	processors    []string
+	pluginOutputs pluginOutputs
 	systemModules *systemModules
 	aidlFlags     string
 	aidlDeps      android.Paths
@@ -571,22 +574,22 @@ func DefaultJavaBuilderFlags() javaBuilderFlags {
 }
 
 func TransformJavaToClassesInc(ctx android.ModuleContext, outputFile android.WritablePath,
-	srcFiles, srcJars, headerJars, crossModuleHeaderJars android.Paths, annoSrcJar android.WritablePath, flags javaBuilderFlags, deps android.Paths, genAnnoSrcJars android.Paths) {
+	srcFiles, srcJars, headerJars, crossModuleHeaderJars android.Paths, annoSrcJar android.WritablePath, flags javaBuilderFlags, deps android.Paths, genAnnoSrcJars android.Paths, pluginOutputs pluginOutputPaths) {
 
 	// Compile java sources into .class files
 	desc := "javac-inc"
-	transformJavaToClassesInc(ctx, outputFile, srcFiles, srcJars, headerJars, crossModuleHeaderJars, annoSrcJar, flags, deps, "javac", desc, genAnnoSrcJars)
+	transformJavaToClassesInc(ctx, outputFile, srcFiles, srcJars, headerJars, crossModuleHeaderJars, annoSrcJar, flags, deps, "javac", desc, genAnnoSrcJars, pluginOutputs)
 }
 
 func TransformJavaToClasses(ctx android.ModuleContext, outputFile android.WritablePath, shardIdx int,
-	srcFiles, srcJars android.Paths, annoSrcJar android.WritablePath, flags javaBuilderFlags, deps android.Paths, genAnnoSrcJars android.Paths) {
+	srcFiles, srcJars android.Paths, annoSrcJar android.WritablePath, flags javaBuilderFlags, deps android.Paths, genAnnoSrcJars android.Paths, pluginOutputs pluginOutputPaths) {
 
 	// Compile java sources into .class files
 	desc := "javac"
 	if shardIdx >= 0 {
 		desc += strconv.Itoa(shardIdx)
 	}
-	transformJavaToClasses(ctx, outputFile, shardIdx, srcFiles, srcJars, annoSrcJar, false, flags, deps, "javac", desc, genAnnoSrcJars)
+	transformJavaToClasses(ctx, outputFile, shardIdx, srcFiles, srcJars, annoSrcJar, false, flags, deps, "javac", desc, genAnnoSrcJars, pluginOutputs)
 }
 func GenerateJavaAnnotations(ctx android.ModuleContext, outputFile android.WritablePath, shardIdx int,
 	srcFiles, srcJars android.Paths, annoSrcJar android.WritablePath, flags javaBuilderFlags, deps android.Paths) {
@@ -597,7 +600,7 @@ func GenerateJavaAnnotations(ctx android.ModuleContext, outputFile android.Writa
 		desc += strconv.Itoa(shardIdx)
 	}
 
-	transformJavaToClasses(ctx, outputFile, shardIdx, srcFiles, srcJars, annoSrcJar, true, flags, deps, "javac-apt", desc, nil)
+	transformJavaToClasses(ctx, outputFile, shardIdx, srcFiles, srcJars, annoSrcJar, true, flags, deps, "javac-apt", desc, nil, nil)
 }
 
 // Emits the rule to generate Xref input file (.kzip file) for the given set of source files and source jars
@@ -825,7 +828,7 @@ func injectStrictDepsFlags(ctx android.ModuleContext, flags javaBuilderFlags, de
 // rather than the full set)
 func transformJavaToClassesInc(ctx android.ModuleContext, outputFile android.WritablePath,
 	srcFiles, srcJars, shardingHeaderJars, crossModuleHeaderJars android.Paths, annoSrcJar android.WritablePath,
-	flags javaBuilderFlags, deps android.Paths, intermediatesDir, desc string, genAnnoSrcJars android.Paths) {
+	flags javaBuilderFlags, deps android.Paths, intermediatesDir, desc string, genAnnoSrcJars android.Paths, pluginOutputs pluginOutputPaths) {
 
 	javacClasspath := flags.classpath
 
@@ -943,21 +946,35 @@ func transformJavaToClassesInc(ctx android.ModuleContext, outputFile android.Wri
 		rspFile := outputFile.ReplaceExtension(ctx, "strict_deps.rsp")
 		flags, deps = injectStrictDepsFlags(ctx, flags, deps, rspFile)
 	}
+	var implicitOutputs android.WritablePaths
+	if annoSrcJar != nil {
+		implicitOutputs = append(implicitOutputs, annoSrcJar)
+	}
+
+	for _, pluginOutput := range pluginOutputs {
+		option := "soong.plugin_outputs." + pluginOutput.output.Base()
+		if pluginOutput.option != "" {
+			option = pluginOutput.option
+		}
+		implicitOutputs = append(implicitOutputs, pluginOutput.output)
+		flags.javacFlags += " -A" + option + "=" + pluginOutput.output.String()
+	}
 
 	rule := javacInc
 	ctx.Build(pctx, android.BuildParams{
-		Rule:           rule,
-		Description:    desc,
-		Output:         outputFile,
-		ImplicitOutput: annoSrcJar,
-		Inputs:         srcFiles,
-		Implicits:      append(deps, ctx.Config().UsePartialCompileFile(ctx)),
+		Rule:            rule,
+		Description:     desc,
+		Output:          outputFile,
+		ImplicitOutputs: implicitOutputs,
+		Inputs:          srcFiles,
+		Implicits:       append(deps, ctx.Config().UsePartialCompileFile(ctx)),
 		Args: map[string]string{
 			"javacFlags":        flags.javacFlags,
 			"bootClasspath":     bootClasspath,
 			"classpath":         classpathArg,
 			"processorpath":     flags.processorPath.FormJavaClassPath("-processorpath"),
 			"processor":         processor,
+			"processorOutputs":  strings.Join(pluginOutputs.Strings(), " "),
 			"srcJarList":        srcJarList.String(),
 			"genAnnoSrcJarList": genAnnoSrcJarList.String(),
 			"outDir":            android.PathForModuleOut(ctx, intermediatesDir, outDir).String(),
@@ -1006,7 +1023,7 @@ func transformJavaToClassesInc(ctx android.ModuleContext, outputFile android.Wri
 func transformJavaToClasses(ctx android.ModuleContext, outputFile android.WritablePath,
 	shardIdx int, srcFiles, srcJars android.Paths, annoSrcJar android.WritablePath, onlyGenerateAnnotations bool,
 	flags javaBuilderFlags, deps android.Paths,
-	intermediatesDir, desc string, genAnnoSrcJars android.Paths) {
+	intermediatesDir, desc string, genAnnoSrcJars android.Paths, pluginOutputs pluginOutputPaths) {
 
 	deps = append(deps, srcJars...)
 
@@ -1078,26 +1095,42 @@ func transformJavaToClasses(ctx android.ModuleContext, outputFile android.Writab
 	if ctx.Config().UseREWrapper() && ctx.Config().IsEnvTrue("RBE_JAVAC") {
 		rule = javacRE
 	}
+
+	var implicitOutputs android.WritablePaths
+	if annoSrcJar != nil {
+		implicitOutputs = append(implicitOutputs, annoSrcJar)
+	}
+
+	for _, pluginOutput := range pluginOutputs {
+		option := "soong.plugin_outputs." + pluginOutput.output.Base()
+		if pluginOutput.option != "" {
+			option = pluginOutput.option
+		}
+		implicitOutputs = append(implicitOutputs, pluginOutput.output)
+		flags.javacFlags += " -A" + option + "=" + pluginOutput.output.String()
+	}
+
 	ctx.Build(pctx, android.BuildParams{
-		Rule:           rule,
-		Description:    desc,
-		Output:         outputFile,
-		ImplicitOutput: annoSrcJar,
-		Inputs:         srcFiles,
-		Implicits:      deps,
+		Rule:            rule,
+		Description:     desc,
+		Output:          outputFile,
+		ImplicitOutputs: implicitOutputs,
+		Inputs:          srcFiles,
+		Implicits:       deps,
 		Args: map[string]string{
-			"javacFlags":     flags.javacFlags,
-			"bootClasspath":  bootClasspath,
-			"classpath":      classpathArg,
-			"processorpath":  flags.processorPath.FormJavaClassPath("-processorpath"),
-			"processor":      processor,
-			"srcJars":        strings.Join(srcJars.Strings(), " "),
-			"srcJarDir":      android.PathForModuleOut(ctx, intermediatesDir, srcJarDir).String(),
-			"outDir":         android.PathForModuleOut(ctx, intermediatesDir, outDir).String(),
-			"annoDir":        android.PathForModuleOut(ctx, intermediatesDir, annoDir).String(),
-			"annoSrcJar":     annoSrcJar.String(),
-			"genAnnoSrcJars": strings.Join(genAnnoSrcJars.Strings(), " "),
-			"javaVersion":    flags.javaVersion.String(),
+			"javacFlags":       flags.javacFlags,
+			"bootClasspath":    bootClasspath,
+			"classpath":        classpathArg,
+			"processorpath":    flags.processorPath.FormJavaClassPath("-processorpath"),
+			"processor":        processor,
+			"processorOutputs": strings.Join(pluginOutputs.Strings(), " "),
+			"srcJars":          strings.Join(srcJars.Strings(), " "),
+			"srcJarDir":        android.PathForModuleOut(ctx, intermediatesDir, srcJarDir).String(),
+			"outDir":           android.PathForModuleOut(ctx, intermediatesDir, outDir).String(),
+			"annoDir":          android.PathForModuleOut(ctx, intermediatesDir, annoDir).String(),
+			"annoSrcJar":       annoSrcJar.String(),
+			"genAnnoSrcJars":   strings.Join(genAnnoSrcJars.Strings(), " "),
+			"javaVersion":      flags.javaVersion.String(),
 		},
 	})
 }

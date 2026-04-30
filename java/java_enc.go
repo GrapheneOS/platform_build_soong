@@ -10708,12 +10708,31 @@ func (r JavaPluginInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error
 	if err = gobtools.EncodeBool(buf, r.GeneratesApi); err != nil {
 		return err
 	}
+
+	if err = gobtools.EncodeString(buf, r.PluginOutputOptionName); err != nil {
+		return err
+	}
+
+	if r.PluginOutputs == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.PluginOutputs)); err != nil {
+			return err
+		}
+		for val2 := 0; val2 < len(r.PluginOutputs); val2++ {
+			if err = gobtools.EncodeString(buf, r.PluginOutputs[val2]); err != nil {
+				return err
+			}
+		}
+	}
 	return err
 }
 
 func (r JavaPluginInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":java.JavaPluginInfo")
-	hasher.WriteInt(2)
+	hasher.WriteInt(4)
 	hasher.WriteString(":.*string")
 	val1 := r.ProcessorClass == nil
 	if val1 {
@@ -10733,6 +10752,14 @@ func (r JavaPluginInfo) CustomHash(hasher *proptools.Hasher) error {
 		hasher.WriteByte(1)
 	} else {
 		hasher.WriteByte(0)
+	}
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.PluginOutputOptionName)
+	hasher.WriteString(":.[]string")
+	hasher.WriteInt(len(r.PluginOutputs))
+	for val3 := 0; val3 < len(r.PluginOutputs); val3++ {
+		hasher.WriteString(":.string")
+		hasher.WriteString(r.PluginOutputs[val3])
 	}
 	return nil
 }
@@ -10756,6 +10783,26 @@ func (r *JavaPluginInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) erro
 	err = gobtools.DecodeBool(buf, &r.GeneratesApi)
 	if err != nil {
 		return err
+	}
+
+	err = gobtools.DecodeString(buf, &r.PluginOutputOptionName)
+	if err != nil {
+		return err
+	}
+
+	var val7 int
+	err = gobtools.DecodeInt(buf, &val7)
+	if err != nil {
+		return err
+	}
+	if val7 != -1 {
+		r.PluginOutputs = make([]string, val7)
+		for val8 := 0; val8 < int(val7); val8++ {
+			err = gobtools.DecodeString(buf, &r.PluginOutputs[val8])
+			if err != nil {
+				return err
+			}
+		}
 	}
 
 	return err
