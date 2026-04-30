@@ -1653,3 +1653,15 @@ func PrepareForTestWithPrebuiltBuildTools(buildTools ...string) FixturePreparer 
 		fs.AddToFixture(),
 	)
 }
+
+// PrepareForTestWithPrebuiltAwk adds empty awk files to prebuilts/build-tools
+func PrepareForTestWithPrebuiltAwk() FixturePreparer {
+	fs := make(MockFS)
+
+	fs["prebuilts/build-tools/"+prebuiltOS()+"/bin/one-true-awk"] = []byte{}
+	fs["prebuilts/build-tools/path/"+prebuiltOS()+"/awk"] = []byte{}
+
+	return GroupFixturePreparers(
+		fs.AddToFixture(),
+	)
+}

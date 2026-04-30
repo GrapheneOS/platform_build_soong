@@ -28,6 +28,9 @@ function extend_mock_top_for_java_or_kotlin_partial_compile_test {
 java_library_host {
     name: "AndroidGlobalLintChecker",
 }
+java_binary_host {
+    name: "lint"
+}
 EOF
 
   write_soong_vars soong.test_arm64.variables

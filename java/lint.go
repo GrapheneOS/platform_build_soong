@@ -16,6 +16,7 @@ package java
 
 import (
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -230,6 +231,8 @@ func (l *linter) deps(ctx android.BottomUpMutatorContext) {
 
 	ctx.AddFarVariationDependencies(ctx.Config().BuildOSCommonTarget.Variations(),
 		extraLintCheckTag, extraCheckModules...)
+
+	ctx.AddHostToolDependencies("sbox", "soong_zip", "lint", "zipsync", "lint_project_xml", "lint_strict_updatability_checks")
 }
 
 // lintPaths contains the paths to lint's inputs and outputs to make it easier to pass them
@@ -434,7 +437,6 @@ func (l *linter) lint(ctx android.ModuleContext) {
 	depSets := depSetsBuilder.Build()
 
 	rule := android.NewRuleBuilder(pctx, ctx).
-		SandboxDisabled().
 		Sbox(android.PathForModuleOut(ctx, "lint"),
 			android.PathForModuleOut(ctx, "lint.sbox.textproto"))
 
@@ -457,15 +459,15 @@ func (l *linter) lint(ctx android.ModuleContext) {
 
 	srcsList := android.PathForModuleOut(ctx, "lint", "lint-srcs.list")
 	srcsListRsp := android.PathForModuleOut(ctx, "lint-srcs.list.rsp")
-	rule.Command().Text("cp").FlagWithRspFileInputList("", srcsListRsp, l.srcs).Output(srcsList).Implicits(l.compile_data)
+	rule.Command().BuiltTool("cp").FlagWithRspFileInputList("", srcsListRsp, l.srcs).Output(srcsList).Implicits(l.compile_data)
 
 	baselines := depSets.Baseline.ToList()
 
 	lintPaths := l.writeLintProjectXML(ctx, rule, srcsList, baselines)
 
-	rule.Command().Text("rm -rf").Flag(lintPaths.cacheDir.String()).Flag(lintPaths.homeDir.String())
-	rule.Command().Text("mkdir -p").Flag(lintPaths.cacheDir.String()).Flag(lintPaths.homeDir.String())
-	rule.Command().Text("rm -f").Output(html).Output(text).Output(xml)
+	rule.Command().BuiltTool("rm").Flag("-rf").Flag(lintPaths.cacheDir.String()).Flag(lintPaths.homeDir.String())
+	rule.Command().BuiltTool("mkdir").Flag("-p").Flag(lintPaths.cacheDir.String()).Flag(lintPaths.homeDir.String())
+	rule.Command().BuiltTool("rm").Flag("-f").Output(html).Output(text).Output(xml)
 
 	files, ok := allLintDatabasefiles[l.compileSdkKind]
 	if !ok {
@@ -482,10 +484,27 @@ func (l *linter) lint(ctx android.ModuleContext) {
 
 	cmd := rule.Command()
 
-	cmd.Flag(`JAVA_OPTS="-Xmx8192m --add-opens java.base/java.util=ALL-UNNAMED"`).
+	// Same as the config.JavaToolchain ninja variable
+	javaToolchain := filepath.Join("tools/src", ctx.Config().Getenv("ANDROID_JAVA_HOME"))
+
+	cmd.Textf("JAVA_HOME=%s", javaToolchain).
+		Flag(`JAVA_OPTS="-Xmx8192m --add-opens java.base/java.util=ALL-UNNAMED"`).
 		FlagWithArg("ANDROID_SDK_HOME=", lintPaths.homeDir.String()).
 		FlagWithInput("SDK_ANNOTATIONS=", annotationsZipPath).
 		FlagWithInput("LINT_OPTS=-DLINT_API_DATABASE=", apiVersionsXMLPath)
+
+	// TODO(b/475013705): Cleanup awk deps. Ideally add it in lint's bp definition, or at least
+	// add a .ImplicitHostTool() to RuleBuilder to do this more easily.
+	_, awkDeps, awkOrderOnlyDeps, err := android.Awk.GetValueAndDeps(ctx.Config())
+	if err != nil {
+		ctx.ModuleErrorf("Can't get awk deps: %s", err)
+	}
+	if len(awkOrderOnlyDeps) > 0 {
+		ctx.ModuleErrorf("Didn't expect any order-only deps for awk")
+	}
+	for _, awkDep := range awkDeps {
+		cmd.Implicit(android.PathForSource(ctx, awkDep))
+	}
 
 	cmd.BuiltTool("lint").ImplicitTool(ctx.Config().HostJavaToolPath(ctx, "lint.jar")).
 		Flag("--quiet").
@@ -532,12 +551,12 @@ func (l *linter) lint(ctx android.ModuleContext) {
 		FlagWithArg("-C ", cmd.PathForInput(android.PathForSource(ctx))).
 		FlagWithInput("-r ", srcsList)
 
-	cmd.Text("; if [ $EXITCODE != 0 ]; then if [ -e").Input(text).Text("]; then cat").Input(text).Text("; fi; exit $EXITCODE; fi")
+	cmd.Text("; if [ $EXITCODE != 0 ]; then if [ -e").Input(text).Text("]; then ").BuiltTool("cat").Input(text).Text("; fi; exit $EXITCODE; fi")
 
-	rule.Command().Text("rm -rf").Flag(lintPaths.cacheDir.String()).Flag(lintPaths.homeDir.String())
+	rule.Command().BuiltTool("rm").Flag("-rf").Flag(lintPaths.cacheDir.String()).Flag(lintPaths.homeDir.String())
 
 	// The HTML output contains a date, remove it to make the output deterministic.
-	rule.Command().Text(`sed -i.tmp -e 's|Check performed at .*\(</nav>\)|\1|'`).Output(html)
+	rule.Command().BuiltTool("sed").Text(`-i.tmp -e 's|Check performed at .*\(</nav>\)|\1|'`).Output(html)
 
 	rule.Build("lint", "lint")
 

@@ -726,9 +726,12 @@ func turbineFlags(ctx android.ModuleContext, flags javaBuilderFlags, dir string,
 }
 
 func TransformJavaToHeaderClasses(ctx android.ModuleContext, outputFile android.WritablePath,
-	srcFiles, srcJars android.Paths, flags javaBuilderFlags) {
+	srcFiles, srcJars android.Paths, flags javaBuilderFlags, deps android.Paths) {
 
 	turbineFlags, implicits, rbeInputs, rspFiles := turbineFlags(ctx, flags, "turbine", srcJars)
+
+	implicits = append(implicits, deps...)
+	rbeInputs = append(rbeInputs, deps...)
 
 	rule := turbine
 	args := map[string]string{

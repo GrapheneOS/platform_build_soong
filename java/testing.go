@@ -51,14 +51,20 @@ var PrepareForTestWithJavaBuildComponents = android.GroupFixturePreparers(
 		"aconfig",
 		"cp_if_changed",
 		"grep",
+		"lint_project_xml",
+		"lint_strict_updatability_checks",
+		"lint",
 		"manifest_check",
 		"merge_zips",
 		"metalava",
 		"rm",
+		"sbox",
 		"soong_zip",
 		"touch",
+		"zipsync",
 	),
 	android.PrepareForTestWithPrebuiltBuildTools("ziptool"),
+	android.PrepareForTestWithPrebuiltAwk(),
 	// Additional files needed in tests that disallow non-existent source files.
 	// This includes files that are needed by all, or at least most, instances of a java module type.
 	android.MockFS{
@@ -140,10 +146,16 @@ var prepareForTestWithJavaDefaultModulesBase = android.GroupFixturePreparers(
 		"gen_apex_symbols",
 		"generate_hiddenapi_lists",
 		"hiddenapi",
+		"lint_project_xml",
+		"lint_strict_updatability_checks",
+		"lint",
 		"merge_zips",
+		"sbox",
 		"signature_patterns",
+		"soong_zip",
 		"symbols_map",
 		"test_config_fixer",
+		"zipsync",
 	),
 )
 
