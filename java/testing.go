@@ -444,6 +444,10 @@ func gatherRequiredDepsForTest() string {
 	}
 
 	for _, extra := range extraModules {
+		hostSupported := ""
+		if android.InList(extra, implicitKotlinLibs) {
+			hostSupported = "host_supported: true,"
+		}
 		bp += fmt.Sprintf(`
 			java_library {
 				name: "%s",
@@ -452,8 +456,9 @@ func gatherRequiredDepsForTest() string {
 				system_modules: "stable-core-platform-api-stubs-system-modules",
 				compile_dex: true,
 				is_stubs_module: true,
+				%s
 			}
-		`, extra)
+		`, extra, hostSupported)
 	}
 
 	type droidstubsStruct struct {
