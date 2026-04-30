@@ -881,7 +881,7 @@ func (r *RuleBuilder) Build(name string, desc string) {
 
 			if len(remoteInputs) > 0 {
 				inputsListFile := r.sboxManifestPath.ReplaceExtension(r.ctx, "rbe_inputs.list")
-				writeRspFileRule(r.ctx, inputsListFile, remoteInputs)
+				WriteRspFileRule(r.ctx, inputsListFile, remoteInputs)
 				remoteRspFiles = append(remoteRspFiles, inputsListFile)
 				// Add the new rsp file as an extra input to the rule.
 				inputs = append(inputs, inputsListFile)
@@ -913,7 +913,7 @@ func (r *RuleBuilder) Build(name string, desc string) {
 
 		for _, rspFile := range rspFiles[1:] {
 			// Any additional rsp files need an extra rule to write the file.
-			writeRspFileRule(r.ctx, rspFile.file, rspFile.paths)
+			WriteRspFileRule(r.ctx, rspFile.file, rspFile.paths)
 			// The main rule needs to depend on the inputs listed in the extra rsp file.
 			inputs = append(inputs, rspFile.paths...)
 			// The main rule needs to depend on the extra rsp file.
@@ -1785,7 +1785,7 @@ func (builderContextForTests) otherModuleProvider(m ModuleOrProxy, provider blue
 	return nil, false
 }
 
-func writeRspFileRule(ctx BuilderContext, rspFile WritablePath, paths Paths) {
+func WriteRspFileRule(ctx BuilderContext, rspFile WritablePath, paths Paths) {
 	buf := &strings.Builder{}
 	err := response.WriteRspFile(buf, paths.Strings())
 	if err != nil {

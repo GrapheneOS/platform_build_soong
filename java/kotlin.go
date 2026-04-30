@@ -236,11 +236,7 @@ func kotlinCommonSrcsList(ctx android.ModuleContext, commonSrcFiles android.Path
 		// we can't use the rsp file because it is already being used for srcs.
 		// Insert a second rule to write out the list of resources to a file.
 		commonSrcsList := android.PathForModuleOut(ctx, "kotlinc_common_srcs.list")
-		rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
-		rule.Command().Text("cp").
-			FlagWithRspFileInputList("", commonSrcsList.ReplaceExtension(ctx, "rsp"), commonSrcFiles).
-			Output(commonSrcsList)
-		rule.Build("kotlin_common_srcs_list", "kotlin common_srcs list")
+		android.WriteRspFileRule(ctx, commonSrcsList, commonSrcFiles)
 		return android.OptionalPathForPath(commonSrcsList)
 	}
 	return android.OptionalPath{}
