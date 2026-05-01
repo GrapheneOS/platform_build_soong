@@ -358,7 +358,7 @@ func (c *Cmd) wrapSandbox() {
 	c.Args = append(sandboxArgs, c.Args[1:]...)
 	c.Path = nsjailPath
 
-	env := Environment(c.Env)
+	env := Environment{environ: c.Env}
 	if _, hasUser := env.Get("USER"); hasUser {
 		env.Set("USER", "nobody")
 	}
