@@ -926,6 +926,15 @@ func (mod *Module) RustApexExclude() bool {
 	return mod.ApexExclude()
 }
 
+func (mod *Module) ApexAvailableFor() []string {
+	list := mod.ApexModuleBase.ApexAvailable()
+	if lib, ok := mod.compiler.(*libraryDecorator); ok {
+		list = append(list, lib.apexAvailable()...)
+	}
+
+	return android.FirstUniqueStrings(list)
+}
+
 func (mod *Module) getSharedFlags() *cc.SharedFlags {
 	shared := &mod.sharedFlags
 	if shared.FlagsMap == nil {

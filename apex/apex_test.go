@@ -12421,3 +12421,51 @@ func TestApexDependencyToBundledLib(t *testing.T) {
 		"lib64/libbar.so",
 	})
 }
+
+func TestRustApexAvailable_LibraryVariant(t *testing.T) {
+	t.Parallel()
+	ctx := testApex(t, `
+		apex {
+				name: "myapex",
+				key: "myapex.key",
+				native_shared_libs: ["libfoo"],
+				updatable: false,
+		}
+
+		apex_key {
+				name: "myapex.key",
+				public_key: "testkey.avbpubkey",
+				private_key: "testkey.pem",
+		}
+
+		rust_ffi {
+				name: "libfoo",
+				crate_name: "foo",
+				srcs: ["foo.rs"],
+				apex_available: ["myapex"],
+				static: {
+						apex_available: ["//apex_available:platform"],
+				},
+		}
+
+		cc_binary {
+				name: "not_in_apex",
+				srcs: ["foo.cpp"],
+				static_libs: ["libfoo"],
+				system_shared_libs: [],
+				stl: "none",
+		}
+		`)
+
+	// The shared variant should only be available to 'myapex'.
+	libfooShared := ctx.ModuleForTests(t, "libfoo", "android_arm64_armv8-a_shared").Module().(*rust.Module)
+	if !android.InList("myapex", libfooShared.ApexAvailableFor()) || android.InList("//apex_available:platform", libfooShared.ApexAvailableFor()) {
+		t.Errorf("shared variant %q has wrong apex_available: %v", libfooShared.String(), libfooShared.ApexAvailableFor())
+	}
+
+	// The static variant (rlib) should be available to the platform because of the 'static' block override.
+	libfooStatic := ctx.ModuleForTests(t, "libfoo", "android_arm64_armv8-a_rlib_rlib-std").Module().(*rust.Module)
+	if !android.InList("//apex_available:platform", libfooStatic.ApexAvailableFor()) {
+		t.Errorf("static variant %q should be available to platform, but got %v", libfooStatic.String(), libfooStatic.ApexAvailableFor())
+	}
+}
