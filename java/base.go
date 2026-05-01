@@ -1746,6 +1746,13 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 		// Make javac rule depend on the kotlinc rule
 		flags.classpath = append(classpath{kotlinHeaderJar}, flags.classpath...)
 
+		// In mixed Kotlin/Java modules, Soong's production logic appends the
+		// Kotlin intermediate JAR directly to the general classpath for the javac
+		// pass. We must explicitly allowlist it here to avoid false-positive
+		// StrictDeps violations, unlike Bazel which addresses this by treating
+		// it as a direct dependency (deps).
+		flags.allowedDirectDeps = append(flags.allowedDirectDeps, kotlinHeaderJar.String())
+
 		localImplementationJars = append(localImplementationJars, kotlinJarPath)
 
 		kotlinHeaderJars = append(kotlinHeaderJars, kotlinHeaderJar)

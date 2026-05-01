@@ -613,6 +613,7 @@ func TestStrictDeps_CrossVariantLeaking(t *testing.T) {
 
 		kotlin_plugin {
 			name: "soong_kotlin_strict_deps_plugin",
+			srcs: ["soong_kotlin_strict_deps_plugin.java"],
 		}
 	`)
 
@@ -623,4 +624,33 @@ func TestStrictDeps_CrossVariantLeaking(t *testing.T) {
 	// Verify reverse case: foo_host rsp contains device variant of kotlin-stdlib
 	fooHostRsp := android.ContentFromFileRuleForTests(t, result.TestContext, result.ModuleForTests(t, "foo_host", "linux_glibc_common").Output("javac/strict_deps.rsp"))
 	android.AssertStringDoesContain(t, "foo_host rsp contains device kotlin-stdlib", fooHostRsp, "android_common")
+}
+
+func TestStrictDeps_MixedKotlinJava(t *testing.T) {
+	t.Parallel()
+
+	result := android.GroupFixturePreparers(
+		prepareForJavaTest,
+	).RunTestWithBp(t, `
+		java_library {
+			name: "foo",
+			srcs: ["foo.kt", "foo.java"],
+			strict_deps: "error",
+		}
+
+		java_plugin {
+			name: "soong_java_strict_deps_plugin",
+			srcs: ["soong_java_strict_deps_plugin.java"],
+		}
+
+		kotlin_plugin {
+			name: "soong_kotlin_strict_deps_plugin",
+			srcs: ["soong_kotlin_strict_deps_plugin.java"],
+		}
+	`)
+
+	fooRsp := android.ContentFromFileRuleForTests(t, result.TestContext, result.ModuleForTests(t, "foo", "android_common").Output("javac/strict_deps.rsp"))
+
+	// Verify that foo's own kotlin header jar is in foo's strict_deps.rsp
+	android.AssertStringDoesContain(t, "foo strict_deps.rsp contains its own kotlin header jar", fooRsp, "foo/android_common/kotlin_headers/foo.jar")
 }
