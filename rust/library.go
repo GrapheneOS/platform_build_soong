@@ -104,6 +104,17 @@ type LibraryCompilerProperties struct {
 
 	// If this is an LLNDK library, properties to describe the LLNDK stubs.
 	Llndk cc.LlndkLibraryProperties `android:"arch_variant"`
+
+	Target struct {
+		Vendor, Product struct {
+			// Disable stubs for vendor/product variants
+			// This is a workaround to keep `stubs` only for "core" variant (not product/vendor).
+			// It would be nice if we could put `stubs` into a `target: { core: {} }`
+			// block but it's not supported in soong yet. This could be removed/simplified once we have
+			// a better syntax.
+			No_stubs bool
+		}
+	}
 }
 
 type LibraryMutatedProperties struct {

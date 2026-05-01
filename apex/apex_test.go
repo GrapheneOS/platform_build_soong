@@ -4666,7 +4666,10 @@ func TestLibzVendorIsntStable(t *testing.T) {
 		vendor_available: true,
 		system_shared_libs: [],
 		stl: "none",
-		shared_libs: ["libz"],
+		shared_libs: [
+			"libz",
+			"libz_rs",
+		],
 		apex_available: ["//apex_available:anyapex"],
 	}
 	cc_library {
@@ -4683,26 +4686,44 @@ func TestLibzVendorIsntStable(t *testing.T) {
 			},
 		},
 	}
+	rust_ffi_shared {
+		name: "libz_rs",
+		crate_root: "foo.rs",
+		crate_name: "z_rs",
+		vendor_available: true,
+		prefer_rlib: true,
+		stubs: {
+			versions: ["28", "30"],
+		},
+		target: {
+			vendor: {
+				no_stubs: true,
+			},
+		},
+	}
+
 	`, withFiles(map[string][]byte{
 		"myvendorapex_file_contexts": nil,
 	}))
 
-	// libz provides stubs for core variant.
+	// libz and libz_rs provides stubs for core variant.
 	{
 		ensureExactContents(t, ctx, "myapex", "android_common_myapex", []string{
 			"bin/mybin",
 		})
 		apexManifestRule := ctx.ModuleForTests(t, "myapex", "android_common_myapex").Rule("apexManifestRule")
-		android.AssertStringEquals(t, "should require libz", apexManifestRule.Args["requireNativeLibs"], "libz.so")
+		android.AssertStringEquals(t, "should require libz.so", apexManifestRule.Args["requireNativeLibs"], "libz.so libz_rs.so")
 	}
-	// libz doesn't provide stubs for vendor variant.
+	// libz and libz_rs  doesn't provide stubs for vendor variant.
 	{
 		ensureExactContents(t, ctx, "myvendorapex", "android_common_myvendorapex", []string{
 			"bin/mybin",
 			"lib64/libz.so",
+			"lib64/libz_rs.so",
 		})
 		apexManifestRule := ctx.ModuleForTests(t, "myvendorapex", "android_common_myvendorapex").Rule("apexManifestRule")
-		android.AssertStringEquals(t, "should not require libz", apexManifestRule.Args["requireNativeLibs"], "")
+		android.AssertStringEquals(t, "should not require libz or libz_rs.so", apexManifestRule.Args["requireNativeLibs"],
+			"libc.so libdl.so liblog.so libm.so")
 	}
 }
 
