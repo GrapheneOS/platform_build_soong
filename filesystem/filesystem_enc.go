@@ -2074,12 +2074,45 @@ func (r SuperImageInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error
 	if err = gobtools.EncodeBool(buf, r.SuperImageInUpdatePackage); err != nil {
 		return err
 	}
+
+	if r.BlockDevices == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.BlockDevices)); err != nil {
+			return err
+		}
+		for val3 := 0; val3 < len(r.BlockDevices); val3++ {
+			if err = gobtools.EncodeString(buf, r.BlockDevices[val3]); err != nil {
+				return err
+			}
+		}
+	}
+
+	if r.SubSuperImages == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.SubSuperImages)); err != nil {
+			return err
+		}
+		for val4, val5 := range r.SubSuperImages {
+			if err = gobtools.EncodeString(buf, val4); err != nil {
+				return err
+			}
+			if err = gobtools.EncodeInterface(ctx, buf, val5); err != nil {
+				return err
+			}
+		}
+	}
 	return err
 }
 
 func (r SuperImageInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":filesystem.SuperImageInfo")
-	hasher.WriteInt(6)
+	hasher.WriteInt(8)
 	hasher.WriteString(":filesystem.android.Path")
 	val1 := r.SuperImage == nil
 	if val1 {
@@ -2179,6 +2212,48 @@ func (r SuperImageInfo) CustomHash(hasher *proptools.Hasher) error {
 	} else {
 		hasher.WriteByte(0)
 	}
+	hasher.WriteString(":.[]string")
+	hasher.WriteInt(len(r.BlockDevices))
+	for val13 := 0; val13 < len(r.BlockDevices); val13++ {
+		hasher.WriteString(":.string")
+		hasher.WriteString(r.BlockDevices[val13])
+	}
+	hasher.WriteString(":.map[string]android.Path")
+	hasher.WriteInt(len(r.SubSuperImages))
+	val14 := make([]string, 0, len(r.SubSuperImages))
+	for val16 := range r.SubSuperImages {
+		val14 = append(val14, val16)
+	}
+	proptools.SortOrdered(val14)
+	for _, val15 := range val14 {
+		hasher.WriteString(":.string")
+		hasher.WriteString(val15)
+		hasher.WriteString(":filesystem.android.Path")
+		val17 := r.SubSuperImages[val15] == nil
+		if val17 {
+			hasher.WriteByte(0)
+		} else {
+			if v := reflect.ValueOf(r.SubSuperImages[val15]); v.Kind() == reflect.Ptr {
+				if v.IsNil() {
+					panic(fmt.Errorf("nil pointer is not supported in interface"))
+				} else {
+					val18 := r.SubSuperImages[val15] == nil
+					if val18 {
+						hasher.WriteByte(0)
+					} else {
+						val19 := func(hasher *proptools.Hasher) error {
+							return r.SubSuperImages[val15].(proptools.CustomHash).CustomHash(hasher)
+						}
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val19); err != nil {
+							return err
+						}
+					}
+				}
+			} else {
+				r.SubSuperImages[val15].(proptools.CustomHash).CustomHash(hasher)
+			}
+		}
+	}
 	return nil
 }
 
@@ -2238,6 +2313,46 @@ func (r *SuperImageInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) erro
 	err = gobtools.DecodeBool(buf, &r.SuperImageInUpdatePackage)
 	if err != nil {
 		return err
+	}
+
+	var val16 int
+	err = gobtools.DecodeInt(buf, &val16)
+	if err != nil {
+		return err
+	}
+	if val16 != -1 {
+		r.BlockDevices = make([]string, val16)
+		for val17 := 0; val17 < int(val16); val17++ {
+			err = gobtools.DecodeString(buf, &r.BlockDevices[val17])
+			if err != nil {
+				return err
+			}
+		}
+	}
+
+	var val19 int
+	err = gobtools.DecodeInt(buf, &val19)
+	if err != nil {
+		return err
+	}
+	if val19 != -1 {
+		r.SubSuperImages = make(map[string]android.Path, val19)
+		for val20 := 0; val20 < int(val19); val20++ {
+			var val21 string
+			var val22 android.Path
+			err = gobtools.DecodeString(buf, &val21)
+			if err != nil {
+				return err
+			}
+			if val25, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+				return err
+			} else if val25 == nil {
+				val22 = nil
+			} else {
+				val22 = val25.(android.Path)
+			}
+			r.SubSuperImages[val21] = val22
+		}
 	}
 
 	return err
