@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"android/soong/android"
+	"android/soong/java/config"
 )
 
 var (
@@ -51,6 +52,10 @@ type javaSystemFeaturesSrcs struct {
 var _ android.SourceFileGenerator = (*javaSystemFeaturesSrcs)(nil)
 var _ android.SourceFileProducer = (*javaSystemFeaturesSrcs)(nil)
 
+func (m *javaSystemFeaturesSrcs) DepsMutator(ctx android.BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("systemfeatures-gen-tool")
+}
+
 func (m *javaSystemFeaturesSrcs) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	// Create a file name appropriate for the given fully qualified (w/ package) class name.
 	classNameParts := strings.Split(m.properties.Full_class_name, ".")
@@ -70,10 +75,11 @@ func (m *javaSystemFeaturesSrcs) GenerateAndroidBuildActions(ctx android.ModuleC
 	// Ensure sorted outputs for consistency of flag ordering in ninja outputs.
 	sort.Strings(features)
 
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
-	rule.Command().Text("rm -rf").Text(outputDir.String())
-	rule.Command().Text("mkdir -p").Text(outputDir.String())
-	ruleCmd := rule.Command().
+	rule := android.NewRuleBuilder(pctx, ctx)
+	rule.Command().BuiltTool("rm").Flag("-rf").Text(outputDir.String())
+	rule.Command().BuiltTool("mkdir").Flag("-p").Text(outputDir.String())
+	ruleCmd := rule.Command()
+	ruleCmd.Text(fmt.Sprintf("PATH=%s:$PATH", ruleCmd.PathForTool(config.JavaToolchain(ctx)))).
 		BuiltTool("systemfeatures-gen-tool").
 		Flag(m.properties.Full_class_name).
 		FlagForEachArg("--feature=", features).
