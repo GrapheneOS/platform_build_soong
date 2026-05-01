@@ -1347,3 +1347,60 @@ func TestFileSystemCreatorPrebuilt(t *testing.T) {
 	android.AssertStringDoesContain(t, "RootDir should match myprebuilt", fsInfo.RootDir.String(), "myprebuilt/android_common/system")
 	android.AssertStringDoesContain(t, "RebasedDir should match myprebuilt", fsInfo.RebasedDir.String(), "myprebuilt/android_common/system/system")
 }
+
+func TestCrossPartitionTransitiveSharedLibDeps(t *testing.T) {
+	result := android.GroupFixturePreparers(
+		android.PrepareForIntegrationTestWithAndroid,
+		android.PrepareForTestWithAndroidBuildComponents,
+		android.PrepareForTestWithAllowMissingDependencies,
+		prepareForTestWithFsgenBuildComponents,
+		cc.PrepareForTestWithCcBuildComponents,
+		java.PrepareForTestWithJavaBuildComponents,
+		prepareMockRamdiksNodeList,
+		android.PrepareForTestWithNamespace,
+		android.FixtureMergeMockFs(android.MockFS{
+			"external/avb/test/data/testkey_rsa4096.pem": nil,
+			"build/soong/fsgen/Android.bp": []byte(`
+			soong_filesystem_creator {
+				name: "foo",
+			}
+		`),
+		}),
+		android.FixtureModifyConfig(func(config android.Config) {
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductPackagesSet = createProductPackagesSet([]string{"system_ext_bin"})
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.PartitionQualifiedVariables =
+				map[string]android.PartitionQualifiedVariablesType{
+					"system": {
+						BoardFileSystemType: "ext4",
+						BuildingImage:       true,
+					},
+					"system_ext": {
+						BoardFileSystemType: "ext4",
+						BuildingImage:       true,
+					},
+				}
+		}),
+	).RunTestWithBp(t, `
+cc_binary {
+	name: "system_ext_bin",
+	required: ["system_ext_lib"],
+	system_ext_specific: true,
+}
+cc_library_shared {
+	name: "system_ext_lib",
+	shared_libs: ["system_lib"],
+	system_ext_specific: true,
+}
+cc_library_shared {
+	name: "system_lib",
+}
+`)
+	resolvedDeps := result.TestContext.Config().Get(fsGenStateOnceKey).(*FsGenState).fsDeps["system"]
+	_, exists := (*resolvedDeps)["system_lib"]
+	android.AssertBoolEquals(
+		t,
+		"Expected fsgen to add cross partition shared lib dependency of system_ext_lib",
+		true,
+		exists,
+	)
+}
