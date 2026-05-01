@@ -156,6 +156,11 @@ func decodeSdkDep(ctx android.EarlyModuleContext, sdkContext SdkVersionContext) 
 		// Select the kind of system modules needed for the sdk version.
 		systemModulesKind := systemModuleKind(sdkVersion.Kind, android.FutureApiLevel)
 		systemModules := fmt.Sprintf("core-%s-stubs-system-modules", systemModulesKind)
+
+		if s, ok := sdkContext.(ForceFromSourceStubForSdkDepsContext); ok && s.ForceFromSourceStubForSdkDeps(ctx) {
+			module = module + ".from-source"
+		}
+
 		return sdkDep{
 			useModule:          true,
 			bootclasspath:      []string{module, config.DefaultLambdaStubsLibrary},

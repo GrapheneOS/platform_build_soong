@@ -193,6 +193,44 @@ func (module *SdkLibrary) getApiSurfaceForScope(apiScope *apiScope) *string {
 	return apiSurface
 }
 
+// sdkLibraryFromSourceRedirectPostProcessor explicitly rewrites modules in the given array to their
+// `.from-source` stub variants, to bypass the redirection done in the default stubs.
+type sdkLibraryFromSourceRedirectPostProcessor struct {
+	javaSdkLibraries *[]string
+}
+
+func (p sdkLibraryFromSourceRedirectPostProcessor) PostProcess(list []string) []string {
+	rewritten := make([]string, 0, len(list))
+	for _, lib := range list {
+		matched := false
+		for _, sdkLib := range *p.javaSdkLibraries {
+			if lib == sdkLib {
+				// Rewrite e.g. "framework-wifi" to "framework-wifi.stubs.from-source".
+				rewritten = append(rewritten, sdkLib+".stubs.from-source")
+				matched = true
+				break
+			} else if strings.HasPrefix(lib, sdkLib+".stubs") {
+				// Rewrite e.g. "framework-wifi.stubs.system" to "framework-wifi.stubs.system.from-source".
+				suffix := strings.TrimPrefix(lib, sdkLib+".stubs")
+				rewritten = append(rewritten, sdkLib+".stubs"+suffix+".from-source")
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			if _, ok := android.JavaLibraryNameToSdkKind(lib); ok {
+				// In case there is an explicit reference to an android stub meta-module like
+				// "android_stubs_current".
+				rewritten = append(rewritten, lib+".from-source")
+			} else {
+				// Don't touch other libs.
+				rewritten = append(rewritten, lib)
+			}
+		}
+	}
+	return rewritten
+}
+
 // Creates the [Droidstubs] module with ".stubs.source.<[apiScope.name]>" that creates stubs
 // source files from the given full source files and also updates and checks the API
 // specification files (i.e. "*-current.txt", "*-removed.txt" files).
@@ -256,6 +294,14 @@ func (module *SdkLibrary) createDroidstubs(mctx android.DefaultableHookContext, 
 	props.Libs.Append(module.properties.Static_libs)
 	props.Libs.AppendSimpleValue(module.sdkLibraryProperties.Stub_only_libs)
 	props.Libs.AppendSimpleValue(module.scopeToProperties[apiScope].Libs)
+
+	if mctx.Config().DroidstubsFromSourceStub() {
+		p := sdkLibraryFromSourceRedirectPostProcessor{
+			javaSdkLibraries: javaSdkLibraries(mctx.Config()),
+		}
+		props.Libs.AddPostProcessor(p)
+	}
+
 	props.Aidl.Include_dirs = module.deviceProperties.Aidl.Include_dirs
 	props.Aidl.Local_include_dirs = module.deviceProperties.Aidl.Local_include_dirs
 	props.Java_version = module.properties.Java_version
@@ -406,7 +452,6 @@ type libraryProperties struct {
 func (module *SdkLibrary) stubsLibraryProps(mctx android.DefaultableHookContext, apiScope *apiScope) libraryProperties {
 	props := libraryProperties{}
 	props.Enabled = module.EnabledProperty()
-	props.Visibility = []string{"//visibility:override", "//visibility:private"}
 	// sources are generated from the droiddoc
 	sdkVersion := module.sdkVersionForStubsLibrary(mctx, apiScope)
 	props.Sdk_version = proptools.StringPtr(sdkVersion)
@@ -438,6 +483,7 @@ func (module *SdkLibrary) createFromSourceStubsLibrary(mctx android.DefaultableH
 	props := module.stubsLibraryProps(mctx, apiScope)
 	props.Name = proptools.StringPtr(module.fromSourceStubsLibraryModuleName(apiScope))
 	props.Srcs = []string{":" + module.droidstubsModuleName(apiScope)}
+	props.Visibility = childModuleVisibility(module.sdkLibraryProperties.Stubs_library_visibility)
 
 	mctx.CreateModule(LibraryFactory, &props, module.sdkComponentPropertiesForChildLibrary())
 }
@@ -448,6 +494,7 @@ func (module *SdkLibrary) createExportableFromSourceStubsLibrary(mctx android.De
 	props := module.stubsLibraryProps(mctx, apiScope)
 	props.Name = proptools.StringPtr(module.exportableFromSourceStubsLibraryModuleName(apiScope))
 	props.Srcs = []string{":" + module.droidstubsModuleName(apiScope) + "{.exportable}"}
+	props.Visibility = []string{"//visibility:override", "//visibility:private"}
 
 	mctx.CreateModule(LibraryFactory, &props, module.sdkComponentPropertiesForChildLibrary())
 }

@@ -506,6 +506,19 @@ type ProductVariables struct {
 
 	BuildFromSourceStub *bool `json:",omitempty"`
 
+	// Set from PRODUCT_DROIDSTUBS_FROM_SOURCE_STUB. If enabled, forces droidstub
+	// stubs to depend directly on .from-source stubs rather than the default
+	// stubs that redirect to either .from-source or .from-text depending on
+	// BuildFromSourceStub.
+	//
+	// Using from-source stubs for droidstubs may be necessary in SDK snapshot
+	// builds to create stubs that include APIs inherited into implementation
+	// classes.
+	//
+	// This flag assumes we always build from source. Prebuilt java imports do not
+	// contain the .from-source stubs that this will create dependencies on.
+	DroidstubsFromSourceStub *bool `json:",omitempty"`
+
 	BuildIgnoreApexContributionContents *bool `json:",omitempty"`
 
 	HiddenapiExportableStubs *bool `json:",omitempty"`

@@ -1431,14 +1431,14 @@ func TestStaticDepStubLibrariesVisibility(t *testing.T) {
 					java_library {
 						name: "bar",
 						srcs: ["A.java"],
-						libs: ["foo.stubs.from-source"],
+						libs: ["foo.stubs.from-text"],
 					}
 					`),
 				"dir/A.java": nil,
 			},
 		).ExtendWithErrorHandler(
 			android.FixtureExpectsAtLeastOneErrorMatchingPattern(
-				`module "bar" variant "android_common": depends on //.:foo.stubs.from-source which is not visible to this module`)),
+				`module "bar" variant "android_common": depends on //.:foo.stubs.from-text which is not visible to this module`)),
 	).RunTestWithBp(t, `
 		java_sdk_library {
 			name: "foo",
