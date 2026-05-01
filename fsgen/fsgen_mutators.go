@@ -951,8 +951,8 @@ func correctCrossPartitionRequiredDeps(config android.Config) map[string]crossPa
 				if moduleProps.Partition != visitingModule.parentPartition {
 					if !visitingModule.isSharedLibDep || moduleProps.Partition == "system" {
 						if entry, exists := ret[visitingModule.directDepName]; exists {
-							archesOfRequiredSharedLibDep := append(entry.archesOfRequiredSharedLibDep, visitingModule.parentArchType)
-							entry.archesOfRequiredSharedLibDep = archesOfRequiredSharedLibDep
+							entry.archesOfRequiredSharedLibDep = append(entry.archesOfRequiredSharedLibDep, visitingModule.parentArchType)
+							ret[visitingModule.directDepName] = entry
 						} else {
 							ret[visitingModule.directDepName] = crossPartitionRequiredDep{
 								partition:                    moduleProps.Partition,
@@ -967,6 +967,7 @@ func correctCrossPartitionRequiredDeps(config android.Config) map[string]crossPa
 					for _, requiredModule := range moduleProps.Required {
 						moduleNamesStack = append(moduleNamesStack, directDepWithParentPartition{
 							parentPartition: moduleProps.Partition,
+							parentArchType:  moduleProps.ArchType,
 							directDepName:   requiredModule,
 						})
 					}
@@ -974,6 +975,7 @@ func correctCrossPartitionRequiredDeps(config android.Config) map[string]crossPa
 						for _, rustLibModule := range moduleProps.CcAndRustSharedLibs {
 							moduleNamesStack = append(moduleNamesStack, directDepWithParentPartition{
 								parentPartition: moduleProps.Partition,
+								parentArchType:  moduleProps.ArchType,
 								directDepName:   rustLibModule,
 								isSharedLibDep:  true,
 							})
