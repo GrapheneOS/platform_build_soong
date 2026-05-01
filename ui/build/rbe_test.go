@@ -58,7 +58,7 @@ func TestDumpRBEMetrics(t *testing.T) {
 				t.Fatalf("failed to create a fake bootstrap command file %s: %v", rbeBootstrapCmd, err)
 			}
 
-			env := Environment(tt.env)
+			env := Environment{environ: tt.env}
 			env.Set("OUT_DIR", tmpDir)
 			env.Set("RBE_DIR", tmpDir)
 			env.Set("RBE_output_dir", tmpDir)
