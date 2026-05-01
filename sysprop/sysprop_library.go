@@ -58,33 +58,24 @@ type syspropRustGenRule struct {
 var _ rust.SourceProvider = (*syspropRustGenRule)(nil)
 
 var (
-	syspropJava = pctx.AndroidStaticRule("syspropJava",
+	syspropJavaTool = pctx.HostTool("sysprop_java")
+	syspropJava     = pctx.AndroidStaticRule("syspropJava",
 		blueprint.RuleParams{
-			Command: `rm -rf $out.tmp && mkdir -p $out.tmp && ` +
-				`$syspropJavaCmd --scope $scope --java-output-dir $out.tmp $in && ` +
-				`$soongZipCmd -jar -o $out -C $out.tmp -D $out.tmp && rm -rf $out.tmp`,
-			CommandDeps: []string{
-				"$syspropJavaCmd",
-				"$soongZipCmd",
-			},
-			SandboxDisabled: true,
+			Command2: blueprint.NewCommand(android.Rm, ` -rf $out.tmp && `,
+				android.Mkdir, ` -p $out.tmp && `,
+				syspropJavaTool, ` --scope $scope --java-output-dir $out.tmp $in && `,
+				android.SoongZip, ` -jar -o $out -C $out.tmp -D $out.tmp && rm -rf $out.tmp`,
+			),
 		}, "scope")
-	syspropRust = pctx.AndroidStaticRule("syspropRust",
+	syspropRustTool = pctx.HostTool("sysprop_rust")
+	syspropRust     = pctx.AndroidStaticRule("syspropRust",
 		blueprint.RuleParams{
-			Command: `rm -rf $out_dir && mkdir -p $out_dir && ` +
-				`$syspropRustCmd --scope $scope --rust-output-dir $out_dir $in`,
-			CommandDeps: []string{
-				"$syspropRustCmd",
-			},
-			SandboxDisabled: true,
+			Command2: blueprint.NewCommand(android.Rm, ` -rf $out_dir && `,
+				android.Mkdir, ` -p $out_dir && `,
+				syspropRustTool, ` --scope $scope --rust-output-dir $out_dir $in`,
+			),
 		}, "scope", "out_dir")
 )
-
-func init() {
-	pctx.HostBinToolVariable("soongZipCmd", "soong_zip")
-	pctx.HostBinToolVariable("syspropJavaCmd", "sysprop_java")
-	pctx.HostBinToolVariable("syspropRustCmd", "sysprop_rust")
-}
 
 var SyspropLibraryInfoProvider = blueprint.NewProvider[SyspropLibraryInfo]()
 
