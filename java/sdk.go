@@ -157,9 +157,12 @@ func decodeSdkDep(ctx android.EarlyModuleContext, sdkContext SdkVersionContext) 
 		systemModulesKind := systemModuleKind(sdkVersion.Kind, android.FutureApiLevel)
 		systemModules := fmt.Sprintf("core-%s-stubs-system-modules", systemModulesKind)
 
-		if s, ok := sdkContext.(ForceFromSourceStubForSdkDepsContext); ok && s.ForceFromSourceStubForSdkDeps(ctx) {
-			module = module + ".from-source"
+		stubKind := StubKindDefault
+		if s, ok := sdkContext.(ForceStubKindContext); ok {
+			stubKind = s.ForceStubKindForSdkDeps(ctx)
 		}
+
+		module = stubKind.AddModuleNameSuffix(module)
 
 		return sdkDep{
 			useModule:          true,

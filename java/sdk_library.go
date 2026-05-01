@@ -35,11 +35,33 @@ import (
 
 //go:generate go run ../../blueprint/gobtools/codegen
 
-type ForceFromSourceStubForSdkDepsContext interface {
-	// A module can implement this to force depending on from-source SDK stubs for its
+// The kind of a stub, either from-source, from-text, or default. The default is
+// the stub that depends on either from-source or from-text depending on the
+// build configuration.
+type StubKind int
+
+const (
+	StubKindDefault StubKind = iota
+	StubKindFromSource
+	StubKindFromText
+)
+
+func (k StubKind) AddModuleNameSuffix(module string) string {
+	switch k {
+	case StubKindFromSource:
+		return module + ".from-source"
+	case StubKindFromText:
+		return module + ".from-text"
+	default:
+		return module
+	}
+}
+
+type ForceStubKindContext interface {
+	// A module can implement this to force the kind of SDK stubs used for its
 	// dependencies. If it isn't implemented then it's the same as if it returns
-	// false, to let it be decided by the build configuration.
-	ForceFromSourceStubForSdkDeps(ctx android.ConfigContext) bool
+	// StubKindDefault, to let it be decided by the build configuration.
+	ForceStubKindForSdkDeps(ctx android.ConfigContext) StubKind
 }
 
 // A tag to associated a dependency with a specific api scope.
@@ -251,15 +273,15 @@ func (scope *apiScope) exportableStubsLibraryModuleNameSuffix() string {
 }
 
 func (scope *apiScope) apiLibraryModuleName(baseName string) string {
-	return scope.stubsLibraryModuleName(baseName) + ".from-text"
+	return StubKindFromText.AddModuleNameSuffix(scope.stubsLibraryModuleName(baseName))
 }
 
 func (scope *apiScope) sourceStubsLibraryModuleName(baseName string) string {
-	return scope.stubsLibraryModuleName(baseName) + ".from-source"
+	return StubKindFromSource.AddModuleNameSuffix(scope.stubsLibraryModuleName(baseName))
 }
 
 func (scope *apiScope) exportableSourceStubsLibraryModuleName(baseName string) string {
-	return scope.exportableStubsLibraryModuleName(baseName) + ".from-source"
+	return StubKindFromSource.AddModuleNameSuffix(scope.exportableStubsLibraryModuleName(baseName))
 }
 
 func (scope *apiScope) stubsLibraryModuleName(baseName string) string {

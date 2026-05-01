@@ -1379,8 +1379,11 @@ func (d *Droidstubs) setPhonyRules(ctx android.ModuleContext) {
 	}
 }
 
-func (d *Droidstubs) ForceFromSourceStubForSdkDeps(ctx android.ConfigContext) bool {
-	return ctx.Config().DroidstubsFromSourceStub()
+func (d *Droidstubs) ForceStubKindForSdkDeps(ctx android.ConfigContext) StubKind {
+	if ctx.Config().DroidstubsFromSourceStub() {
+		return StubKindFromSource
+	}
+	return StubKindDefault
 }
 
 func (d *Droidstubs) GenerateAndroidBuildActions(ctx android.ModuleContext) {
