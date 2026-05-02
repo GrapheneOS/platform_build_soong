@@ -33,6 +33,8 @@ import (
 	"android/soong/java/config"
 )
 
+var implicitKotlinLibs = []string{"kotlin-stdlib", "kotlin-stdlib-jdk7", "kotlin-stdlib-jdk8", "kotlin-annotations"}
+
 //go:generate go run ../../blueprint/gobtools/codegen
 
 // This file contains the definition and the implementation of the base module that most
@@ -1023,8 +1025,7 @@ func (j *Module) deps(ctx android.BottomUpMutatorContext) {
 		if !BoolDefault(j.properties.Static_kotlin_stdlib, true) {
 			tag = libTag
 		}
-		ctx.AddVariationDependencies(nil, tag,
-			"kotlin-stdlib", "kotlin-stdlib-jdk7", "kotlin-stdlib-jdk8", "kotlin-annotations")
+		ctx.AddVariationDependencies(nil, tag, implicitKotlinLibs...)
 	}
 
 	// Framework libraries need special handling in static coverage builds: they should not have
@@ -1238,6 +1239,29 @@ func (j *Module) computeAllowedDirectDeps(ctx android.ModuleContext, flags javaB
 	}
 
 	flags.allowedDirectDeps = append(flags.allowedDirectDeps, flags.directClasspath.Strings()...)
+
+	// Implicit Kotlin libraries (like kotlin-stdlib) can leak as cross-variant dependencies
+	// (host variants into device builds, or vice versa) when modules use java_host_for_device
+	// or java_device_for_host.
+	// This happens because these rules break the usual host/device separation, causing Soong
+	// to add cross-variant JARs and their transitive dependencies to the compile classpath.
+	// Because classpath ordering depends on the order in which Soong processes dependencies, the
+	// wrong variant can sometimes appear before the expected variant. When this happens, the compiler
+	// resolves symbols from the unexpected JAR instead of the intended one. While this should not happen
+	// under normal circumstances, due to the unique setup of these host-for-device and device-for-host
+	// modules, we have to manually exempt the cross-variant libraries here to avoid false positives,
+	// as the intended variants are already handled automatically as direct dependencies.
+	for _, path := range flags.classpath.Strings() {
+		for _, lib := range implicitKotlinLibs {
+			if strings.Contains(path, "/"+lib+".jar") {
+				if ctx.Device() && strings.Contains(path, "linux_glibc_common") {
+					flags.allowedDirectDeps = append(flags.allowedDirectDeps, path)
+				} else if ctx.Host() && strings.Contains(path, "android_common") {
+					flags.allowedDirectDeps = append(flags.allowedDirectDeps, path)
+				}
+			}
+		}
+	}
 
 	// Treat standard Java SDK classes (bootClasspath) as implicit direct dependencies.
 	// This avoids forcing developers to declare standard runtime libraries explicitly

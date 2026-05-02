@@ -561,3 +561,66 @@ func TestStrictDeps_HostJDK(t *testing.T) {
 	// Verify that host JDK lib/modules is added to the strict_deps.rsp file
 	android.AssertStringDoesContain(t, "foo rsp file contains host JDK", fooRsp, "jdk/lib/modules")
 }
+
+func TestStrictDeps_CrossVariantLeaking(t *testing.T) {
+	t.Parallel()
+
+	result := android.GroupFixturePreparers(
+		prepareForJavaTest,
+	).RunTestWithBp(t, `
+		// Forward case: host leaking into device
+		java_library {
+			name: "foo_device",
+			srcs: ["foo.java"],
+			libs: ["host_bridge"],
+			strict_deps: "error",
+		}
+
+		java_host_for_device {
+			name: "host_bridge",
+			libs: ["host_lib"],
+		}
+
+		java_library_host {
+			name: "host_lib",
+			srcs: ["host.java"],
+			libs: ["kotlin-stdlib"],
+		}
+
+		// Reverse case: device leaking into host
+		java_library_host {
+			name: "foo_host",
+			srcs: ["foo.java"],
+			libs: ["device_bridge"],
+			strict_deps: "error",
+		}
+
+		java_device_for_host {
+			name: "device_bridge",
+			libs: ["device_lib"],
+		}
+
+		java_library {
+			name: "device_lib",
+			srcs: ["device.java"],
+			libs: ["kotlin-stdlib"],
+		}
+
+		java_plugin {
+			name: "soong_java_strict_deps_plugin",
+			srcs: ["soong_java_strict_deps_plugin.java"],
+		}
+
+		kotlin_plugin {
+			name: "soong_kotlin_strict_deps_plugin",
+		}
+	`)
+
+	// Verify forward case: foo_device rsp contains host variant of kotlin-stdlib
+	fooDeviceRsp := android.ContentFromFileRuleForTests(t, result.TestContext, result.ModuleForTests(t, "foo_device", "android_common").Output("javac/strict_deps.rsp"))
+	android.AssertStringDoesContain(t, "foo_device rsp contains host kotlin-stdlib", fooDeviceRsp, "linux_glibc_common")
+
+	// Verify reverse case: foo_host rsp contains device variant of kotlin-stdlib
+	fooHostRsp := android.ContentFromFileRuleForTests(t, result.TestContext, result.ModuleForTests(t, "foo_host", "linux_glibc_common").Output("javac/strict_deps.rsp"))
+	android.AssertStringDoesContain(t, "foo_host rsp contains device kotlin-stdlib", fooHostRsp, "android_common")
+}
