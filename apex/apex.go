@@ -2343,7 +2343,7 @@ func (a *apexBundle) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	a.setSystemLibLink(ctx)
 	a.compatSymlinks = makeCompatSymlinks(a.BaseModuleName(), ctx)
 
-	a.buildFsverityMetadataFiles(ctx)
+	fsvMetaFiles := a.buildFsverityMetadataFiles(ctx)
 
 	////////////////////////////////////////////////////////////////////////////////////////////
 	// 3.a) some artifacts are generated from the collected files
@@ -2396,6 +2396,7 @@ func (a *apexBundle) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		for _, file := range aconfigFiles {
 			builtFiles = append(builtFiles, file.builtFile.String())
 		}
+		builtFiles = append(builtFiles, fsvMetaFiles...)
 
 		filesContained := []string{}
 		buildOutputPaths := []string{}
@@ -2418,8 +2419,9 @@ func (a *apexBundle) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	}
 }
 
-func (a *apexBundle) buildFsverityMetadataFiles(ctx android.ModuleContext) {
+func (a *apexBundle) buildFsverityMetadataFiles(ctx android.ModuleContext) []string {
 	// If an apex's `fsverity{ inputs:}`` is non empty.
+	var fsvMetaFiles []string
 	if a.properties.Fsverity.FsverityEnabled(ctx) {
 		var inputs []fsverity.FsverityInput
 		for _, f := range a.filesInfo {
@@ -2432,8 +2434,10 @@ func (a *apexBundle) buildFsverityMetadataFiles(ctx android.ModuleContext) {
 		outDir := android.PathForModuleOut(ctx, "image"+imageApexSuffix)
 		destFiles, fileSpecs := fsverity.BuildFsverityMetadataFiles(ctx, nil, inputs, outDir.OutputPath, a.properties.Fsverity)
 
+		fsvMetaFiles = make([]string, len(destFiles))
 		for i, metadataFile := range destFiles {
 			spec := fileSpecs[i]
+			fsvMetaFiles[i] = metadataFile.String()
 			a.filesInfo = append(a.filesInfo, apexFile{
 				builtFile:  metadataFile,
 				installDir: filepath.Dir(spec.Dest),
@@ -2442,6 +2446,7 @@ func (a *apexBundle) buildFsverityMetadataFiles(ctx android.ModuleContext) {
 			})
 		}
 	}
+	return fsvMetaFiles
 }
 
 // Set prebuiltInfoProvider. This will be used by `apex_prebuiltinfo_singleton` to print out a metadata file
