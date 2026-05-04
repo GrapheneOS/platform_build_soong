@@ -100,6 +100,7 @@ func genYacc(ctx android.ModuleContext, rule *android.RuleBuilder, yaccFile andr
 
 	cmd.Text("BISON_PKGDATADIR=prebuilts/build-tools/common/bison").
 		FlagWithInput("M4=", ctx.Config().PrebuiltBuildTool(ctx, "m4")).
+		Implicits(ctx.Config().PrebuiltBuildToolLibs(ctx)).
 		PrebuiltBuildTool(ctx, "bison").
 		Flag("-d").
 		Flags(flags).

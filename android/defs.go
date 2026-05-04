@@ -452,5 +452,10 @@ func DepfileVerifierRule(ctx ModuleContext, outPath WritablePath, depfile Path, 
 var toyboxToolDeps = func(ctx PathContext, name string) Paths {
 	binary := PathForSource(ctx, fmt.Sprintf("prebuilts/build-tools/%s/bin/toybox", ctx.Config().PrebuiltOS()))
 	symlink := PathForSource(ctx, fmt.Sprintf("prebuilts/build-tools/path/%s/%s", ctx.Config().PrebuiltOS(), name))
-	return Paths{binary, symlink}
+	deps := Paths{binary, symlink}
+	if ctx.Config().PrebuiltOSIsMusl() {
+		libcMusl := PathForSource(ctx, fmt.Sprintf("prebuilts/build-tools/%s/lib64/libc_musl.so", ctx.Config().PrebuiltOS()))
+		deps = append(deps, libcMusl)
+	}
+	return deps
 }

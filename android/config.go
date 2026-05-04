@@ -1132,6 +1132,12 @@ func (c *config) PrebuiltOS() string {
 	return prebuiltOS()
 }
 
+// PrebuiltOSIsMusl returns true if the value returned by PrebuiltOS is used in
+// paths that contain prebuilts that were built against the hermetic musl libc.
+func (c *config) PrebuiltOSIsMusl() bool {
+	return c.UseHostMusl() && c.BuildArch != X86_64
+}
+
 // PrebuiltOS returns the name of the host OS used in prebuilts directories.
 func prebuiltOS() string {
 	switch runtime.GOOS {
@@ -1160,6 +1166,14 @@ func (c *config) GoRoot() string {
 // checked-in tools, like Kati, Ninja or Toybox, for the current host OS.
 func (c *config) PrebuiltBuildTool(ctx PathContext, tool string) Path {
 	return PathForSource(ctx, "prebuilts/build-tools", c.PrebuiltOS(), "bin", tool)
+}
+
+// PrebuiltBuildToolLibs returns the paths to libraries needed by tools in the prebuilts directory.
+func (c *config) PrebuiltBuildToolLibs(ctx PathContext) Paths {
+	if c.PrebuiltOSIsMusl() {
+		return Paths{PathForSource(ctx, "prebuilts/build-tools", c.PrebuiltOS(), "lib64", "libc_musl.so")}
+	}
+	return nil
 }
 
 // CpPreserveSymlinksFlags returns the host-specific flag for the cp(1) command
