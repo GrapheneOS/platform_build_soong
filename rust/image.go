@@ -223,10 +223,24 @@ func (mod *Module) SetImageVariation(ctx android.ImageInterfaceContext, variant 
 		if strings.HasPrefix(variant, cc.VendorVariationPrefix) {
 			mod.Properties.VndkVersion = strings.TrimPrefix(variant, cc.VendorVariationPrefix)
 		}
+
+		// Check if the vendor module should provide stubs
+		if lib, ok := mod.compiler.(*libraryDecorator); ok {
+			if lib.Properties.Target.Vendor.No_stubs {
+				lib.Properties.Stubs = cc.StubsProperties{}
+			}
+		}
 	} else if strings.HasPrefix(variant, android.ProductVariation) {
 		mod.Properties.ImageVariation = android.ProductVariation
 		if strings.HasPrefix(variant, cc.ProductVariationPrefix) {
 			mod.Properties.VndkVersion = strings.TrimPrefix(variant, cc.ProductVariationPrefix)
+		}
+
+		// Check if the product module should provide stubs
+		if lib, ok := mod.compiler.(*libraryDecorator); ok {
+			if lib.Properties.Target.Product.No_stubs {
+				lib.Properties.Stubs = cc.StubsProperties{}
+			}
 		}
 	}
 }

@@ -60,6 +60,7 @@ type VariantLibraryProperties struct {
 	Shared_libs       proptools.Configurable[[]string] `android:"arch_variant"`
 	Cfgs              proptools.Configurable[[]string] `android:"arch_variant"`
 	Flags             []string                         `android:"arch_variant"`
+	Apex_available    []string                         `android:"arch_variant"`
 }
 
 type LibraryCompilerProperties struct {
@@ -104,6 +105,17 @@ type LibraryCompilerProperties struct {
 
 	// If this is an LLNDK library, properties to describe the LLNDK stubs.
 	Llndk cc.LlndkLibraryProperties `android:"arch_variant"`
+
+	Target struct {
+		Vendor, Product struct {
+			// Disable stubs for vendor/product variants
+			// This is a workaround to keep `stubs` only for "core" variant (not product/vendor).
+			// It would be nice if we could put `stubs` into a `target: { core: {} }`
+			// block but it's not supported in soong yet. This could be removed/simplified once we have
+			// a better syntax.
+			No_stubs bool
+		}
+	}
 }
 
 type LibraryMutatedProperties struct {
@@ -264,6 +276,36 @@ func (library *libraryDecorator) source() bool {
 
 func (library *libraryDecorator) apexExclude() bool {
 	return Bool(library.Properties.Apex_exclude)
+}
+
+func (library *libraryDecorator) apexAvailable() []string {
+	var list []string
+
+	if library.static() {
+		list = library.Properties.Static.Apex_available
+	} else if library.shared() {
+		list = library.Properties.Shared.Apex_available
+	} else if library.rlib() {
+		// rust_ffi_static modules are actually rlibs.
+		// This is safe to combine here because we wouldn't
+		// expect rust_ffi modules to try to set rlib-specific
+		// variant properties as they are expected to produce
+		// static variants. Likewise, rust_library modules would
+		// expect to produce rlib variants, and wouldn't set
+		// specific properties.
+		if len(library.Properties.Rlib.Apex_available) != 0 {
+			if len(library.Properties.Static.Apex_available) != 0 {
+				panic(fmt.Errorf("static-specific and rlib-specific apex_available variants should not be set at the same time."))
+			}
+			list = library.Properties.Rlib.Apex_available
+		} else {
+			list = append(list, library.Properties.Static.Apex_available...)
+		}
+	} else if library.dylib() {
+		list = library.Properties.Dylib.Apex_available
+	}
+
+	return list
 }
 
 func (library *libraryDecorator) buildRlib() bool {
