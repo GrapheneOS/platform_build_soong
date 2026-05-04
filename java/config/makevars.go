@@ -49,11 +49,6 @@ func makeVarsProvider(ctx android.MakeVarsContext) {
 
 	ctx.Strict("TURBINE", "${TurbineJar}")
 
-	if ctx.Config().RunErrorProne() {
-		ctx.Strict("ERROR_PRONE_FLAGS", "${ErrorProneFlags}")
-		ctx.Strict("ERROR_PRONE_CHECKS", "${ErrorProneChecks}")
-	}
-
 	ctx.Strict("TARGET_JAVAC", "${JavacCmd}  ${JavacVmFlags} ${CommonJdkFlags}")
 	ctx.Strict("HOST_JAVAC", "${JavacCmd}  ${JavacVmFlags} ${CommonJdkFlags}")
 
