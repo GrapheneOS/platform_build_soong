@@ -189,11 +189,14 @@ func aapt2CompileZip(ctx android.ModuleContext, flata android.WritablePath, zip 
 	})
 }
 
+// TODO(b/507953118): Remove this cmp-based conditional overwrite workaround when Siso input hash tracking lands natively.
 var aapt2LinkRule = pctx.AndroidStaticRule("aapt2Link",
 	blueprint.RuleParams{
 		Command2: blueprint.NewCommand(
-			`${config.Aapt2Cmd} link -o $out $flags --proguard $proguardOptions `,
-			`--output-text-symbols ${rTxt} $inFlags`,
+			`${config.Aapt2Cmd} link -o $out.tmp $flags --proguard $proguardOptions --output-text-symbols ${rTxt} $inFlags && if `,
+			android.Cmp, ` -s $out.tmp $out; then `,
+			android.Rm, ` $out.tmp; else `,
+			android.Mv, ` $out.tmp $out; fi`,
 		),
 		CommandDeps: []string{
 			"${config.Aapt2Cmd}",
@@ -205,9 +208,10 @@ var aapt2LinkRule = pctx.AndroidStaticRule("aapt2Link",
 var aapt2LinkAndGenRule = pctx.AndroidStaticRule("aapt2LinkAndGen",
 	blueprint.RuleParams{
 		Command2: blueprint.NewCommand(
-			android.Rm, ` -rf $aapt2GenDir && `,
-			`${config.Aapt2Cmd} link -o $out $flags --proguard $proguardOptions `,
-			`--output-text-symbols ${rTxt} $inFlags --java $aapt2GenDir && `,
+			android.Rm, ` -rf $aapt2GenDir && ${config.Aapt2Cmd} link -o $out.tmp $flags --proguard $proguardOptions --output-text-symbols ${rTxt} $inFlags --java $aapt2GenDir && if `,
+			android.Cmp, ` -s $out.tmp $out; then `,
+			android.Rm, ` $out.tmp; else `,
+			android.Mv, ` $out.tmp $out; fi && `,
 			android.SoongZip, ` -write_if_changed -jar -o $aapt2GenJar -C $aapt2GenDir -D $aapt2GenDir && `,
 			android.Rm, ` -rf $aapt2GenDir`,
 		),
