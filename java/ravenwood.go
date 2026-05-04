@@ -417,6 +417,29 @@ func (r *ravenwoodTest) IDEInfo(ctx android.BaseModuleContext, dpInfo *android.I
 	r.Library.IDEInfo(ctx, dpInfo)
 	r.aapt.IDEInfo(ctx, dpInfo)
 
+	if imp := r.ravenwoodTestProperties.Import; imp != nil {
+		ctx.VisitDirectDepsProxyWithTag(ravenwoodImportTag, func(proxy android.ModuleProxy) {
+			if info, ok := android.OtherModuleProvider(ctx, proxy, android.CommonModuleInfoProvider); ok {
+				if info.IdeInfo != nil {
+					// Only merge the SourceFiles and GeneratedSource fields because we only import the source files, but not other stuff.
+					dpInfo.Srcs = append(dpInfo.Srcs, info.IdeInfo.Srcs...)
+					dpInfo.SrcJars = append(dpInfo.SrcJars, info.IdeInfo.SrcJars...)
+				}
+			}
+		})
+	}
+	if r.ravenwoodTestProperties.Instrumentation_for != nil {
+		ctx.VisitDirectDepsProxyWithTag(instrumentationForTag, func(proxy android.ModuleProxy) {
+			if info, ok := android.OtherModuleProvider(ctx, proxy, android.CommonModuleInfoProvider); ok {
+				if info.IdeInfo != nil {
+					// Only merge the SourceFiles and GeneratedSource fields because we only import the source files, but not other stuff.
+					dpInfo.Srcs = append(dpInfo.Srcs, info.IdeInfo.Srcs...)
+					dpInfo.SrcJars = append(dpInfo.SrcJars, info.IdeInfo.SrcJars...)
+				}
+			}
+		})
+	}
+
 	raven := android.RavenwoodIdeInfo{
 		TargetSdkVersion:    proptools.String(r.deviceProperties.Target_sdk_version),
 		TargetSdkVersionInt: proptools.Int64Ptr(int64(r.TargetSdkVersion(ctx).FinalOrFutureInt())),
