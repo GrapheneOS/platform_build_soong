@@ -471,6 +471,10 @@ func JavaHomeString(ctx android.PathContext) string {
 	return path
 }
 
+func JavaToolchainString(ctx android.PathContext) string {
+	return filepath.Join(JavaHomeString(ctx), "bin")
+}
+
 func javaHome(ctx android.PathContext) android.SourcePath {
 	return android.PathForSource(ctx, JavaHomeString(ctx))
 }
