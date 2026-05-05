@@ -2412,6 +2412,10 @@ func (c *deviceConfig) BoardMoveRecoveryResourcesToVendorBoot() bool {
 	return Bool(c.config.productVariables.BoardMoveRecoveryResourcesToVendorBoot)
 }
 
+func (c *deviceConfig) BoardIncludeRecoveryRamdiskInVendorBoot() bool {
+	return Bool(c.config.productVariables.BoardIncludeRecoveryRamdiskInVendorBoot)
+}
+
 func (c *deviceConfig) PlatformSepolicyVersion() string {
 	return String(c.config.productVariables.PlatformSepolicyVersion)
 }

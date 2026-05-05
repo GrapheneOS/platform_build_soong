@@ -377,6 +377,11 @@ func createPrebuiltEtcModulesInDirectory(ctx android.LoadHookContext, partition,
 		moduleFactory := etcInstallPathToFactoryList[etcInstallPathKey]
 		relDestDirFromInstallDirBase, _ := filepath.Rel(etcInstallPathKey, destDir)
 
+		if partition == "recovery" {
+			moduleFactory = etc.PrebuiltAnyFactory
+			relDestDirFromInstallDirBase = destDir
+		}
+
 		// Extract owner data from the first tuple in the current group
 		var destOwner string
 		if len(srcTuple) > 0 {
@@ -396,11 +401,11 @@ func createPrebuiltEtcModulesInDirectory(ctx android.LoadHookContext, partition,
 			installBaseFiles = append(installBaseFiles, tuple.installBaseFile)
 		}
 
-		// Recovery partition-installed modules are installed to `recovery/root/system` by
-		// default (See modulePartition() in android/paths.go). If the destination file
-		// directory is not `recovery/root/system/...`, it should set install_in_root to true
-		// to prevent being installed in `recovery/root/system`.
-		if (partition == "recovery" && !strings.HasPrefix(destDir, "system")) ||
+		// For recovery partition, we unconditionally set install_in_root to true
+		// to ensure that ps.Partition() is just "recovery", avoiding path duplication
+		// issues in filesystem packaging. We then use Relative_install_path to
+		// specify the full path under recovery/root/.
+		if partition == "recovery" ||
 			(partition == "system" && firstInstallPath == "root" && destDir == ".") {
 			propsList = append(propsList, &prebuiltInstallInRootProperties{
 				Install_in_root: proptools.BoolPtr(true),
