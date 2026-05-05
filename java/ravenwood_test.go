@@ -232,6 +232,16 @@ func TestRavenwoodTest(t *testing.T) {
 			srcs: ["jni.cpp"],
 			stem: "libpink",
 		}
+		android_app {
+			name: "app_with_srcs_import",
+			sdk_version: "current",
+			srcs: ["AppImport.java"],
+		}
+		android_app {
+			name: "app_with_srcs_inst",
+			sdk_version: "current",
+			srcs: ["AppInst.java"],
+		}
 		java_defaults {
 			name: "ravenwood-test-defaults",
 			jni_libs: ["jni-lib2"],
@@ -253,7 +263,11 @@ func TestRavenwoodTest(t *testing.T) {
 			sdk_version: "test_current",
 			target_sdk_version: "34",
 			package_name: "a.b.c",
-			instrumentation_for: "app2",
+			instrumentation_for: "app_with_srcs_inst",
+			import: {
+				name: "app_with_srcs_import",
+				include_resources: false,
+			},
 			instrumentation_target_package: "x.y.z",
 			instrumentation_class: "androidx.test.runner.AndroidJUnitRunner",
 		}
@@ -302,6 +316,11 @@ func TestRavenwoodTest(t *testing.T) {
 	checkString(t, "dpInfo.RavenTargetPackageName", dpInfo.Ravenwood.TargetPackageName, "x.y.z")
 	checkStrings(t, "dpInfo.RavenData", dpInfo.Ravenwood.Data, []string{"data/file1.txt", "data2/sub/file2"})
 	checkInt64Ptr(t, "dpInfo.RavenTargetSdkVersionInt", dpInfo.Ravenwood.TargetSdkVersionInt, 34)
+
+	// IDE info merge check
+	android.AssertStringListContains(t, "dpInfo.Srcs", dpInfo.Srcs, "Test.java")
+	android.AssertStringListContains(t, "dpInfo.Srcs", dpInfo.Srcs, "AppImport.java")
+	android.AssertStringListContains(t, "dpInfo.Srcs", dpInfo.Srcs, "AppInst.java")
 
 	// Now check the "ravenwood-test-empty" module
 	module = ctx.ModuleForTests(t, "ravenwood-test-empty", "android_common")
