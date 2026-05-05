@@ -15,8 +15,8 @@
 package filesystem
 
 import (
-	"path/filepath"
 	"android/soong/android"
+	"path/filepath"
 
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/proptools"
@@ -302,8 +302,8 @@ func (a *androidDevice) copyFilesToProductOutForSoongOnly(ctx android.ModuleCont
 	for _, file := range a.deviceProps.Additional_update_package_files {
 		installPath := android.PathForModuleInPartitionInstall(ctx, "", filepath.Base(file))
 		ctx.Build(pctx, android.BuildParams{
-			Rule: android.CpRule,
-			Input: android.PathForSource(ctx, file),
+			Rule:   android.CpRule,
+			Input:  android.PathForSource(ctx, file),
 			Output: installPath,
 		})
 		deps = append(deps, installPath)

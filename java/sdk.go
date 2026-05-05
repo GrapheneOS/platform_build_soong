@@ -23,6 +23,7 @@ import (
 
 	"github.com/google/blueprint/pathtools"
 )
+
 func init() {
 	android.RegisterParallelSingletonType("sdk", sdkSingletonFactory).SupportsPartial()
 
