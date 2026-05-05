@@ -167,9 +167,6 @@ type apiScope struct {
 	// the prebuilt jar.
 	sdkVersion string
 
-	// The annotation that identifies this API level, empty for the public API scope.
-	annotation string
-
 	// Extra arguments to pass to droidstubs for this scope.
 	//
 	// This is not used directly but is used to construct the droidstubsArgs.
@@ -239,17 +236,8 @@ func initApiScope(scope *apiScope) *apiScope {
 	// this scope and all the scopes it extends as each set of args adds additional
 	// members to the stubs.
 	var scopeSpecificArgs []string
-	if scope.annotation != "" {
-		scopeSpecificArgs = []string{"--show-annotation", scope.annotation}
-	}
 	for s := scope; s != nil; s = s.extends {
 		scopeSpecificArgs = append(scopeSpecificArgs, s.extraArgs...)
-
-		// Ensure that the generated stubs includes all the API elements from the API scope
-		// that this scope extends.
-		if s != scope && s.annotation != "" {
-			scopeSpecificArgs = append(scopeSpecificArgs, "--show-for-stub-purposes-annotation", s.annotation)
-		}
 	}
 
 	// By default, a library that can access a scope can also access the scope it extends.
@@ -386,7 +374,6 @@ var (
 		apiFilePrefix: "system-",
 		moduleSuffix:  ".system",
 		sdkVersion:    "system_current",
-		annotation:    "android.annotation.SystemApi(client=android.annotation.SystemApi.Client.PRIVILEGED_APPS)",
 		kind:          android.SdkSystem,
 	})
 	apiScopeTest = initApiScope(&apiScope{
@@ -399,7 +386,6 @@ var (
 		apiFilePrefix: "test-",
 		moduleSuffix:  ".test",
 		sdkVersion:    "test_current",
-		annotation:    "android.annotation.TestApi",
 		unstable:      true,
 		kind:          android.SdkTest,
 	})
@@ -418,7 +404,6 @@ var (
 		apiFilePrefix: "module-lib-",
 		moduleSuffix:  ".module_lib",
 		sdkVersion:    "module_current",
-		annotation:    "android.annotation.SystemApi(client=android.annotation.SystemApi.Client.MODULE_LIBRARIES)",
 		kind:          android.SdkModule,
 	})
 	apiScopeSystemServer = initApiScope(&apiScope{
@@ -444,7 +429,6 @@ var (
 		apiFilePrefix: "system-server-",
 		moduleSuffix:  ".system_server",
 		sdkVersion:    "system_server_current",
-		annotation:    "android.annotation.SystemApi(client=android.annotation.SystemApi.Client.SYSTEM_SERVER)",
 		extraArgs: []string{
 			// com.android.* classes are okay in this interface"
 			"--hide", "InternalClasses",
