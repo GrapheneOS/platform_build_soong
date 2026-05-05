@@ -1800,7 +1800,14 @@ func (a *apexBundle) setSystemLibLink(ctx android.ModuleContext) {
 
 func (a *apexBundle) setPayloadFsType(ctx android.ModuleContext) {
 	defaultFsType := ctx.Config().DefaultApexPayloadType()
-	switch proptools.StringDefault(a.properties.Payload_fs_type, defaultFsType) {
+	fsTypeStr := proptools.StringDefault(a.properties.Payload_fs_type, defaultFsType)
+	// ForceApexPayloadType allows overriding the payload type of all APEX modules.
+	// This is useful for products that don't support certain filesystem types.
+	if forceFsType := ctx.Config().ForceApexPayloadType(); forceFsType != "" {
+		fsTypeStr = forceFsType
+	}
+
+	switch fsTypeStr {
 	case ext4FsType:
 		a.payloadFsType = ext4
 	case f2fsFsType:
@@ -1808,7 +1815,7 @@ func (a *apexBundle) setPayloadFsType(ctx android.ModuleContext) {
 	case erofsFsType:
 		a.payloadFsType = erofs
 	default:
-		ctx.PropertyErrorf("payload_fs_type", "%q is not a valid filesystem for apex [ext4, f2fs, erofs]", *a.properties.Payload_fs_type)
+		ctx.PropertyErrorf("payload_fs_type", "%q is not a valid filesystem for apex [ext4, f2fs, erofs]", fsTypeStr)
 	}
 }
 
