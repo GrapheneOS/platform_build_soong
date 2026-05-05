@@ -189,9 +189,12 @@ func (s *sdkRepoHost) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	} else {
 		llvmObjCopy := config.ClangPath(ctx, "bin/llvm-objcopy")
 		llvmStrip := config.ClangPath(ctx, "bin/llvm-strip")
-		llvmLib := config.ClangPath(ctx, "lib/x86_64-unknown-linux-gnu/libc++.so")
+		var llvmDeps android.Paths
+		if ctx.Config().PrebuiltOSIsMusl() {
+			llvmDeps = android.Paths{config.ClangPath(ctx, "lib/libc_musl.so")}
+		}
 		for _, strip := range s.properties.Strip_files {
-			cmd := builder.Command().Tool(llvmStrip).ImplicitTool(llvmLib).ImplicitTool(llvmObjCopy)
+			cmd := builder.Command().Tool(llvmStrip).ImplicitTool(llvmObjCopy).ImplicitTools(llvmDeps)
 			if !ctx.Windows() {
 				cmd.Flag("-x")
 			}

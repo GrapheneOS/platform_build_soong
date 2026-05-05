@@ -1220,7 +1220,10 @@ func (j *Module) collectBuilderFlags(ctx android.ModuleContext, deps deps) javaB
 		// b) references to existing APIs are not reinterpreted in an
 		//    OpenJDK 9-specific way, eg. calls to subclasses of
 		//    java.nio.Buffer as in http://b/70862583
-		java8Home := ctx.Config().Getenv("ANDROID_JAVA8_HOME")
+		// These files are platform-independent, and OpenJDK 8 prebuilts
+		// won't exist for new host platforms, so always use the ones from
+		// the linux-x86 prebuilts.
+		java8Home := "prebuilts/jdk/jdk8/linux-x86"
 		flags.bootClasspath = append(flags.bootClasspath,
 			android.PathForSource(ctx, java8Home, "jre/lib/jce.jar"),
 			android.PathForSource(ctx, java8Home, "jre/lib/rt.jar"))

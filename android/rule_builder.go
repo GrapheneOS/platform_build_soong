@@ -1393,6 +1393,7 @@ func (c *RuleBuilderCommand) BuiltTool(tool string) *RuleBuilderCommand {
 		// If the host is using musl, assume that the tool was built against musl libc and include
 		// libc_musl.so in the sandbox.
 		c.ImplicitTool(c.rule.ctx.Config().HostJNIToolPath(c.rule.ctx, "libc_musl"))
+		c.ImplicitTools(c.rule.ctx.Config().PrebuiltBuildToolLibs(c.rule.ctx))
 	}
 	return c.builtToolImpl(tool, false)
 }
@@ -1406,6 +1407,7 @@ func (c *RuleBuilderCommand) BuiltTool(tool string) *RuleBuilderCommand {
 func (c *RuleBuilderCommand) ImplicitBuiltTool(tool string) *RuleBuilderCommand {
 	if c.rule.ctx.Config().UseHostMusl() {
 		c.ImplicitTool(c.rule.ctx.Config().HostJNIToolPath(c.rule.ctx, "libc_musl"))
+		c.ImplicitTools(c.rule.ctx.Config().PrebuiltBuildToolLibs(c.rule.ctx))
 	}
 	return c.builtToolImpl(tool, true)
 }
@@ -1462,7 +1464,9 @@ func (c *RuleBuilderCommand) builtToolImpl(tool string, implicit bool) *RuleBuil
 //
 //	cmd.Tool(ctx.Config().PrebuiltBuildTool(ctx, tool))
 func (c *RuleBuilderCommand) PrebuiltBuildTool(ctx PathContext, tool string) *RuleBuilderCommand {
-	return c.Tool(ctx.Config().PrebuiltBuildTool(ctx, tool))
+	c.Tool(ctx.Config().PrebuiltBuildTool(ctx, tool))
+	c.ImplicitTools(ctx.Config().PrebuiltBuildToolLibs(ctx))
+	return c
 }
 
 // Input adds the specified input path to the command line.  The path will also be added to the dependencies returned by

@@ -2021,16 +2021,22 @@ func pathForInstall(ctx PathContext, os OsType, arch ArchType, partition string,
 			osName = "linux"
 		}
 
-		// SOONG_HOST_OUT is set to out/host/$(HOST_OS)-$(HOST_PREBUILT_ARCH)
-		// and HOST_PREBUILT_ARCH is forcibly set to x86 even on x86_64 hosts. We don't seem
-		// to have a plan to fix it (see the comment in build/make/core/envsetup.mk).
-		// Let's keep using x86 for the existing cases until we have a need to support
-		// other architectures.
-		archName := arch.String()
-		if os.Class == Host && (arch == X86_64 || arch == Common) {
-			archName = "x86"
+		if os.Class == Host {
+			// Host java libraries (built with the common arch) go in the primary architecture
+			// directory.
+			if arch == Common {
+				arch = ctx.Config().BuildArch
+			}
+			// SOONG_HOST_OUT is set to out/host/$(HOST_OS)-$(HOST_PREBUILT_ARCH)
+			// and HOST_PREBUILT_ARCH is forcibly set to x86 even on x86_64 hosts. We don't seem
+			// to have a plan to fix it (see the comment in build/make/core/envsetup.mk).
+			// Let's keep using x86 for the existing cases until we have a need to support
+			// other architectures.
+			if arch == X86_64 {
+				arch = X86
+			}
 		}
-		partitionPaths = []string{"host", osName + "-" + archName, partition}
+		partitionPaths = []string{"host", osName + "-" + arch.String(), partition}
 	}
 
 	partitionPath, err := validatePath(partitionPaths...)

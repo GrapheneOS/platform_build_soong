@@ -356,6 +356,14 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 		}
 	}
 
+	// Force soong-only for linux arm64 host builds
+	if runtime.GOOS == "linux" && runtime.GOARCH == "arm64" {
+		ret.soongOnlyRequested = true
+		ret.skipKatiControlledByFlags = true
+		ret.skipKati = true
+		ret.skipKatiNinja = true
+	}
+
 	if ret.environ.IsEnvTrue("SOONG_INCREMENTAL_ANALYSIS") {
 		ret.incrementalBuildActions = true
 		ret.incrementalBuildActionsExplicitlySet = true
@@ -699,7 +707,6 @@ func (config *configImpl) updateSisoConfigVars(makeVars map[string]string) {
 
 func ConfigJavaEnvironment(ctx Context, config *configImpl) {
 	// Configure Java-related variables, including adding it to $PATH
-	java8Home := filepath.Join("prebuilts/jdk/jdk8", config.HostPrebuiltTag())
 	java21Home := filepath.Join("prebuilts/jdk/jdk21", config.HostPrebuiltTag())
 	java25Home := func() string {
 		tag := config.HostPrebuiltTag()
@@ -738,7 +745,6 @@ func ConfigJavaEnvironment(ctx Context, config *configImpl) {
 
 	config.environ.Set("JAVA_HOME", absJavaHome)
 	config.environ.Set("ANDROID_JAVA_HOME", javaHome)
-	config.environ.Set("ANDROID_JAVA8_HOME", java8Home)
 	config.environ.Set("PATH", strings.Join(newPath, string(filepath.ListSeparator)))
 }
 
