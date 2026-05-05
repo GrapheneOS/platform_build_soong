@@ -24,6 +24,8 @@
     <api-surface name="module-lib" extends="system"/>
     <api-surface name="test" extends="system"/>
     <api-surface name="system-server" extends="public"/>
+    <!-- A standalone API surface that includes the public, system, module-lib and system-server APIs. -->
+    <api-surface name="system-server-complete" extends="module-lib"/>
     <!-- This is used in java/core-libraries/Android.bp. -->
     <api-surface name="core"/>
     <!-- These are used in libcore, external/conscrypt and external/icu. -->
