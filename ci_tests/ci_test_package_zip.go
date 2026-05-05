@@ -114,6 +114,7 @@ func (p *testPackageZip) DepsMutator(ctx android.BottomUpMutatorContext) {
 		}
 	}
 	p.addDeviceBothDeps(ctx, true)
+	ctx.AddHostToolDependencies("soong_zip")
 }
 
 func (p *testPackageZip) addDeviceBothDeps(ctx android.BottomUpMutatorContext, checkIfExist bool) {
