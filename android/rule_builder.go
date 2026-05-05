@@ -645,7 +645,7 @@ func (r *RuleBuilder) Build(name string, desc string) {
 			addBindMount(input.String(), r.nsjailPathForInputRel(input))
 		}
 		for _, tool := range tools {
-			addBindMount(tool.String(), nsjailPathForToolRel(r.ctx, tool))
+			addBindMount(tool.String(), r.nsjailPathForInputRel(tool))
 		}
 		inputs = append(inputs, tools...)
 		for _, c := range r.commands {
@@ -691,7 +691,7 @@ func (r *RuleBuilder) Build(name string, desc string) {
 		for _, tool := range tools {
 			command.CopyBefore = append(command.CopyBefore, &sbox_proto.Copy{
 				From: proto.String(tool.String()),
-				To:   proto.String(sboxPathForToolRel(r.ctx, tool)),
+				To:   proto.String(r.sboxPathForInputRel(tool)),
 			})
 		}
 		for _, c := range r.commands {
@@ -1106,18 +1106,6 @@ func (c *RuleBuilderCommand) PathForOutput(path WritablePath) string {
 	return path.String()
 }
 
-func sboxPathForToolRel(ctx BuilderContext, path Path) string {
-	// Errors will be handled in RuleBuilder.Build where we have a context to report them
-	toolDir := pathForInstall(ctx, ctx.Config().BuildOS, ctx.Config().BuildArch, "")
-	relOutSoong, isRelOutSoong, _ := maybeRelErr(toolDir.String(), path.String())
-	if isRelOutSoong {
-		// The tool is in the Soong output directory, it will be copied to __SBOX_OUT_DIR__/tools/out
-		return filepath.Join(sboxToolsSubDir, "out", relOutSoong)
-	}
-	// The tool is in the source directory, it will be copied to __SBOX_OUT_DIR__/tools/src
-	return filepath.Join(sboxToolsSubDir, "src", path.String())
-}
-
 func (r *RuleBuilder) _sboxPathForInputRel(path Path) (rel string, inSandbox bool) {
 	// Errors will be handled in RuleBuilder.Build where we have a context to report them
 	rel, isRelSboxOut, _ := maybeRelErr(r.outDir.String(), path.String())
@@ -1141,18 +1129,6 @@ func (r *RuleBuilder) sboxPathForInputRel(path Path) string {
 
 func sboxPathForPackagedToolRel(spec PackagingSpec) string {
 	return filepath.Join(sboxToolsSubDir, "out", spec.relPathInPackage)
-}
-
-func nsjailPathForToolRel(ctx BuilderContext, path Path) string {
-	// Errors will be handled in RuleBuilder.Build where we have a context to report them
-	toolDir := pathForInstall(ctx, ctx.Config().BuildOS, ctx.Config().BuildArch, "")
-	relOutSoong, isRelOutSoong, _ := maybeRelErr(toolDir.String(), path.String())
-	if isRelOutSoong {
-		// The tool is in the Soong output directory, it will be copied to __SBOX_OUT_DIR__/tools/out
-		return filepath.Join(nsjailToolsSubDir, "out", relOutSoong)
-	}
-	// The tool is in the source directory, it will be copied to __SBOX_OUT_DIR__/tools/src
-	return filepath.Join(nsjailToolsSubDir, "src", path.String())
 }
 
 func (r *RuleBuilder) nsjailPathForInputRel(path Path) string {
@@ -1192,32 +1168,14 @@ func (c *RuleBuilderCommand) PathForPackagedTool(spec PackagingSpec) string {
 // the corresponding path for the tool in the sbox sandbox if sbox is enabled, or the original path
 // if it is not.  This can be used  on the RuleBuilder command line to reference the tool.
 func (c *RuleBuilderCommand) PathForTool(path Path) string {
-	if c.rule.sbox {
-		return filepath.Join(sboxSandboxBaseDir, sboxPathForToolRel(c.rule.ctx, path))
-	} else if c.rule.nsjail {
-		return nsjailPathForToolRel(c.rule.ctx, path)
-	}
-	return path.String()
+	return c.PathForInput(path)
 }
 
 // PathsForTools takes a list of paths to tools, which may be output files or source files, and
 // returns the corresponding paths for the tools in the sbox sandbox if sbox is enabled, or the
 // original paths if it is not.  This can be used  on the RuleBuilder command line to reference the tool.
 func (c *RuleBuilderCommand) PathsForTools(paths Paths) []string {
-	if c.rule.sbox {
-		var ret []string
-		for _, path := range paths {
-			ret = append(ret, filepath.Join(sboxSandboxBaseDir, sboxPathForToolRel(c.rule.ctx, path)))
-		}
-		return ret
-	} else if c.rule.nsjail {
-		var ret []string
-		for _, path := range paths {
-			ret = append(ret, nsjailPathForToolRel(c.rule.ctx, path))
-		}
-		return ret
-	}
-	return paths.Strings()
+	return c.PathsForInputs(paths)
 }
 
 // PackagedTool adds the specified tool path to the command line.  It can only be used with tool

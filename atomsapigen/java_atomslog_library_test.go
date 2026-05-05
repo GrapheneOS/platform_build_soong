@@ -142,6 +142,8 @@ func TestJavaAtomslogLibrary_VerifyCodeGen(t *testing.T) {
 			result := prepareForTestWithAtomslogBuildComponents.RunTestWithBp(t, commonBp+bp)
 			module := result.ModuleForTests(t, "libmyatomslog", "android_common")
 
+			prebuiltOS := result.TestContext.Config().PrebuiltOS()
+
 			outputs := strings.Join(module.AllOutputs(), " ")
 			android.AssertStringDoesContain(t, "generated srcjar", outputs, "gen/libmyatomslog.srcjar")
 			android.AssertStringDoesContain(t, "generated java", outputs, "gen/libmyatomslog.srcjar.tmp/"+tt.expectedClassName+".java")
@@ -149,7 +151,7 @@ func TestJavaAtomslogLibrary_VerifyCodeGen(t *testing.T) {
 			expectedJavaCmd := fmt.Sprintf(
 				"rm -rf %[1]s.tmp"+
 					" && mkdir -p %[1]s.tmp"+
-					" && __SBOX_SANDBOX_DIR__/tools/out/bin/stats-log-api-gen --java %[1]s.tmp/%[2]s.java --javaClass %[2]s --javaPackage test.package --module my_atoms --omitExtraSrcs",
+					" && __SBOX_SANDBOX_DIR__/out/host/"+prebuiltOS+"/bin/stats-log-api-gen --java %[1]s.tmp/%[2]s.java --javaClass %[2]s --javaPackage test.package --module my_atoms --omitExtraSrcs",
 				"__SBOX_SANDBOX_DIR__/out/libmyatomslog.srcjar", tt.expectedClassName)
 
 			if tt.expectedMinApiLevel != "" {
@@ -173,7 +175,7 @@ func TestJavaAtomslogLibrary_VerifyCodeGen(t *testing.T) {
 
 			expectedJavaCmd += fmt.Sprintf(
 				" && cp include_java/StatsHistogram.java %[1]s.tmp"+
-					" && __SBOX_SANDBOX_DIR__/tools/out/bin/soong_zip -srcjar -o %[1]s -C %[1]s.tmp -D %[1]s.tmp",
+					" && __SBOX_SANDBOX_DIR__/out/host/"+prebuiltOS+"/bin/soong_zip -srcjar -o %[1]s -C %[1]s.tmp -D %[1]s.tmp",
 				"__SBOX_SANDBOX_DIR__/out/libmyatomslog.srcjar")
 
 			javaManifest := android.RuleBuilderSboxProtoForTests(t, result.TestContext, module.Output("java.sbox.textproto"))

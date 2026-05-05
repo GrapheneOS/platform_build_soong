@@ -16,7 +16,6 @@ package java
 
 import (
 	"fmt"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -484,10 +483,7 @@ func (l *linter) lint(ctx android.ModuleContext) {
 
 	cmd := rule.Command()
 
-	// Same as the config.JavaToolchain ninja variable
-	javaToolchain := filepath.Join("tools/src", ctx.Config().Getenv("ANDROID_JAVA_HOME"))
-
-	cmd.Textf("JAVA_HOME=%s", javaToolchain).
+	cmd.Textf("JAVA_HOME=%s", config.JavaHomeString(ctx)).
 		Flag(`JAVA_OPTS="-Xmx8192m --add-opens java.base/java.util=ALL-UNNAMED"`).
 		FlagWithArg("ANDROID_SDK_HOME=", lintPaths.homeDir.String()).
 		FlagWithInput("SDK_ANNOTATIONS=", annotationsZipPath).

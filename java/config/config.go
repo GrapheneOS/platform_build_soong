@@ -381,7 +381,7 @@ var JavacCmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.Hos
 })
 
 func createJavaHostTool(ctx android.PathContext, name string) blueprint.HostToolParams {
-	jh := javaHomeString(ctx)
+	jh := JavaHomeString(ctx)
 	result := filepath.Join(jh, "bin/"+name)
 	var depsPaths []string
 	depsPaths = append(depsPaths, result)
@@ -431,7 +431,7 @@ func JavaToolchain(ctx android.PathContext) android.SourcePath {
 
 var javaHomeKey = android.NewOnceKey("javaHome")
 
-func javaHomeString(ctx android.PathContext) string {
+func JavaHomeString(ctx android.PathContext) string {
 	path := ctx.Config().Once(javaHomeKey, func() interface{} {
 		// This is set up and guaranteed by soong_ui
 		return ctx.Config().Getenv("ANDROID_JAVA_HOME")
@@ -440,7 +440,7 @@ func javaHomeString(ctx android.PathContext) string {
 }
 
 func javaHome(ctx android.PathContext) android.SourcePath {
-	return android.PathForSource(ctx, javaHomeString(ctx))
+	return android.PathForSource(ctx, JavaHomeString(ctx))
 }
 
 var Expr = pctx.PathInterposerTool("expr")
