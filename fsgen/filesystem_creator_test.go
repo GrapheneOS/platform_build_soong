@@ -599,7 +599,7 @@ func TestPrebuiltEtcModuleGen(t *testing.T) {
 		}),
 	)
 
-	generatedModule0 = result.ModuleForTests(t, "recovery-device_sample_firmware-recovery_root-0", "android_recovery_arm64_armv8-a").Module()
+	generatedModule0 = result.ModuleForTests(t, "recovery-device_sample_firmware-recovery_root-0", "android_recovery_common").Module()
 	generatedModule1 = result.ModuleForTests(t, "recovery-device_sample_firmware-1", "android_recovery_common").Module()
 
 	// check generated prebuilt_* module specifies correct install path and relative install path
@@ -1402,5 +1402,73 @@ cc_library_shared {
 		"Expected fsgen to add cross partition shared lib dependency of system_ext_lib",
 		true,
 		exists,
+	)
+}
+
+func TestVendorBootWithRecoveryFragment(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		android.PrepareForIntegrationTestWithAndroid,
+		android.PrepareForTestWithAndroidBuildComponents,
+		android.PrepareForTestWithAllowMissingDependencies,
+		filesystem.PrepareForTestWithFilesystemBuildComponents,
+		prepareForTestWithFsgenBuildComponents,
+		android.FixtureModifyConfig(func(config android.Config) {
+			config.TestProductVariables.BoardIncludeRecoveryRamdiskInVendorBoot = proptools.BoolPtr(true)
+			config.TestProductVariables.BoardMoveRecoveryResourcesToVendorBoot = proptools.BoolPtr(true)
+			config.TestProductVariables.BuildingRecoveryImage = proptools.BoolPtr(true)
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardBootHeaderVersion = "4"
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.PartitionQualifiedVariables =
+				map[string]android.PartitionQualifiedVariablesType{
+					"recovery": {
+						BuildingImage: true,
+					},
+				}
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductCopyFiles = []string{
+				"device/sample/etc/init.recovery.device-x86.rc:recovery/root/system/etc/init/init.recovery.device-x86.rc",
+			}
+		}),
+		prepareMockRamdiksNodeList,
+		android.FixtureMergeMockFs(android.MockFS{
+			"build/soong/fsgen/Android.bp": []byte(`
+			soong_filesystem_creator {
+				name: "foo",
+			}
+			`),
+			"device/sample/etc/init.recovery.device-x86.rc": nil,
+		}),
+	).RunTest(t)
+
+	android.AssertBoolEquals(
+		t,
+		"Generated vendor_boot image expected to depend on recovery fragment",
+		true,
+		java.CheckModuleHasDependency(t, result.TestContext, "test_product_generated_vendor_boot_image", "android_arm64_armv8-a", "test_product_generated_recovery_image"),
+	)
+
+	generatedModuleOverlap := result.ModuleForTests(t, "recovery-device_sample_etc-recovery_root_system_etc_init-0", "android_recovery_common").Module()
+	etcModuleOverlap := generatedModuleOverlap.(*etc.PrebuiltEtc)
+	android.AssertStringEquals(
+		t,
+		"module expected to have . install path",
+		".",
+		etcModuleOverlap.BaseDir(),
+	)
+	android.AssertStringEquals(
+		t,
+		"module expected to set correct relative_install_path properties",
+		"system/etc/init",
+		etcModuleOverlap.SubDir(),
+	)
+	android.AssertBoolEquals(
+		t,
+		"module expected to set install_in_root property",
+		true,
+		getModuleProp(generatedModuleOverlap, func(actual interface{}) bool {
+			if p, ok := actual.(*etc.PrebuiltRootProperties); ok {
+				return proptools.Bool(p.Install_in_root)
+			}
+			return false
+		}),
 	)
 }

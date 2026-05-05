@@ -1088,7 +1088,7 @@ func partitionSpecificFsProps(ctx android.EarlyModuleContext, partitions allGene
 		fsProps.Security_patch = proptools.StringPtr(partitionVars.OdmDlkmSecurityPatch)
 		fsProps.Stem = proptools.StringPtr("odm_dlkm.img")
 	case "vendor_ramdisk":
-		if recoveryName := partitions.nameForType("recovery"); recoveryName != "" {
+		if recoveryName := partitions.nameForType("recovery"); recoveryName != "" && !ctx.DeviceConfig().BoardIncludeRecoveryRamdiskInVendorBoot() {
 			fsProps.Include_files_of = []string{recoveryName}
 		}
 		fsProps.Stem = proptools.StringPtr("vendor_ramdisk.img")
@@ -1097,7 +1097,7 @@ func partitionSpecificFsProps(ctx android.EarlyModuleContext, partitions allGene
 			fsProps.Include_files_of,
 			generatedModuleNameForPartition(ctx.Config(), "vendor_ramdisk"),
 		)
-		if recoveryName := partitions.nameForType("recovery"); recoveryName != "" {
+		if recoveryName := partitions.nameForType("recovery"); recoveryName != "" && !ctx.DeviceConfig().BoardIncludeRecoveryRamdiskInVendorBoot() {
 			fsProps.Include_files_of = append(
 				fsProps.Include_files_of,
 				recoveryName,
@@ -1113,7 +1113,7 @@ func partitionSpecificFsProps(ctx android.EarlyModuleContext, partitions allGene
 			fsProps.Include_files_of,
 			generatedModuleNameForPartition(ctx.Config(), "vendor_ramdisk"),
 		)
-		if recoveryName := partitions.nameForType("recovery"); recoveryName != "" {
+		if recoveryName := partitions.nameForType("recovery"); recoveryName != "" && !ctx.DeviceConfig().BoardIncludeRecoveryRamdiskInVendorBoot() {
 			fsProps.Include_files_of = append(
 				fsProps.Include_files_of,
 				recoveryName,
@@ -1708,7 +1708,7 @@ func generateFsProps(ctx android.EarlyModuleContext, partitions allGeneratedPart
 	partitionVars := ctx.Config().ProductVariables().PartitionVarsForSoongMigrationOnlyDoNotUse
 	var avbInfo avbInfo
 	var fsType string
-	if strings.Contains(partitionType, "ramdisk") {
+	if strings.Contains(partitionType, "ramdisk") || (partitionType == "recovery" && ctx.DeviceConfig().BoardIncludeRecoveryRamdiskInVendorBoot()) {
 		fsType = "compressed_cpio"
 	} else {
 		specificPartitionVars := partitionVars.PartitionQualifiedVariables[partitionType]
@@ -1720,6 +1720,9 @@ func generateFsProps(ctx android.EarlyModuleContext, partitions allGeneratedPart
 	}
 
 	fsProps.Type = proptools.NewSimpleConfigurable(fsType)
+	if partitionType == "recovery" && ctx.DeviceConfig().BoardIncludeRecoveryRamdiskInVendorBoot() {
+		fsProps.Ramdisk_fragment_name = proptools.StringPtr("recovery")
+	}
 	if filesystem.GetFsTypeFromString(ctx, fsType).IsUnknown() {
 		// Currently the android_filesystem module type only supports a handful of FS types like ext4, erofs
 		return nil, false
