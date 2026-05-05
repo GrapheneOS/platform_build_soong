@@ -19,19 +19,62 @@
     xsi:schemaLocation="http://www.google.com/tools/metalava/config ../../../../tools/metalava/metalava/src/main/resources/schemas/config.xsd">
   <api-surfaces>
     <!-- These are hard coded into java_sdk_library. -->
-    <api-surface name="public"/>
-    <api-surface name="system" extends="public"/>
-    <api-surface name="module-lib" extends="system"/>
-    <api-surface name="test" extends="system"/>
-    <api-surface name="system-server" extends="public"/>
+    <api-surface name="public">
+      <selection-criteria unannotated="show">
+        <annotation-rule pattern="android.annotation.Hide" effect="hide"/>
+      </selection-criteria>
+    </api-surface>
+    <api-surface name="system" extends="public">
+      <selection-criteria>
+        <annotation-rule pattern="android.annotation.SystemApi(client=android.annotation.SystemApi.Client.PRIVILEGED_APPS)"/>
+      </selection-criteria>
+    </api-surface>
+    <api-surface name="module-lib" extends="system">
+      <selection-criteria>
+        <annotation-rule pattern="android.annotation.SystemApi(client=android.annotation.SystemApi.Client.MODULE_LIBRARIES)"/>
+      </selection-criteria>
+    </api-surface>
+    <api-surface name="test" extends="system">
+      <selection-criteria>
+        <annotation-rule pattern="android.annotation.TestApi"/>
+      </selection-criteria>
+    </api-surface>
+    <api-surface name="system-server" extends="public">
+      <selection-criteria>
+        <annotation-rule pattern="android.annotation.SystemApi(client=android.annotation.SystemApi.Client.SYSTEM_SERVER)"/>
+      </selection-criteria>
+    </api-surface>
     <!-- A standalone API surface that includes the public, system, module-lib and system-server APIs. -->
-    <api-surface name="system-server-complete" extends="module-lib"/>
+    <api-surface name="system-server-complete" extends="module-lib">
+      <selection-criteria>
+        <annotation-rule pattern="android.annotation.SystemApi(client=android.annotation.SystemApi.Client.SYSTEM_SERVER)"/>
+      </selection-criteria>
+    </api-surface>
     <!-- This is used in java/core-libraries/Android.bp. -->
-    <api-surface name="core"/>
+    <api-surface name="core">
+      <selection-criteria unannotated="show"/>
+    </api-surface>
     <!-- These are used in libcore, external/conscrypt and external/icu. -->
-    <api-surface name="core-platform" extends="public"/>
-    <api-surface name="core-platform-legacy" extends="public"/>
-    <api-surface name="core-platform-plus-public"/>
-    <api-surface name="intra-core" extends="public"/>
+    <api-surface name="core-platform" extends="public">
+      <selection-criteria>
+        <annotation-rule pattern="libcore.api.CorePlatformApi(status=libcore.api.CorePlatformApi.Status.STABLE)" recursive="false"/>
+      </selection-criteria>
+    </api-surface>
+    <api-surface name="core-platform-legacy" extends="public">
+      <selection-criteria>
+        <annotation-rule pattern="libcore.api.CorePlatformApi" recursive="false"/>
+      </selection-criteria>
+    </api-surface>
+    <api-surface name="core-platform-plus-public">
+      <selection-criteria unannotated="show">
+        <annotation-rule pattern="android.annotation.Hide" effect="hide"/>
+        <annotation-rule pattern="libcore.api.CorePlatformApi(status=libcore.api.CorePlatformApi.Status.STABLE)" recursive="false"/>
+      </selection-criteria>
+    </api-surface>
+    <api-surface name="intra-core" extends="public">
+      <selection-criteria>
+        <annotation-rule pattern="libcore.api.IntraCoreApi" recursive="false"/>
+      </selection-criteria>
+    </api-surface>
   </api-surfaces>
 </config>
