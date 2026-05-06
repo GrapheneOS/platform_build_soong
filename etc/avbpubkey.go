@@ -23,8 +23,9 @@ import (
 
 func init() {
 	android.RegisterModuleType("avbpubkey", AvbpubkeyModuleFactory)
-	pctx.HostBinToolVariable("avbtool", "avbtool")
 }
+
+var avbtool = pctx.HostTool("avbtool")
 
 type avbpubkeyProperty struct {
 	Private_key *string `android:"path"`
@@ -48,12 +49,11 @@ func AvbpubkeyModuleFactory() android.Module {
 
 var avbPubKeyRule = pctx.AndroidStaticRule("avbpubkey",
 	blueprint.RuleParams{
-		Command: `${avbtool} extract_public_key --key ${in} --output ${out}.tmp` +
-			` && ( if cmp -s ${out}.tmp ${out} ; then rm ${out}.tmp ; else mv ${out}.tmp ${out} ; fi )`,
-		CommandDeps:     []string{"${avbtool}"},
-		Restat:          true,
-		Description:     "Extracting system_other avb key",
-		SandboxDisabled: true,
+		Command2: blueprint.NewCommand(avbtool, ` extract_public_key --key ${in} --output ${out}.tmp`+
+			` && ( if `, android.Cmp, ` -s ${out}.tmp ${out} ; then `, android.Rm, ` ${out}.tmp ; else `,
+			android.Mv, ` ${out}.tmp ${out} ; fi )`),
+		Restat:      true,
+		Description: "Extracting system_other avb key",
 	})
 
 func (m *AvbpubkeyModule) GenerateAndroidBuildActions(ctx android.ModuleContext) {
