@@ -346,3 +346,11 @@ python_binary_host {
         "soong_docs_pb2",
     ],
 }
+
+python_binary_host {
+    name: "soong_text_file_processor",
+    main: "text_file_processor.py",
+    srcs: [
+        "text_file_processor.py",
+    ],
+}
