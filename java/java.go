@@ -1247,7 +1247,68 @@ func init() {
 	}
 }
 
+func ensureSystemServerModulePartitions(ctx android.ModuleContext, moduleType string) {
+	if part := ctx.Module().PartitionTag(ctx.DeviceConfig()); part != "system" && part != "system_ext" {
+		ctx.ModuleErrorf("System server %s %q cannot be in non-system partition %q", moduleType, ctx.ModuleName(), part)
+	}
+
+	ctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
+		tag := ctx.OtherModuleDependencyTag(dep)
+
+		_, isUsesLibDep := tag.(usesLibraryDependencyTag)
+		isDynamicLib := tag == libTag || tag == sdkLibTag || isUsesLibDep
+
+		if !isDynamicLib {
+			return
+		}
+
+		if _, ok := android.OtherModuleProvider(ctx, dep, JavaInfoProvider); !ok {
+			return
+		}
+
+		if commonInfo, ok := android.OtherModuleProvider(ctx, dep, android.CommonModuleInfoProvider); ok {
+			if commonInfo.TransitiveNonSystemDep != nil {
+				ctx.ModuleErrorf("System server %s %q cannot depend on library %q in non-system partition %q",
+					moduleType, ctx.ModuleName(), commonInfo.TransitiveNonSystemDep.ModuleName, commonInfo.TransitiveNonSystemDep.Partition)
+			}
+		}
+	})
+}
+
 func (j *Library) GenerateAndroidBuildActions(ctx android.ModuleContext) {
+	var transitiveNonSystemDep *android.NonSystemDepInfo
+	if part := ctx.Module().PartitionTag(ctx.DeviceConfig()); part != "system" && part != "system_ext" {
+		transitiveNonSystemDep = &android.NonSystemDepInfo{
+			ModuleName: ctx.ModuleName(),
+			Partition:  part,
+		}
+	} else {
+		ctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
+			if transitiveNonSystemDep != nil {
+				return
+			}
+			tag := ctx.OtherModuleDependencyTag(dep)
+			_, isUsesLibDep := tag.(usesLibraryDependencyTag)
+			isDynamicLib := tag == libTag || tag == sdkLibTag || isUsesLibDep
+
+			if !isDynamicLib {
+				return
+			}
+
+			if depInfo, ok := android.OtherModuleProvider(ctx, dep, android.CommonModuleInfoProvider); ok {
+				if depInfo.TransitiveNonSystemDep != nil {
+					transitiveNonSystemDep = depInfo.TransitiveNonSystemDep
+				}
+			}
+		})
+	}
+	j.SetTransitiveNonSystemDep(transitiveNonSystemDep)
+
+	global := dexpreopt.GetGlobalConfig(ctx)
+	if global.AllSystemServerJars(ctx).ContainsJar(android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())) {
+		ensureSystemServerModulePartitions(ctx, "jar")
+	}
+
 	if disableSourceApexVariant(ctx) {
 		// Prebuilts are active, do not create the installation rules for the source javalib.
 		// Even though the source javalib is not used, we need to hide it to prevent duplicate installation rules.

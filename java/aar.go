@@ -1065,6 +1065,10 @@ func (a *AndroidLibrary) DepsMutator(ctx android.BottomUpMutatorContext) {
 }
 
 func (a *AndroidLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
+	global := dexpreopt.GetGlobalConfig(ctx)
+	if global.AllSystemServerJars(ctx).ContainsJar(android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())) {
+		ensureSystemServerModulePartitions(ctx, "jar")
+	}
 	if checkSdkViolation, ok := ctx.Config().GetBuildFlag("RELEASE_AAR_SDK_VIOLATION_CHECK"); ok && checkSdkViolation == "true" {
 		a.checkSdkVersions(ctx)
 	}

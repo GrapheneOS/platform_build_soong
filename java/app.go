@@ -2325,6 +2325,11 @@ func (u *usesLibrary) classLoaderContextForUsesLibDeps(ctx android.ModuleContext
 		return clcMap
 	}
 
+	globalConfig := dexpreopt.GetGlobalConfig(ctx)
+	if android.InList(android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName()), globalConfig.SystemServerApps) {
+		ensureSystemServerModulePartitions(ctx, "app")
+	}
+
 	ctx.VisitDirectDepsProxy(func(m android.ModuleProxy) {
 		tag, isUsesLibTag := ctx.OtherModuleDependencyTag(m).(usesLibraryDependencyTag)
 		if !isUsesLibTag {
