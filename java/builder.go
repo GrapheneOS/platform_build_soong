@@ -68,6 +68,10 @@ var (
 				rm, ` -rf "$extractDir" && `,
 				mkdir, ` -p "$extractDir" && `,
 				zipSync, ` -d "$extractDir" -l "$out" -f "*.java" $jars`),
+			// Although this rule would succeed in the sandbox, it creates a
+			// lot of output files that are not marked as outputs to ninja, so
+			// sandboxing would delete them, causing later rules to fail.
+			SandboxDisabled: true,
 		}, "extractDir", "jars",
 	)
 
@@ -77,6 +81,8 @@ var (
 			Command2: blueprint.NewCommand(
 				android.Rm, ` -rf "${srcJarDir}" "${outDir}" "${annoDir}" "${annoSrcJar}" "${builtOut}"`,
 			),
+			// Sandboxing this rule would cause it to be a no-op, as sandboxed rules cannot affect their inputs
+			SandboxDisabled: true,
 		}, "srcJarDir", "outDir", "annoDir", "annoSrcJar", "builtOut",
 	)
 
