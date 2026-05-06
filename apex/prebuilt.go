@@ -886,7 +886,8 @@ func (a *ApexSet) HasSanitizedSource(sanitizer string) bool {
 
 var _ android.SanitizedPrebuilt = (*ApexSet)(nil)
 
-// prebuilt_apex imports an `.apex` file into the build graph as if it was built with apex.
+// apex_set extracts and imports an APEX from an `.apks` file (APEX set) into the build graph as if
+// it was built with apex.
 func apexSetFactory() android.Module {
 	module := &ApexSet{}
 	module.AddProperties(&module.properties)
