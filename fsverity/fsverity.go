@@ -27,21 +27,18 @@ var pctx = android.NewPackageContext("android/soong/fsverity")
 
 func init() {
 	pctx.Import("android/soong/android")
-	pctx.HostBinToolVariable("fsverity_metadata_generator", "fsverity_metadata_generator")
-	pctx.HostBinToolVariable("fsverity_manifest_generator", "fsverity_manifest_generator")
-	pctx.HostBinToolVariable("fsverity", "fsverity")
 }
 
 var (
+	fsverityMetadataGenerator = pctx.HostTool("fsverity_metadata_generator")
+	fsverityManifestGenerator = pctx.HostTool("fsverity_manifest_generator")
+	fsverity                  = pctx.HostTool("fsverity")
+
 	buildFsverityMeta = pctx.AndroidStaticRule("build_fsverity_meta", blueprint.RuleParams{
-		Command:         `$fsverity_metadata_generator --fsverity-path $fsverity --signature none --hash-alg sha256 --output $out $in`,
-		CommandDeps:     []string{"$fsverity_metadata_generator", "$fsverity"},
-		SandboxDisabled: true,
+		Command2: blueprint.NewCommand(fsverityMetadataGenerator, ` --fsverity-path `, fsverity, ` --signature none --hash-alg sha256 --output $out $in`),
 	})
 	buildFsverityManifest = pctx.AndroidStaticRule("build_fsverity_manifest", blueprint.RuleParams{
-		Command:         `$fsverity_manifest_generator --fsverity-path $fsverity --output $out @$in`,
-		CommandDeps:     []string{"$fsverity_manifest_generator", "$fsverity"},
-		SandboxDisabled: true,
+		Command2: blueprint.NewCommand(fsverityManifestGenerator, ` --fsverity-path `, fsverity, ` --output $out @$in`),
 	})
 )
 
