@@ -1180,6 +1180,15 @@ func (c *configImpl) FallbackOnExecError() bool {
 	return !c.Environment().IsFalse("SOONG_SISO_FALLBACK_ON_ERROR")
 }
 
+// These environmennt variables must be set in the environment, not as command line arguments.
+// They are used prior to `parseArgs` being called.
+var envOnlyVars = map[string]bool{
+	// Used in soong_ui's `checkEnvsetupIsFromCurrentTree`
+	"ANDROID_BUILD_TOP": true,
+	// Used in various startup activities.
+	"OUT_DIR": true,
+}
+
 func (c *configImpl) parseArgs(ctx Context, args []string) {
 	for i := 0; i < len(args); i++ {
 		arg := strings.TrimSpace(args[i])
@@ -1299,8 +1308,8 @@ func (c *configImpl) parseArgs(ctx Context, args []string) {
 				ctx.Fatalln("Unknown option:", arg)
 			}
 		} else if k, v, ok := decodeKeyValue(arg); ok && len(k) > 0 {
-			if k == "OUT_DIR" {
-				ctx.Fatalln("OUT_DIR may only be set in the environment, not as a command line option.")
+			if envOnlyVars[k] {
+				ctx.Fatalf("%s may only be set in the environment, not as a command line option.", k)
 			}
 			c.environ.Set(k, v)
 		} else if arg == "dist" {
@@ -2314,11 +2323,23 @@ var resolveSoongEnvVarsMsgs []string
 // envVarFlagDirs will be used as the default for that environment variable. SOONG_ENVVAR_FLAG_DIRS
 // can be used to add directories to the list.
 func ResolveSoongEnvVars() error {
+	// Set environment variables from command args here.
+	for _, arg := range os.Args[1:] {
+		if k, v, ok := decodeKeyValue(arg); ok && len(k) > 0 {
+			// envOnlyVars will generate an error in parseArgs.
+			if !envOnlyVars[k] {
+				os.Setenv(k, v)
+			}
+		}
+	}
+
 	targetRelease := os.Getenv("TARGET_RELEASE")
+
+	// This build does not use TARGET_RELEASE.
 	if targetRelease == "" {
-		// This build does not use TARGET_RELEASE.
 		return nil
 	}
+
 	envMap := OsEnvironment().AsMap()
 	flagDirs := slices.Concat(envVarFlagDirs, strings.Fields(os.Getenv("SOONG_ENVVAR_FLAG_DIRS")))
 
