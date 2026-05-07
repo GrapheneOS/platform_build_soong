@@ -15,7 +15,6 @@
 package cc
 
 import (
-	"fmt"
 	"strings"
 
 	"android/soong/android"
@@ -161,35 +160,16 @@ func (txt *llndkLibrariesTxtModule) GenerateAndroidBuildActions(ctx android.Modu
 	etc.SetCommonPrebuiltEtcInfo(ctx, txt)
 }
 
-func getVndkFileName(info *LinkerInfo) (string, error) {
-	if info != nil {
-		if info.LibraryDecoratorInfo != nil {
-			return info.LibraryDecoratorInfo.VndkFileName, nil
-		}
-		if info.PrebuiltLibraryLinkerInfo != nil {
-			return info.PrebuiltLibraryLinkerInfo.VndkFileName, nil
-		}
-	}
-	return "", fmt.Errorf("VNDK library should have libraryDecorator or prebuiltLibraryLinker as linker: %T", info)
-}
-
 func (txt *llndkLibrariesTxtSingleton) GenerateBuildActions(ctx android.SingletonContext) {
 	outputFile := llndkLibrariesTxtPath(ctx)
 
 	ctx.VisitAllModuleProxies(func(m android.ModuleProxy) {
-		ccInfo, ok := android.OtherModuleProvider(ctx, m, CcInfoProvider)
-		if !ok {
-			return
-		}
 		linkableInfo, ok := android.OtherModuleProvider(ctx, m, LinkableInfoProvider)
 		if !ok {
 			return
 		}
 		if linkableInfo.IsLlndk && !linkableInfo.Header && !linkableInfo.IsVndkPrebuiltLibrary {
-			filename, err := getVndkFileName(ccInfo.LinkerInfo)
-			if err != nil {
-				ctx.ModuleErrorf(m, "%s", err)
-			}
+			filename := linkableInfo.LlndkTxtFilename
 
 			if !strings.HasPrefix(ctx.ModuleName(m), "libclang_rt.hwasan") {
 				txt.moduleNames = append(txt.moduleNames, ctx.ModuleName(m))

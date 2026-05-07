@@ -89,6 +89,7 @@ type VersionedLinkableInterface interface {
 	ApexSdkVersion() android.ApiLevel
 	ImplementationModuleNameForMake() string
 	SetVendorIsLlndk()
+	LlndkFilename() string
 
 	// RustApexExclude returns ApexExclude() for Rust modules; always returns false for all non-Rust modules.
 	// TODO(b/362509506): remove this once all apex_exclude uses are switched to stubs.

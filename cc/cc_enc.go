@@ -3582,6 +3582,10 @@ func (r LinkableInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		return err
 	}
 
+	if err = gobtools.EncodeString(buf, r.LlndkTxtFilename); err != nil {
+		return err
+	}
+
 	if err = gobtools.EncodeString(buf, r.ImplementationModuleName); err != nil {
 		return err
 	}
@@ -3608,7 +3612,7 @@ func (r LinkableInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 
 func (r LinkableInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":cc.LinkableInfo")
-	hasher.WriteInt(52)
+	hasher.WriteInt(53)
 	hasher.WriteString(":.bool")
 	if r.StaticExecutable {
 		hasher.WriteByte(1)
@@ -3968,6 +3972,8 @@ func (r LinkableInfo) CustomHash(hasher *proptools.Hasher) error {
 		hasher.WriteByte(0)
 	}
 	hasher.WriteString(":.string")
+	hasher.WriteString(r.LlndkTxtFilename)
+	hasher.WriteString(":.string")
 	hasher.WriteString(r.ImplementationModuleName)
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.SelectedStl)
@@ -4316,6 +4322,11 @@ func (r *LinkableInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error 
 		return err
 	}
 
+	err = gobtools.DecodeString(buf, &r.LlndkTxtFilename)
+	if err != nil {
+		return err
+	}
+
 	err = gobtools.DecodeString(buf, &r.ImplementationModuleName)
 	if err != nil {
 		return err
@@ -4326,17 +4337,17 @@ func (r *LinkableInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error 
 		return err
 	}
 
-	var val79 bool
-	if err = gobtools.DecodeBool(buf, &val79); err != nil {
+	var val80 bool
+	if err = gobtools.DecodeBool(buf, &val80); err != nil {
 		return err
 	}
-	if !val79 {
-		var val78 bool
-		err = gobtools.DecodeBool(buf, &val78)
+	if !val80 {
+		var val79 bool
+		err = gobtools.DecodeBool(buf, &val79)
 		if err != nil {
 			return err
 		}
-		r.Xom = &val78
+		r.Xom = &val79
 	}
 
 	err = gobtools.DecodeBool(buf, &r.XomDisabledByPath)
