@@ -72,11 +72,11 @@ func registerMutators(ctx android.RegistrationContext) {
 }
 
 var (
+	textFileProcessor = pctx.HostTool("soong_text_file_processor")
+
 	// Remember to add referenced files to implicits!
 	textFileProcessorRule = pctx.AndroidStaticRule("text_file_processing", blueprint.RuleParams{
-		Command:         "build/soong/scripts/text_file_processor.py $in $out",
-		CommandDeps:     []string{"build/soong/scripts/text_file_processor.py"},
-		SandboxDisabled: true,
+		Command2: blueprint.NewCommand(textFileProcessor, " $in $out"),
 	})
 
 	// Remember to add the output image file as an implicit dependency!
@@ -1533,6 +1533,7 @@ var ro_mount_points = []string{
 
 func (f *filesystem) buildPropFile(ctx android.ModuleContext) (android.Path, android.Paths) {
 	var deps android.Paths
+	var propFileDeps android.Paths
 	var lines []string
 	addStr := func(name string, value string) {
 		lines = append(lines, fmt.Sprintf("%s=%s", name, value))
@@ -1564,6 +1565,7 @@ func (f *filesystem) buildPropFile(ctx android.ModuleContext) (android.Path, and
 		avbAddHashTreeFooterArgs, avbAddHashTreeFooterDeps := f.getAvbAddHashtreeFooterArgs(ctx)
 		addStr("avb_add_hashtree_footer_args", avbAddHashTreeFooterArgs)
 		deps = append(deps, avbAddHashTreeFooterDeps...)
+		propFileDeps = append(propFileDeps, avbAddHashTreeFooterDeps...)
 	}
 
 	if f.properties.File_contexts != nil && f.properties.Precompiled_file_contexts != nil {
@@ -1677,9 +1679,10 @@ func (f *filesystem) buildPropFile(ctx android.ModuleContext) (android.Path, and
 	android.WriteFileRule(ctx, propFilePreProcessing, strings.Join(lines, "\n"))
 	propFile := android.PathForModuleOut(ctx, "prop")
 	ctx.Build(pctx, android.BuildParams{
-		Rule:   textFileProcessorRule,
-		Input:  propFilePreProcessing,
-		Output: propFile,
+		Rule:      textFileProcessorRule,
+		Input:     propFilePreProcessing,
+		Implicits: propFileDeps,
+		Output:    propFile,
 	})
 	return propFile, deps
 }
