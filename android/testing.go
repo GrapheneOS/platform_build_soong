@@ -1611,6 +1611,11 @@ type hostMockModule struct {
 func (m *hostMockModule) GenerateAndroidBuildActions(ctx ModuleContext) {
 }
 
+// Usually not necessary, but some code paths use this HostToolPath() method.
+func (m *hostMockModule) HostToolPath() OptionalPath {
+	return OptionalPathForPath(PathForTesting(m.Name()))
+}
+
 var PrepareForTestWithHostMockModule = FixtureRegisterWithContext(func(ctx RegistrationContext) {
 	ctx.RegisterModuleType("host_mock_module", newHostMockModule)
 })
