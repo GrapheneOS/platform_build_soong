@@ -27,12 +27,18 @@ func createBootImageCommon(ctx android.LoadHookContext, kernelPath string, prebu
 	}
 
 	if prebuiltBootImagePath != "" {
-		file := android.ExistentPathForSource(ctx, prebuiltBootImagePath)
-		// If the prebuilt doesn't exist yet, something else in the build is expected to populate it
-		// (along with the corresponding prebuilt vbmeta if necessary).
-		// TODO(b/465530439): this works for the current use case, but may not be the right long-term solution.
-		if !file.Valid() && ctx.Config().KatiEnabled() {
+		var bootImageSrc string
+		if android.SrcIsModule(prebuiltBootImagePath) != "" {
+			bootImageSrc = prebuiltBootImagePath
+		} else if file := android.ExistentPathForSource(ctx, prebuiltBootImagePath); file.Valid() {
+			bootImageSrc = file.String()
+		} else if ctx.Config().KatiEnabled() {
+			// If the prebuilt doesn't exist yet, something else in the build is expected to populate it
+			// (along with the corresponding prebuilt vbmeta if necessary).
+			// TODO(b/465530439): this works for the current use case, but may not be the right long-term solution.
 			return false
+		} else {
+			bootImageSrc = prebuiltBootImagePath
 		}
 
 		// prebuilt bootimg
@@ -44,7 +50,7 @@ func createBootImageCommon(ctx android.LoadHookContext, kernelPath string, prebu
 				Src  *string
 			}{
 				Name: proptools.StringPtr(bootImageName),
-				Src:  proptools.StringPtr(prebuiltBootImagePath),
+				Src:  &bootImageSrc,
 			},
 			&filesystem.CommonBootimgProperties{
 				Boot_image_type:             proptools.StringPtr("boot"),
@@ -534,6 +540,40 @@ func createDtbImgFilegroup(ctx android.LoadHookContext) dtbImg {
 		// and allow dtb in vendor_boot to be empty.
 		imgType = "vendor_kernel_boot"
 	}
+
+	// Handle the zipped source first (e.g. CIPD package module or local zip file)
+	if dtbZip := partitionVars.BoardPrebuiltDtbZip; dtbZip != "" {
+		var src string
+		if android.SrcIsModule(dtbZip) != "" {
+			src = dtbZip
+		} else {
+			// Gracefully handle missing local files
+			if !android.ExistentPathForSource(ctx, dtbZip).Valid() && ctx.Config().KatiEnabled() {
+				return dtbImg{include: false}
+			}
+			src = dtbZip
+		}
+
+		ctx.CreateModuleInDirectory(
+			genrule.GenRuleFactory,
+			".",
+			&struct {
+				Name  *string
+				Srcs  []string
+				Out   []string
+				Cmd   *string
+				Tools []string
+			}{
+				Name:  proptools.StringPtr(moduleName),
+				Srcs:  []string{src},
+				Out:   []string{"dtb.img"},
+				Cmd:   proptools.StringPtr("mkdir -p $(genDir)/dtbs && $(location zipsync) -d $(genDir)/dtbs $(in)  && cat $(genDir)/dtbs/*.dtb > $(out)"),
+				Tools: []string{"zipsync"},
+			},
+		)
+		return dtbImg{include: true, name: moduleName, imgType: imgType}
+	}
+
 	if partitionVars.BoardPrebuiltDtbDir != "" {
 		// https://cs.android.com/android/platform/superproject/main/+/main:build/make/core/Makefile;l=1019-1022?q=BOARD_PREBUILT_DTBIMAGE_DIR&ss=android%2Fplatform%2Fsuperproject%2Fmaini
 		ctx.CreateModuleInDirectory(
@@ -656,9 +696,13 @@ func createPrebuiltDtboImages(ctx android.LoadHookContext) (string, string) {
 
 func getDtboModuleName(ctx android.LoadHookContext) string {
 	partitionVars := ctx.Config().ProductVariables().PartitionVarsForSoongMigrationOnlyDoNotUse
-	if partitionVars.BoardPrebuiltDtboImage != "" {
-		file := android.ExistentPathForSource(ctx, partitionVars.BoardPrebuiltDtboImage)
-		if file.Valid() {
+	path := partitionVars.BoardPrebuiltDtboImage
+	if path != "" {
+		// Detect if it's a module or an existing file
+		if android.SrcIsModule(path) != "" {
+			return generatedModuleNameForPartition(ctx.Config(), "dtbo")
+		}
+		if file := android.ExistentPathForSource(ctx, path); file.Valid() {
 			return generatedModuleNameForPartition(ctx.Config(), "dtbo")
 		}
 	}
