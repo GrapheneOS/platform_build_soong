@@ -82,6 +82,10 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 		local_jobs := config.Parallel()
 		args = []string{
 			"--log_dir", config.LogsDir(), // for glog, e.g. siso.*INFO*
+			// Produce memory profile for debugging. Since much of
+			// the build is spent waiting for actions to complete,
+			// this should have minimal impact on performance.
+			"--memprofile", filepath.Join(config.LogsDir(), "siso_mem.pprof"),
 			"ninja",
 			// TODO: implement these features, or remove them.
 			//"-d", "trace",
@@ -90,6 +94,9 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 			//"-d", "stats",
 			"--frontend_file", fifo,
 			"--log_dir", config.LogsDir(),
+			// Disable Siso's tracing activity for now.
+			"--trace_json=",
+			"--build_pprof=",
 		}
 		if value := config.SisoConfigDir(); value != "" {
 			value = createSisoConfigDir(ctx, config, value)
