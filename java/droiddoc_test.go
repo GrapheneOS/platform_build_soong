@@ -29,6 +29,7 @@ func TestDroiddoc(t *testing.T) {
 	var outDir string
 	result := android.GroupFixturePreparers(
 		prepareForJavaTest,
+		android.PrepareForTestWithHostTools("dokka"),
 		android.FixtureModifyConfig(func(config android.Config) {
 			outDir = config.OutDir()
 		}),
