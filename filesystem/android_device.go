@@ -1223,7 +1223,7 @@ func (a *androidDevice) copyVendorRamdiskFragments(ctx android.ModuleContext, bu
 						Input(fragmentInfo.Output).
 						Textf(" %s/PREBUILT_IMAGES/ramdisk_16k.img", targetFilesDir.String())
 				} else {
-					extraMkbootimgArgs = fmt.Sprintf("--ramdisk_type %s ", fragmentInfo.Ramdisk_name)
+					extraMkbootimgArgs = fmt.Sprintf("--ramdisk_type %s ", strings.ToUpper(fragmentInfo.Ramdisk_name))
 				}
 				// Create a file for mkbootimg
 				builder.Command().Textf(
