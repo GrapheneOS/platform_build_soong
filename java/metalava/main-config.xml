@@ -71,8 +71,14 @@
         <annotation-rule pattern="libcore.api.CorePlatformApi(status=libcore.api.CorePlatformApi.Status.STABLE)" recursive="false"/>
       </selection-criteria>
     </api-surface>
-    <api-surface name="intra-core" extends="public">
+
+    <!--
+     ! The `intra-core` API surface is completely standalone. It is provided and used by libcore, external/conscrypt and
+     ! external/icu to bootstrap the build and resolve dependency cycles between the three modules.
+     !-->
+    <api-surface name="intra-core">
       <selection-criteria>
+        <annotation-rule pattern="android.annotation.Hide" effect="hide"/>
         <annotation-rule pattern="libcore.api.IntraCoreApi" recursive="false"/>
       </selection-criteria>
     </api-surface>
