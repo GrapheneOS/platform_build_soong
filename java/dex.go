@@ -399,10 +399,7 @@ var d8IncR8, d8IncR8RE = pctx.MultiCommandRemoteStaticRules("d8Incr8",
 			` -printmapping ${outDict} ` +
 			` -printconfiguration ${outConfig} ` +
 			` -printusage ${outUsage} ` +
-			// Reclient seems to have a bug where you can't have a depfile be an outputfile, work
-			// around it by outputting to the output file and copying to the depfile location.
 			` --deps-file ${outDepfile} && ` +
-			` cp ${outDepfile} ${out}.d && ` +
 			` touch "${outDict}" "${outConfig}" "${outUsage}"; ` +
 			`fi && ` +
 			`${config.SoongZipCmd} -o ${outUsageZip} -C ${outUsageDir} -f ${outUsage} && ` +
@@ -517,10 +514,7 @@ var d8r8, d8r8RE = pctx.MultiCommandRemoteStaticRules("d8r8",
 			` -printmapping ${outDict} ` +
 			` -printconfiguration ${outConfig} ` +
 			` -printusage ${outUsage} ` +
-			// Reclient seems to have a bug where you can't have a depfile be an outputfile, work
-			// around it by outputting to the output file and copying to the depfile location.
 			` --deps-file ${outDepfile} && ` +
-			` cp ${outDepfile} ${out}.d && ` +
 			` touch "${outDict}" "${outConfig}" "${outUsage}"; ` +
 			`fi && ` +
 			`${config.SoongZipCmd} -o ${outUsageZip} -C ${outUsageDir} -f ${outUsage} && ` +
@@ -575,18 +569,13 @@ var r8, r8RE = pctx.MultiCommandRemoteStaticRules("r8",
 			`-printmapping ${outDict} ` +
 			`-printconfiguration ${outConfig} ` +
 			`-printusage ${outUsage} ` +
-			// Reclient seems to have a bug where you can't have a depfile be an outputfile, work
-			// around it by outputting to the output file and copying to the depfile location.
 			`--deps-file ${outDepfile} && ` +
-			`cp ${outDepfile} ${out}.d && ` +
 			`touch "${outDict}" "${outConfig}" "${outUsage}" && ` +
 			`${config.SoongZipCmd} -o ${outUsageZip} -C ${outUsageDir} -f ${outUsage} && ` +
 			`rm -rf ${outUsageDir} && ` +
 			`$zipTemplate${config.SoongZipCmd} $zipFlags -o $outDir/classes.dex.jar -C $outDir -f "$outDir/classes*.dex" && ` +
 			`${config.MergeZipsCmd} -D -stripFile "**/*.class" $mergeZipsFlags $out $outDir/classes.dex.jar $in && ` +
 			`rm -f "$outDir"/classes*.dex "$outDir/classes.dex.jar"`,
-		Depfile: "${out}.d",
-		Deps:    blueprint.DepsGCC,
 		CommandDeps: []string{
 			"${config.R8Cmd}",
 			"${config.R8Jar}",
