@@ -1348,6 +1348,44 @@ func TestFileSystemCreatorPrebuilt(t *testing.T) {
 	android.AssertStringDoesContain(t, "RebasedDir should match myprebuilt", fsInfo.RebasedDir.String(), "myprebuilt/android_common/system/system")
 }
 
+func TestInstallableFalseCcModuleIsSkipped(t *testing.T) {
+	result := android.GroupFixturePreparers(
+		android.PrepareForIntegrationTestWithAndroid,
+		android.PrepareForTestWithAndroidBuildComponents,
+		android.PrepareForTestWithAllowMissingDependencies,
+		prepareForTestWithFsgenBuildComponents,
+		cc.PrepareForTestWithCcBuildComponents,
+		prepareMockRamdiksNodeList,
+		android.FixtureModifyConfig(func(config android.Config) {
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductPackagesSet = createProductPackagesSet([]string{"foo_bin"})
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.PartitionQualifiedVariables =
+				map[string]android.PartitionQualifiedVariablesType{
+					"system": {
+						BoardFileSystemType: "ext4",
+						BuildingImage:       true,
+					},
+				}
+		}),
+		android.FixtureMergeMockFs(android.MockFS{
+			"external/avb/test/data/testkey_rsa4096.pem": nil,
+			"build/soong/fsgen/Android.bp": []byte(`
+			soong_filesystem_creator {
+				name: "foo",
+			}
+			`),
+		}),
+	).RunTestWithBp(t, `
+	cc_binary {
+		name: "foo_bin",
+		installable: false,
+	}
+	`)
+
+	resolvedDeps := result.TestContext.Config().Get(fsGenStateOnceKey).(*FsGenState).fsDeps["system"]
+	_, fooBinInDeps := (*resolvedDeps)["foo_bin"]
+	android.AssertBoolEquals(t, "foo_bin should not appear in deps because it has installable: false", false, fooBinInDeps)
+}
+
 func TestCrossPartitionTransitiveSharedLibDeps(t *testing.T) {
 	result := android.GroupFixturePreparers(
 		android.PrepareForIntegrationTestWithAndroid,

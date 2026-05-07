@@ -435,6 +435,13 @@ func isEligibleForFsDeps(mctx android.BottomUpMutatorContext) bool {
 	// - its namespace is included in PRODUCT_SOONG_NAMESPACES
 	// - it is not hidden from make
 	// - it is a preferred variant in a source/prebuilt pair
+	// - it is installable
+	if linkable, ok := m.(cc.LinkableInterface); ok {
+		if !proptools.BoolDefault(linkable.Installable(), true) {
+			return false
+		}
+	}
+
 	return m.Enabled(mctx) && m.ExportedToMake() && !m.IsHideFromMake() && android.IsModulePreferred(m)
 }
 
