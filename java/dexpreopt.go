@@ -112,6 +112,8 @@ type dexpreopter struct {
 	// The path to the profile that matches the dex optimized by r8/d8. It is in text format. If this is
 	// set, it will be converted to a binary profile which will be subsequently used for dexpreopt.
 	rewrittenProfile android.Path
+
+	isDexpreoptDisabled bool
 }
 
 type DexpreoptProperties struct {

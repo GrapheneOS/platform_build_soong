@@ -118,6 +118,7 @@ func TestRun(t *testing.T) {
 
 	// Mock build.prop
 	buildProp := `ro.product.cpu.abilist=arm64-v8a
+ro.product.cpu.abilist64=arm64-v8a
 ro.build.version.sdk=34
 ro.build.version.codename=REL
 ro.build.version.known_codenames=REL
@@ -219,7 +220,7 @@ func TestRun_PullError(t *testing.T) {
 	must(os.MkdirAll(filepath.Join(hostRoot, "system/app/MyApp"), 0755))
 	must(os.MkdirAll(filepath.Join(hostRoot, "system/etc/classpaths"), 0755))
 	must(os.MkdirAll(filepath.Join(hostRoot, "system/framework/arm64"), 0755))
-	must(os.WriteFile(filepath.Join(hostRoot, "system/build.prop"), []byte("ro.product.cpu.abilist=arm64-v8a\nro.build.version.sdk=34"), 0644))
+	must(os.WriteFile(filepath.Join(hostRoot, "system/build.prop"), []byte("ro.product.cpu.abilist=arm64-v8a\nro.product.cpu.abilist64=arm64-v8a\nro.build.version.sdk=34"), 0644))
 	must(os.WriteFile(filepath.Join(hostRoot, "system/etc/classpaths/bootclasspath.pb"), []byte("pb"), 0644))
 	must(os.WriteFile(filepath.Join(hostRoot, "system/framework/arm64/boot.art"), []byte("art"), 0644))
 

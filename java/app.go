@@ -1350,8 +1350,10 @@ func (a *AndroidApp) generateAndroidBuildActions(ctx android.ModuleContext) {
 		android.SetProvider(ctx, DexOptimizationInfoProvider, a.dexer.DexOptimizationInfo(ctx))
 	}
 
+	a.dexpreopter.isDexpreoptDisabled = a.dexpreopter.dexpreoptDisabled(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName()))
+
 	android.SetProvider(ctx, DexpreoptInfoProvider, DexpreoptInfo{
-		DexpreoptDisabled: a.dexpreopter.dexpreoptDisabled(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())),
+		DexpreoptDisabled: a.dexpreopter.isDexpreoptDisabled,
 		OdexOnSystemOther: a.dexpreopter.odexOnSystemOther(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())),
 		InstallFileName:   a.outputFile.Base(),
 	})

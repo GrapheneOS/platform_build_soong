@@ -1422,9 +1422,11 @@ func (j *Library) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		android.SetProvider(ctx, DexOptimizationInfoProvider, j.dexer.DexOptimizationInfo(ctx))
 	}
 
+	j.dexpreopter.isDexpreoptDisabled = j.dexpreopter.dexpreoptDisabled(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName()))
+
 	if j.outputFile != nil {
 		android.SetProvider(ctx, DexpreoptInfoProvider, DexpreoptInfo{
-			DexpreoptDisabled: j.dexpreopter.dexpreoptDisabled(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())),
+			DexpreoptDisabled: j.dexpreopter.isDexpreoptDisabled,
 			OdexOnSystemOther: j.dexpreopter.odexOnSystemOther(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())),
 			InstallFileName:   j.outputFile.Base(),
 		})

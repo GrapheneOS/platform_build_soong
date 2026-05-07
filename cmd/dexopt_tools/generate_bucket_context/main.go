@@ -276,23 +276,30 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 		bootImages = append(bootImages, fmt.Sprintf("boot-%s.art", extName))
 	}
 
-	primaryArch := ctx.GetProperty("ro.bionic.arch")
-	secondaryArch := ctx.GetProperty("ro.bionic.2nd_arch")
-	defaultIsa := abiToIsa[primaryArch]
-	if defaultIsa == "" {
-		defaultIsa = primaryArch
+	var isas []string
+
+	// Grab the first ISA from the 64bit and 32bit lists to filter out native bridge ISAs
+	if abilist64 := ctx.GetProperty("ro.product.cpu.abilist64"); abilist64 != "" {
+		isas = append(isas, strings.Split(abilist64, ",")[0])
 	}
+
+	if abilist32 := ctx.GetProperty("ro.product.cpu.abilist32"); abilist32 != "" {
+		isas = append(isas, strings.Split(abilist32, ",")[0])
+	}
+
+	if len(isas) == 0 {
+		return fmt.Errorf("no supported ISAs found in abilist64 or abilist32")
+	}
+
 	supportedIsas := make(map[string]bool)
-	if primaryArch != "" {
-		supportedIsas[defaultIsa] = true
-	}
-	if secondaryArch != "" {
-		if isa, ok := abiToIsa[secondaryArch]; ok {
-			supportedIsas[isa] = true
-		} else {
-			supportedIsas[secondaryArch] = true
+	for idx, isa := range isas {
+		if mappedIsa, ok := abiToIsa[isa]; ok {
+			isas[idx] = mappedIsa
 		}
+		supportedIsas[isas[idx]] = true
 	}
+	defaultIsa := isas[0]
+
 	for k := range ctx.Properties {
 		if strings.HasPrefix(k, "dalvik.vm.isa.") && strings.HasSuffix(k, ".features") {
 			parts := strings.Split(k, ".")
@@ -522,7 +529,7 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 		for _, isa := range targetIsas {
 			// Using standard string concatenation for paths since this must match the expected format string exactly
 			appOutDir := fmt.Sprintf("%s/%s/%s/oat/%s", p.partitionName, app.AppType, appId, isa)
-			if bid == "dexopt" && p.partitionName != "system" {
+			if bid == "dexopt" {
 				appOutDir = fmt.Sprintf("%s/%s/oat/%s", app.AppType, appId, isa)
 			}
 
