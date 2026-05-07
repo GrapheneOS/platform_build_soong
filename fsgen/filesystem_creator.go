@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"android/soong/android"
+	"android/soong/etc"
 	"android/soong/filesystem"
 	"android/soong/genrule"
 	"android/soong/kernel"
@@ -1539,6 +1540,52 @@ func (f *filesystemCreator) createPrebuiltKernelModules(ctx android.LoadHookCont
 	kernelModule.HideFromMake()
 	// Add to deps
 	(*fsGenState.fsDeps[partitionType])[name] = defaultDepCandidateProps(ctx.Config())
+
+	if !ctx.Config().KatiEnabled() && partitionType == "vendor_ramdisk_fragment_dlkm" && len(partitionVars.VendorRamdiskRecoveryKernelModulesLoad) > 0 {
+		genModuleName := generatedModuleName(ctx.Config(), "vendor_ramdisk-modules.load.recovery.gen")
+		var basenames []string
+		for _, filename := range partitionVars.VendorRamdiskRecoveryKernelModulesLoad {
+			base := filepath.Base(filename)
+			if base != "" && base != "." {
+				basenames = append(basenames, base)
+			}
+		}
+		ctx.CreateModuleInDirectory(
+			genrule.GenRuleFactory,
+			".",
+			&struct {
+				Name *string
+				Out  []string
+				Cmd  *string
+			}{
+				Name: proptools.StringPtr(genModuleName),
+				Out:  []string{"modules.load.recovery"},
+				Cmd:  proptools.StringPtr(fmt.Sprintf("printf '%%s\\n' %s > $(out)", strings.Join(basenames, " "))),
+			},
+		)
+
+		recoveryModuleName := generatedModuleName(ctx.Config(), "vendor_ramdisk-modules.load.recovery")
+		ctx.CreateModule(etc.PrebuiltLibFactory, &struct {
+			Name                                      *string
+			Src                                       proptools.Configurable[string]
+			Relative_install_path                     *string
+			Vendor_ramdisk                            *bool
+			Install_path_skip_first_stage_ramdisk_dir *bool
+			Install_in_root                           *bool
+			Filename                                  *string
+		}{
+			Name:                  proptools.StringPtr(recoveryModuleName),
+			Src:                   proptools.NewSimpleConfigurable(":" + genModuleName),
+			Relative_install_path: proptools.StringPtr("modules"),
+			Vendor_ramdisk:        proptools.BoolPtr(true),
+			Install_path_skip_first_stage_ramdisk_dir: proptools.BoolPtr(true),
+			Install_in_root: proptools.BoolPtr(true),
+			Filename:        proptools.StringPtr("modules.load.recovery"),
+		})
+
+		// Add to deps of vendor_ramdisk
+		(*fsGenState.fsDeps["vendor_ramdisk"])[recoveryModuleName] = defaultDepCandidateProps(ctx.Config())
+	}
 }
 
 // Create an android_info module. This will be used to create /vendor/build.prop

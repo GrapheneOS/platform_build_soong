@@ -22,6 +22,7 @@ import (
 	"android/soong/cc"
 	"android/soong/etc"
 	"android/soong/filesystem"
+	"android/soong/genrule"
 	"android/soong/java"
 	"android/soong/phony"
 
@@ -1441,6 +1442,55 @@ cc_library_shared {
 		true,
 		exists,
 	)
+}
+
+func TestRecoveryLoadFileGen(t *testing.T) {
+	result := android.GroupFixturePreparers(
+		android.PrepareForIntegrationTestWithAndroid,
+		android.PrepareForTestWithAndroidBuildComponents,
+		android.PrepareForTestWithAllowMissingDependencies,
+		prepareForTestWithFsgenBuildComponents,
+		prepareForTestWithDefaultSystemDeps,
+		genrule.PrepareForTestWithGenRuleBuildComponents,
+		android.FixtureModifyConfig(func(config android.Config) {
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.VendorRamdiskRecoveryKernelModulesLoad = []string{"foo.ko", "bar.ko"}
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardVendorRamdiskFragments = []string{"dlkm"}
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.VendorRamdiskKernelModules = []string{"module.ko"}
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.PartitionQualifiedVariables =
+				map[string]android.PartitionQualifiedVariablesType{
+					"vendor_ramdisk": {
+						BuildingImage: true,
+					},
+				}
+		}),
+		android.FixtureMergeMockFs(android.MockFS{
+			"build/soong/fsgen/Android.bp": []byte(`
+			soong_filesystem_creator {
+				name: "foo",
+			}
+			`),
+			"module.ko": nil,
+		}),
+	).RunTest(t)
+
+	resolvedDeps := result.TestContext.Config().Get(fsGenStateOnceKey).(*FsGenState).fsDeps["vendor_ramdisk"]
+	android.AssertBoolEquals(t, "vendor_ramdisk-modules.load.recovery should be in deps of vendor_ramdisk", true, (*resolvedDeps)["test_product_generated_vendor_ramdisk-modules.load.recovery"] != nil)
+
+	// Check that the genrule module exists and has correct properties
+	genRule := result.ModuleForTests(t, "test_product_generated_vendor_ramdisk-modules.load.recovery.gen", "")
+	genOutput := genRule.Output("modules.load.recovery")
+	android.AssertIntEquals(t, "genrule outputs count", 1, len(genOutput.AllOutputs()))
+	android.AssertStringEquals(t, "genrule output", "modules.load.recovery", genOutput.Output.Base())
+
+	sboxProto := android.RuleBuilderSboxProtoForTests(t, result.TestContext, genRule.Output("genrule.sbox.textproto"))
+	cmd := sboxProto.Commands[0].GetCommand()
+	android.AssertStringDoesContain(t, "genrule command", cmd, "printf '%s\\n' foo.ko bar.ko")
+
+	// Check that the prebuilt_lib module exists and has correct type
+	module := result.ModuleForTests(t, "test_product_generated_vendor_ramdisk-modules.load.recovery", "android_vendor_ramdisk_arm64_armv8-a").Module()
+	if _, ok := module.(*etc.PrebuiltEtc); !ok {
+		t.Errorf("Expected module to be *etc.PrebuiltEtc, got %T", module)
+	}
 }
 
 func TestVendorBootWithRecoveryFragment(t *testing.T) {

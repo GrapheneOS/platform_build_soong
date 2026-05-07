@@ -797,12 +797,13 @@ type PartitionVariables struct {
 	OdmKernelModules                                   []string `json:",omitempty"`
 	OdmKernelBlocklistFile                             string   `json:",omitempty"`
 
-	VendorRamdiskKernelModules       []string `json:",omitempty"`
-	VendorRamdiskKernelBlocklistFile string   `json:",omitempty"`
-	VendorRamdiskKernelLoadModules   []string `json:",omitempty"`
-	VendorRamdiskKernelOptionsFile   string   `json:",omitempty"`
-	DoNotStripVendorRamdiskModules   bool     `json:",omitempty"`
-	DoNotStripVendorModules          bool     `json:",omitempty"`
+	VendorRamdiskKernelModules             []string `json:",omitempty"`
+	VendorRamdiskKernelBlocklistFile       string   `json:",omitempty"`
+	VendorRamdiskKernelLoadModules         []string `json:",omitempty"`
+	VendorRamdiskRecoveryKernelModulesLoad []string `json:",omitempty"`
+	VendorRamdiskKernelOptionsFile         string   `json:",omitempty"`
+	DoNotStripVendorRamdiskModules         bool     `json:",omitempty"`
+	DoNotStripVendorModules                bool     `json:",omitempty"`
 
 	VendorKernelRamdiskKernelModules              []string `json:",omitempty"`
 	VendorKernelRamdiskKernelModulesBlocklistFile string   `json:",omitempty"`
