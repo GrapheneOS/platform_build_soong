@@ -39,17 +39,24 @@
         <annotation-rule pattern="android.annotation.TestApi"/>
       </selection-criteria>
     </api-surface>
+
+    <!--
+     ! While `system-server` does not strictly extend `module-lib` it does have access to all its APIs. Rather than add
+     ! a new mechanism to model that this uses the existing `extends` mechanism.
+     !-->
     <api-surface name="system-server" extends="module-lib">
       <selection-criteria>
         <annotation-rule pattern="android.annotation.SystemApi(client=android.annotation.SystemApi.Client.SYSTEM_SERVER)"/>
       </selection-criteria>
     </api-surface>
+
     <!-- A standalone API surface that includes the public, system, module-lib and system-server APIs. -->
     <api-surface name="system-server-complete" extends="module-lib">
       <selection-criteria>
         <annotation-rule pattern="android.annotation.SystemApi(client=android.annotation.SystemApi.Client.SYSTEM_SERVER)"/>
       </selection-criteria>
     </api-surface>
+
     <!-- This is used in java/core-libraries/Android.bp. -->
     <api-surface name="core">
       <selection-criteria unannotated="show"/>
@@ -105,6 +112,14 @@
     <api-surface name="intra-core">
       <selection-criteria>
         <annotation-rule pattern="android.annotation.Hide" effect="hide"/>
+
+        <!--
+         ! Hide SystemApi and CorePlatformApi as they are separate API surfaces. If something is annotated with one of
+         ! them and @IntraCoreApi then the @IntraCoreApi will win in this surface as show beats hide.
+         !-->
+        <annotation-rule pattern="android.annotation.SystemApi" effect="hide"/>
+        <annotation-rule pattern="libcore.api.CorePlatformApi" effect="hide"/>
+
         <annotation-rule pattern="libcore.api.IntraCoreApi" recursive="false"/>
       </selection-criteria>
     </api-surface>
