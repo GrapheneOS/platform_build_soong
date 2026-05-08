@@ -145,7 +145,7 @@ func (lto *lto) flags(ctx ModuleContext, flags Flags) Flags {
 			// Register allocation MLGO flags for ARM64.
 			// Combining with LFI fails with:
 			// ld.lld: error: Requested regalloc eviction advisor analysis could not be created. Using default
-			if ctx.Arch().ArchType == android.Arm64 && !ctx.optimizeForSize() && !ctx.isLFIVariation() {
+			if ctx.Arch().ArchType == android.Arm64 && !ctx.optimizeForSize() && !ctx.isLFIVariation() && toolchainSupportsMLGO(ctx) {
 				ltoLdFlags = append(ltoLdFlags, "-Wl,-mllvm,-regalloc-enable-advisor=release")
 			}
 			// Flags for training MLGO model.

@@ -755,7 +755,7 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 
 	if ctx.optimizeForSize() {
 		flags.Local.CFlags = append(flags.Local.CFlags, "-Oz")
-		if !ctx.Config().IsEnvFalse("THINLTO_USE_MLGO") {
+		if !ctx.Config().IsEnvFalse("THINLTO_USE_MLGO") && toolchainSupportsMLGO(ctx) {
 			if ctx.Arch().ArchType == android.Arm64 {
 				flags.Local.LdFlags = append(flags.Local.LdFlags, "-Wl,-mllvm,-enable-ml-inliner=release")
 				flags.Local.LdFlags = append(flags.Local.LdFlags, "-Wl,-mllvm,-ml-inliner-model-selector=arm64-mixed")
@@ -905,4 +905,12 @@ type RustBindgenClangProperties struct {
 	Cpp_std *string
 
 	//TODO(b/161141999) Add support for headers from cc_library_header modules.
+}
+
+func toolchainSupportsMLGO(ctx android.ModuleContext) bool {
+	// TODO(b/511306277): remove this when the clang prebuilts for Linux Arm hosts support MLGO.
+	if ctx.Config().BuildOS == android.LinuxMusl && ctx.Config().BuildArch == android.Arm64 {
+		return false
+	}
+	return true
 }
