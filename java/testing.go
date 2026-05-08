@@ -133,7 +133,7 @@ var prepareForTestWithFrameworkDeps = android.GroupFixturePreparers(
 	android.PrepareForTestWithHostTools("zipsync", "metalava", "soong_zip", "sbox"),
 )
 
-var prepareForTestWithJavaDefaultModulesBaseWithoutFakeDex2oatd = android.GroupFixturePreparers(
+var prepareForTestWithJavaDefaultModulesBase = android.GroupFixturePreparers(
 	// Make sure that all the module types used in the defaults are registered.
 	PrepareForTestWithJavaBuildComponents,
 	prepareForTestWithFrameworkDeps,
@@ -142,7 +142,6 @@ var prepareForTestWithJavaDefaultModulesBaseWithoutFakeDex2oatd = android.GroupF
 	android.PrepareForTestWithHostTools(
 		"check_boot_jars",
 		"conv_classpaths_proto",
-		"dex2oat",
 		"dexdeps",
 		"gen_apex_symbols",
 		"generate_hiddenapi_lists",
@@ -152,8 +151,6 @@ var prepareForTestWithJavaDefaultModulesBaseWithoutFakeDex2oatd = android.GroupF
 		"lint",
 		"merge_csv",
 		"merge_zips",
-		"oatdump",
-		"profman",
 		"sbox",
 		"signature_patterns",
 		"soong_zip",
@@ -161,14 +158,6 @@ var prepareForTestWithJavaDefaultModulesBaseWithoutFakeDex2oatd = android.GroupF
 		"test_config_fixer",
 		"zipsync",
 	),
-)
-
-var prepareForTestWithJavaDefaultModulesBase = android.GroupFixturePreparers(
-	prepareForTestWithJavaDefaultModulesBaseWithoutFakeDex2oatd,
-	// With the rollout of strict action sandboxing, providing a fake dex2oatd
-	// by default ensures that dexpreopt-related tests can execute successfully
-	// within isolated environments without missing dependency errors.
-	dexpreopt.PrepareForTestWithFakeDex2oatd,
 )
 
 // Test fixture preparer that will define default java modules, e.g. standard prebuilt modules.
@@ -187,7 +176,7 @@ var PrepareForTestWithDexpreopt = android.GroupFixturePreparers(
 
 // Provides everything needed by dexpreopt except the fake_tool_binary for dex2oatd.
 var PrepareForTestWithDexpreoptWithoutFakeDex2oatd = android.GroupFixturePreparers(
-	prepareForTestWithJavaDefaultModulesBaseWithoutFakeDex2oatd,
+	prepareForTestWithJavaDefaultModulesBase,
 	dexpreopt.PrepareForTestByEnablingDexpreopt,
 )
 
