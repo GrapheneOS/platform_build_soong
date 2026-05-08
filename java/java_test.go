@@ -958,9 +958,9 @@ func TestResources(t *testing.T) {
 				}
 			`+test.extra,
 				map[string][]byte{
-					"java-res/a/a": nil,
-					"java-res/b/b": nil,
-					"java-res2/a":  nil,
+					"java-res/a/a":                 nil,
+					"java-res/b/b":                 nil,
+					"java-res2/values/strings.xml": nil,
 				},
 			)
 
