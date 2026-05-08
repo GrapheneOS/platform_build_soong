@@ -195,8 +195,8 @@ func main() {
 	// Set up a cleanup procedure in case the normal termination process doesn't work.
 	sigNumFunc := signal.SetupSignals(log, cancel, func() {
 		trace.Close()
-		log.Cleanup()
 		stat.Finish()
+		log.Cleanup()
 	})
 	criticalPath := status.NewCriticalPath()
 	emet := execution_metrics.NewExecutionMetrics(log)
