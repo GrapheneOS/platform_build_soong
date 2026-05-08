@@ -62,6 +62,7 @@ func TestPrebuiltDex2oat(t *testing.T) {
 		PrepareForTestWithAndroidDeviceComponents,
 		fixture,
 		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.UseBuildTimeDexopt = proptools.BoolPtr(true)
 			variables.ProductDex2oatPrebuiltModule = proptools.StringPtr("my_prebuilt_dex2oat")
 			variables.PartitionVarsForSoongMigrationOnlyDoNotUse.PartitionQualifiedVariables =
 				map[string]android.PartitionQualifiedVariablesType{
@@ -75,6 +76,7 @@ func TestPrebuiltDex2oat(t *testing.T) {
 			"aapt2",
 			"aprotoc",
 			"build_image",
+			"debugfs",
 			"dexopt_compile_bucket",
 			"derive_classpath",
 			"dump.erofs",

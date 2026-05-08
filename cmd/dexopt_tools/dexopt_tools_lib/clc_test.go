@@ -25,7 +25,7 @@ func TestEncodeClc(t *testing.T) {
 	classpath := []DevicePath{DevicePath("/system/framework/foo.jar"), DevicePath("/system/framework/bar.jar")}
 
 	// Test on device
-	res, err := EncodeClc(ctx, classpath, []string{"libB"}, false)
+	res, files, err := EncodeClc(ctx, classpath, []string{"libB"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,8 +35,19 @@ func TestEncodeClc(t *testing.T) {
 		t.Errorf("expected %q, got %q", expected, res)
 	}
 
+	expectedFiles := []string{"/mock_host/system/framework/libB.jar", "/mock_host/system/framework/libA.jar"}
+	if len(files) != len(expectedFiles) {
+		t.Errorf("expected %d files, got %d", len(expectedFiles), len(files))
+	} else {
+		for i, f := range files {
+			if f != expectedFiles[i] {
+				t.Errorf("expected file %d to be %q, got %q", i, expectedFiles[i], f)
+			}
+		}
+	}
+
 	// Test on host
-	resHost, err := EncodeClc(ctx, classpath, []string{"libB"}, true)
+	resHost, filesHost, err := EncodeClc(ctx, classpath, []string{"libB"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,6 +56,16 @@ func TestEncodeClc(t *testing.T) {
 	if resHost != expectedHost {
 		t.Errorf("expected %q, got %q", expectedHost, resHost)
 	}
+
+	if len(filesHost) != len(expectedFiles) {
+		t.Errorf("expected %d files on host, got %d", len(expectedFiles), len(filesHost))
+	} else {
+		for i, f := range filesHost {
+			if f != expectedFiles[i] {
+				t.Errorf("expected file %d on host to be %q, got %q", i, expectedFiles[i], f)
+			}
+		}
+	}
 }
 
 func TestEncodeSharedLibraries_MissingLib(t *testing.T) {
@@ -52,7 +73,7 @@ func TestEncodeSharedLibraries_MissingLib(t *testing.T) {
 		SharedLibraries: map[string]*SharedLibrary{},
 	}
 
-	_, err := EncodeSharedLibraries(ctx, []string{"missingLib"}, false)
+	_, _, err := EncodeSharedLibraries(ctx, []string{"missingLib"}, false)
 	if err == nil {
 		t.Errorf("expected error for missing library")
 	}

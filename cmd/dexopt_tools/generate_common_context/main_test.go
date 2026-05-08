@@ -82,10 +82,6 @@ func (m *mockFs) Exists(devicePath dexopt_tools_lib.DevicePath) (bool, error) {
 	return err == nil, nil
 }
 
-func (m *mockFs) Cleanup() error {
-	return nil
-}
-
 func TestRun(t *testing.T) {
 	tempDir := must2(os.MkdirTemp("", "generate_common_test"))
 	defer os.RemoveAll(tempDir)

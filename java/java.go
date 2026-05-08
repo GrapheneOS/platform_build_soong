@@ -326,7 +326,7 @@ var DexOptimizationInfoProvider = blueprint.NewProvider[DexOptimizationInfo]()
 type DexpreoptInfo struct {
 	DexpreoptDisabled bool
 	OdexOnSystemOther bool
-	OutputFileName    string
+	InstallFileName   string
 }
 
 var DexpreoptInfoProvider = blueprint.NewProvider[DexpreoptInfo]()
@@ -519,8 +519,6 @@ type JavaInfo struct {
 	ApexDependencyInfo       *ApexDependencyInfo
 
 	MaxSdkVersion android.ApiLevel
-
-	DexpreoptDisabled bool
 }
 
 var JavaInfoProvider = blueprint.NewProvider[*JavaInfo]()
@@ -1355,7 +1353,7 @@ func (j *Library) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		android.SetProvider(ctx, DexpreoptInfoProvider, DexpreoptInfo{
 			DexpreoptDisabled: j.dexpreopter.dexpreoptDisabled(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())),
 			OdexOnSystemOther: j.dexpreopter.odexOnSystemOther(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())),
-			OutputFileName:    j.outputFile.Base(),
+			InstallFileName:   j.outputFile.Base(),
 		})
 	}
 

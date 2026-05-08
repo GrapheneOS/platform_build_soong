@@ -14,7 +14,7 @@
 
 // Generates dexopt buckets of a given partition for build-time dexopt.
 // It extracts the necessary context from the filesystem images (like boot jars,
-// properties, and supported ISAs), reads the dexpreopt_exclude.txt configuration,
+// properties, and supported ISAs), reads the dexpreopt_config.json configuration,
 // groups the target APKs into separate buckets, and dispatches them to be processed
 // in parallel. By partitioning the workload into buckets, it ensures that Ninja
 // can distribute the compilation actions and maintain incremental build performance.
@@ -32,6 +32,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -65,11 +66,11 @@ type config struct {
 	OutDir                string
 	Threads               int
 	FsckErofsPath         string
-	DumpErofsPath         string
 	Aapt2Path             string
 	AprotocPath           string
 	DeriveClasspathPath   string
 	ApexManifestProtoPath string
+	DebugfsPath           string
 	IsPrebuilt            bool
 }
 
@@ -85,11 +86,11 @@ func parseConfig() config {
 	flag.StringVar(&cfg.OutDir, "out-dir", "", "Output directory.")
 	flag.IntVar(&cfg.Threads, "threads", 4, "Number of threads.")
 	flag.StringVar(&cfg.FsckErofsPath, "fsck-erofs-path", "", "Path to fsck.erofs tool.")
-	flag.StringVar(&cfg.DumpErofsPath, "dump-erofs-path", "", "Path to dump.erofs tool.")
 	flag.StringVar(&cfg.Aapt2Path, "aapt2-path", "", "Path to aapt2 tool.")
 	flag.StringVar(&cfg.AprotocPath, "aprotoc-path", "", "Path to aprotoc tool.")
 	flag.StringVar(&cfg.DeriveClasspathPath, "derive-classpath-path", "", "Path to derive_classpath tool.")
 	flag.StringVar(&cfg.ApexManifestProtoPath, "apex-manifest-proto-path", "", "Path to apex_manifest.proto.")
+	flag.StringVar(&cfg.DebugfsPath, "debugfs-path", "", "Path to debugfs tool.")
 	flag.BoolVar(&cfg.IsPrebuilt, "is-prebuilt", false, "Whether it's a prebuilt build.")
 	flag.Parse()
 	return cfg
@@ -108,20 +109,26 @@ type command struct {
 type manifest struct {
 	Commands []command `json:"commands"`
 }
+
+type dexpreoptConfig struct {
+	Excluded        []string `json:"excluded"`
+	StayInPartition []string `json:"stay_in_partition"`
+	SpeedApps       []string `json:"speed_apps"`
+}
+
 type bucketProcessor struct {
-	tempDir          string
-	outDir           string
-	partitionName    string
-	isPrebuilt       bool
-	ctx              *dexopt_tools_lib.Context
-	bcpJars          []dexopt_tools_lib.DevicePath
-	bootImages       []string
-	defaultIsa       string
-	supportedIsas    map[string]bool
-	speedApps        map[string]bool
-	systemServerApps map[string]bool
-	bid              string
-	apks             []appInfo
+	tempDir       string
+	outDir        string
+	partitionName string
+	isPrebuilt    bool
+	ctx           *dexopt_tools_lib.Context
+	bcpJars       []dexopt_tools_lib.DevicePath
+	bootImages    []string
+	defaultIsa    string
+	supportedIsas map[string]bool
+	speedApps     map[string]bool
+	bid           string
+	apks          []appInfo
 }
 
 func getIsasForApk(hostApkPath string, defaultIsa string, supportedIsas map[string]bool) []string {
@@ -186,8 +193,8 @@ func main() {
 	cfg := parseConfig()
 
 	if cfg.SystemImg == "" || cfg.Partition == "" || cfg.OutDir == "" || cfg.FsckErofsPath == "" ||
-		cfg.DumpErofsPath == "" || cfg.Aapt2Path == "" || cfg.AprotocPath == "" ||
-		cfg.DeriveClasspathPath == "" || cfg.ApexManifestProtoPath == "" {
+		cfg.Aapt2Path == "" || cfg.AprotocPath == "" ||
+		cfg.DeriveClasspathPath == "" || cfg.ApexManifestProtoPath == "" || cfg.DebugfsPath == "" {
 		flag.Usage()
 		log.Fatal("missing required arguments")
 	}
@@ -200,10 +207,10 @@ func main() {
 
 	toolPaths := map[string]dexopt_tools_lib.ToolPath{
 		"fsck.erofs":       dexopt_tools_lib.ToolPath(cfg.FsckErofsPath),
-		"dump.erofs":       dexopt_tools_lib.ToolPath(cfg.DumpErofsPath),
 		"aapt2":            dexopt_tools_lib.ToolPath(cfg.Aapt2Path),
 		"aprotoc":          dexopt_tools_lib.ToolPath(cfg.AprotocPath),
 		"derive_classpath": dexopt_tools_lib.ToolPath(cfg.DeriveClasspathPath),
+		"debugfs":          dexopt_tools_lib.ToolPath(cfg.DebugfsPath),
 	}
 
 	partitionImgs := map[string]dexopt_tools_lib.HostPath{
@@ -222,7 +229,7 @@ func main() {
 		partitionImgs["/odm"] = dexopt_tools_lib.HostPath(cfg.OdmImg)
 	}
 
-	fs := dexopt_tools_lib.NewErofsFilesystem(dexopt_tools_lib.HostPath(tempDir), partitionImgs, toolPaths, dexopt_tools_lib.HostPath(cfg.ApexManifestProtoPath))
+	fs := dexopt_tools_lib.NewZipFilesystem(dexopt_tools_lib.HostPath(tempDir), partitionImgs, toolPaths, dexopt_tools_lib.HostPath(cfg.ApexManifestProtoPath))
 
 	if err := run(fs, cfg, tempDir); err != nil {
 		log.Fatal(err)
@@ -236,7 +243,6 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 
 	toolPaths := map[string]dexopt_tools_lib.ToolPath{
 		"fsck.erofs":       dexopt_tools_lib.ToolPath(cfg.FsckErofsPath),
-		"dump.erofs":       dexopt_tools_lib.ToolPath(cfg.DumpErofsPath),
 		"aapt2":            dexopt_tools_lib.ToolPath(cfg.Aapt2Path),
 		"aprotoc":          dexopt_tools_lib.ToolPath(cfg.AprotocPath),
 		"derive_classpath": dexopt_tools_lib.ToolPath(cfg.DeriveClasspathPath),
@@ -297,45 +303,28 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 	excludeList := make(map[string]bool)
 	stayInPartitionList := make(map[string]bool)
 	speedApps := make(map[string]bool)
-	systemServerApps := make(map[string]bool)
 
 	// Use path for device locations
-	excludeFilePath := dexopt_tools_lib.DevicePath("/").Join(cfg.Partition, "etc/dexpreopt_exclude.txt")
-	if exists, _ := fs.Exists(excludeFilePath); exists {
-		hostPaths, err := fs.PullFiles([]dexopt_tools_lib.DevicePath{excludeFilePath})
+	configFilePath := dexopt_tools_lib.DevicePath("/").Join(cfg.Partition, "etc/dexpreopt_config.json")
+	if exists, _ := fs.Exists(configFilePath); exists {
+		hostPaths, err := fs.PullFiles([]dexopt_tools_lib.DevicePath{configFilePath})
 		if err == nil && len(hostPaths) > 0 {
 			data, err := os.ReadFile(hostPaths[0].String())
 			if err != nil {
-				log.Printf("Warning: failed to read exclude file: %v", err)
+				log.Printf("Warning: failed to read config file: %v", err)
 			} else {
-				currentSection := ""
-				for _, line := range strings.Split(string(data), "\n") {
-					line = strings.TrimSpace(line)
-					if line == "" || strings.HasPrefix(line, "#") {
-						continue
+				var cfg dexpreoptConfig
+				if err := json.Unmarshal(data, &cfg); err != nil {
+					log.Printf("Warning: failed to parse config JSON: %v", err)
+				} else {
+					for _, line := range cfg.Excluded {
+						excludeList[line] = true
 					}
-					switch line {
-					case "[EXCLUDED]":
-						currentSection = "EXCLUDED"
-					case "[STAY_IN_PARTITION]":
-						currentSection = "STAY_IN_PARTITION"
-					case "[SPEED_APPS]":
-						currentSection = "SPEED_APPS"
-					case "[SYSTEM_SERVER_APPS]":
-						currentSection = "SYSTEM_SERVER_APPS"
-					default:
-						switch currentSection {
-						case "EXCLUDED":
-							excludeList[line] = true
-						case "STAY_IN_PARTITION":
-							stayInPartitionList[line] = true
-						case "SPEED_APPS":
-							speedApps[line] = true
-						case "SYSTEM_SERVER_APPS":
-							systemServerApps[line] = true
-						case "":
-							excludeList[line] = true
-						}
+					for _, line := range cfg.StayInPartition {
+						stayInPartitionList[line] = true
+					}
+					for _, line := range cfg.SpeedApps {
+						speedApps[line] = true
 					}
 				}
 			}
@@ -365,14 +354,7 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 			for _, item := range items {
 				if item.Ext() == ".apk" {
 					relPath := strings.TrimPrefix(item.String(), path.Join("/", cfg.Partition))
-					if !strings.HasPrefix(relPath, "/") {
-						relPath = "/" + relPath
-					}
-
-					itemName := item.Base()
-					itemStem := strings.TrimSuffix(itemName, ".apk")
-
-					if excludeList[itemName] || excludeList[itemStem] || excludeList[relPath] {
+					if excludeList[relPath] {
 						continue
 					}
 
@@ -388,7 +370,7 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 					bid := ""
 					// Prebuilt flows don't support stay-in-partition because we can't easily merge
 					// artifacts back into a pre-signed, pre-compiled partition image.
-					if !cfg.IsPrebuilt && (stayInPartitionList[itemName] || stayInPartitionList[itemStem] || stayInPartitionList[relPath]) {
+					if !cfg.IsPrebuilt && stayInPartitionList[relPath] {
 						bid = "dexopt" // Special bucket that gets merged back to the source partition
 					} else {
 						// Stable assignment ensures incremental changes don't cause massive recompilation
@@ -401,17 +383,16 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 	}
 
 	processor := &bucketProcessor{
-		tempDir:          tempDir,
-		outDir:           cfg.OutDir,
-		partitionName:    cfg.Partition,
-		isPrebuilt:       cfg.IsPrebuilt,
-		ctx:              ctx,
-		bcpJars:          bcpJars,
-		bootImages:       bootImages,
-		defaultIsa:       defaultIsa,
-		supportedIsas:    supportedIsas,
-		speedApps:        speedApps,
-		systemServerApps: systemServerApps,
+		tempDir:       tempDir,
+		outDir:        cfg.OutDir,
+		partitionName: cfg.Partition,
+		isPrebuilt:    cfg.IsPrebuilt,
+		ctx:           ctx,
+		bcpJars:       bcpJars,
+		bootImages:    bootImages,
+		defaultIsa:    defaultIsa,
+		supportedIsas: supportedIsas,
+		speedApps:     speedApps,
 	}
 
 	var wg sync.WaitGroup
@@ -453,6 +434,7 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 
 	for _, app := range apks {
 		appId := strings.TrimSuffix(app.DevicePath.Base(), ".apk")
+		relPath := strings.TrimPrefix(app.DevicePath.String(), path.Join("/", p.partitionName))
 		if _, err := p.ctx.Fs.PullFiles([]dexopt_tools_lib.DevicePath{app.DevicePath}); err != nil {
 			return fmt.Errorf("failed to pull %s in bucket %s: %w", app.DevicePath, bid, err)
 		}
@@ -466,7 +448,7 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 		}
 
 		compilerFilter := "verify"
-		if p.speedApps[appId] || p.systemServerApps[appId] {
+		if p.speedApps[relPath] {
 			compilerFilter = "speed"
 		} else if hasProfile {
 			compilerFilter = "speed-profile"
@@ -503,21 +485,34 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 			}
 		}
 
-		// Recursively track and bundle all shared libraries in the CLC dependency tree
-		// so that dex2oat has local access to them during compilation.
-		var trackLib func(string)
-		trackLib = func(name string) {
-			lib := p.ctx.GetSharedLibrary(name)
-			if lib != nil {
-				h := p.ctx.GetFileOnHost(lib.Path).String()
-				zipMap[h] = strings.TrimPrefix(h, p.tempDir+"/")
-				for _, dep := range lib.Deps {
-					trackLib(dep)
+		targetSdkVersionInt, _ := strconv.Atoi(targetSdkVersion)
+		var compatLibs []string
+		addCompatLib := func(lib string, required bool) {
+			if required || p.ctx.GetSharedLibrary(lib) != nil {
+				if !slices.Contains(sharedLibraryDeps, lib) {
+					compatLibs = append(compatLibs, lib)
 				}
 			}
 		}
-		for _, lib := range sharedLibraryDeps {
-			trackLib(lib)
+		if targetSdkVersionInt < 30 {
+			addCompatLib("android.test.base", false)
+			addCompatLib("android.test.mock", false)
+		}
+		if targetSdkVersionInt < 29 {
+			addCompatLib("android.hidl.manager-V1.0-java", true)
+			addCompatLib("android.hidl.base-V1.0-java", true)
+		}
+		if targetSdkVersionInt < 28 {
+			addCompatLib("org.apache.http.legacy", false)
+		}
+
+		sharedLibraryDeps = append(compatLibs, sharedLibraryDeps...)
+
+		// Recursively track and bundle all shared libraries in the CLC dependency tree
+		// so that dex2oat has local access to them during compilation.
+		_, clcFiles, _ := dexopt_tools_lib.EncodeClc(p.ctx, nil, sharedLibraryDeps, true)
+		for _, h := range clcFiles {
+			zipMap[h] = strings.TrimPrefix(h, p.tempDir+"/")
 		}
 
 		targetIsas := getIsasForApk(hostApk, p.defaultIsa, p.supportedIsas)
@@ -533,9 +528,10 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 
 			dex2oatCmd := []string{
 				"--dex-file=" + relApk,
-				"--dex-location=" + relApk,
+				"--dex-location=" + app.DevicePath.String(),
 			}
 
+			// bcpPaths are packed into the common context zip. No need to pack to buckets.
 			var bcpPaths []string
 			var bcpLocations []string
 			for _, jar := range p.bcpJars {
@@ -549,13 +545,14 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 			// We generate two versions of the CLC:
 			// 1. clcHost: Uses relative paths matching the staging directory structure so dex2oat can resolve files locally.
 			// 2. clcDevice: Uses absolute device paths which gets recorded into the .odex file for runtime validation.
-			clcHost, _ := dexopt_tools_lib.EncodeClc(p.ctx, nil, sharedLibraryDeps, true)
+			clcHost, _, _ := dexopt_tools_lib.EncodeClc(p.ctx, nil, sharedLibraryDeps, true)
 			clcHost = strings.ReplaceAll(clcHost, p.tempDir+"/", "")
-			clcDevice, _ := dexopt_tools_lib.EncodeClc(p.ctx, nil, sharedLibraryDeps, false)
+			clcDevice, _, _ := dexopt_tools_lib.EncodeClc(p.ctx, nil, sharedLibraryDeps, false)
 
 			dex2oatCmd = append(dex2oatCmd, "--class-loader-context="+clcHost)
 			dex2oatCmd = append(dex2oatCmd, "--stored-class-loader-context="+clcDevice)
 
+			// bootImagePaths are packed into the common context zip. No need to pack to buckets.
 			var bootImagePaths []string
 			for _, img := range p.bootImages {
 				hostPath := p.ctx.GetBootImage(img, false).String()
@@ -583,10 +580,10 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 				dex2oatCmd = append(dex2oatCmd, "--instruction-set-variant="+vari)
 			}
 
-			if xms := p.ctx.GetProperty("dalvik.vm.image-dex2oat-Xms"); xms != "" {
+			if xms := p.ctx.GetProperty("dalvik.vm.dex2oat-Xms"); xms != "" {
 				dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xms"+xms)
 			}
-			if xmx := p.ctx.GetProperty("dalvik.vm.image-dex2oat-Xmx"); xmx != "" {
+			if xmx := p.ctx.GetProperty("dalvik.vm.dex2oat-Xmx"); xmx != "" {
 				dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xmx"+xmx)
 			}
 			if p.ctx.GetProperty("ro.dalvik.vm.enable_uffd_gc") == "true" {
@@ -596,6 +593,34 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 			dex2oatCmd = append(dex2oatCmd, "--android-root=out/empty", "--compilation-reason=prebuilt", "--force-determinism")
 			dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xtarget-sdk-version:"+targetSdkVersion)
 			dex2oatCmd = append(dex2oatCmd, "--no-inline-from=core-oj.jar")
+
+			if p.ctx.GetProperty("dalvik.vm.allow_profile_code") == "true" {
+				dex2oatCmd = append(dex2oatCmd, "--allow-profile-code")
+			}
+			if sdk := p.ctx.GetProperty("ro.build.version.sdk"); sdk != "" {
+				dex2oatCmd = append(dex2oatCmd, fmt.Sprintf("--assume-value=Landroid/os/Build$VERSION;->SDK_INT:%s", sdk))
+			}
+			dex2oatCmd = append(dex2oatCmd, "--generate-build-id", "--abort-on-hard-verifier-error")
+
+			if fmt := p.ctx.GetProperty("dalvik.vm.appimageformat"); fmt != "" {
+				dex2oatCmd = append(dex2oatCmd, "--image-format="+fmt)
+			}
+			if rscs := p.ctx.GetProperty("dalvik.vm.dex2oat-resolve-startup-strings"); rscs != "" {
+				dex2oatCmd = append(dex2oatCmd, "--resolve-startup-const-strings="+rscs)
+			}
+			if p.ctx.GetProperty("debug.generate-debug-info") == "true" {
+				dex2oatCmd = append(dex2oatCmd, "--generate-debug-info")
+			}
+			if p.ctx.GetProperty("dalvik.vm.dex2oat-minidebuginfo") == "true" {
+				dex2oatCmd = append(dex2oatCmd, "--generate-mini-debug-info")
+			}
+			if mibs := p.ctx.GetProperty("dalvik.vm.dex2oat-max-image-block-size"); mibs != "" {
+				dex2oatCmd = append(dex2oatCmd, "--max-image-block-size="+mibs)
+			}
+			if vlat := p.ctx.GetProperty("dalvik.vm.dex2oat-very-large"); vlat != "" {
+				dex2oatCmd = append(dex2oatCmd, "--very-large-app-threshold="+vlat)
+			}
+			dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xhidden-api-policy:enabled")
 
 			commands = append(commands, command{
 				OutDir: appOutDir,
@@ -646,7 +671,7 @@ func writeBucketZip(outPath string, zipMap map[string]string, manifestPath strin
 		OutputFilePath:   outPath,
 		WriteIfChanged:   true,
 		NumParallelJobs:  runtime.NumCPU(),
-		CompressionLevel: 5,
+		CompressionLevel: 5, // 5 uses less space and (surprisingly) takes less time.
 		StoreSymlinks:    true,
 	})
 	if err != nil {

@@ -809,7 +809,7 @@ func TestCrossPartitionRequiredModules(t *testing.T) {
 		android.PrepareForTestWithNamespace,
 		phony.PrepareForTestWithPhony,
 		etc.PrepareForTestWithPrebuiltEtc,
-		android.PrepareForTestWithHostTools("conv_linker_config", "aconfig"),
+		android.PrepareForTestWithHostTools("conv_linker_config", "aconfig", "soong_zip", "sbox"),
 		android.FixtureMergeMockFs(android.MockFS{
 			"external/avb/test/data/testkey_rsa4096.pem": nil,
 			"mynamespace/default-permissions.xml":        nil,
@@ -886,7 +886,7 @@ func TestOverriddenDepsAreAddedToFilesystemModuleOverriddenDeps(t *testing.T) {
 		java.PrepareForTestWithJavaBuildComponents,
 		prepareMockRamdiksNodeList,
 		prepareForTestWithDefaultSystemDeps,
-		android.PrepareForTestWithHostTools("conv_linker_config", "aconfig"),
+		android.PrepareForTestWithHostTools("conv_linker_config", "aconfig", "soong_zip", "sbox"),
 		android.FixtureMergeMockFs(android.MockFS{
 			"external/avb/test/data/testkey_rsa4096.pem": nil,
 			"build/soong/fsgen/Android.bp": []byte(`
@@ -1102,7 +1102,7 @@ func TestVbmetaGenerationWithCustomPartitions(t *testing.T) {
 		java.PrepareForTestWithJavaBuildComponents,
 		prepareMockRamdiksNodeList,
 		filesystem.PrepareForTestWithFilesystemBuildComponents,
-		android.PrepareForTestWithHostTools("avb_openssl", "truncate"),
+		android.PrepareForTestWithHostTools("avb_openssl", "truncate", "soong_zip", "sbox"),
 		android.FixtureMergeMockFs(android.MockFS{
 			"external/avb/test/data/testkey_rsa4096.pem": nil,
 			"build/soong/fsgen/Android.bp": []byte(`
@@ -1154,7 +1154,7 @@ func TestVbmetaGenerationWithPvmfw(t *testing.T) {
 		java.PrepareForTestWithJavaBuildComponents,
 		prepareMockRamdiksNodeList,
 		filesystem.PrepareForTestWithFilesystemBuildComponents,
-		android.PrepareForTestWithHostTools("avb_openssl", "truncate"),
+		android.PrepareForTestWithHostTools("avb_openssl", "truncate", "soong_zip", "sbox"),
 		android.FixtureMergeMockFs(android.MockFS{
 			"external/avb/test/data/testkey_rsa4096.pem": nil,
 			"build/soong/fsgen/Android.bp": []byte(`
