@@ -39,7 +39,7 @@
         <annotation-rule pattern="android.annotation.TestApi"/>
       </selection-criteria>
     </api-surface>
-    <api-surface name="system-server" extends="public">
+    <api-surface name="system-server" extends="module-lib">
       <selection-criteria>
         <annotation-rule pattern="android.annotation.SystemApi(client=android.annotation.SystemApi.Client.SYSTEM_SERVER)"/>
       </selection-criteria>
