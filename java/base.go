@@ -1326,6 +1326,14 @@ func (j *Module) collectJavacFlags(
 		if strings.HasPrefix(flag, "-g") {
 			needsDebugInfo = true
 		}
+		// Ensure room schema locations are tracked as build dependencies.
+		if strings.HasPrefix(flag, "-Aroom.schemaLocation=") {
+			location := strings.TrimPrefix(flag, "-Aroom.schemaLocation=")
+			depPhony := ctx.CreateNinjaPhonyOnce(
+				"roomSchemas_"+strings.ReplaceAll(location, "/", "_"),
+				[]string{filepath.Join(location, "**/*.json")})
+			flags.javacFlagsDeps = append(flags.javacFlagsDeps, depPhony)
+		}
 	}
 
 	if ctx.Config().MinimizeJavaDebugInfo() && !ctx.Host() && !needsDebugInfo {
@@ -1368,9 +1376,6 @@ func (j *Module) collectJavacFlags(
 			javacFlags = append(javacFlags, "-A"+apFlag)
 		}
 	}
-
-	// Ensure room schema locations are tracked as build dependencies.
-	flags.javacFlagsDeps = append(flags.javacFlagsDeps, roomSchemaPhonyDeps(ctx, javacFlags)...)
 
 	if len(javacFlags) > 0 {
 		// optimization.
@@ -3660,20 +3665,6 @@ func (j *Module) jarjarIfNecessary(ctx android.ModuleContext, infile android.Pat
 	TransformJarJarWithShards(ctx, jarjarFile, infile, j.expandJarjarRules, totalShards)
 	return jarjarFile, true
 
-}
-
-func roomSchemaPhonyDeps(ctx android.ModuleContext, flags []string) android.Paths {
-	var deps android.Paths
-	for _, flag := range flags {
-		if _, location, found := strings.Cut(flag, "room.schemaLocation="); found && location != "" {
-			phonyName := "roomSchemas_" + strings.ReplaceAll(location, "/", "_")
-			depPhony := ctx.CreateNinjaPhonyOnce(phonyName, []string{
-				filepath.Join(location, "**/*.json"),
-			})
-			deps = append(deps, depPhony)
-		}
-	}
-	return deps
 }
 
 func addPlugins(deps *deps, pluginJars android.Paths, pluginClasses ...string) {
