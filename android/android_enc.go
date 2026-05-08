@@ -5081,6 +5081,7 @@ func init() {
 	ModuleBuildTargetsInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(ModuleBuildTargetsInfo) })
 	JarJarRenameGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(JarJarRename) })
 	BaseJarJarProviderDataGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(BaseJarJarProviderData) })
+	NonSystemDepInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(NonSystemDepInfo) })
 	CommonModuleInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(CommonModuleInfo) })
 	NinjaPhoniesGlobsInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(NinjaPhoniesGlobsInfo) })
 	ApiLevelOrPlatformGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(ApiLevelOrPlatform) })
@@ -6716,8 +6717,63 @@ func (r BaseJarJarProviderData) GetTypeId() int16 {
 	return BaseJarJarProviderDataGobRegId
 }
 
+func (r NonSystemDepInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
+	var err error
+
+	if err = gobtools.EncodeString(buf, r.ModuleName); err != nil {
+		return err
+	}
+
+	if err = gobtools.EncodeString(buf, r.Partition); err != nil {
+		return err
+	}
+	return err
+}
+
+func (r NonSystemDepInfo) CustomHash(hasher *proptools.Hasher) error {
+	hasher.WriteString(":android.NonSystemDepInfo")
+	hasher.WriteInt(2)
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.ModuleName)
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.Partition)
+	return nil
+}
+
+func (r *NonSystemDepInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
+	var err error
+
+	err = gobtools.DecodeString(buf, &r.ModuleName)
+	if err != nil {
+		return err
+	}
+
+	err = gobtools.DecodeString(buf, &r.Partition)
+	if err != nil {
+		return err
+	}
+
+	return err
+}
+
+var NonSystemDepInfoGobRegId int16
+
+func (r NonSystemDepInfo) GetTypeId() int16 {
+	return NonSystemDepInfoGobRegId
+}
+
 func (r CommonModuleInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 	var err error
+
+	val1 := r.TransitiveNonSystemDep == nil
+	if err = gobtools.EncodeBool(buf, val1); err != nil {
+		return err
+	}
+	if !val1 {
+		if err = (*r.TransitiveNonSystemDep).Encode(ctx, buf); err != nil {
+			return err
+		}
+	}
 
 	if err = gobtools.EncodeBool(buf, r.Enabled); err != nil {
 		return err
@@ -6843,8 +6899,8 @@ func (r CommonModuleInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) err
 		if err = gobtools.EncodeInt(buf, len(r.RequiredModuleNames)); err != nil {
 			return err
 		}
-		for val1 := 0; val1 < len(r.RequiredModuleNames); val1++ {
-			if err = gobtools.EncodeString(buf, r.RequiredModuleNames[val1]); err != nil {
+		for val2 := 0; val2 < len(r.RequiredModuleNames); val2++ {
+			if err = gobtools.EncodeString(buf, r.RequiredModuleNames[val2]); err != nil {
 				return err
 			}
 		}
@@ -6858,8 +6914,8 @@ func (r CommonModuleInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) err
 		if err = gobtools.EncodeInt(buf, len(r.HostRequiredModuleNames)); err != nil {
 			return err
 		}
-		for val2 := 0; val2 < len(r.HostRequiredModuleNames); val2++ {
-			if err = gobtools.EncodeString(buf, r.HostRequiredModuleNames[val2]); err != nil {
+		for val3 := 0; val3 < len(r.HostRequiredModuleNames); val3++ {
+			if err = gobtools.EncodeString(buf, r.HostRequiredModuleNames[val3]); err != nil {
 				return err
 			}
 		}
@@ -6873,8 +6929,8 @@ func (r CommonModuleInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) err
 		if err = gobtools.EncodeInt(buf, len(r.TargetRequiredModuleNames)); err != nil {
 			return err
 		}
-		for val3 := 0; val3 < len(r.TargetRequiredModuleNames); val3++ {
-			if err = gobtools.EncodeString(buf, r.TargetRequiredModuleNames[val3]); err != nil {
+		for val4 := 0; val4 < len(r.TargetRequiredModuleNames); val4++ {
+			if err = gobtools.EncodeString(buf, r.TargetRequiredModuleNames[val4]); err != nil {
 				return err
 			}
 		}
@@ -6888,8 +6944,8 @@ func (r CommonModuleInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) err
 		if err = gobtools.EncodeInt(buf, len(r.VintfFragmentModuleNames)); err != nil {
 			return err
 		}
-		for val4 := 0; val4 < len(r.VintfFragmentModuleNames); val4++ {
-			if err = gobtools.EncodeString(buf, r.VintfFragmentModuleNames[val4]); err != nil {
+		for val5 := 0; val5 < len(r.VintfFragmentModuleNames); val5++ {
+			if err = gobtools.EncodeString(buf, r.VintfFragmentModuleNames[val5]); err != nil {
 				return err
 			}
 		}
@@ -6903,8 +6959,8 @@ func (r CommonModuleInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) err
 		if err = gobtools.EncodeInt(buf, len(r.Dists)); err != nil {
 			return err
 		}
-		for val5 := 0; val5 < len(r.Dists); val5++ {
-			if err = r.Dists[val5].Encode(ctx, buf); err != nil {
+		for val6 := 0; val6 < len(r.Dists); val6++ {
+			if err = r.Dists[val6].Encode(ctx, buf); err != nil {
 				return err
 			}
 		}
@@ -6930,8 +6986,8 @@ func (r CommonModuleInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) err
 		if err = gobtools.EncodeInt(buf, len(r.ApexAvailable)); err != nil {
 			return err
 		}
-		for val6 := 0; val6 < len(r.ApexAvailable); val6++ {
-			if err = gobtools.EncodeString(buf, r.ApexAvailable[val6]); err != nil {
+		for val7 := 0; val7 < len(r.ApexAvailable); val7++ {
+			if err = gobtools.EncodeString(buf, r.ApexAvailable[val7]); err != nil {
 				return err
 			}
 		}
@@ -6945,8 +7001,8 @@ func (r CommonModuleInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) err
 		if err = gobtools.EncodeInt(buf, len(r.ApexAvailableFor)); err != nil {
 			return err
 		}
-		for val7 := 0; val7 < len(r.ApexAvailableFor); val7++ {
-			if err = gobtools.EncodeString(buf, r.ApexAvailableFor[val7]); err != nil {
+		for val8 := 0; val8 < len(r.ApexAvailableFor); val8++ {
+			if err = gobtools.EncodeString(buf, r.ApexAvailableFor[val8]); err != nil {
 				return err
 			}
 		}
@@ -6960,121 +7016,121 @@ func (r CommonModuleInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) err
 		return err
 	}
 
-	val8 := r.ComplianceMetadata == nil
-	if err = gobtools.EncodeBool(buf, val8); err != nil {
+	val9 := r.ComplianceMetadata == nil
+	if err = gobtools.EncodeBool(buf, val9); err != nil {
 		return err
 	}
-	if !val8 {
+	if !val9 {
 		if err = (*r.ComplianceMetadata).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val9 := r.ModuleInfoJSON == nil
-	if err = gobtools.EncodeBool(buf, val9); err != nil {
+	val10 := r.ModuleInfoJSON == nil
+	if err = gobtools.EncodeBool(buf, val10); err != nil {
 		return err
 	}
-	if !val9 {
+	if !val10 {
 		if err = (*r.ModuleInfoJSON).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val10 := r.UnstableInfo == nil
-	if err = gobtools.EncodeBool(buf, val10); err != nil {
+	val11 := r.UnstableInfo == nil
+	if err = gobtools.EncodeBool(buf, val11); err != nil {
 		return err
 	}
-	if !val10 {
+	if !val11 {
 		if err = (*r.UnstableInfo).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val11 := r.LicenseMetadata == nil
-	if err = gobtools.EncodeBool(buf, val11); err != nil {
+	val12 := r.LicenseMetadata == nil
+	if err = gobtools.EncodeBool(buf, val12); err != nil {
 		return err
 	}
-	if !val11 {
+	if !val12 {
 		if err = (*r.LicenseMetadata).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val12 := r.Licenses == nil
-	if err = gobtools.EncodeBool(buf, val12); err != nil {
+	val13 := r.Licenses == nil
+	if err = gobtools.EncodeBool(buf, val13); err != nil {
 		return err
 	}
-	if !val12 {
+	if !val13 {
 		if err = (*r.Licenses).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val13 := r.Phonies == nil
-	if err = gobtools.EncodeBool(buf, val13); err != nil {
+	val14 := r.Phonies == nil
+	if err = gobtools.EncodeBool(buf, val14); err != nil {
 		return err
 	}
-	if !val13 {
+	if !val14 {
 		if err = (*r.Phonies).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val14 := r.OutputFiles == nil
-	if err = gobtools.EncodeBool(buf, val14); err != nil {
+	val15 := r.OutputFiles == nil
+	if err = gobtools.EncodeBool(buf, val15); err != nil {
 		return err
 	}
-	if !val14 {
+	if !val15 {
 		if err = (*r.OutputFiles).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val15 := r.ModuleBuildTargets == nil
-	if err = gobtools.EncodeBool(buf, val15); err != nil {
+	val16 := r.ModuleBuildTargets == nil
+	if err = gobtools.EncodeBool(buf, val16); err != nil {
 		return err
 	}
-	if !val15 {
+	if !val16 {
 		if err = (*r.ModuleBuildTargets).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val16 := r.HostToolInfo == nil
-	if err = gobtools.EncodeBool(buf, val16); err != nil {
+	val17 := r.HostToolInfo == nil
+	if err = gobtools.EncodeBool(buf, val17); err != nil {
 		return err
 	}
-	if !val16 {
+	if !val17 {
 		if err = (*r.HostToolInfo).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val17 := r.Logtags == nil
-	if err = gobtools.EncodeBool(buf, val17); err != nil {
+	val18 := r.Logtags == nil
+	if err = gobtools.EncodeBool(buf, val18); err != nil {
 		return err
 	}
-	if !val17 {
+	if !val18 {
 		if err = (*r.Logtags).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val18 := r.TestModuleInfo == nil
-	if err = gobtools.EncodeBool(buf, val18); err != nil {
+	val19 := r.TestModuleInfo == nil
+	if err = gobtools.EncodeBool(buf, val19); err != nil {
 		return err
 	}
-	if !val18 {
+	if !val19 {
 		if err = (*r.TestModuleInfo).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val19 := r.SymbolicOutput == nil
-	if err = gobtools.EncodeBool(buf, val19); err != nil {
+	val20 := r.SymbolicOutput == nil
+	if err = gobtools.EncodeBool(buf, val20); err != nil {
 		return err
 	}
-	if !val19 {
+	if !val20 {
 		if (*r.SymbolicOutput) == nil {
 			if err = gobtools.EncodeInt(buf, -1); err != nil {
 				return err
@@ -7083,13 +7139,13 @@ func (r CommonModuleInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) err
 			if err = gobtools.EncodeInt(buf, len((*r.SymbolicOutput))); err != nil {
 				return err
 			}
-			for val20 := 0; val20 < len((*r.SymbolicOutput)); val20++ {
-				val21 := (*r.SymbolicOutput)[val20] == nil
-				if err = gobtools.EncodeBool(buf, val21); err != nil {
+			for val21 := 0; val21 < len((*r.SymbolicOutput)); val21++ {
+				val22 := (*r.SymbolicOutput)[val21] == nil
+				if err = gobtools.EncodeBool(buf, val22); err != nil {
 					return err
 				}
-				if !val21 {
-					if err = (*(*r.SymbolicOutput)[val20]).Encode(ctx, buf); err != nil {
+				if !val22 {
+					if err = (*(*r.SymbolicOutput)[val21]).Encode(ctx, buf); err != nil {
 						return err
 					}
 				}
@@ -7097,101 +7153,101 @@ func (r CommonModuleInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) err
 		}
 	}
 
-	val22 := r.IdeInfo == nil
-	if err = gobtools.EncodeBool(buf, val22); err != nil {
+	val23 := r.IdeInfo == nil
+	if err = gobtools.EncodeBool(buf, val23); err != nil {
 		return err
 	}
-	if !val22 {
+	if !val23 {
 		if err = (*r.IdeInfo).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val23 := r.AconfigPropagatingDeclarations == nil
-	if err = gobtools.EncodeBool(buf, val23); err != nil {
+	val24 := r.AconfigPropagatingDeclarations == nil
+	if err = gobtools.EncodeBool(buf, val24); err != nil {
 		return err
 	}
-	if !val23 {
+	if !val24 {
 		if err = (*r.AconfigPropagatingDeclarations).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val24 := r.MakeNames == nil
-	if err = gobtools.EncodeBool(buf, val24); err != nil {
+	val25 := r.MakeNames == nil
+	if err = gobtools.EncodeBool(buf, val25); err != nil {
 		return err
 	}
-	if !val24 {
+	if !val25 {
 		if err = (*r.MakeNames).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val25 := r.SourceFiles == nil
-	if err = gobtools.EncodeBool(buf, val25); err != nil {
+	val26 := r.SourceFiles == nil
+	if err = gobtools.EncodeBool(buf, val26); err != nil {
 		return err
 	}
-	if !val25 {
+	if !val26 {
 		if err = (*r.SourceFiles).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val26 := r.GeneratedSource == nil
-	if err = gobtools.EncodeBool(buf, val26); err != nil {
+	val27 := r.GeneratedSource == nil
+	if err = gobtools.EncodeBool(buf, val27); err != nil {
 		return err
 	}
-	if !val26 {
+	if !val27 {
 		if err = (*r.GeneratedSource).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val27 := r.Containers == nil
-	if err = gobtools.EncodeBool(buf, val27); err != nil {
+	val28 := r.Containers == nil
+	if err = gobtools.EncodeBool(buf, val28); err != nil {
 		return err
 	}
-	if !val27 {
+	if !val28 {
 		if err = (*r.Containers).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val28 := r.PackageInfo == nil
-	if err = gobtools.EncodeBool(buf, val28); err != nil {
+	val29 := r.PackageInfo == nil
+	if err = gobtools.EncodeBool(buf, val29); err != nil {
 		return err
 	}
-	if !val28 {
+	if !val29 {
 		if err = (*r.PackageInfo).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val29 := r.AndroidMkData == nil
-	if err = gobtools.EncodeBool(buf, val29); err != nil {
+	val30 := r.AndroidMkData == nil
+	if err = gobtools.EncodeBool(buf, val30); err != nil {
 		return err
 	}
-	if !val29 {
+	if !val30 {
 		if err = (*r.AndroidMkData).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val30 := r.BaseJarJarProviderData == nil
-	if err = gobtools.EncodeBool(buf, val30); err != nil {
+	val31 := r.BaseJarJarProviderData == nil
+	if err = gobtools.EncodeBool(buf, val31); err != nil {
 		return err
 	}
-	if !val30 {
+	if !val31 {
 		if err = (*r.BaseJarJarProviderData).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val31 := r.InstallFiles == nil
-	if err = gobtools.EncodeBool(buf, val31); err != nil {
+	val32 := r.InstallFiles == nil
+	if err = gobtools.EncodeBool(buf, val32); err != nil {
 		return err
 	}
-	if !val31 {
+	if !val32 {
 		if err = (*r.InstallFiles).Encode(ctx, buf); err != nil {
 			return err
 		}
@@ -7205,11 +7261,11 @@ func (r CommonModuleInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) err
 		if err = gobtools.EncodeInt(buf, len(r.NinjaPhonies)); err != nil {
 			return err
 		}
-		for val32, val33 := range r.NinjaPhonies {
-			if err = gobtools.EncodeString(buf, val32); err != nil {
+		for val33, val34 := range r.NinjaPhonies {
+			if err = gobtools.EncodeString(buf, val33); err != nil {
 				return err
 			}
-			if err = val33.Encode(ctx, buf); err != nil {
+			if err = val34.Encode(ctx, buf); err != nil {
 				return err
 			}
 		}
@@ -7223,8 +7279,8 @@ func (r CommonModuleInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) err
 		if err = gobtools.EncodeInt(buf, len(r.RuntimeHostToolDeps)); err != nil {
 			return err
 		}
-		for val34 := 0; val34 < len(r.RuntimeHostToolDeps); val34++ {
-			if err = gobtools.EncodeInterface(ctx, buf, r.RuntimeHostToolDeps[val34]); err != nil {
+		for val35 := 0; val35 < len(r.RuntimeHostToolDeps); val35++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.RuntimeHostToolDeps[val35]); err != nil {
 				return err
 			}
 		}
@@ -7238,8 +7294,8 @@ func (r CommonModuleInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) err
 		if err = gobtools.EncodeInt(buf, len(r.RuntimeHostToolOrderOnlys)); err != nil {
 			return err
 		}
-		for val35 := 0; val35 < len(r.RuntimeHostToolOrderOnlys); val35++ {
-			if err = gobtools.EncodeInterface(ctx, buf, r.RuntimeHostToolOrderOnlys[val35]); err != nil {
+		for val36 := 0; val36 < len(r.RuntimeHostToolOrderOnlys); val36++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.RuntimeHostToolOrderOnlys[val36]); err != nil {
 				return err
 			}
 		}
@@ -7249,7 +7305,22 @@ func (r CommonModuleInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) err
 
 func (r CommonModuleInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":android.CommonModuleInfo")
-	hasher.WriteInt(66)
+	hasher.WriteInt(67)
+	hasher.WriteString(":.*NonSystemDepInfo")
+	val1 := r.TransitiveNonSystemDep == nil
+	if val1 {
+		hasher.WriteByte(0)
+	} else {
+		val2 := func(hasher *proptools.Hasher) error {
+			if err := (*r.TransitiveNonSystemDep).CustomHash(hasher); err != nil {
+				return err
+			}
+			return nil
+		}
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.TransitiveNonSystemDep)), val2); err != nil {
+			return err
+		}
+	}
 	hasher.WriteString(":.bool")
 	if r.Enabled {
 		hasher.WriteByte(1)
@@ -7401,32 +7472,32 @@ func (r CommonModuleInfo) CustomHash(hasher *proptools.Hasher) error {
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.RequiredModuleNames))
-	for val1 := 0; val1 < len(r.RequiredModuleNames); val1++ {
+	for val3 := 0; val3 < len(r.RequiredModuleNames); val3++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.RequiredModuleNames[val1])
+		hasher.WriteString(r.RequiredModuleNames[val3])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.HostRequiredModuleNames))
-	for val2 := 0; val2 < len(r.HostRequiredModuleNames); val2++ {
+	for val4 := 0; val4 < len(r.HostRequiredModuleNames); val4++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.HostRequiredModuleNames[val2])
+		hasher.WriteString(r.HostRequiredModuleNames[val4])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.TargetRequiredModuleNames))
-	for val3 := 0; val3 < len(r.TargetRequiredModuleNames); val3++ {
+	for val5 := 0; val5 < len(r.TargetRequiredModuleNames); val5++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.TargetRequiredModuleNames[val3])
+		hasher.WriteString(r.TargetRequiredModuleNames[val5])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.VintfFragmentModuleNames))
-	for val4 := 0; val4 < len(r.VintfFragmentModuleNames); val4++ {
+	for val6 := 0; val6 < len(r.VintfFragmentModuleNames); val6++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.VintfFragmentModuleNames[val4])
+		hasher.WriteString(r.VintfFragmentModuleNames[val6])
 	}
 	hasher.WriteString(":.[]Dist")
 	hasher.WriteInt(len(r.Dists))
-	for val5 := 0; val5 < len(r.Dists); val5++ {
-		if err := r.Dists[val5].CustomHash(hasher); err != nil {
+	for val7 := 0; val7 < len(r.Dists); val7++ {
+		if err := r.Dists[val7].CustomHash(hasher); err != nil {
 			return err
 		}
 	}
@@ -7442,15 +7513,15 @@ func (r CommonModuleInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(r.PartitionTag)
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.ApexAvailable))
-	for val6 := 0; val6 < len(r.ApexAvailable); val6++ {
+	for val8 := 0; val8 < len(r.ApexAvailable); val8++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.ApexAvailable[val6])
+		hasher.WriteString(r.ApexAvailable[val8])
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.ApexAvailableFor))
-	for val7 := 0; val7 < len(r.ApexAvailableFor); val7++ {
+	for val9 := 0; val9 < len(r.ApexAvailableFor); val9++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.ApexAvailableFor[val7])
+		hasher.WriteString(r.ApexAvailableFor[val9])
 	}
 	if err := r.ImageVariation.CustomHash(hasher); err != nil {
 		return err
@@ -7462,423 +7533,423 @@ func (r CommonModuleInfo) CustomHash(hasher *proptools.Hasher) error {
 		hasher.WriteByte(0)
 	}
 	hasher.WriteString(":.*ComplianceMetadataInfo")
-	val8 := r.ComplianceMetadata == nil
-	if val8 {
+	val10 := r.ComplianceMetadata == nil
+	if val10 {
 		hasher.WriteByte(0)
 	} else {
-		val9 := func(hasher *proptools.Hasher) error {
+		val11 := func(hasher *proptools.Hasher) error {
 			if err := (*r.ComplianceMetadata).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.ComplianceMetadata)), val9); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.ComplianceMetadata)), val11); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*ModuleInfoJSONInfo")
-	val10 := r.ModuleInfoJSON == nil
-	if val10 {
+	val12 := r.ModuleInfoJSON == nil
+	if val12 {
 		hasher.WriteByte(0)
 	} else {
-		val11 := func(hasher *proptools.Hasher) error {
+		val13 := func(hasher *proptools.Hasher) error {
 			if err := (*r.ModuleInfoJSON).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.ModuleInfoJSON)), val11); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.ModuleInfoJSON)), val13); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*unstableInfo")
-	val12 := r.UnstableInfo == nil
-	if val12 {
+	val14 := r.UnstableInfo == nil
+	if val14 {
 		hasher.WriteByte(0)
 	} else {
-		val13 := func(hasher *proptools.Hasher) error {
+		val15 := func(hasher *proptools.Hasher) error {
 			if err := (*r.UnstableInfo).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.UnstableInfo)), val13); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.UnstableInfo)), val15); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*LicenseMetadataInfo")
-	val14 := r.LicenseMetadata == nil
-	if val14 {
+	val16 := r.LicenseMetadata == nil
+	if val16 {
 		hasher.WriteByte(0)
 	} else {
-		val15 := func(hasher *proptools.Hasher) error {
+		val17 := func(hasher *proptools.Hasher) error {
 			if err := (*r.LicenseMetadata).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.LicenseMetadata)), val15); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.LicenseMetadata)), val17); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*LicensesInfo")
-	val16 := r.Licenses == nil
-	if val16 {
+	val18 := r.Licenses == nil
+	if val18 {
 		hasher.WriteByte(0)
 	} else {
-		val17 := func(hasher *proptools.Hasher) error {
+		val19 := func(hasher *proptools.Hasher) error {
 			if err := (*r.Licenses).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Licenses)), val17); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Licenses)), val19); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*PhonyInfo")
-	val18 := r.Phonies == nil
-	if val18 {
+	val20 := r.Phonies == nil
+	if val20 {
 		hasher.WriteByte(0)
 	} else {
-		val19 := func(hasher *proptools.Hasher) error {
+		val21 := func(hasher *proptools.Hasher) error {
 			if err := (*r.Phonies).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Phonies)), val19); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Phonies)), val21); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*OutputFilesInfo")
-	val20 := r.OutputFiles == nil
-	if val20 {
+	val22 := r.OutputFiles == nil
+	if val22 {
 		hasher.WriteByte(0)
 	} else {
-		val21 := func(hasher *proptools.Hasher) error {
+		val23 := func(hasher *proptools.Hasher) error {
 			if err := (*r.OutputFiles).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.OutputFiles)), val21); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.OutputFiles)), val23); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*ModuleBuildTargetsInfo")
-	val22 := r.ModuleBuildTargets == nil
-	if val22 {
+	val24 := r.ModuleBuildTargets == nil
+	if val24 {
 		hasher.WriteByte(0)
 	} else {
-		val23 := func(hasher *proptools.Hasher) error {
+		val25 := func(hasher *proptools.Hasher) error {
 			if err := (*r.ModuleBuildTargets).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.ModuleBuildTargets)), val23); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.ModuleBuildTargets)), val25); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*HostToolInfo")
-	val24 := r.HostToolInfo == nil
-	if val24 {
+	val26 := r.HostToolInfo == nil
+	if val26 {
 		hasher.WriteByte(0)
 	} else {
-		val25 := func(hasher *proptools.Hasher) error {
+		val27 := func(hasher *proptools.Hasher) error {
 			if err := (*r.HostToolInfo).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.HostToolInfo)), val25); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.HostToolInfo)), val27); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*LogtagsInfo")
-	val26 := r.Logtags == nil
-	if val26 {
+	val28 := r.Logtags == nil
+	if val28 {
 		hasher.WriteByte(0)
 	} else {
-		val27 := func(hasher *proptools.Hasher) error {
+		val29 := func(hasher *proptools.Hasher) error {
 			if err := (*r.Logtags).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Logtags)), val27); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Logtags)), val29); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*TestModuleInformation")
-	val28 := r.TestModuleInfo == nil
-	if val28 {
+	val30 := r.TestModuleInfo == nil
+	if val30 {
 		hasher.WriteByte(0)
 	} else {
-		val29 := func(hasher *proptools.Hasher) error {
+		val31 := func(hasher *proptools.Hasher) error {
 			if err := (*r.TestModuleInfo).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.TestModuleInfo)), val29); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.TestModuleInfo)), val31); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*SymbolicOutputInfos")
-	val30 := r.SymbolicOutput == nil
-	if val30 {
+	val32 := r.SymbolicOutput == nil
+	if val32 {
 		hasher.WriteByte(0)
 	} else {
-		val34 := func(hasher *proptools.Hasher) error {
+		val36 := func(hasher *proptools.Hasher) error {
 			hasher.WriteString(":android.SymbolicOutputInfos")
 			hasher.WriteString(":.[]*SymbolicOutputInfo")
 			hasher.WriteInt(len((*r.SymbolicOutput)))
-			for val31 := 0; val31 < len((*r.SymbolicOutput)); val31++ {
+			for val33 := 0; val33 < len((*r.SymbolicOutput)); val33++ {
 				hasher.WriteString(":.*SymbolicOutputInfo")
-				val32 := (*r.SymbolicOutput)[val31] == nil
-				if val32 {
+				val34 := (*r.SymbolicOutput)[val33] == nil
+				if val34 {
 					hasher.WriteByte(0)
 				} else {
-					val33 := func(hasher *proptools.Hasher) error {
-						if err := (*(*r.SymbolicOutput)[val31]).CustomHash(hasher); err != nil {
+					val35 := func(hasher *proptools.Hasher) error {
+						if err := (*(*r.SymbolicOutput)[val33]).CustomHash(hasher); err != nil {
 							return err
 						}
 						return nil
 					}
-					if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer((*r.SymbolicOutput)[val31])), val33); err != nil {
+					if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer((*r.SymbolicOutput)[val33])), val35); err != nil {
 						return err
 					}
 				}
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.SymbolicOutput)), val34); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.SymbolicOutput)), val36); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*IdeInfo")
-	val35 := r.IdeInfo == nil
-	if val35 {
+	val37 := r.IdeInfo == nil
+	if val37 {
 		hasher.WriteByte(0)
 	} else {
-		val36 := func(hasher *proptools.Hasher) error {
+		val38 := func(hasher *proptools.Hasher) error {
 			if err := (*r.IdeInfo).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.IdeInfo)), val36); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.IdeInfo)), val38); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*aconfigPropagatingDeclarationsInfo")
-	val37 := r.AconfigPropagatingDeclarations == nil
-	if val37 {
+	val39 := r.AconfigPropagatingDeclarations == nil
+	if val39 {
 		hasher.WriteByte(0)
 	} else {
-		val38 := func(hasher *proptools.Hasher) error {
+		val40 := func(hasher *proptools.Hasher) error {
 			if err := (*r.AconfigPropagatingDeclarations).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.AconfigPropagatingDeclarations)), val38); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.AconfigPropagatingDeclarations)), val40); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*MakeNamesInfo")
-	val39 := r.MakeNames == nil
-	if val39 {
+	val41 := r.MakeNames == nil
+	if val41 {
 		hasher.WriteByte(0)
 	} else {
-		val40 := func(hasher *proptools.Hasher) error {
+		val42 := func(hasher *proptools.Hasher) error {
 			if err := (*r.MakeNames).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.MakeNames)), val40); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.MakeNames)), val42); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*SourceFilesInfo")
-	val41 := r.SourceFiles == nil
-	if val41 {
+	val43 := r.SourceFiles == nil
+	if val43 {
 		hasher.WriteByte(0)
 	} else {
-		val42 := func(hasher *proptools.Hasher) error {
+		val44 := func(hasher *proptools.Hasher) error {
 			if err := (*r.SourceFiles).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.SourceFiles)), val42); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.SourceFiles)), val44); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*GeneratedSourceInfo")
-	val43 := r.GeneratedSource == nil
-	if val43 {
+	val45 := r.GeneratedSource == nil
+	if val45 {
 		hasher.WriteByte(0)
 	} else {
-		val44 := func(hasher *proptools.Hasher) error {
+		val46 := func(hasher *proptools.Hasher) error {
 			if err := (*r.GeneratedSource).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.GeneratedSource)), val44); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.GeneratedSource)), val46); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*ContainersInfo")
-	val45 := r.Containers == nil
-	if val45 {
+	val47 := r.Containers == nil
+	if val47 {
 		hasher.WriteByte(0)
 	} else {
-		val46 := func(hasher *proptools.Hasher) error {
+		val48 := func(hasher *proptools.Hasher) error {
 			if err := (*r.Containers).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Containers)), val46); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Containers)), val48); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*PackageInfo")
-	val47 := r.PackageInfo == nil
-	if val47 {
+	val49 := r.PackageInfo == nil
+	if val49 {
 		hasher.WriteByte(0)
 	} else {
-		val48 := func(hasher *proptools.Hasher) error {
+		val50 := func(hasher *proptools.Hasher) error {
 			if err := (*r.PackageInfo).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.PackageInfo)), val48); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.PackageInfo)), val50); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*AndroidMkDataInfo")
-	val49 := r.AndroidMkData == nil
-	if val49 {
+	val51 := r.AndroidMkData == nil
+	if val51 {
 		hasher.WriteByte(0)
 	} else {
-		val50 := func(hasher *proptools.Hasher) error {
+		val52 := func(hasher *proptools.Hasher) error {
 			if err := (*r.AndroidMkData).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.AndroidMkData)), val50); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.AndroidMkData)), val52); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*BaseJarJarProviderData")
-	val51 := r.BaseJarJarProviderData == nil
-	if val51 {
+	val53 := r.BaseJarJarProviderData == nil
+	if val53 {
 		hasher.WriteByte(0)
 	} else {
-		val52 := func(hasher *proptools.Hasher) error {
+		val54 := func(hasher *proptools.Hasher) error {
 			if err := (*r.BaseJarJarProviderData).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.BaseJarJarProviderData)), val52); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.BaseJarJarProviderData)), val54); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*InstallFilesInfo")
-	val53 := r.InstallFiles == nil
-	if val53 {
+	val55 := r.InstallFiles == nil
+	if val55 {
 		hasher.WriteByte(0)
 	} else {
-		val54 := func(hasher *proptools.Hasher) error {
+		val56 := func(hasher *proptools.Hasher) error {
 			if err := (*r.InstallFiles).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.InstallFiles)), val54); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.InstallFiles)), val56); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.map[string]NinjaPhoniesGlobsInfo")
 	hasher.WriteInt(len(r.NinjaPhonies))
-	val55 := make([]string, 0, len(r.NinjaPhonies))
-	for val57 := range r.NinjaPhonies {
-		val55 = append(val55, val57)
+	val57 := make([]string, 0, len(r.NinjaPhonies))
+	for val59 := range r.NinjaPhonies {
+		val57 = append(val57, val59)
 	}
-	proptools.SortOrdered(val55)
-	for _, val56 := range val55 {
+	proptools.SortOrdered(val57)
+	for _, val58 := range val57 {
 		hasher.WriteString(":.string")
-		hasher.WriteString(val56)
-		if err := r.NinjaPhonies[val56].CustomHash(hasher); err != nil {
+		hasher.WriteString(val58)
+		if err := r.NinjaPhonies[val58].CustomHash(hasher); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":android.Paths")
 	hasher.WriteString(":.[]Path")
 	hasher.WriteInt(len(r.RuntimeHostToolDeps))
-	for val58 := 0; val58 < len(r.RuntimeHostToolDeps); val58++ {
+	for val60 := 0; val60 < len(r.RuntimeHostToolDeps); val60++ {
 		hasher.WriteString(":android.Path")
-		val59 := r.RuntimeHostToolDeps[val58] == nil
-		if val59 {
+		val61 := r.RuntimeHostToolDeps[val60] == nil
+		if val61 {
 			hasher.WriteByte(0)
 		} else {
-			if v := reflect.ValueOf(r.RuntimeHostToolDeps[val58]); v.Kind() == reflect.Ptr {
+			if v := reflect.ValueOf(r.RuntimeHostToolDeps[val60]); v.Kind() == reflect.Ptr {
 				if v.IsNil() {
 					panic(fmt.Errorf("nil pointer is not supported in interface"))
 				} else {
-					val60 := r.RuntimeHostToolDeps[val58] == nil
-					if val60 {
+					val62 := r.RuntimeHostToolDeps[val60] == nil
+					if val62 {
 						hasher.WriteByte(0)
 					} else {
-						val61 := func(hasher *proptools.Hasher) error {
-							return r.RuntimeHostToolDeps[val58].(proptools.CustomHash).CustomHash(hasher)
+						val63 := func(hasher *proptools.Hasher) error {
+							return r.RuntimeHostToolDeps[val60].(proptools.CustomHash).CustomHash(hasher)
 						}
-						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val61); err != nil {
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val63); err != nil {
 							return err
 						}
 					}
 				}
 			} else {
-				r.RuntimeHostToolDeps[val58].(proptools.CustomHash).CustomHash(hasher)
+				r.RuntimeHostToolDeps[val60].(proptools.CustomHash).CustomHash(hasher)
 			}
 		}
 	}
 	hasher.WriteString(":android.Paths")
 	hasher.WriteString(":.[]Path")
 	hasher.WriteInt(len(r.RuntimeHostToolOrderOnlys))
-	for val62 := 0; val62 < len(r.RuntimeHostToolOrderOnlys); val62++ {
+	for val64 := 0; val64 < len(r.RuntimeHostToolOrderOnlys); val64++ {
 		hasher.WriteString(":android.Path")
-		val63 := r.RuntimeHostToolOrderOnlys[val62] == nil
-		if val63 {
+		val65 := r.RuntimeHostToolOrderOnlys[val64] == nil
+		if val65 {
 			hasher.WriteByte(0)
 		} else {
-			if v := reflect.ValueOf(r.RuntimeHostToolOrderOnlys[val62]); v.Kind() == reflect.Ptr {
+			if v := reflect.ValueOf(r.RuntimeHostToolOrderOnlys[val64]); v.Kind() == reflect.Ptr {
 				if v.IsNil() {
 					panic(fmt.Errorf("nil pointer is not supported in interface"))
 				} else {
-					val64 := r.RuntimeHostToolOrderOnlys[val62] == nil
-					if val64 {
+					val66 := r.RuntimeHostToolOrderOnlys[val64] == nil
+					if val66 {
 						hasher.WriteByte(0)
 					} else {
-						val65 := func(hasher *proptools.Hasher) error {
-							return r.RuntimeHostToolOrderOnlys[val62].(proptools.CustomHash).CustomHash(hasher)
+						val67 := func(hasher *proptools.Hasher) error {
+							return r.RuntimeHostToolOrderOnlys[val64].(proptools.CustomHash).CustomHash(hasher)
 						}
-						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val65); err != nil {
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val67); err != nil {
 							return err
 						}
 					}
 				}
 			} else {
-				r.RuntimeHostToolOrderOnlys[val62].(proptools.CustomHash).CustomHash(hasher)
+				r.RuntimeHostToolOrderOnlys[val64].(proptools.CustomHash).CustomHash(hasher)
 			}
 		}
 	}
@@ -7887,6 +7958,18 @@ func (r CommonModuleInfo) CustomHash(hasher *proptools.Hasher) error {
 
 func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 	var err error
+
+	var val2 bool
+	if err = gobtools.DecodeBool(buf, &val2); err != nil {
+		return err
+	}
+	if !val2 {
+		var val1 NonSystemDepInfo
+		if err = val1.Decode(ctx, buf); err != nil {
+			return err
+		}
+		r.TransitiveNonSystemDep = &val1
+	}
 
 	err = gobtools.DecodeBool(buf, &r.Enabled)
 	if err != nil {
@@ -8030,75 +8113,75 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 
-	var val31 int
-	err = gobtools.DecodeInt(buf, &val31)
+	var val34 int
+	err = gobtools.DecodeInt(buf, &val34)
 	if err != nil {
 		return err
 	}
-	if val31 != -1 {
-		r.RequiredModuleNames = make([]string, val31)
-		for val32 := 0; val32 < int(val31); val32++ {
-			err = gobtools.DecodeString(buf, &r.RequiredModuleNames[val32])
+	if val34 != -1 {
+		r.RequiredModuleNames = make([]string, val34)
+		for val35 := 0; val35 < int(val34); val35++ {
+			err = gobtools.DecodeString(buf, &r.RequiredModuleNames[val35])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val35 int
-	err = gobtools.DecodeInt(buf, &val35)
+	var val38 int
+	err = gobtools.DecodeInt(buf, &val38)
 	if err != nil {
 		return err
 	}
-	if val35 != -1 {
-		r.HostRequiredModuleNames = make([]string, val35)
-		for val36 := 0; val36 < int(val35); val36++ {
-			err = gobtools.DecodeString(buf, &r.HostRequiredModuleNames[val36])
+	if val38 != -1 {
+		r.HostRequiredModuleNames = make([]string, val38)
+		for val39 := 0; val39 < int(val38); val39++ {
+			err = gobtools.DecodeString(buf, &r.HostRequiredModuleNames[val39])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val39 int
-	err = gobtools.DecodeInt(buf, &val39)
+	var val42 int
+	err = gobtools.DecodeInt(buf, &val42)
 	if err != nil {
 		return err
 	}
-	if val39 != -1 {
-		r.TargetRequiredModuleNames = make([]string, val39)
-		for val40 := 0; val40 < int(val39); val40++ {
-			err = gobtools.DecodeString(buf, &r.TargetRequiredModuleNames[val40])
+	if val42 != -1 {
+		r.TargetRequiredModuleNames = make([]string, val42)
+		for val43 := 0; val43 < int(val42); val43++ {
+			err = gobtools.DecodeString(buf, &r.TargetRequiredModuleNames[val43])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val43 int
-	err = gobtools.DecodeInt(buf, &val43)
+	var val46 int
+	err = gobtools.DecodeInt(buf, &val46)
 	if err != nil {
 		return err
 	}
-	if val43 != -1 {
-		r.VintfFragmentModuleNames = make([]string, val43)
-		for val44 := 0; val44 < int(val43); val44++ {
-			err = gobtools.DecodeString(buf, &r.VintfFragmentModuleNames[val44])
+	if val46 != -1 {
+		r.VintfFragmentModuleNames = make([]string, val46)
+		for val47 := 0; val47 < int(val46); val47++ {
+			err = gobtools.DecodeString(buf, &r.VintfFragmentModuleNames[val47])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val47 int
-	err = gobtools.DecodeInt(buf, &val47)
+	var val50 int
+	err = gobtools.DecodeInt(buf, &val50)
 	if err != nil {
 		return err
 	}
-	if val47 != -1 {
-		r.Dists = make([]Dist, val47)
-		for val48 := 0; val48 < int(val47); val48++ {
-			if err = r.Dists[val48].Decode(ctx, buf); err != nil {
+	if val50 != -1 {
+		r.Dists = make([]Dist, val50)
+		for val51 := 0; val51 < int(val50); val51++ {
+			if err = r.Dists[val51].Decode(ctx, buf); err != nil {
 				return err
 			}
 		}
@@ -8119,30 +8202,30 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 
-	var val54 int
-	err = gobtools.DecodeInt(buf, &val54)
+	var val57 int
+	err = gobtools.DecodeInt(buf, &val57)
 	if err != nil {
 		return err
 	}
-	if val54 != -1 {
-		r.ApexAvailable = make([]string, val54)
-		for val55 := 0; val55 < int(val54); val55++ {
-			err = gobtools.DecodeString(buf, &r.ApexAvailable[val55])
+	if val57 != -1 {
+		r.ApexAvailable = make([]string, val57)
+		for val58 := 0; val58 < int(val57); val58++ {
+			err = gobtools.DecodeString(buf, &r.ApexAvailable[val58])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val58 int
-	err = gobtools.DecodeInt(buf, &val58)
+	var val61 int
+	err = gobtools.DecodeInt(buf, &val61)
 	if err != nil {
 		return err
 	}
-	if val58 != -1 {
-		r.ApexAvailableFor = make([]string, val58)
-		for val59 := 0; val59 < int(val58); val59++ {
-			err = gobtools.DecodeString(buf, &r.ApexAvailableFor[val59])
+	if val61 != -1 {
+		r.ApexAvailableFor = make([]string, val61)
+		for val62 := 0; val62 < int(val61); val62++ {
+			err = gobtools.DecodeString(buf, &r.ApexAvailableFor[val62])
 			if err != nil {
 				return err
 			}
@@ -8158,28 +8241,16 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 
-	var val64 bool
-	if err = gobtools.DecodeBool(buf, &val64); err != nil {
-		return err
-	}
-	if !val64 {
-		var val63 ComplianceMetadataInfo
-		if err = val63.Decode(ctx, buf); err != nil {
-			return err
-		}
-		r.ComplianceMetadata = &val63
-	}
-
 	var val67 bool
 	if err = gobtools.DecodeBool(buf, &val67); err != nil {
 		return err
 	}
 	if !val67 {
-		var val66 ModuleInfoJSONInfo
+		var val66 ComplianceMetadataInfo
 		if err = val66.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.ModuleInfoJSON = &val66
+		r.ComplianceMetadata = &val66
 	}
 
 	var val70 bool
@@ -8187,11 +8258,11 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 	if !val70 {
-		var val69 unstableInfo
+		var val69 ModuleInfoJSONInfo
 		if err = val69.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.UnstableInfo = &val69
+		r.ModuleInfoJSON = &val69
 	}
 
 	var val73 bool
@@ -8199,11 +8270,11 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 	if !val73 {
-		var val72 LicenseMetadataInfo
+		var val72 unstableInfo
 		if err = val72.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.LicenseMetadata = &val72
+		r.UnstableInfo = &val72
 	}
 
 	var val76 bool
@@ -8211,11 +8282,11 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 	if !val76 {
-		var val75 LicensesInfo
+		var val75 LicenseMetadataInfo
 		if err = val75.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.Licenses = &val75
+		r.LicenseMetadata = &val75
 	}
 
 	var val79 bool
@@ -8223,11 +8294,11 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 	if !val79 {
-		var val78 PhonyInfo
+		var val78 LicensesInfo
 		if err = val78.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.Phonies = &val78
+		r.Licenses = &val78
 	}
 
 	var val82 bool
@@ -8235,11 +8306,11 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 	if !val82 {
-		var val81 OutputFilesInfo
+		var val81 PhonyInfo
 		if err = val81.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.OutputFiles = &val81
+		r.Phonies = &val81
 	}
 
 	var val85 bool
@@ -8247,11 +8318,11 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 	if !val85 {
-		var val84 ModuleBuildTargetsInfo
+		var val84 OutputFilesInfo
 		if err = val84.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.ModuleBuildTargets = &val84
+		r.OutputFiles = &val84
 	}
 
 	var val88 bool
@@ -8259,11 +8330,11 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 	if !val88 {
-		var val87 HostToolInfo
+		var val87 ModuleBuildTargetsInfo
 		if err = val87.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.HostToolInfo = &val87
+		r.ModuleBuildTargets = &val87
 	}
 
 	var val91 bool
@@ -8271,11 +8342,11 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 	if !val91 {
-		var val90 LogtagsInfo
+		var val90 HostToolInfo
 		if err = val90.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.Logtags = &val90
+		r.HostToolInfo = &val90
 	}
 
 	var val94 bool
@@ -8283,11 +8354,11 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 	if !val94 {
-		var val93 TestModuleInformation
+		var val93 LogtagsInfo
 		if err = val93.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.TestModuleInfo = &val93
+		r.Logtags = &val93
 	}
 
 	var val97 bool
@@ -8295,41 +8366,41 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 	if !val97 {
-		var val96 SymbolicOutputInfos
-		var val100 int
-		err = gobtools.DecodeInt(buf, &val100)
+		var val96 TestModuleInformation
+		if err = val96.Decode(ctx, buf); err != nil {
+			return err
+		}
+		r.TestModuleInfo = &val96
+	}
+
+	var val100 bool
+	if err = gobtools.DecodeBool(buf, &val100); err != nil {
+		return err
+	}
+	if !val100 {
+		var val99 SymbolicOutputInfos
+		var val103 int
+		err = gobtools.DecodeInt(buf, &val103)
 		if err != nil {
 			return err
 		}
-		if val100 != -1 {
-			val96 = make([]*SymbolicOutputInfo, val100)
-			for val101 := 0; val101 < int(val100); val101++ {
-				var val103 bool
-				if err = gobtools.DecodeBool(buf, &val103); err != nil {
+		if val103 != -1 {
+			val99 = make([]*SymbolicOutputInfo, val103)
+			for val104 := 0; val104 < int(val103); val104++ {
+				var val106 bool
+				if err = gobtools.DecodeBool(buf, &val106); err != nil {
 					return err
 				}
-				if !val103 {
-					var val102 SymbolicOutputInfo
-					if err = val102.Decode(ctx, buf); err != nil {
+				if !val106 {
+					var val105 SymbolicOutputInfo
+					if err = val105.Decode(ctx, buf); err != nil {
 						return err
 					}
-					val96[val101] = &val102
+					val99[val104] = &val105
 				}
 			}
 		}
-		r.SymbolicOutput = &val96
-	}
-
-	var val106 bool
-	if err = gobtools.DecodeBool(buf, &val106); err != nil {
-		return err
-	}
-	if !val106 {
-		var val105 IdeInfo
-		if err = val105.Decode(ctx, buf); err != nil {
-			return err
-		}
-		r.IdeInfo = &val105
+		r.SymbolicOutput = &val99
 	}
 
 	var val109 bool
@@ -8337,11 +8408,11 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 	if !val109 {
-		var val108 aconfigPropagatingDeclarationsInfo
+		var val108 IdeInfo
 		if err = val108.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.AconfigPropagatingDeclarations = &val108
+		r.IdeInfo = &val108
 	}
 
 	var val112 bool
@@ -8349,11 +8420,11 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 	if !val112 {
-		var val111 MakeNamesInfo
+		var val111 aconfigPropagatingDeclarationsInfo
 		if err = val111.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.MakeNames = &val111
+		r.AconfigPropagatingDeclarations = &val111
 	}
 
 	var val115 bool
@@ -8361,11 +8432,11 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 	if !val115 {
-		var val114 SourceFilesInfo
+		var val114 MakeNamesInfo
 		if err = val114.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.SourceFiles = &val114
+		r.MakeNames = &val114
 	}
 
 	var val118 bool
@@ -8373,11 +8444,11 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 	if !val118 {
-		var val117 GeneratedSourceInfo
+		var val117 SourceFilesInfo
 		if err = val117.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.GeneratedSource = &val117
+		r.SourceFiles = &val117
 	}
 
 	var val121 bool
@@ -8385,11 +8456,11 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 	if !val121 {
-		var val120 ContainersInfo
+		var val120 GeneratedSourceInfo
 		if err = val120.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.Containers = &val120
+		r.GeneratedSource = &val120
 	}
 
 	var val124 bool
@@ -8397,11 +8468,11 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 	if !val124 {
-		var val123 PackageInfo
+		var val123 ContainersInfo
 		if err = val123.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.PackageInfo = &val123
+		r.Containers = &val123
 	}
 
 	var val127 bool
@@ -8409,11 +8480,11 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 	if !val127 {
-		var val126 AndroidMkDataInfo
+		var val126 PackageInfo
 		if err = val126.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.AndroidMkData = &val126
+		r.PackageInfo = &val126
 	}
 
 	var val130 bool
@@ -8421,11 +8492,11 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 	if !val130 {
-		var val129 BaseJarJarProviderData
+		var val129 AndroidMkDataInfo
 		if err = val129.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.BaseJarJarProviderData = &val129
+		r.AndroidMkData = &val129
 	}
 
 	var val133 bool
@@ -8433,66 +8504,78 @@ func (r *CommonModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) er
 		return err
 	}
 	if !val133 {
-		var val132 InstallFilesInfo
+		var val132 BaseJarJarProviderData
 		if err = val132.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.InstallFiles = &val132
+		r.BaseJarJarProviderData = &val132
 	}
 
-	var val135 int
-	err = gobtools.DecodeInt(buf, &val135)
+	var val136 bool
+	if err = gobtools.DecodeBool(buf, &val136); err != nil {
+		return err
+	}
+	if !val136 {
+		var val135 InstallFilesInfo
+		if err = val135.Decode(ctx, buf); err != nil {
+			return err
+		}
+		r.InstallFiles = &val135
+	}
+
+	var val138 int
+	err = gobtools.DecodeInt(buf, &val138)
 	if err != nil {
 		return err
 	}
-	if val135 != -1 {
-		r.NinjaPhonies = make(map[string]NinjaPhoniesGlobsInfo, val135)
-		for val136 := 0; val136 < int(val135); val136++ {
-			var val137 string
-			var val138 NinjaPhoniesGlobsInfo
-			err = gobtools.DecodeString(buf, &val137)
+	if val138 != -1 {
+		r.NinjaPhonies = make(map[string]NinjaPhoniesGlobsInfo, val138)
+		for val139 := 0; val139 < int(val138); val139++ {
+			var val140 string
+			var val141 NinjaPhoniesGlobsInfo
+			err = gobtools.DecodeString(buf, &val140)
 			if err != nil {
 				return err
 			}
-			if err = val138.Decode(ctx, buf); err != nil {
+			if err = val141.Decode(ctx, buf); err != nil {
 				return err
 			}
-			r.NinjaPhonies[val137] = val138
+			r.NinjaPhonies[val140] = val141
 		}
 	}
 
-	var val143 int
-	err = gobtools.DecodeInt(buf, &val143)
+	var val146 int
+	err = gobtools.DecodeInt(buf, &val146)
 	if err != nil {
 		return err
 	}
-	if val143 != -1 {
-		r.RuntimeHostToolDeps = make([]Path, val143)
-		for val144 := 0; val144 < int(val143); val144++ {
-			if val146, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+	if val146 != -1 {
+		r.RuntimeHostToolDeps = make([]Path, val146)
+		for val147 := 0; val147 < int(val146); val147++ {
+			if val149, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 				return err
-			} else if val146 == nil {
-				r.RuntimeHostToolDeps[val144] = nil
+			} else if val149 == nil {
+				r.RuntimeHostToolDeps[val147] = nil
 			} else {
-				r.RuntimeHostToolDeps[val144] = val146.(Path)
+				r.RuntimeHostToolDeps[val147] = val149.(Path)
 			}
 		}
 	}
 
-	var val149 int
-	err = gobtools.DecodeInt(buf, &val149)
+	var val152 int
+	err = gobtools.DecodeInt(buf, &val152)
 	if err != nil {
 		return err
 	}
-	if val149 != -1 {
-		r.RuntimeHostToolOrderOnlys = make([]Path, val149)
-		for val150 := 0; val150 < int(val149); val150++ {
-			if val152, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+	if val152 != -1 {
+		r.RuntimeHostToolOrderOnlys = make([]Path, val152)
+		for val153 := 0; val153 < int(val152); val153++ {
+			if val155, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 				return err
-			} else if val152 == nil {
-				r.RuntimeHostToolOrderOnlys[val150] = nil
+			} else if val155 == nil {
+				r.RuntimeHostToolOrderOnlys[val153] = nil
 			} else {
-				r.RuntimeHostToolOrderOnlys[val150] = val152.(Path)
+				r.RuntimeHostToolOrderOnlys[val153] = val155.(Path)
 			}
 		}
 	}

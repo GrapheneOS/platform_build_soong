@@ -61,6 +61,7 @@ type Module interface {
 	DepsMutator(BottomUpMutatorContext)
 
 	base() *ModuleBase
+	SetTransitiveNonSystemDep(info *NonSystemDepInfo)
 	Disable()
 	Enabled(ctx ConfigurableEvaluatorContext) bool
 	Target() Target
@@ -932,6 +933,8 @@ type ModuleBase struct {
 	buildParams []BuildParams
 	ruleParams  map[blueprint.Rule]blueprint.RuleParams
 	variables   map[string]string
+
+	TransitiveNonSystemDep *NonSystemDepInfo
 }
 
 type propInfo struct {
@@ -1280,6 +1283,10 @@ func (m *ModuleBase) BaseModuleName() string {
 
 func (m *ModuleBase) base() *ModuleBase {
 	return m
+}
+
+func (m *ModuleBase) SetTransitiveNonSystemDep(info *NonSystemDepInfo) {
+	m.TransitiveNonSystemDep = info
 }
 
 func (m *ModuleBase) qualifiedModuleId(ctx BaseModuleContext) qualifiedModuleName {
@@ -2093,8 +2100,15 @@ func (this BaseJarJarProviderData) GetDebugString() string {
 }
 
 // @auto-generate: gob
+type NonSystemDepInfo struct {
+	ModuleName string
+	Partition  string
+}
+
+// @auto-generate: gob
 type CommonModuleInfo struct {
-	Enabled bool
+	TransitiveNonSystemDep *NonSystemDepInfo
+	Enabled                bool
 	// The Target of artifacts that this module variant is responsible for creating.
 	Target                  Target
 	SkipAndroidMkProcessing bool
@@ -2552,6 +2566,7 @@ func (m *ModuleBase) GenerateBuildActions(blueprintCtx blueprint.ModuleContext) 
 	complianceMetadata := buildComplianceMetadataProvider(ctx, m)
 
 	commonData := CommonModuleInfo{
+		TransitiveNonSystemDep:           m.TransitiveNonSystemDep,
 		Enabled:                          m.Enabled(ctx),
 		Target:                           m.commonProperties.CompileTarget,
 		SkipAndroidMkProcessing:          shouldSkipAndroidMkProcessing(ctx, m),

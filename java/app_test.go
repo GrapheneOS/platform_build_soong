@@ -5402,3 +5402,88 @@ func TestRunsInMicrodroid(t *testing.T) {
 		cc.PrepareForTestWithCcDefaultModules,
 	).RunTestWithBp(t, successBp)
 }
+
+func TestSystemServerAppViolatingDexpreopt_OptionalUsesLibs(t *testing.T) {
+	t.Parallel()
+	bp := `
+		android_app {
+			name: "foo",
+			srcs: ["a.java"],
+			sdk_version: "current",
+			optional_uses_libs: ["bar"],
+		}
+
+		java_library {
+			name: "bar",
+			srcs: ["b.java"],
+			sdk_version: "current",
+			product_specific: true,
+		}
+	`
+	errorHandler := android.FixtureExpectsAtLeastOneErrorMatchingPattern(`System server app "foo" cannot depend on library "bar" in non-system partition "product"`)
+	android.GroupFixturePreparers(
+		prepareForJavaTest,
+		dexpreopt.FixtureModifyGlobalConfig(func(_ android.PathContext, dexpreoptConfig *dexpreopt.GlobalConfig) {
+			dexpreoptConfig.SystemServerApps = []string{"foo"}
+		}),
+	).ExtendWithErrorHandler(errorHandler).RunTestWithBp(t, bp)
+}
+
+func TestSystemServerAppViolatingDexpreopt_UsesLibs(t *testing.T) {
+	t.Parallel()
+	bp := `
+		android_app {
+			name: "foo",
+			srcs: ["a.java"],
+			sdk_version: "current",
+			uses_libs: ["bar"],
+		}
+
+		java_library {
+			name: "bar",
+			srcs: ["b.java"],
+			sdk_version: "current",
+			product_specific: true,
+		}
+	`
+	errorHandler := android.FixtureExpectsAtLeastOneErrorMatchingPattern(`System server app "foo" cannot depend on library "bar" in non-system partition "product"`)
+	android.GroupFixturePreparers(
+		prepareForJavaTest,
+		dexpreopt.FixtureModifyGlobalConfig(func(_ android.PathContext, dexpreoptConfig *dexpreopt.GlobalConfig) {
+			dexpreoptConfig.SystemServerApps = []string{"foo"}
+		}),
+	).ExtendWithErrorHandler(errorHandler).RunTestWithBp(t, bp)
+}
+
+func TestSystemServerAppViolatingDexpreopt_Transitive(t *testing.T) {
+	t.Parallel()
+	bp := `
+		android_app {
+			name: "foo",
+			srcs: ["a.java"],
+			sdk_version: "current",
+			uses_libs: ["bar"],
+		}
+
+		java_library {
+			name: "bar",
+			srcs: ["b.java"],
+			sdk_version: "current",
+			libs: ["baz"],
+		}
+
+		java_library {
+			name: "baz",
+			srcs: ["c.java"],
+			sdk_version: "current",
+			product_specific: true,
+		}
+	`
+	errorHandler := android.FixtureExpectsAtLeastOneErrorMatchingPattern(`System server app "foo" cannot depend on library "baz" in non-system partition "product"`)
+	android.GroupFixturePreparers(
+		prepareForJavaTest,
+		dexpreopt.FixtureModifyGlobalConfig(func(_ android.PathContext, dexpreoptConfig *dexpreopt.GlobalConfig) {
+			dexpreoptConfig.SystemServerApps = []string{"foo"}
+		}),
+	).ExtendWithErrorHandler(errorHandler).RunTestWithBp(t, bp)
+}
