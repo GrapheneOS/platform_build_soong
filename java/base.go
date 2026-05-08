@@ -597,6 +597,9 @@ type Module struct {
 	// list of plugins that this java module is exporting
 	exportedPluginJars android.Paths
 
+	// list of outputs created by annotation processors
+	pluginOutputs pluginOutputPaths
+
 	// list of plugins that this java module is exporting
 	exportedPluginClasses []string
 
@@ -1880,32 +1883,39 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 				turbineExtraJars, manifest, extraDeps)
 		}
 
-		if errorproneExplicitlyEnabled {
-			// If error-prone is enabled, enable errorprone flags on the regular
-			// build.
-			flags = enableErrorproneFlags(flags)
-		} else if errorProneEnabled {
-			if ctx.Config().RunErrorProneInline() {
-				// On CI, we're not going to toggle back/forth between errorprone and non-errorprone
-				// builds, so it's faster if we don't compile the module twice and instead always
-				// compile the module with errorprone.
-				flags = enableErrorproneFlags(flags)
+		// 1st return arg is a flags object for the primary javac build.
+		// 2nd return arg is a boolean indicating whether a separate errorprone .jar needs to be compiled
+		errorproneInlineFlagsAndJar := func(flags javaBuilderFlags) (javaBuilderFlags, bool) {
+			if errorproneExplicitlyEnabled {
+				// If error-prone is enabled, enable errorprone flags on the regular
+				// build.
+				return enableErrorproneFlags(flags), false
+			} else if errorProneEnabled {
+				if ctx.Config().RunErrorProneInline() {
+					// On CI, we're not going to toggle back/forth between errorprone and non-errorprone
+					// builds, so it's faster if we don't compile the module twice and instead always
+					// compile the module with errorprone.
+					return enableErrorproneFlags(flags), false
+				} else {
+					// Otherwise, if the RUN_ERROR_PRONE environment variable is set, create
+					// a new jar file just for compiling with the errorprone compiler to.
+					// This is because we don't want to cause the java files to get completely
+					// rebuilt every time the state of the RUN_ERROR_PRONE variable changes.
+					// We also don't want to run this if errorprone is enabled by default for
+					// this module, or else we could have duplicated errorprone messages.
+					return flags, true
+				}
 			} else {
-				// Otherwise, if the RUN_ERROR_PRONE environment variable is set, create
-				// a new jar file just for compiling with the errorprone compiler to.
-				// This is because we don't want to cause the java files to get completely
-				// rebuilt every time the state of the RUN_ERROR_PRONE variable changes.
-				// We also don't want to run this if errorprone is enabled by default for
-				// this module, or else we could have duplicated errorprone messages.
-				errorproneFlags := enableErrorproneFlags(flags)
-				errorprone := android.PathForModuleOut(ctx, "errorprone", jarName)
-				errorproneAnnoSrcJar := android.PathForModuleOut(ctx, "errorprone", "anno.srcjar")
-
-				transformJavaToClasses(ctx, errorprone, -1, uniqueJavaFiles, srcJars, errorproneAnnoSrcJar, false, errorproneFlags, nil,
-					"errorprone", "errorprone", nil, nil)
-
-				extraDeps = append(extraDeps, errorprone)
+				// errorprone flags and jar not required.
+				return flags, false
 			}
+		}
+
+		var shouldCreateErrorproneJar bool
+		flags, shouldCreateErrorproneJar = errorproneInlineFlagsAndJar(flags)
+		if shouldCreateErrorproneJar {
+			// Add the errorprone jar as dep of the main jar
+			extraDeps = append(extraDeps, android.PathForModuleOut(ctx, "errorprone", jarName))
 		}
 
 		if enableSharding {
@@ -1960,6 +1970,26 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 			classes, _ = j.repackageFlagsIfNecessary(ctx, classes, jarName, "javac")
 			localImplementationJars = append(localImplementationJars, classes)
 		}
+
+		if shouldCreateErrorproneJar {
+			errorproneFlags := enableErrorproneFlags(flags)
+			errorprone := android.PathForModuleOut(ctx, "errorprone", jarName)
+			errorproneAnnoSrcJar := android.PathForModuleOut(ctx, "errorprone", "anno.srcjar")
+
+			var errorpronePluginOutputs pluginOutputPaths
+			for _, p := range j.pluginOutputs {
+				errorpronePluginOutputs = append(
+					errorpronePluginOutputs,
+					pluginOutputPath{
+						option: p.option,
+						output: android.PathForModuleOut(ctx, "errorprone", p.output.Rel()),
+					})
+			}
+			transformJavaToClasses(ctx, errorprone, -1, uniqueJavaFiles, srcJars, errorproneAnnoSrcJar, false, errorproneFlags, nil,
+				"errorprone", "errorprone", nil, errorpronePluginOutputs)
+
+		}
+
 		if ctx.Failed() {
 			return nil
 		}
@@ -2571,6 +2601,7 @@ func (j *Module) compileJavaClasses(ctx android.ModuleContext, jarName string, i
 			})
 		}
 	}
+	j.pluginOutputs = append(j.pluginOutputs, pluginOutputs...)
 
 	if ctx.Config().PartialCompileFlags().Enable_inc_javac && len(localHeaderJars) > 0 {
 		TransformJavaToClassesInc(ctx, classes, srcFiles, srcJars, localHeaderJars, crossModuleHeaderJars, annoSrcJar, flags, extraJarDeps, genAnnoSrcJars, pluginOutputs)
