@@ -358,6 +358,7 @@ func Build(ctx Context, config Config) {
 	}
 
 	// Everything below here depends on product config.
+	ConfigJavaEnvironment(ctx, config.configImpl)
 
 	// Write SOONG_USE_PARTIAL_COMPILE so it can be sourced by rules that use it.
 	shFile := config.DeviceUsePartialCompile()
