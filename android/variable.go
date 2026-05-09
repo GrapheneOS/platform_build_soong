@@ -724,27 +724,28 @@ type PartitionVariables struct {
 	BoardPvmfwEmbeddedAvbkeyPrebuilt string `json:",omitempty"`
 
 	// Super image stuff
-	ProductUseDynamicPartitions       bool                                     `json:",omitempty"`
-	ProductRetrofitDynamicPartitions  bool                                     `json:",omitempty"`
-	ProductBuildSuperPartition        bool                                     `json:",omitempty"`
-	BuildingSuperEmptyImage           bool                                     `json:",omitempty"`
-	BoardSuperPartitionSize           string                                   `json:",omitempty"`
-	BoardSuperPartitionWarnLimit      string                                   `json:",omitempty"`
-	BoardSuperPartitionErrorLimit     string                                   `json:",omitempty"`
-	BoardSuperPartitionMetadataDevice string                                   `json:",omitempty"`
-	BoardSuperPartitionBlockDevices   []string                                 `json:",omitempty"`
-	BoardSuperPartitionGroups         map[string]BoardSuperPartitionGroupProps `json:",omitempty"`
-	ProductVirtualAbOta               bool                                     `json:",omitempty"`
-	ProductVirtualAbOtaRetrofit       bool                                     `json:",omitempty"`
-	ProductVirtualAbCompression       bool                                     `json:",omitempty"`
-	ProductVirtualAbCompressionMethod string                                   `json:",omitempty"`
-	ProductVirtualAbCompressionFactor string                                   `json:",omitempty"`
-	ProductVirtualAbCowVersion        string                                   `json:",omitempty"`
-	AbOtaUpdater                      bool                                     `json:",omitempty"`
-	AbOtaPartitions                   []string                                 `json:",omitempty"`
-	AbOtaKeys                         []string                                 `json:",omitempty"`
-	AbOtaPostInstallConfig            []string                                 `json:",omitempty"`
-	BoardSuperImageInUpdatePackage    bool                                     `json:",omitempty"`
+	ProductUseDynamicPartitions         bool                                     `json:",omitempty"`
+	ProductRetrofitDynamicPartitions    bool                                     `json:",omitempty"`
+	ProductBuildSuperPartition          bool                                     `json:",omitempty"`
+	BuildingSuperEmptyImage             bool                                     `json:",omitempty"`
+	BoardSuperPartitionSize             string                                   `json:",omitempty"`
+	BoardSuperPartitionWarnLimit        string                                   `json:",omitempty"`
+	BoardSuperPartitionErrorLimit       string                                   `json:",omitempty"`
+	BoardSuperPartitionMetadataDevice   string                                   `json:",omitempty"`
+	BoardSuperPartitionBlockDevices     []string                                 `json:",omitempty"`
+	BoardSuperPartitionBlockDeviceSizes []string                                 `json:",omitempty"`
+	BoardSuperPartitionGroups           map[string]BoardSuperPartitionGroupProps `json:",omitempty"`
+	ProductVirtualAbOta                 bool                                     `json:",omitempty"`
+	ProductVirtualAbOtaRetrofit         bool                                     `json:",omitempty"`
+	ProductVirtualAbCompression         bool                                     `json:",omitempty"`
+	ProductVirtualAbCompressionMethod   string                                   `json:",omitempty"`
+	ProductVirtualAbCompressionFactor   string                                   `json:",omitempty"`
+	ProductVirtualAbCowVersion          string                                   `json:",omitempty"`
+	AbOtaUpdater                        bool                                     `json:",omitempty"`
+	AbOtaPartitions                     []string                                 `json:",omitempty"`
+	AbOtaKeys                           []string                                 `json:",omitempty"`
+	AbOtaPostInstallConfig              []string                                 `json:",omitempty"`
+	BoardSuperImageInUpdatePackage      bool                                     `json:",omitempty"`
 
 	// Avb (android verified boot) stuff
 	BoardAvbEnable          bool                                `json:",omitempty"`

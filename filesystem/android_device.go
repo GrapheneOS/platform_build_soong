@@ -182,22 +182,23 @@ type androidDevice struct {
 
 	allImagesZip android.Path
 
-	proguardZips                java.ProguardZips
-	jacocoZip                   android.Path
-	kernelConfig                android.Path
-	kernelVersion               android.Path
-	miscInfo                    android.Path
-	rootDirForFsConfig          string
-	rootDirForFsConfigTimestamp android.Path
-	apkCertsInfo                android.Path
-	targetFilesZip              android.Path
-	superImgFromTargetFilesZip  android.Path
-	updatePackage               android.Path
-	otaFilesZip                 android.Path
-	otaMetadata                 android.Path
-	partialOtaFilesZip          android.Path
-	androidInfoTxt              android.Path
-	boardInfoTxt                android.Path
+	proguardZips                   java.ProguardZips
+	jacocoZip                      android.Path
+	kernelConfig                   android.Path
+	kernelVersion                  android.Path
+	miscInfo                       android.Path
+	rootDirForFsConfig             string
+	rootDirForFsConfigTimestamp    android.Path
+	apkCertsInfo                   android.Path
+	targetFilesZip                 android.Path
+	superImgFromTargetFilesZip     android.Path
+	superSubImgsFromTargetFilesZip []android.Path
+	updatePackage                  android.Path
+	otaFilesZip                    android.Path
+	otaMetadata                    android.Path
+	partialOtaFilesZip             android.Path
+	androidInfoTxt                 android.Path
+	boardInfoTxt                   android.Path
 
 	symbolsZipFile     android.ModuleOutPath
 	symbolsMappingFile android.ModuleOutPath
@@ -441,6 +442,13 @@ func (a *androidDevice) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	a.kernelVersion, a.kernelConfig = a.extractKernelVersionAndConfigs(ctx)
 	a.miscInfo = a.addMiscInfo(ctx)
 	a.stageDeviceFiles = a.processStageDeviceFiles(ctx)
+	if proptools.String(a.partitionProps.Super_partition_name) != "" {
+		superImage := ctx.GetDirectDepProxyWithTag(*a.partitionProps.Super_partition_name, superPartitionDepTag)
+		if info, ok := android.OtherModuleProvider(ctx, superImage, SuperImageProvider); ok {
+			a.superImageInfo = info
+		}
+	}
+
 	// Use the allInstalledModules which included modules which is installed under system or sysem_ext.
 	// Because target file's apexkeys.txt collect those apex under system or system_ext even they don't build these 2 images.
 	a.buildTargetFilesZip(ctx, a.allInstalledModules(ctx, true))
@@ -457,44 +465,39 @@ func (a *androidDevice) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	}
 
 	var deps []android.Path
-	if proptools.String(a.partitionProps.Super_partition_name) != "" {
-		superImage := ctx.GetDirectDepProxyWithTag(*a.partitionProps.Super_partition_name, superPartitionDepTag)
-		if info, ok := android.OtherModuleProvider(ctx, superImage, SuperImageProvider); ok {
-			a.superImageInfo = info
-			assertUnset := func(prop *string, propName string) {
-				if prop != nil && *prop != "" {
-					ctx.PropertyErrorf(propName, "Cannot be set because it's already part of the super image")
-				}
+	if a.superImageInfo.SubImageInfo != nil {
+		info := a.superImageInfo
+		assertUnset := func(prop *string, propName string) {
+			if prop != nil && *prop != "" {
+				ctx.PropertyErrorf(propName, "Cannot be set because it's already part of the super image")
 			}
-			for _, subPartitionType := range android.SortedKeys(info.SubImageInfo) {
-				switch subPartitionType {
-				case "system":
-					assertUnset(a.partitionProps.System_partition_name, "system_partition_name")
-				case "system_ext":
-					assertUnset(a.partitionProps.System_ext_partition_name, "system_ext_partition_name")
-				case "system_dlkm":
-					assertUnset(a.partitionProps.System_dlkm_partition_name, "system_dlkm_partition_name")
-				case "system_other":
-					// TODO
-				case "product":
-					assertUnset(a.partitionProps.Product_partition_name, "product_partition_name")
-				case "vendor":
-					assertUnset(a.partitionProps.Vendor_partition_name, "vendor_partition_name")
-				case "vendor_dlkm":
-					assertUnset(a.partitionProps.Vendor_dlkm_partition_name, "vendor_dlkm_partition_name")
-				case "odm":
-					assertUnset(a.partitionProps.Odm_partition_name, "odm_partition_name")
-				case "odm_dlkm":
-					assertUnset(a.partitionProps.Odm_dlkm_partition_name, "odm_dlkm_partition_name")
-				default:
-					ctx.ModuleErrorf("Unsupported sub-partition of super partition: %q", subPartitionType)
-				}
-			}
-
-			deps = append(deps, info.SuperImage)
-		} else {
-			ctx.ModuleErrorf("Expected super image dep to provide SuperImageProvider")
 		}
+		for _, subPartitionType := range android.SortedKeys(info.SubImageInfo) {
+			switch subPartitionType {
+			case "system":
+				assertUnset(a.partitionProps.System_partition_name, "system_partition_name")
+			case "system_ext":
+				assertUnset(a.partitionProps.System_ext_partition_name, "system_ext_partition_name")
+			case "system_dlkm":
+				assertUnset(a.partitionProps.System_dlkm_partition_name, "system_dlkm_partition_name")
+			case "system_other":
+				// TODO
+			case "product":
+				assertUnset(a.partitionProps.Product_partition_name, "product_partition_name")
+			case "vendor":
+				assertUnset(a.partitionProps.Vendor_partition_name, "vendor_partition_name")
+			case "vendor_dlkm":
+				assertUnset(a.partitionProps.Vendor_dlkm_partition_name, "vendor_dlkm_partition_name")
+			case "odm":
+				assertUnset(a.partitionProps.Odm_partition_name, "odm_partition_name")
+			case "odm_dlkm":
+				assertUnset(a.partitionProps.Odm_dlkm_partition_name, "odm_dlkm_partition_name")
+			default:
+				ctx.ModuleErrorf("Unsupported sub-partition of super partition: %q", subPartitionType)
+			}
+		}
+
+		deps = append(deps, info.SuperImage)
 	}
 	ctx.VisitDirectDepsProxyWithTag(filesystemDepTag, func(m android.ModuleProxy) {
 		imageOutput := android.GetOutputFiles(ctx, m)
@@ -744,6 +747,9 @@ func (a *androidDevice) distFiles(ctx android.ModuleContext) {
 		if a.superImageInfo.SuperImage != nil && !a.superImageInfo.SuperImageInUpdatePackage {
 			ctx.DistForGoal("dist_files", a.superImgFromTargetFilesZip)
 			ctx.DistForGoal("target-files-package-soong-diff-test", a.superImgFromTargetFilesZip)
+			for _, subImg := range a.superSubImgsFromTargetFilesZip {
+				ctx.DistForGoal("dist_files", subImg)
+			}
 		} else {
 			// Create an empty phony target for soong diff test
 			rule := android.NewRuleBuilder(pctx, ctx)
@@ -1109,12 +1115,37 @@ func (a *androidDevice) buildTargetFilesZip(ctx android.ModuleContext, allInstal
 	// super.img built from target_files directory
 	superImgFromTargetFilesZip := android.PathForModuleOut(ctx, "super.img")
 	superImgBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
-	superImgBuilder.Command().
-		Textf("PATH=%s:$PATH", ctx.Config().HostToolDir()).
-		BuiltTool("build_super_image").
-		FlagWithArg("-v ", targetFilesDir.String()).
-		Output(superImgFromTargetFilesZip).
-		Implicit(targetFilesDirStamp)
+
+	if len(a.superImageInfo.BlockDevices) > 1 {
+		tmpDir := superImgFromTargetFilesZip.String() + "_dir"
+		superImgBuilder.Command().Textf("rm -rf %s && mkdir -p %s", tmpDir, tmpDir)
+		superImgBuilder.Command().
+			Textf("PATH=%s:$PATH", ctx.Config().HostToolDir()).
+			BuiltTool("build_super_image").
+			FlagWithArg("-v ", targetFilesDir.String()).
+			Text(tmpDir)
+
+		superImgBuilder.Command().Textf("rm -rf %s", superImgFromTargetFilesZip.String())
+		superImgBuilder.Command().Text("mv").Textf("%s/super_super.img", tmpDir).Output(superImgFromTargetFilesZip).
+			Implicit(targetFilesDirStamp)
+
+		for _, blockDevice := range a.superImageInfo.BlockDevices {
+			dev := blockDevice
+			if dev == "super" {
+				continue
+			}
+			subImg := android.PathForModuleOut(ctx, fmt.Sprintf("super_%s.img", dev))
+			superImgBuilder.Command().Text("cp").Textf("%s/super_%s.img", tmpDir, dev).Output(subImg)
+			a.superSubImgsFromTargetFilesZip = append(a.superSubImgsFromTargetFilesZip, subImg)
+		}
+	} else {
+		superImgBuilder.Command().
+			Textf("PATH=%s:$PATH", ctx.Config().HostToolDir()).
+			BuiltTool("build_super_image").
+			FlagWithArg("-v ", targetFilesDir.String()).
+			Output(superImgFromTargetFilesZip).
+			Implicit(targetFilesDirStamp)
+	}
 	superImgBuilder.Build("target_files_super_image", "Build super.img from the subpartitions in target_files.zip")
 	a.superImgFromTargetFilesZip = superImgFromTargetFilesZip
 

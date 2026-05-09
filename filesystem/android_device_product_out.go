@@ -15,6 +15,8 @@
 package filesystem
 
 import (
+	"fmt"
+
 	"android/soong/android"
 	"path/filepath"
 
@@ -279,6 +281,15 @@ func (a *androidDevice) copyFilesToProductOutForSoongOnly(ctx android.ModuleCont
 				deps = append(deps, installPath)
 			}
 
+			for dev, subImg := range info.SubSuperImages {
+				installPath := android.PathForModuleInPartitionInstall(ctx, "", fmt.Sprintf("super_%s.img", dev))
+				ctx.Build(pctx, android.BuildParams{
+					Rule:   android.CpRule,
+					Input:  subImg,
+					Output: installPath,
+				})
+				deps = append(deps, installPath)
+			}
 		} else {
 			ctx.ModuleErrorf("%s does not set SuperImageProvider\n", *a.partitionProps.Super_partition_name)
 		}

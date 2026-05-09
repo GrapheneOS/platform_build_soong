@@ -43,6 +43,11 @@ type superImage struct {
 	installDir android.InstallPath
 }
 
+type BlockDeviceSize struct {
+	Name string
+	Size string
+}
+
 type SuperImageProperties struct {
 	// the size of the super partition
 	Size *int64
@@ -54,8 +59,8 @@ type SuperImageProperties struct {
 
 	// the block device where metadata for dynamic partitions is stored
 	Metadata_device *string
-	// the super partition block device list
-	Block_devices []string
+	// the sizes of the block devices
+	Block_device_sizes []BlockDeviceSize
 	// whether A/B updater is used
 	Ab_update *bool
 	// whether dynamic partitions is enabled on devices that were launched without this support
@@ -137,6 +142,12 @@ type SuperImageInfo struct {
 	AbUpdate bool
 
 	SuperImageInUpdatePackage bool
+
+	// The block devices used in the super partition
+	BlockDevices []string
+
+	// Paths to the generated auxiliary super images for each block device
+	SubSuperImages map[string]android.Path
 }
 
 var SuperImageProvider = blueprint.NewProvider[SuperImageInfo]()
@@ -184,18 +195,47 @@ func (s *superImage) DepsMutator(ctx android.BottomUpMutatorContext) {
 
 func (s *superImage) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	miscInfo, deps, subImageInfos := s.buildMiscInfo(ctx, false)
+	var blockDevices []string
+	for _, b := range s.properties.Block_device_sizes {
+		blockDevices = append(blockDevices, b.Name)
+	}
+
 	builder := android.NewRuleBuilder(pctx, ctx)
 	output := android.PathForModuleOut(ctx, s.installFileName())
 	lpMake := ctx.Config().HostToolPath(ctx, "lpmake")
 	lpMakeDir := filepath.Dir(lpMake.String())
-	builder.Command().
-		Textf("PATH=%s:\\$PATH", lpMakeDir).
-		BuiltTool("build_super_image").
-		ImplicitBuiltTool("lpmake").
-		Text("-v").
-		Input(miscInfo).
-		Implicits(deps).
-		Output(output)
+	deps = append(deps, lpMake)
+
+	tmpDir := output.String() + "_dir"
+	subSuperImages := make(map[string]android.Path)
+	if len(blockDevices) > 1 {
+		builder.Command().Textf("rm -rf %s && mkdir -p %s", tmpDir, tmpDir)
+		builder.Command().Textf("PATH=%s:\\$PATH", lpMakeDir).
+			BuiltTool("build_super_image").
+			ImplicitBuiltTool("lpmake").
+			Text("-v").
+			Input(miscInfo).
+			Implicits(deps).
+			Text(tmpDir)
+
+		builder.Command().Textf("rm -rf %s", output.String())
+		builder.Command().Text("mv").Textf("%s/super_super.img", tmpDir).Output(output)
+		for _, dev := range blockDevices {
+			if dev != "super" {
+				subImg := android.PathForModuleOut(ctx, fmt.Sprintf("super_%s.img", dev))
+				builder.Command().Text("cp").Textf("%s/super_%s.img", tmpDir, dev).Output(subImg)
+				subSuperImages[dev] = subImg
+			}
+		}
+	} else {
+		builder.Command().Textf("PATH=%s:\\$PATH", lpMakeDir).
+			BuiltTool("build_super_image").
+			ImplicitBuiltTool("lpmake").
+			Text("-v").
+			Input(miscInfo).
+			Implicits(deps).
+			Output(output)
+	}
 	builder.Build("build_super_image", fmt.Sprintf("Creating super image %s", s.BaseModuleName()))
 	var superEmptyImage android.WritablePath
 	if proptools.Bool(s.properties.Create_super_empty) {
@@ -221,6 +261,8 @@ func (s *superImage) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		SuperEmptyImage:           superEmptyImage,
 		AbUpdate:                  proptools.Bool(s.properties.Ab_update),
 		SuperImageInUpdatePackage: proptools.Bool(s.properties.Super_image_in_update_package),
+		BlockDevices:              blockDevices,
+		SubSuperImages:            subSuperImages,
 	})
 	ctx.SetOutputFiles([]android.Path{output}, "")
 	ctx.CheckbuildFile(output)
@@ -251,6 +293,10 @@ func (s *superImage) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 func (s *superImage) installFileName() string {
 	return "super.img"
+}
+
+func (s *superImage) UseGenericConfig() bool {
+	return false
 }
 
 func (s *superImage) buildMiscInfo(ctx android.ModuleContext, superEmpty bool) (android.Path, android.Paths, map[string]FilesystemInfo) {
@@ -411,11 +457,19 @@ func (s *superImage) dumpDynamicPartitionInfo(ctx android.ModuleContext, sb *str
 		addStr("build_super_empty_partition", "true")
 	}
 	addStr("super_metadata_device", proptools.String(s.properties.Metadata_device))
-	if len(s.properties.Block_devices) > 0 {
-		addStr("super_block_devices", strings.Join(s.properties.Block_devices, " "))
+	var blockDevices []string
+	for _, bds := range s.properties.Block_device_sizes {
+		blockDevices = append(blockDevices, bds.Name)
+		sizeKey := fmt.Sprintf("super_%s_device_size", bds.Name)
+		addStr(sizeKey, bds.Size)
 	}
-	// TODO: In make, there's more complicated logic than just this surrounding super_*_device_size
-	addStr("super_super_device_size", strconv.Itoa(proptools.Int(s.properties.Size)))
+
+	if len(blockDevices) == 0 {
+		addStr("super_block_devices", "super")
+		addStr("super_super_device_size", strconv.Itoa(proptools.Int(s.properties.Size)))
+	} else {
+		addStr("super_block_devices", strings.Join(blockDevices, " "))
+	}
 	var groups, partitionList []string
 	for _, groupInfo := range s.properties.Partition_groups {
 		groups = append(groups, groupInfo.Name)
