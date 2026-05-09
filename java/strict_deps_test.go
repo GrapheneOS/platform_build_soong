@@ -619,10 +619,10 @@ func TestStrictDeps_CrossVariantLeaking(t *testing.T) {
 
 	// Verify forward case: foo_device rsp contains host variant of kotlin-stdlib
 	fooDeviceRsp := android.ContentFromFileRuleForTests(t, result.TestContext, result.ModuleForTests(t, "foo_device", "android_common").Output("javac/strict_deps.rsp"))
-	android.AssertStringDoesContain(t, "foo_device rsp contains host kotlin-stdlib", fooDeviceRsp, "linux_glibc_common")
+	android.AssertStringDoesContain(t, "foo_device rsp contains host kotlin-stdlib", fooDeviceRsp, result.Config.BuildOSCommonTarget.String())
 
 	// Verify reverse case: foo_host rsp contains device variant of kotlin-stdlib
-	fooHostRsp := android.ContentFromFileRuleForTests(t, result.TestContext, result.ModuleForTests(t, "foo_host", "linux_glibc_common").Output("javac/strict_deps.rsp"))
+	fooHostRsp := android.ContentFromFileRuleForTests(t, result.TestContext, result.ModuleForTests(t, "foo_host", result.Config.BuildOSCommonTarget.String()).Output("javac/strict_deps.rsp"))
 	android.AssertStringDoesContain(t, "foo_host rsp contains device kotlin-stdlib", fooHostRsp, "android_common")
 }
 
