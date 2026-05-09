@@ -21,6 +21,7 @@ import (
 	"android/soong/android"
 
 	"github.com/google/blueprint"
+	"github.com/google/blueprint/depset"
 	"github.com/google/blueprint/proptools"
 )
 
@@ -104,14 +105,15 @@ func (m *dexoptMerger) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	output := android.PathForModuleOut(ctx, baseFsInfo.PartitionName+".img")
 	m.output = output
 
-	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled() // for build_image
-	stagingDir := android.PathForModuleOut(ctx, "merged_staging")
-	builder.Command().Text("rm -rf").Text(stagingDir.String())
-	builder.Command().Text("mkdir -p").Text(stagingDir.String())
+	stagingDirBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled() // for build_image
+	stagingDir := android.PathForModuleOut(ctx, baseFsInfo.PartitionName)
+	stagingDirTimestamp := android.PathForModuleOut(ctx, baseFsInfo.PartitionName+".timestamp")
+	stagingDirBuilder.Command().Text("rm -rf").Text(stagingDir.String())
+	stagingDirBuilder.Command().Text("mkdir -p").Text(stagingDir.String())
 
 	// Copy the base image's root dir to the staging dir
 	if baseFsInfo.RootDirTimestamp != nil {
-		builder.Command().
+		stagingDirBuilder.Command().
 			Text("cp").
 			Flag("-a").
 			Text(baseFsInfo.RootDir.String() + "/.").
@@ -123,17 +125,21 @@ func (m *dexoptMerger) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	}
 
 	// Merge dexopt artifacts
-	builder.Command().
+	stagingDirBuilder.Command().
 		BuiltTool("zipsync").
 		FlagWithArg("-d ", stagingDir.String()).
 		Flag("--keep-existing-files").
 		Input(dexoptArtifactsZip)
 
+	stagingDirBuilder.Command().Text("touch").Output(stagingDirTimestamp)
+	stagingDirBuilder.Build("staging_dir_timestamp", "staging_dir_timestamp")
+
 	// Repack using build_image
 	fec := ctx.Config().HostToolPath(ctx, "fec")
 	pathToolDirs := []string{filepath.Dir(fec.String())}
 
-	builder.Command().
+	imageBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	imageBuilder.Command().
 		Textf("PATH=%s:$PATH", strings.Join(pathToolDirs, ":")).
 		BuiltTool("build_image").
 		Text(stagingDir.String()).
@@ -141,13 +147,39 @@ func (m *dexoptMerger) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		Implicits(baseFsInfo.BuildImagePropFileDeps).
 		Implicit(fec).
 		Output(output).
-		Text(stagingDir.String())
+		Text(stagingDir.String()).
+		Implicit(stagingDirTimestamp)
 
-	builder.Build("dexopt_merger", "merge dexopt artifacts into "+baseFsInfo.PartitionName)
+	imageBuilder.Build("dexopt_merger", "merge dexopt artifacts into "+baseFsInfo.PartitionName)
 
 	// Re-export filesystem info
 	fsInfo := baseFsInfo
 	fsInfo.Output = output
+	fsInfo.RootDir = stagingDir.OutputPath
+	fsInfo.RootDirTimestamp = stagingDirTimestamp
+	if baseFsInfo.PartitionName == "system" {
+		fsInfo.RebasedDir = stagingDir.OutputPath.Join(ctx, "system")
+	} else {
+		fsInfo.RebasedDir = stagingDir.OutputPath
+	}
+	fsInfo.FilesystemConfig = m.generateFilesystemConfig(ctx, fsInfo.RootDir, fsInfo.RebasedDir, baseFsInfo.PartitionName, stagingDirTimestamp)
+
+	var partitionNameForInstalledFiles string
+	switch baseFsInfo.PartitionName {
+	case "system":
+		partitionNameForInstalledFiles = ""
+	default:
+		partitionNameForInstalledFiles = baseFsInfo.PartitionName
+	}
+
+	installedFilesStruct := buildInstalledFiles(ctx, partitionNameForInstalledFiles, fsInfo.RebasedDir, output)
+
+	fsInfo.InstalledFilesDepSet = depset.New(
+		depset.POSTORDER,
+		[]InstalledFilesStruct{installedFilesStruct},
+		nil,
+	)
+
 	android.SetProvider(ctx, FilesystemProvider, fsInfo)
 	android.SetProvider(ctx, android.PartitionTypeInfoProvider, android.PartitionTypeInfo{
 		PartitionType: basePartitionType,
@@ -164,4 +196,23 @@ func (m *dexoptMerger) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 func (m *dexoptMerger) OutputPath() android.Path {
 	return m.output
+}
+
+func (m *dexoptMerger) generateFilesystemConfig(ctx android.ModuleContext, rootDir android.Path, rebasedDir android.Path, partitionName string, rootdirTimestamp android.Path) android.Path {
+	rootDirString := rootDir.String()
+	prefix := partitionName + "/"
+	if partitionName == "system" {
+		rootDirString = rebasedDir.String()
+	}
+	out := android.PathForModuleOut(ctx, "filesystem_config.txt")
+	ctx.Build(pctx, android.BuildParams{
+		Rule:   fsConfigRule,
+		Input:  rootdirTimestamp, // assemble the staging directory
+		Output: out,
+		Args: map[string]string{
+			"rootDir": rootDirString,
+			"prefix":  prefix,
+		},
+	})
+	return out
 }
