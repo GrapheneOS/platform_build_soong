@@ -597,9 +597,6 @@ type Module struct {
 	// list of plugins that this java module is exporting
 	exportedPluginJars android.Paths
 
-	// list of outputs created by annotation processors
-	pluginOutputs pluginOutputPaths
-
 	// list of plugins that this java module is exporting
 	exportedPluginClasses []string
 
@@ -1977,13 +1974,11 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 			errorproneAnnoSrcJar := android.PathForModuleOut(ctx, "errorprone", "anno.srcjar")
 
 			var errorpronePluginOutputs pluginOutputPaths
-			for _, p := range j.pluginOutputs {
-				errorpronePluginOutputs = append(
-					errorpronePluginOutputs,
-					pluginOutputPath{
-						option: p.option,
-						output: android.PathForModuleOut(ctx, "errorprone", p.output.Rel()),
-					})
+			for _, pluginOutput := range flags.pluginOutputs {
+				errorpronePluginOutputs = append(errorpronePluginOutputs, pluginOutputPath{
+					pluginOutput.option,
+					android.PathForModuleOut(ctx, "errorprone", "plugin_outputs", pluginOutput.output),
+				})
 			}
 			transformJavaToClasses(ctx, errorprone, -1, uniqueJavaFiles, srcJars, errorproneAnnoSrcJar, false, errorproneFlags, nil,
 				"errorprone", "errorprone", nil, errorpronePluginOutputs)
@@ -2601,7 +2596,6 @@ func (j *Module) compileJavaClasses(ctx android.ModuleContext, jarName string, i
 			})
 		}
 	}
-	j.pluginOutputs = append(j.pluginOutputs, pluginOutputs...)
 
 	if ctx.Config().PartialCompileFlags().Enable_inc_javac && len(localHeaderJars) > 0 {
 		TransformJavaToClassesInc(ctx, classes, srcFiles, srcJars, localHeaderJars, crossModuleHeaderJars, annoSrcJar, flags, extraJarDeps, genAnnoSrcJars, pluginOutputs)
