@@ -84,6 +84,7 @@ func DumpMakeVars(ctx Context, config Config, goals, vars []string) (map[string]
 
 		SetupLitePath(ctx, config, tmpDir)
 		CollectEarlyReleaseConfig(ctx, config, QueryEarlyReleaseConfig(ctx, config))
+		ConfigJavaEnvironment(ctx, config.configImpl)
 
 		ret, err = dumpMakeVars(ctx, config, goals, makeVars, tmpDir, DUMPVARS_USER)
 		if err != nil {
@@ -278,6 +279,13 @@ func runMakeProductConfig(ctx Context, config Config) {
 		"TOOLCHAIN_RUSAGE_OUTPUT",
 	}
 
+	releaseConfigVars := []string{
+		"RELEASE_BUILD_EXECUTION_METRICS",
+		"RELEASE_USE_RKATI",
+		"RELEASE_BUILD_WITH_JDK_25",
+		"RELEASE_SOONG_INCREMENTAL_ANALYSIS",
+	}
+
 	allVars := slices.Concat([]string{
 		// Used to execute Kati and Ninja
 		"NINJA_GOALS",
@@ -343,12 +351,8 @@ func runMakeProductConfig(ctx Context, config Config) {
 		"BUILD_BROKEN_USES_BUILD_SHARED_LIBRARY",
 		"BUILD_BROKEN_USES_BUILD_STATIC_JAVA_LIBRARY",
 		"BUILD_BROKEN_USES_BUILD_STATIC_LIBRARY",
-		"RELEASE_BUILD_EXECUTION_METRICS",
-		"RELEASE_USE_RKATI",
-		"RELEASE_BUILD_WITH_JDK_25",
-		"RELEASE_SOONG_INCREMENTAL_ANALYSIS",
 		"SOONG_INCREMENTAL_ANALYSIS",
-	}, exportEnvVars, BannerVars, sisoStringVars, earlyReleaseConfigVars)
+	}, exportEnvVars, BannerVars, sisoStringVars, earlyReleaseConfigVars, releaseConfigVars)
 
 	makeVars, err := dumpMakeVars(ctx, config, config.Arguments(), allVars, "", DUMPVARS_PRODUCT_CONFIG)
 	if err != nil {
@@ -364,6 +368,11 @@ func runMakeProductConfig(ctx Context, config Config) {
 		}
 	}
 
+	config.releaseConfigVars = make(map[string]string)
+	for _, name := range releaseConfigVars {
+		config.releaseConfigVars[name] = makeVars[name]
+	}
+
 	// Populate the environment
 	env := config.Environment()
 	for _, name := range exportEnvVars {
@@ -374,16 +383,10 @@ func runMakeProductConfig(ctx Context, config Config) {
 		}
 	}
 
-	config.useJdk25 = makeVars["RELEASE_BUILD_WITH_JDK_25"] == "true"
-	if config.useJdk25 {
-		ConfigJavaEnvironment(ctx, config.configImpl)
-	}
-
 	config.SetKatiArgs(strings.Fields(makeVars["KATI_GOALS"]))
 	config.SetNinjaArgs(strings.Fields(makeVars["NINJA_GOALS"]))
 	config.SetTargetDevice(makeVars["TARGET_DEVICE"])
 	config.SetTargetDeviceDir(makeVars["TARGET_DEVICE_DIR"])
-	config.useRkati = makeVars["RELEASE_USE_RKATI"] == "true" || os.Getenv("SOONG_USE_RKATI") == "true"
 	config.setupSandboxConfig(ctx, makeVars)
 
 	config.updateSisoConfigVars(makeVars)

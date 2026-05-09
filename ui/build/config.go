@@ -136,10 +136,15 @@ type configImpl struct {
 	katiArgs        []string
 	ninjaArgs       []string
 	katiSuffix      string
-	useRkati        bool
 	targetDevice    string
 	targetDeviceDir string
 	sandboxConfig   *SandboxConfig
+
+	// From the command line release config, only used when product config is skipped.
+	releaseConfigJSON string
+
+	// From the product config or the command line release config.
+	releaseConfigVars map[string]string
 
 	enforceNoReanalysis bool
 
@@ -182,9 +187,6 @@ type configImpl struct {
 
 	// Which builder are we using
 	ninjaCommand ninjaCommandType
-
-	// Control which JDK is used for builds
-	useJdk25 bool
 
 	// The directory where Siso config can be found.
 	sisoConfigDir string
@@ -616,7 +618,12 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 		ctx.Fatalln("Directory names containing spaces are not supported")
 	}
 
-	ConfigJavaEnvironment(ctx, ret)
+	if ret.releaseConfigJSON != "" {
+		if !ret.skipConfig {
+			ctx.Fatalln("--release_config_json can only be used when --skip-config is set")
+		}
+		readReleaseConfigJSON(ctx, ret, ret.releaseConfigJSON)
+	}
 
 	// b/286885495, https://bugzilla.redhat.com/show_bug.cgi?id=2227130: some versions of Fedora include patches
 	// to unzip to enable zipbomb detection that incorrectly handle zip64 and data descriptors and fail on large
@@ -729,7 +736,8 @@ func ConfigJavaEnvironment(ctx Context, config *configImpl) {
 		if toolchain21, ok := config.environ.Get("EXPERIMENTAL_USE_OPENJDK21_TOOLCHAIN"); ok && toolchain21 != "true" {
 			ctx.Fatalln("The environment variable EXPERIMENTAL_USE_OPENJDK21_TOOLCHAIN is no longer supported. An OpenJDK 21 toolchain is now the global default.")
 		}
-		if config.useJdk25 {
+		useJdk25 := config.releaseConfigVars["RELEASE_BUILD_WITH_JDK_25"] == "true"
+		if useJdk25 {
 			return java25Home
 		}
 		return java21Home
@@ -1282,6 +1290,8 @@ func (c *configImpl) parseArgs(ctx Context, args []string) {
 			c.runCIPDProxyServer = false
 			c.runCIPDProxyServerControlledByFlags = true
 			ctx.Verbosef("Disabling CIPD proxy due to --no-run-cipd-proxy-server")
+		} else if strings.HasPrefix(arg, "--release-config-json=") {
+			c.releaseConfigJSON = strings.TrimPrefix(arg, "--release-config-json=")
 		} else if len(arg) > 0 && arg[0] == '-' {
 			parseArgNum := func(def int) int {
 				if len(arg) > 2 {
@@ -2087,9 +2097,15 @@ func (c *configImpl) HostPrebuiltTag() string {
 	return c.PrebuiltOS()
 }
 
+func (c *configImpl) useRkati() bool {
+	return c.releaseConfigVars["RELEASE_USE_RKATI"] == "true" ||
+		os.Getenv("SOONG_USE_RKATI") == "true"
+}
+
 func (c *configImpl) KatiBin() string {
 	binName := "ckati"
-	if c.useRkati {
+
+	if c.useRkati() {
 		binName = "rkati"
 	}
 	if c.UseABFS() {
@@ -2389,4 +2405,22 @@ func ResolveSoongEnvVars() error {
 		}
 	}
 	return nil
+}
+
+func readReleaseConfigJSON(ctx Context, config *configImpl, path string) {
+	buf, err := os.ReadFile(path)
+	if err != nil {
+		ctx.Fatalf("failed to read %q: %s", path, err.Error())
+	}
+
+	data := struct {
+		BuildFlags     map[string]string
+		BuildFlagTypes map[string]string
+	}{}
+
+	err = json.Unmarshal(buf, &data)
+	if err != nil {
+		ctx.Fatalf("failed to parse json file %q: %s", path, err.Error())
+	}
+	config.releaseConfigVars = data.BuildFlags
 }
