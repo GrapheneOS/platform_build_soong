@@ -333,6 +333,81 @@ func TestR8DefaultAppFlags(t *testing.T) {
 	}
 }
 
+func TestR8ShrinkResourcesDefault(t *testing.T) {
+	for _, shrinkDefault := range []bool{true, false} {
+		t.Run(fmt.Sprintf("shrink_resources_by_default=%t", shrinkDefault), func(t *testing.T) {
+			t.Parallel()
+			result := android.GroupFixturePreparers(
+				PrepareForTestWithJavaDefaultModules,
+				android.PrepareForTestWithBuildFlag("RELEASE_R8_SHRINK_RESOURCES_BY_DEFAULT", strconv.FormatBool(shrinkDefault)),
+			).RunTestWithBp(t, `
+				android_app {
+					name: "app",
+					srcs: ["foo.java"],
+					platform_apis: true,
+				}
+
+				android_app {
+					name: "explicit_enabled_app",
+					srcs: ["foo.java"],
+					platform_apis: true,
+					optimize: {
+						shrink_resources: true,
+					},
+				}
+
+				android_app {
+					name: "explicit_disabled_app",
+					srcs: ["foo.java"],
+					platform_apis: true,
+					optimize: {
+						shrink_resources: false,
+					},
+				}
+
+				java_library {
+					name: "lib",
+					srcs: ["foo.java"],
+					platform_apis: true,
+					installable: true,
+					optimize: {
+						enabled: true,
+					},
+				}
+			`)
+
+			app := result.ModuleForTests(t, "app", "android_common")
+			appR8 := app.Rule("r8")
+
+			if shrinkDefault {
+				android.AssertStringDoesContain(t, "expected --resource-input in app r8 flags",
+					appR8.Args["r8Flags"], "--resource-input")
+			} else {
+				android.AssertStringDoesNotContain(t, "expected no --resource-input in app r8 flags",
+					appR8.Args["r8Flags"], "--resource-input")
+			}
+
+			// explicit_enabled_app should ALWAYS get --resource-input
+			explicitEnabledApp := result.ModuleForTests(t, "explicit_enabled_app", "android_common")
+			explicitEnabledAppR8 := explicitEnabledApp.Rule("r8")
+			android.AssertStringDoesContain(t, "expected --resource-input in explicit_enabled_app r8 flags",
+				explicitEnabledAppR8.Args["r8Flags"], "--resource-input")
+
+			// explicit_disabled_app should NEVER get --resource-input
+			explicitDisabledApp := result.ModuleForTests(t, "explicit_disabled_app", "android_common")
+			explicitDisabledAppR8 := explicitDisabledApp.Rule("r8")
+			android.AssertStringDoesNotContain(t, "expected no --resource-input in explicit_disabled_app r8 flags",
+				explicitDisabledAppR8.Args["r8Flags"], "--resource-input")
+
+			// java_library should NEVER get --resource-input even if optimize is enabled
+			lib := result.ModuleForTests(t, "lib", "android_common")
+			libR8 := lib.Rule("r8")
+			android.AssertStringDoesNotContain(t, "expected no --resource-input in lib r8 flags",
+				libR8.Args["r8Flags"], "--resource-input")
+		})
+	}
+}
+
 func TestD8(t *testing.T) {
 	t.Parallel()
 	result := PrepareForTestWithJavaDefaultModules.RunTestWithBp(t, `

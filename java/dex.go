@@ -278,7 +278,7 @@ func (d *dexer) resourceShrinkingEnabled(ctx android.ModuleContext) bool {
 	if ctx.Config().Eng() || !d.effectiveOptimizeEnabled(ctx) {
 		return false
 	}
-	shrinkResources := d.dexProperties.Optimize.Shrink_resources.GetOrDefault(ctx, false)
+	shrinkResources := d.dexProperties.Optimize.Shrink_resources.GetOrDefault(ctx, ctx.Config().ReleaseR8ShrinkResourcesByDefault())
 	return d.dexProperties.Optimize.Optimized_shrink_resources.GetOrDefault(ctx, shrinkResources)
 }
 
