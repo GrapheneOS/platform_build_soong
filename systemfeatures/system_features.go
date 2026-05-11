@@ -93,7 +93,7 @@ func (m *javaSystemFeaturesSrcs) GenerateAndroidBuildActions(ctx android.ModuleC
 
 	ruleCmd.FlagWithOutput("--output=", outputSrcFile)
 	ruleCmd.FlagWithOutput("--output-proguard-rules=", outputProguardFlagsFile)
-	rule.Build(ctx.ModuleName(), "Generating systemfeatures srcs filegroup")
+	rule.Build("generate_systemfeatures_srcs", "Generating systemfeatures srcs filegroup")
 
 	m.outputSrcs = android.Paths{outputSrcFile}
 	m.outputProguardFlags = android.Paths{outputProguardFlagsFile}

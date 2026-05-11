@@ -139,7 +139,7 @@ func (m *otacertsZipModule) GenerateAndroidBuildActions(ctx android.ModuleContex
 	for _, src := range srcPaths {
 		cmd.FlagWithInput("-f ", src)
 	}
-	rule.Build(ctx.ModuleName(), "Generating the otacerts zip file")
+	rule.Build("generate_ota_certs_zip", "Generating the otacerts zip file")
 
 	installPath := android.PathForModuleInstall(ctx, "etc", proptools.String(m.properties.Relative_install_path))
 	ctx.InstallFile(installPath, m.outputFileName(), outputPath)

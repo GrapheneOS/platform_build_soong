@@ -494,7 +494,7 @@ func (a *apexBundle) buildFileContexts(ctx android.ModuleContext) android.Path {
 	rule.Command().BuiltTool("echo").Text("/apex_manifest\\\\.pb").Text(labelForManifest).Text(">>").Output(output)
 	rule.Command().BuiltTool("echo").Text("/").Text(labelForRoot).Text(">>").Output(output)
 
-	rule.Build("file_contexts."+a.Name(), "Generate file_contexts")
+	rule.Build("apex_file_contexts", "Generate file_contexts")
 	return output
 }
 
@@ -517,7 +517,7 @@ func (a *apexBundle) buildInstalledFilesFile(ctx android.ModuleContext, builtApe
 		BuiltTool("sort").
 		Text("-nr > ").
 		Output(output)
-	rule.Build("installed-files."+a.Name(), "Installed files")
+	rule.Build("apex_installed_files", "Installed files")
 	return output
 }
 

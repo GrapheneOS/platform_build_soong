@@ -1504,7 +1504,7 @@ func (f *filesystem) buildImageUsingBuildImage(
 	}
 
 	// rootDir is not deleted. Might be useful for quick inspection.
-	builder.Build("build_"+params.output.String(), fmt.Sprintf("Creating filesystem %s", f.BaseModuleName()))
+	builder.Build("build_cpio_image", fmt.Sprintf("Creating filesystem %s", f.BaseModuleName()))
 }
 
 func (f *filesystem) buildFileContexts(ctx android.ModuleContext) android.Path {
