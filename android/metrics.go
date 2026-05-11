@@ -158,8 +158,8 @@ func collectMetrics(ctx *Context, config Config, eventHandler *metrics.EventHand
 	metrics.IncrementalInfo.CachedGlobs = proto.Uint64(restoredGlobMetrics.CachedGlobs)
 	metrics.IncrementalInfo.RestoredGlobs = proto.Uint64(restoredGlobMetrics.RestoredGlobs)
 
-	if config.IsActionSandboxedBuild() && config.ActionSandboxMetrics() != nil {
-		sandboxMetrics := config.ActionSandboxMetrics()
+	if config.IsActionSandboxedBuild() {
+		sandboxMetrics := ctx.GetSandboxMetrics()
 		metrics.SandboxMetrics = &soong_metrics_proto.SandboxMetrics{
 			TotalRules:    proto.Uint32(uint32(sandboxMetrics.TotalRules())),
 			DisabledRules: proto.Uint32(uint32(sandboxMetrics.DisabledRules())),

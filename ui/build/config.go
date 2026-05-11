@@ -38,8 +38,6 @@ import (
 	"android/soong/shared"
 	"android/soong/ui/metrics"
 
-	"github.com/google/blueprint"
-
 	smpb "android/soong/ui/metrics/metrics_proto"
 )
 
@@ -2280,10 +2278,6 @@ func (c *configImpl) DistFileNameTag() string {
 func (c *configImpl) IsActionSandboxedBuild() bool {
 	sandboxing, ok := c.Environment().Get("SOONG_ACTION_SANDBOXING")
 	return ok && sandboxing == "nsjail"
-}
-
-func (c *configImpl) ActionSandboxMetrics() *blueprint.SandboxMetrics {
-	return nil
 }
 
 func GetMetricsUploader(topDir string, env *Environment) string {

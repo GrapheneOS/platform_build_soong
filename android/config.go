@@ -183,10 +183,6 @@ func (c Config) IsActionSandboxedBuild() bool {
 	return c.Getenv("SOONG_ACTION_SANDBOXING") == "nsjail"
 }
 
-func (c Config) ActionSandboxMetrics() *blueprint.SandboxMetrics {
-	return c.sandboxMetrics
-}
-
 // MaxPageSizeSupported returns the max page size supported by the device. This
 // value will define the ELF segment alignment for binaries (executables and
 // shared libraries).
