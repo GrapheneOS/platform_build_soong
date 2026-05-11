@@ -203,7 +203,7 @@ func (f *filesystem) buildFsverityMetadataFiles(
 		FlagWithInput("--cert ", pemPath).
 		FlagWithInput("--key ", keyPath).
 		ImplicitOutput(idsigPath)
-	apkBuilder.Build(fmt.Sprintf("%s_fsverity_apk", ctx.ModuleName()), "build fsverity apk")
+	apkBuilder.Build("fsverity_apk", "build fsverity apk")
 
 	// STEP 2-4: Install the apk into the staging directory
 	installedApkPath := rebasedDir.Join(ctx, "etc", "security", "fsverity", fmt.Sprintf("BuildManifest%s.apk", apkNameSuffix))

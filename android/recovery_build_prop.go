@@ -107,7 +107,7 @@ func (r *recoveryBuildPropModule) GenerateAndroidBuildActions(ctx ModuleContext)
 		Output(r.outputFilePath)
 	r.appendRecoveryUIProperties(ctx, rule)
 
-	rule.Build(ctx.ModuleName(), "generating recovery prop.default")
+	rule.Build("generate_recovery_prop_default", "generating recovery prop.default")
 	r.installPath = PathForModuleInstall(ctx)
 	ctx.InstallFile(r.installPath, "prop.default", r.outputFilePath)
 }

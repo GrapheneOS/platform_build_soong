@@ -186,7 +186,7 @@ func (p *buildPropModule) GenerateAndroidBuildActions(ctx ModuleContext) {
 
 	rule.appendText(outputFilePath, "# end of file")
 
-	rule.Build(ctx.ModuleName(), "generating build.prop")
+	rule.Build("generate_build_prop", "generating build.prop")
 
 	p.installPath = PathForModuleInstall(ctx, proptools.String(p.properties.Relative_install_path))
 	ctx.InstallFile(p.installPath, p.stem(), outputFilePath)
