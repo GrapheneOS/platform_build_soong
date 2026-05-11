@@ -30,7 +30,7 @@ var (
 
 	RustDefaultVersion = "1.94.1.p1"
 	RustDefaultBase    = "prebuilts/rust-toolchain/"
-	DefaultEdition     = "2021"
+	DefaultEdition     = "2024"
 	Stdlibs            = []string{
 		"libstd",
 	}
