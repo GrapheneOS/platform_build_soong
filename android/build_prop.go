@@ -125,6 +125,10 @@ func (p *buildPropModule) partition(config DeviceConfig) string {
 	return "system"
 }
 
+func (p *buildPropModule) DepsMutator(ctx BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("gen_build_prop", "post_process_props")
+}
+
 func (p *buildPropModule) GenerateAndroidBuildActions(ctx ModuleContext) {
 	if !p.SocSpecific() && p.properties.Android_info != nil {
 		ctx.ModuleErrorf("Android_info cannot be set if build.prop is not installed in vendor partition")
@@ -134,7 +138,7 @@ func (p *buildPropModule) GenerateAndroidBuildActions(ctx ModuleContext) {
 
 	partition := p.partition(ctx.DeviceConfig())
 
-	rule := NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := NewRuleBuilder(pctx, ctx)
 
 	config := ctx.Config()
 
@@ -160,6 +164,7 @@ func (p *buildPropModule) GenerateAndroidBuildActions(ctx ModuleContext) {
 	cmd.FlagWithArg("--partition=", partition)
 	cmd.FlagForEachInput("--prop-files=", p.propFiles(ctx))
 	cmd.FlagWithOutput("--out=", outputFilePath)
+	cmd.ImplicitBuiltTool("date") // gen_build_prop uses python's subprocess to run date
 
 	postProcessCmd := rule.Command().BuiltTool("post_process_props")
 	if ctx.DeviceConfig().BuildBrokenDupSysprop() {
@@ -181,7 +186,7 @@ func (p *buildPropModule) GenerateAndroidBuildActions(ctx ModuleContext) {
 		rule.appendTextf(outputFilePath, "# Adding footer from %v", footer)
 		rule.appendTextf(outputFilePath, "# with path %v", path)
 		rule.appendText(outputFilePath, "####################################")
-		rule.Command().Text("cat").FlagWithInput("", path).FlagWithArg(">> ", outputFilePath.String())
+		rule.Command().BuiltTool("cat").FlagWithInput("", path).FlagWithArg(">> ", outputFilePath.String())
 	}
 
 	rule.appendText(outputFilePath, "# end of file")

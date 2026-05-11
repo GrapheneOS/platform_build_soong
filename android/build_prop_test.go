@@ -36,6 +36,10 @@ android_info {
 	res := GroupFixturePreparers(
 		FixtureRegisterWithContext(registerBuildPropComponents),
 		SetBuildDateFileEnvVarForTests(),
+		PrepareForTestWithHostTools(
+			"gen_build_prop",
+			"post_process_props",
+		),
 	).RunTestWithBp(t, bp)
 	buildPropCmd := res.ModuleForTests(t, "vendor-build.prop", "").Rule("vendor-build.prop_.vendor-build.prop").RuleParams.Command
 	AssertStringDoesContain(t, "Could not find android-info in prop files of vendor build.prop", buildPropCmd, "--prop-files=out/soong/.intermediates/board-info/android-info.prop")
