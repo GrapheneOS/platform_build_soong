@@ -72,8 +72,12 @@ func vintfDataFactory() Module {
 	return m
 }
 
+func (m *vintfDataRule) DepsMutator(ctx BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("assemble_vintf")
+}
+
 func (m *vintfDataRule) GenerateAndroidBuildActions(ctx ModuleContext) {
-	builder := NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	builder := NewRuleBuilder(pctx, ctx)
 	gensrc := PathForModuleOut(ctx, "manifest.xml")
 	assembleVintfEnvs := []string{}
 	inputPaths := make(Paths, 0)
