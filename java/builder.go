@@ -561,8 +561,9 @@ type javaBuilderFlags struct {
 	javaStrictDepsPluginJars   android.Paths
 	kotlinStrictDepsPluginJars android.Paths
 
-	errorProneExtraJavacFlags string
-	errorProneProcessorPath   classpath
+	errorProneExtraJavacFlags     string
+	errorProneExtraJavacHeapFlags string
+	errorProneProcessorPath       classpath
 
 	kotlincFlags                string
 	kotlincPluginFlags          string

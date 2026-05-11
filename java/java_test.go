@@ -1813,6 +1813,51 @@ func TestErrorproneEnabledOnlyByEnvironmentVariable(t *testing.T) {
 	}
 }
 
+func TestErrorproneFlags(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t, `
+		java_library {
+			name: "foo",
+			srcs: ["a.java"],
+			javacflags: ["module_javacflags"],
+			errorprone: {
+				enabled: true,
+				javacflags: [
+					"-XepExcludedPaths:.*/srcjars/.*",
+					"-Xep:module_checks",
+					"module_errorprone_javacflags",
+				],
+			},
+		}
+	`)
+
+	javac := ctx.ModuleForTests(t, "foo", "android_common").Description("javac")
+
+	expectedFlagsInOrder := []string{
+		"${config.ErrorProneHeapFlags}",
+		"$javacFlags",
+		"${config.ErrorProneFlags}",
+		"'-Xplugin:ErrorProne",
+		"${config.ErrorProneChecks}",
+		"-XepExcludedPaths:.*/srcjars/.*",
+		"-Xep:module_checks'", // The trailing single quote marks this as the last errorprone plugin flag
+		"module_errorprone_javacflags",
+	}
+
+	actualFlags := strings.Fields(javac.Args["javacFlags"])
+	lastPos := -1
+	for i, expectedFlag := range expectedFlagsInOrder {
+		pos := slices.Index(actualFlags, expectedFlag)
+		if pos < 0 {
+			t.Fatalf("missing flag %q in %q", expectedFlag, actualFlags)
+		}
+		if pos < lastPos {
+			t.Fatalf("flag %q is out of order, found it after %q", expectedFlagsInOrder[i-1], expectedFlag)
+		}
+		lastPos = pos
+	}
+}
+
 func TestDataDeviceBinsBuildsDeviceBinary(t *testing.T) {
 	t.Parallel()
 	testCases := []struct {
