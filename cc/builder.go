@@ -149,25 +149,54 @@ var (
 			CommandDeps: []string{"${config.ClangBin}/llvm-objcopy"},
 		})
 
-	_ = pctx.SourcePathVariable("stripPath", "build/soong/scripts/strip.sh")
-	_ = pctx.SourcePathVariable("xzCmd", "prebuilts/build-tools/${config.HostPrebuiltTag}/bin/xz")
-	_ = pctx.SourcePathVariable("createMiniDebugInfo", "prebuilts/build-tools/${config.HostPrebuiltTag}/bin/create_minidebuginfo")
+	soongStrip          = pctx.HostTool("soong_strip")
+	_                   = pctx.SourcePathVariable("xzCmd", "prebuilts/build-tools/${config.HostPrebuiltTag}/bin/xz")
+	createMiniDebugInfo = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.HostToolParams {
+		switch ctx.Config().PrebuiltOS() {
+		case "linux-x86":
+			return blueprint.HostToolParams{
+				Value: "prebuilts/build-tools/linux-x86/bin/create_minidebuginfo",
+				Deps: []string{
+					"prebuilts/build-tools/linux-x86/bin/create_minidebuginfo",
+					"prebuilts/build-tools/linux-x86/lib64/libc++.so",
+				},
+			}
+		case "linux_musl-x86":
+			return blueprint.HostToolParams{
+				Value: "prebuilts/build-tools/linux-musl-x86/bin/create_minidebuginfo",
+				Deps: []string{
+					"prebuilts/build-tools/linux-musl-x86/bin/create_minidebuginfo",
+					"prebuilts/build-tools/linux-musl-x86/lib64/libc++.so",
+					"prebuilts/build-tools/linux-musl-x86/lib64/libc_musl.so",
+				},
+			}
+		case "linux-arm64":
+			return blueprint.HostToolParams{
+				Value: "prebuilts/build-tools/linux-arm64/bin/create_minidebuginfo",
+				// Statically linked
+				Deps: []string{
+					"prebuilts/build-tools/linux-arm64/bin/create_minidebuginfo",
+				},
+			}
+		default:
+			return blueprint.HostToolParams{
+				Value: "CREATE_MINIDBUGINFO_NOT_AVAILABLE",
+			}
+		}
+	})
 
 	// Rule to invoke `strip` (to discard symbols and data from object files).
 	strip = pctx.AndroidStaticRule("strip",
 		blueprint.RuleParams{
-			Depfile: "${out}.d",
-			Deps:    blueprint.DepsGCC,
-			Command: "XZ=$xzCmd CREATE_MINIDEBUGINFO=$createMiniDebugInfo CLANG_BIN=${config.ClangBin} $stripPath ${args} -i ${in} -o ${out} -d ${out}.d",
-			CommandDeps: func() []string {
-				if runtime.GOOS != "darwin" {
-					return []string{"$stripPath", "$xzCmd", "$createMiniDebugInfo"}
-				} else {
-					return []string{"$stripPath", "$xzCmd"}
-				}
-			}(),
-			Pool:            darwinStripPool,
-			SandboxDisabled: true,
+			Command2: blueprint.NewCommand("XZ=$xzCmd CREATE_MINIDEBUGINFO=", createMiniDebugInfo, " CLANG_BIN=${config.ClangBin} ", soongStrip, " ${args} -i ${in} -o ${out}"),
+			CommandDeps: []string{
+				"$xzCmd",
+				"${config.ClangBin}/llvm-strip",
+				"${config.ClangBin}/llvm-objcopy",
+				"${config.ClangBin}/llvm-readelf",
+				"${config.ClangBin}/llvm-readobj",
+				"${config.ClangBin}/llvm-nm",
+			},
 		},
 		"args")
 
@@ -1258,7 +1287,7 @@ func transformStrip(ctx android.ModuleContext, inputFile android.Path,
 		args += " --keep-symbols"
 	}
 	if flags.StripKeepSymbolsList != "" {
-		args += " -k" + flags.StripKeepSymbolsList
+		args += " -k " + flags.StripKeepSymbolsList
 	}
 	if flags.StripKeepSymbolsAndDebugFrame {
 		args += " --keep-symbols-and-debug-frame"

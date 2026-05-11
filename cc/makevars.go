@@ -141,9 +141,11 @@ func makeVarsProvider(ctx android.MakeVarsContext) {
 	ctx.Strict("AIDL_CPP", "${aidlCmd}")
 	ctx.Strict("ALLOWED_MANUAL_INTERFACE_PATHS", strings.Join(allowedManualInterfacePaths, " "))
 
-	ctx.Strict("SOONG_STRIP_PATH", "${stripPath}")
+	stripPath, _, _, _ := soongStrip.GetValueAndDeps(ctx.Config())
+	createMiniDebugInfoPath, _, _, _ := createMiniDebugInfo.GetValueAndDeps(ctx.Config())
+	ctx.Strict("SOONG_STRIP_PATH", stripPath)
 	ctx.Strict("XZ", "${xzCmd}")
-	ctx.Strict("CREATE_MINIDEBUGINFO", "${createMiniDebugInfo}")
+	ctx.Strict("CREATE_MINIDEBUGINFO", createMiniDebugInfoPath)
 
 	includeFlags, err := ctx.Eval("${config.CommonGlobalIncludes}")
 	if err != nil {
