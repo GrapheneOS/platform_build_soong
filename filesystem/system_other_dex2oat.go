@@ -118,6 +118,7 @@ func (m *systemOtherDex2oatImage) DepsMutator(ctx android.BottomUpMutatorContext
 		"fsck.erofs",
 		"dexopt_generate_bucket_context",
 		"dexopt_generate_common_context",
+		"merge_zips",
 		"profman",
 		"sbox",
 		"soong_zip",
@@ -210,6 +211,7 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 	}
 
 	var systemOtherZips android.Paths
+	var allSymbolsZips android.Paths
 	stayInPartitionZips := make(map[string]android.Path)
 
 	for _, p := range partitions {
@@ -282,11 +284,13 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 
 			compileDir := android.PathForModuleOut(ctx, fmt.Sprintf("compile_%s_%s", p.name, bid))
 			bucketZip := compileDir.Join(ctx, fmt.Sprintf("dex2oat_%s_%s.zip", p.name, bid))
+			symbolsZip := compileDir.Join(ctx, fmt.Sprintf("symbols_%s_%s.zip", p.name, bid))
 			if bid == "dexopt" {
 				stayInPartitionZips[p.name] = bucketZip
 			} else {
 				systemOtherZips = append(systemOtherZips, bucketZip)
 			}
+			allSymbolsZips = append(allSymbolsZips, symbolsZip)
 
 			compileBuilder := android.NewRuleBuilder(pctx, ctx).Sbox(compileDir, android.PathForModuleOut(ctx, fmt.Sprintf("compile_%s_%s.sbox.textproto", p.name, bid)))
 			compileBuilder.Command().
@@ -294,6 +298,7 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 				FlagWithInput("--common-zip ", commonZip).
 				FlagWithInput("--bucket-zip ", bucketZipPath).
 				FlagWithOutput("--out-zip ", bucketZip).
+				FlagWithOutput("--symbols-zip ", symbolsZip).
 				Flag("--dex2oat-path ").BuiltTool(dex2oatModuleName)
 			compileBuilder.Restat()
 
@@ -353,6 +358,14 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 
 	buildImageBuilder.Build("build_system_other", "build system other")
 
+	symbolsZip := android.PathForModuleOut(ctx, "dexopt_symbols.zip")
+	symbolsZipBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	symbolsZipBuilder.Command().
+		BuiltTool("merge_zips").
+		Output(symbolsZip).
+		Inputs(allSymbolsZips)
+	symbolsZipBuilder.Build("merge_dexopt_symbols", "merge dexopt symbols")
+
 	fsInfo := FilesystemInfo{
 		Output:              output,
 		RootDir:             stagingDir,
@@ -369,6 +382,7 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 	android.SetProvider(ctx, FilesystemProvider, fsInfo)
 
 	ctx.SetOutputFiles(android.Paths{output}, "")
+	ctx.SetOutputFiles(android.Paths{symbolsZip}, ".dexopt_symbols_zip")
 	for name, zip := range stayInPartitionZips {
 		ctx.SetOutputFiles(android.Paths{zip}, "."+name+"_dexopt_artifacts_zip")
 	}

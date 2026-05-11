@@ -39,6 +39,7 @@ var (
 	commonZip   = flag.String("common-zip", "", "Common ART context zip.")
 	bucketZip   = flag.String("bucket-zip", "", "Bucket-specific dependency zip.")
 	outZip      = flag.String("out-zip", "", "Output zip for compilation results.")
+	symbolsZip  = flag.String("symbols-zip", "", "Output zip for symbols (.symbols.odex files).")
 	dex2oatPath = flag.String("dex2oat-path", "", "Path to the dex2oat binary.")
 )
 
@@ -69,10 +70,10 @@ func main() {
 		log.Fatal("missing required arguments")
 	}
 
-	must(compile(*commonZip, *bucketZip, *outZip, *dex2oatPath))
+	must(compile(*commonZip, *bucketZip, *outZip, *symbolsZip, *dex2oatPath))
 }
 
-func compile(commonZipPath, bucketZipPath, outZipPath, dex2oatPath string) error {
+func compile(commonZipPath, bucketZipPath, outZipPath, symbolsZipPath, dex2oatPath string) error {
 	stagingDir, err := os.MkdirTemp("", "compile_bucket_*")
 	if err != nil {
 		return fmt.Errorf("failed to create temp dir: %v", err)
@@ -85,6 +86,9 @@ func compile(commonZipPath, bucketZipPath, outZipPath, dex2oatPath string) error
 
 	manifestPath := filepath.Join(stagingDir, "commands.json")
 	if _, err := os.Stat(manifestPath); os.IsNotExist(err) {
+		if symbolsZipPath != "" {
+			createEmptyZip(symbolsZipPath)
+		}
 		return createEmptyZip(outZipPath)
 	}
 
@@ -124,6 +128,7 @@ func compile(commonZipPath, bucketZipPath, outZipPath, dex2oatPath string) error
 	}
 
 	var outputFiles []string
+	var symbolFiles []string
 	if err := filepath.Walk(stagingDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -138,13 +143,27 @@ func compile(commonZipPath, bucketZipPath, outZipPath, dex2oatPath string) error
 		}
 		// Only collect files generated in an "oat/" directory to avoid packaging inputs.
 		if strings.Contains(filepath.ToSlash(relPath), "/oat/") {
-			if strings.HasSuffix(info.Name(), ".odex") || strings.HasSuffix(info.Name(), ".vdex") || strings.HasSuffix(info.Name(), ".art") {
+			if (strings.HasSuffix(info.Name(), ".odex") && !strings.HasSuffix(info.Name(), ".symbols.odex")) || strings.HasSuffix(info.Name(), ".vdex") || strings.HasSuffix(info.Name(), ".art") {
 				outputFiles = append(outputFiles, relPath)
+			} else if strings.HasSuffix(info.Name(), ".symbols.odex") {
+				symbolFiles = append(symbolFiles, relPath)
 			}
 		}
 		return nil
 	}); err != nil {
 		return err
+	}
+
+	if symbolsZipPath != "" {
+		if len(symbolFiles) > 0 {
+			if err := writeOutputZip(symbolsZipPath, stagingDir, symbolFiles); err != nil {
+				return err
+			}
+		} else {
+			if err := createEmptyZip(symbolsZipPath); err != nil {
+				return err
+			}
+		}
 	}
 
 	if len(outputFiles) > 0 {

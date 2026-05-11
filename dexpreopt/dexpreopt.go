@@ -531,7 +531,7 @@ func dexpreoptCommand(ctx android.BuilderContext, globalSoong *GlobalSoongConfig
 	return android.RuleBuilderInstalls{
 		{
 			From: odexSymbolsPath,
-			To:   filepath.Join("/symbols", symbolsInstallPath),
+			To:   filepath.Join("/symbols/dexopt", symbolsInstallPath),
 		},
 	}
 }

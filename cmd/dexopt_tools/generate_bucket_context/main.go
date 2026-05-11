@@ -621,9 +621,9 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 			if rscs := p.ctx.GetProperty("dalvik.vm.dex2oat-resolve-startup-strings"); rscs != "" {
 				dex2oatCmd = append(dex2oatCmd, "--resolve-startup-const-strings="+rscs)
 			}
-			if p.ctx.GetProperty("debug.generate-debug-info") == "true" {
-				dex2oatCmd = append(dex2oatCmd, "--generate-debug-info")
-			}
+			dex2oatCmd = append(dex2oatCmd, "--oat-symbols="+appOutDir+"/"+appId+".symbols.odex")
+			dex2oatCmd = append(dex2oatCmd, "--generate-debug-info")
+			dex2oatCmd = append(dex2oatCmd, "--strip")
 			if p.ctx.GetProperty("dalvik.vm.dex2oat-minidebuginfo") == "true" {
 				dex2oatCmd = append(dex2oatCmd, "--generate-mini-debug-info")
 			}

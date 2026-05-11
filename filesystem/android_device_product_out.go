@@ -125,6 +125,20 @@ func (a *androidDevice) copyFilesToProductOutForSoongOnly(ctx android.ModuleCont
 
 	a.createComplianceMetadataTimestamp(ctx, depsNoImg)
 
+	if ctx.Config().UseBuildTimeDexopt() && proptools.String(a.deviceProps.Dexopt_symbols_zip) != "" {
+		dexoptSymbolsZip := android.PathForModuleSrc(ctx, *a.deviceProps.Dexopt_symbols_zip)
+		symbolsDir := android.PathForModuleInPartitionInstall(ctx, "", "symbols", "dexopt")
+		unzipStamp := android.PathForModuleOut(ctx, "dexopt_symbols_unzip.timestamp")
+		rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		rule.Command().
+			BuiltTool("zipsync").
+			FlagWithArg("-d ", symbolsDir.String()).
+			Input(dexoptSymbolsZip)
+		rule.Command().Text("touch").Output(unzipStamp)
+		rule.Build("unzip_dexopt_symbols", "unzip dexopt symbols to PRODUCT_OUT")
+		deps = append(deps, unzipStamp)
+	}
+
 	// List all individual files to be copied to PRODUCT_OUT here
 	bootloaderDepTags := []blueprint.DependencyTag{bootloaderDepTag, tzswDepTag}
 	ctx.VisitDirectDepsProxy(func(child android.ModuleProxy) {
