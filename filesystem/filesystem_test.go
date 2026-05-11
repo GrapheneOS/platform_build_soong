@@ -1041,3 +1041,53 @@ func TestDexpreoptExcludeText(t *testing.T) {
 		android.AssertStringEquals(t, "filesystem without dexpreopt", "app/myapp/myapp.apk\nlib64/libfoo.so\n", fileList)
 	}
 }
+
+func TestTargetFilesExtras(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		fixture,
+		android.FixtureMergeMockFs(android.MockFS{
+			"bootloader.img": nil,
+		}),
+	).RunTestWithBp(t, `
+		android_device {
+			name: "test_device",
+			target_files_extras: [
+				{
+					src: "bootloader.img",
+					dst: "SIGNED_PREBUILTS/bootloader.img",
+				},
+			],
+		}
+	`)
+
+	device := result.ModuleForTests(t, "test_device", "android_arm64_armv8-a")
+	cmd := device.Rule("target_files_dir").RuleParams.Command
+	android.AssertStringDoesContain(t, "Did not find copy command for target_files_extras", cmd, "cp bootloader.img out/soong/.intermediates/test_device/android_arm64_armv8-a/target_files_dir/SIGNED_PREBUILTS/bootloader.img")
+}
+
+func TestTargetFilesExtras_InvalidDest(t *testing.T) {
+	t.Parallel()
+	android.GroupFixturePreparers(
+		fixture,
+		android.FixtureMergeMockFs(android.MockFS{
+			"some_file": nil,
+		}),
+	).ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(
+		"Cannot specify a destination in SYSTEM partition")).
+		RunTestWithBp(t, `
+		android_device {
+			name: "test_device",
+			target_files_extras: [
+				{
+					src: "some_file",
+					dst: "SYSTEM/foo",
+				},
+			],
+			system_partition_name: "system",
+		}
+		android_filesystem {
+			name: "system",
+		}
+	`)
+}
