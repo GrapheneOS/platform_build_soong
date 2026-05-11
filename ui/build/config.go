@@ -686,6 +686,8 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 	ret.buildNumber = buildNumber
 	ret.distFileNameTag = distFileNameTag
 
+	ret.configureLocale(ctx)
+
 	c := Config{ret}
 	storeConfigMetrics(ctx, c)
 	return c
@@ -743,8 +745,6 @@ func ConfigJavaEnvironment(ctx Context, config *configImpl) {
 		return java21Home
 	}()
 	absJavaHome := absPath(ctx, javaHome)
-
-	config.configureLocale(ctx)
 
 	newPath := []string{filepath.Join(absJavaHome, "bin")}
 	if path, ok := config.environ.Get("PATH"); ok && path != "" {
