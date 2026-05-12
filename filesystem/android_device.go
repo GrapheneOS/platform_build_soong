@@ -89,6 +89,13 @@ type StageDeviceFilePairProp struct {
 	Dst *string
 }
 
+type TargetFilesExtraProp struct {
+	// Path to the source file or module reference (e.g. ":module_name").
+	Src *string `android:"path"`
+	// Destination path inside target_files.zip (e.g. "SIGNED_PREBUILTS/ap-ec-fw-signed.zip").
+	Dst *string
+}
+
 type DeviceProperties struct {
 	// Prebuilt bootloader module that would be copied to PRODUCT_OUT
 	Bootloader *string
@@ -148,6 +155,9 @@ type DeviceProperties struct {
 	// List of src:dst mapping of files to be installed in the root directory of $PRODUCT_OUT,
 	// instead of being installed in any partition subdirectories.
 	Stage_device_files []StageDeviceFilePairProp
+
+	// List of src:dst mapping of files to be installed in the target files zip.
+	Target_files_extras []TargetFilesExtraProp
 
 	// This is used for vendor_module_check, it will check if VendorOwnerRestrict is true.
 	Vendor_product_restrict_vendor_files *string
@@ -1020,6 +1030,23 @@ func (a *androidDevice) buildTargetFilesZip(ctx android.ModuleContext, allInstal
 
 	for _, file := range a.deviceProps.Additional_update_package_files {
 		builder.Command().Textf("cp ").Input(android.PathForSource(ctx, file)).Textf(" %s/%s", targetFilesDir, filepath.Base(file))
+	}
+
+	for _, extra := range a.deviceProps.Target_files_extras {
+		if extra.Src == nil || extra.Dst == nil {
+			ctx.PropertyErrorf("target_files_extras", "src and dst are required")
+			continue
+		}
+		for _, fs := range filesystemsToCopy {
+			if *extra.Dst == fs.destSubdir || strings.HasPrefix(*extra.Dst, fs.destSubdir+"/") {
+				ctx.PropertyErrorf("target_files_extras", "Cannot specify a destination in %s partition (%s). Add it as a partition dependency instead.", fs.destSubdir, *extra.Dst)
+				break
+			}
+		}
+		srcPath := android.PathForModuleSrc(ctx, *extra.Src)
+		dstPath := filepath.Join(targetFilesDir.String(), *extra.Dst)
+		builder.Command().Text("mkdir -p").Text(filepath.Dir(dstPath))
+		builder.Command().Text("cp").Input(srcPath).Text(dstPath)
 	}
 
 	builder.Command().Textf("mkdir -p %s/IMAGES", targetFilesDir.String())

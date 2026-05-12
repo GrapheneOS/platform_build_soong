@@ -709,6 +709,14 @@ func (f *filesystemCreator) createDeviceModule(
 
 	partitionProps.Vbmeta_partitions = vbmetaPartitions
 
+	var targetFilesExtras []filesystem.TargetFilesExtraProp
+	if ctx.Config().VendorConfig("desktop_firmware_shellball_signed").String("target") != "" {
+		targetFilesExtras = append(targetFilesExtras, filesystem.TargetFilesExtraProp{
+			Src: proptools.StringPtr(":desktop-firmware-zip-signed"),
+			Dst: proptools.StringPtr("SIGNED_PREBUILTS/ap-ec-fw-signed.zip"),
+		})
+	}
+
 	deviceProps := &filesystem.DeviceProperties{
 		Main_device:                          proptools.BoolPtr(true),
 		Ab_ota_updater:                       proptools.BoolPtr(partitionVars.AbOtaUpdater),
@@ -729,6 +737,7 @@ func (f *filesystemCreator) createDeviceModule(
 		Vendor_exception_paths:               partitionVars.VendorExceptionPaths,
 		Vendor_exception_modules:             partitionVars.VendorExceptionModules,
 		Additional_update_package_files:      partitionVars.AdditionalUpdatePackageFiles,
+		Target_files_extras:                  targetFilesExtras,
 	}
 
 	if buildingInitBootImage(partitionVars) {
