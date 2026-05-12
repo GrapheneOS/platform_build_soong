@@ -50,7 +50,12 @@ func (p *prebuiltFilesystem) GenerateAndroidBuildActions(ctx android.ModuleConte
 	case erofsType:
 		builder.Command().Textf("rm -rf %s && ", rootDir.String()).BuiltTool("fsck.erofs").Textf("--extract=%s", rootDir.String()).Input(input)
 	case ext4Type:
-		builder.Command().Textf("rm -rf %s && ", rootDir.String()).BuiltTool("debugfs").Flag("-R").Textf("'rdump / %s'", rootDir.String()).Input(input)
+		builder.Command().Textf("rm -rf %s && ", rootDir.String()).
+			Textf("mkdir -p %s && ", rootDir.String()).
+			BuiltTool("debugfs").
+			Flag("-R").
+			Textf("'rdump / %s'", rootDir.String()).
+			Input(input)
 	default:
 		ctx.ModuleErrorf("prebuilt filesystem only supports erofs and ext4 but was %q", p.fsType(ctx).String())
 		return
