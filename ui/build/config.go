@@ -677,7 +677,7 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 		if username, ok = ret.environ.Get("BUILD_USERNAME"); !ok {
 			ctx.Fatalln("Missing BUILD_USERNAME")
 		}
-		buildNumber = fmt.Sprintf("eng.%.6s", username)
+		buildNumber = "eng"
 		distFileNameTag = username
 	}
 
