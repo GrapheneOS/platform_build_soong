@@ -91,12 +91,6 @@ type CommonProperties struct {
 	// list of module-specific flags that will be used for javac compiles
 	Javacflags []string `android:"arch_variant"`
 
-	// List of static libraries that should be exported to consumers of this library.
-	// These libraries are added to the direct classpath of consumers, allowing
-	// them to reference classes from the exported libraries directly without
-	// needing to list them as direct dependencies.
-	Exported_static_libs []string `android:"arch_variant"`
-
 	// list of module-specific flags that will be used for kotlinc compiles
 	Kotlincflags []string `android:"arch_variant"`
 
@@ -118,6 +112,12 @@ type CommonProperties struct {
 
 	// list of java libraries that will be compiled into the resulting jar
 	Static_libs proptools.Configurable[[]string] `android:"arch_variant"`
+
+	// List of static libraries that should be exported to consumers of this library.
+	// These libraries are added to the direct classpath of consumers, allowing
+	// them to reference classes from the exported libraries directly without
+	// needing to list them as direct dependencies.
+	Exported_static_libs proptools.Configurable[[]string] `android:"arch_variant"`
 
 	// List of Kotlin libraries whose `internal` members are accessible to this library
 	Associates []string `android:"arch_variant"`
@@ -993,12 +993,13 @@ func (j *Module) deps(ctx android.BottomUpMutatorContext) {
 	staticLibs := j.staticLibs(ctx)
 	ctx.AddVariationDependencies(nil, staticLibTag, staticLibs...)
 
-	for _, exp := range j.properties.Exported_static_libs {
+	exportedStaticLibs := j.properties.Exported_static_libs.GetOrDefault(ctx, nil)
+	for _, exp := range exportedStaticLibs {
 		if !android.InList(exp, staticLibs) {
 			ctx.PropertyErrorf("exported_static_libs", "%q must also be listed in static_libs", exp)
 		}
 	}
-	ctx.AddVariationDependencies(nil, exportedLibTag, j.properties.Exported_static_libs...)
+	ctx.AddVariationDependencies(nil, exportedLibTag, exportedStaticLibs...)
 
 	// Add dependency on libraries that provide additional hidden api annotations.
 	ctx.AddVariationDependencies(nil, hiddenApiAnnotationsTag, j.properties.Hiddenapi_additional_annotations...)

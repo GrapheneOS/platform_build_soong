@@ -1284,7 +1284,7 @@ type AARImportProperties struct {
 	// These libraries are added to the direct classpath of consumers, allowing
 	// them to reference classes from the exported libraries directly without
 	// needing to list them as direct dependencies.
-	Exported_static_libs []string
+	Exported_static_libs proptools.Configurable[[]string]
 	// If set to true, run Jetifier against .aar file. Defaults to false.
 	Jetifier *bool
 	// If true, extract JNI libs from AAR archive. These libs will be accessible to android_app modules and
@@ -1416,12 +1416,13 @@ func (a *AARImport) DepsMutator(ctx android.BottomUpMutatorContext) {
 	staticLibs := a.properties.Static_libs.GetOrDefault(ctx, nil)
 	ctx.AddVariationDependencies(nil, staticLibTag, staticLibs...)
 
-	for _, exp := range a.properties.Exported_static_libs {
+	exportedStaticLibs := a.properties.Exported_static_libs.GetOrDefault(ctx, nil)
+	for _, exp := range exportedStaticLibs {
 		if !android.InList(exp, staticLibs) {
 			ctx.PropertyErrorf("exported_static_libs", "%q must also be listed in static_libs", exp)
 		}
 	}
-	ctx.AddVariationDependencies(nil, exportedLibTag, a.properties.Exported_static_libs...)
+	ctx.AddVariationDependencies(nil, exportedLibTag, exportedStaticLibs...)
 
 	a.usesLibrary.deps(ctx, false)
 	a.EmbeddableSdkLibraryComponent.setComponentDependencyInfoProvider(ctx)
