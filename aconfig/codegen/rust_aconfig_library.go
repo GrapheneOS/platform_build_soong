@@ -41,6 +41,13 @@ func NewRustAconfigLibrary(hod android.HostOrDeviceSupported) (*rust.Module, *ac
 	}
 
 	module := rust.NewSourceProviderModule(android.HostAndDeviceSupported, aconfig, false, false)
+	android.AddLoadHook(module, func(ctx android.LoadHookContext) {
+		ctx.AppendProperties(&struct {
+			Use_expansive_default_srcs *bool
+		}{
+			proptools.BoolPtr(false),
+		})
+	})
 	return module, aconfig
 }
 
