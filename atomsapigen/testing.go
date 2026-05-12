@@ -89,4 +89,5 @@ var prepareForTestWithAtomslogBuildComponents = android.GroupFixturePreparers(
 		ctx.RegisterModuleType("cc_atomslog_library_shared", CcAtomslogLibrarySharedFactory)
 		ctx.RegisterModuleType("java_atomslog_library", JavaAtomslogLibraryFactory)
 	}),
+	android.PrepareForTestWithHostTools("stats-log-api-gen", "sbox"),
 )

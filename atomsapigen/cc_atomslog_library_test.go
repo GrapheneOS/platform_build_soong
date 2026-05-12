@@ -143,8 +143,8 @@ func TestCcAtomslogLibrary_VerifyCodeGen(t *testing.T) {
 				expectedCppCmd += " --type-safe"
 				expectedHdrCmd += " --type-safe"
 			}
-			expectedCmd := fmt.Sprintf("rm -rf %s && mkdir -p %[1]s && %s && %s",
-				"__SBOX_SANDBOX_DIR__/out/include", expectedHdrCmd, expectedCppCmd)
+			expectedCmd := fmt.Sprintf("prebuilts/build-tools/path/%s/rm -rf %s && prebuilts/build-tools/path/%[1]s/mkdir -p %[2]s && %s && %s",
+				prebuiltOS, "__SBOX_SANDBOX_DIR__/out/include", expectedHdrCmd, expectedCppCmd)
 
 			manifest := android.RuleBuilderSboxProtoForTests(t, result.TestContext, module.Output("cc.sbox.textproto"))
 			cmdStr := manifest.Commands[0].GetCommand()
