@@ -557,8 +557,6 @@ type ProductVariables struct {
 
 	AdbKeys *string `json:",omitempty"`
 
-	MicrodroidVendorImageModule *string `json:",omitempty"`
-
 	DeviceMatrixFile       []string `json:",omitempty"`
 	ProductManifestFiles   []string `json:",omitempty"`
 	SystemManifestFile     []string `json:",omitempty"`
