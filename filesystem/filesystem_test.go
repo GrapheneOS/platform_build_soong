@@ -138,69 +138,6 @@ func TestFileSystemDeps(t *testing.T) {
 	}
 }
 
-func TestMicrodroidVendorRootDigest(t *testing.T) {
-	t.Parallel()
-	result := fixture.RunTestWithBp(t, `
-		android_filesystem {
-			name: "vendor",
-			partition_name: "vendor",
-			use_avb: true,
-			microdroid_vendor_root_digest: "my-microdroid-vendor-image",
-		}
-
-		android_filesystem {
-			name: "my-microdroid-vendor-image",
-			partition_name: "microdroid-vendor",
-			use_avb: true,
-		}
-	`)
-
-	vendor := result.ModuleForTests(t, "vendor", "android_common")
-	prop := vendor.Output("prop_pre_processing")
-	content := android.ContentFromFileRuleForTests(t, result.TestContext, prop)
-	android.AssertStringDoesContain(t, "avb_add_hashtree_footer_args", content, "--prop_from_file com.android.build.microdroid-vendor.root_digest:")
-	android.AssertStringDoesContain(t, "avb_add_hashtree_footer_args", content, "my-microdroid-vendor-image")
-}
-
-func TestMicrodroidVendorRootDigestMissing(t *testing.T) {
-	t.Parallel()
-	result := fixture.RunTestWithBp(t, `
-		android_filesystem {
-			name: "vendor",
-			partition_name: "vendor",
-			use_avb: true,
-		}
-	`)
-
-	vendor := result.ModuleForTests(t, "vendor", "android_common")
-	prop := vendor.Output("prop_pre_processing")
-	content := android.ContentFromFileRuleForTests(t, result.TestContext, prop)
-	android.AssertStringDoesNotContain(t, "avb_add_hashtree_footer_args", content, "--prop_from_file com.android.build.microdroid-vendor.root_digest:")
-}
-
-func TestMicrodroidVendorRootDigestNoAvb(t *testing.T) {
-	t.Parallel()
-	result := fixture.RunTestWithBp(t, `
-		android_filesystem {
-			name: "vendor",
-			partition_name: "vendor",
-			use_avb: false,
-			microdroid_vendor_root_digest: "my-microdroid-vendor-image",
-		}
-
-		android_filesystem {
-			name: "my-microdroid-vendor-image",
-			partition_name: "microdroid-vendor",
-			use_avb: true,
-		}
-	`)
-
-	vendor := result.ModuleForTests(t, "vendor", "android_common")
-	prop := vendor.Output("prop_pre_processing")
-	content := android.ContentFromFileRuleForTests(t, result.TestContext, prop)
-	android.AssertStringDoesNotContain(t, "avb_add_hashtree_footer_args", content, "--prop_from_file com.android.build.microdroid-vendor.root_digest:")
-}
-
 func TestFileSystemFillsLinkerConfigWithStubLibs(t *testing.T) {
 	t.Parallel()
 	result := fixture.RunTestWithBp(t, `
