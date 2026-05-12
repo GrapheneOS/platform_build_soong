@@ -40,6 +40,10 @@ var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 		"symbols_map",
 	),
 	android.SetBuildDateFileEnvVarForTests(),
+	android.PrepareForTestWithHostTools(
+		"gen_build_prop",
+		"post_process_props",
+	),
 	android.FixtureMergeMockFs(android.MockFS{
 		"images/Android.bp": []byte(`
 			android_filesystem {
