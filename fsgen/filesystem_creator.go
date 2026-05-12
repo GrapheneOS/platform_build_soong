@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"android/soong/android"
+	"android/soong/cc"
 	"android/soong/etc"
 	"android/soong/filesystem"
 	"android/soong/genrule"
@@ -1176,6 +1177,28 @@ func (f *filesystemCreator) createPartition(ctx android.LoadHookContext, partiti
 		fsProps.Linker_config.Gen_linker_config = proptools.BoolPtr(true)
 		if partitionType != "system" {
 			fsProps.Linker_config.Linker_config_srcs = f.createLinkerConfigSourceFilegroups(ctx, partitionType)
+		}
+	}
+
+	if partitionType == "vendor" {
+		if microdroidVendorImage := proptools.String(ctx.Config().ProductVariables().MicrodroidVendorImageModule); microdroidVendorImage != "" {
+			genruleModuleName := generatedModuleName(ctx.Config(), "microdroid_vendor_digest")
+			ctx.CreateModule(cc.GenRuleFactory, &struct {
+				Name   *string
+				Srcs   []string
+				Out    []string
+				Cmd    *string
+				Tools  []string
+				Vendor *bool
+			}{
+				Name:   proptools.StringPtr(genruleModuleName),
+				Srcs:   []string{":" + microdroidVendorImage},
+				Out:    []string{"microdroid_vendor_root_digest"},
+				Cmd:    proptools.StringPtr(`$(location avbtool) print_partition_digests --image $(in) | tr -d '\n' | sed -E 's/.*: //g' > $(out)`),
+				Tools:  []string{"avbtool"},
+				Vendor: proptools.BoolPtr(true),
+			})
+			fsProps.Microdroid_vendor_root_digest = proptools.StringPtr(":" + genruleModuleName)
 		}
 	}
 
