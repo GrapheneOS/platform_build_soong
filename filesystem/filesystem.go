@@ -131,8 +131,6 @@ type filesystem struct {
 	selinuxFc android.Path
 	avbKey    android.Path
 
-	microdroidVendorRootDigest android.Path
-
 	overriddenModulesPackagingSpecs map[string]depset.DepSet[android.PackagingSpec]
 }
 
@@ -198,10 +196,6 @@ type FilesystemProperties struct {
 
 	// Name of the partition stored in vbmeta desc. Defaults to the name of this module.
 	Partition_name *string
-
-	// File containing the root digest of the microdroid vendor image, added
-	// as an AVB property if set. Only available for vendor.img.
-	Microdroid_vendor_root_digest *string
 
 	// Type of the filesystem. Currently, ext4, erofs, cpio, and compressed_cpio are supported. Default
 	// is ext4.
@@ -425,12 +419,6 @@ var interPartitionDependencyTag = interPartitionDepTag{}
 
 var interPartitionInstallDependencyTag = interPartitionDepTag{}
 
-type microdroidVendorDepTagStruct struct {
-	blueprint.BaseDependencyTag
-}
-
-var microdroidVendorDepTag = microdroidVendorDepTagStruct{}
-
 func (t interPartitionDepTag) IncludeVintfs() bool {
 	return false
 }
@@ -490,16 +478,6 @@ func (f *filesystem) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 	if prebuilt := proptools.String(f.properties.Prebuilt_module_name); prebuilt != "" {
 		ctx.AddDependency(ctx.Module(), android.PrebuiltDepTag, prebuilt)
-	}
-
-	if f.properties.Microdroid_vendor_root_digest != nil {
-		if f.partitionName() != "vendor" {
-			ctx.PropertyErrorf("microdroid_vendor_root_digest", "Can only be set for vendor partition")
-		}
-		depName := proptools.String(f.properties.Microdroid_vendor_root_digest)
-		if m := android.SrcIsModule(depName); m != "" {
-			ctx.AddFarVariationDependencies(ctx.Config().AndroidFirstDeviceTarget.Variations(), microdroidVendorDepTag, m)
-		}
 	}
 
 	if proptools.Bool(f.properties.Gen_aconfig_flags_pb) {
@@ -857,18 +835,6 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	f.filesystemBuilder.BuildLinkerConfigFile(ctx, builder, rebasedDir, &fullInstallPaths, &platformGeneratedFiles)
 	f.assembleVintfs(ctx, builder, rebasedDir, &fullInstallPaths, &platformGeneratedFiles)
 	checkVintfLog := f.checkVintf(ctx, rebasedDir)
-
-	if f.properties.Microdroid_vendor_root_digest != nil {
-		depName := proptools.String(f.properties.Microdroid_vendor_root_digest)
-		if m := android.SrcIsModule(depName); m != "" {
-			ctx.VisitDirectDepsProxyWithTag(microdroidVendorDepTag, func(m android.ModuleProxy) {
-				f.microdroidVendorRootDigest = android.OutputFileForModule(ctx, m, "")
-			})
-		} else {
-			f.microdroidVendorRootDigest = android.PathForModuleSrc(ctx, depName)
-		}
-	}
-
 	// Assemeble the staging dir and output a timestamp
 	builder.Command().Text("touch").Output(f.fileystemStagingDirTimestamp(ctx))
 	builder.Build("assemble_filesystem_staging_dir", fmt.Sprintf("Assemble filesystem staging dir %s", f.BaseModuleName()))
@@ -1946,10 +1912,6 @@ func (f *filesystem) getAvbAddHashtreeFooterArgs(ctx android.ModuleContext) (str
 		avb_add_hashtree_footer_args += fmt.Sprintf(" --prop com.android.build.%s.security_patch:%s", f.partitionName(), proptools.String(f.properties.Security_patch))
 	} else if android.InList(f.partitionName(), []string{"system", "system_ext", "product"}) {
 		avb_add_hashtree_footer_args += fmt.Sprintf(" --prop com.android.build.%s.security_patch:%s", f.partitionName(), ctx.Config().PlatformSecurityPatch())
-	}
-	if f.microdroidVendorRootDigest != nil {
-		avb_add_hashtree_footer_args += fmt.Sprintf(" --prop_from_file com.android.build.microdroid-vendor.root_digest:%s", f.microdroidVendorRootDigest)
-		deps = append(deps, f.microdroidVendorRootDigest)
 	}
 	return avb_add_hashtree_footer_args, deps
 }
