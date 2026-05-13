@@ -276,6 +276,7 @@ type LinkableInfo struct {
 	IsVndkPrebuiltLibrary    bool
 	HasLLNDKStubs            bool
 	IsLLNDKMovedToApex       bool
+	LlndkTxtFilename         string
 	ImplementationModuleName string
 	SelectedStl              string
 
@@ -1646,6 +1647,9 @@ func (m *Module) SplitAllImageVariants() bool {
 	// When only the primary "core" variants are created, the "vendor" variants
 	// of llndk libraries are not available in VisitAllModules.
 	// Keep the frontloaded variant creation for llndk libraries.
+
+	// TODO(b/505014246): This is no longer needed if we move towards an explicit
+	// list of LLNDK libraries in the llndk_libraries_txt module.
 	return m.NeedsLlndkVariants()
 }
 
@@ -2809,7 +2813,7 @@ func (c *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 			ccInfo.LinkerInfo.LibraryDecoratorInfo = &LibraryDecoratorInfo{
 				InjectBsslHash:      Bool(decorator.Properties.Inject_bssl_hash),
 				NdkSysrootPath:      decorator.ndkSysrootPath,
-				VndkFileName:        decorator.getLibNameHelper(c.BaseModuleName(), true, false) + ".so",
+				VndkFileName:        c.getVndkFileName(),
 				UniqueHostSoname:    decorator.Properties.Unique_host_soname,
 				StubsSymbolFilePath: decorator.stubsSymbolFilePath,
 			}
@@ -2837,8 +2841,7 @@ func (c *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 			ccInfo.LinkerInfo.StubDecoratorInfo = &StubDecoratorInfo{}
 		case *prebuiltLibraryLinker:
 			ccInfo.LinkerInfo.PrebuiltLibraryLinkerInfo = &PrebuiltLibraryLinkerInfo{
-				VndkFileName: c.linker.(*prebuiltLibraryLinker).getLibNameHelper(
-					c.BaseModuleName(), true, false) + ".so",
+				VndkFileName: c.getVndkFileName(),
 			}
 		}
 
@@ -2909,6 +2912,16 @@ func (c *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 	}
 }
 
+func (c *Module) getVndkFileName() string {
+	if prebuilt, ok := c.linker.(*prebuiltLibraryLinker); ok {
+		return prebuilt.getLibNameHelper(
+			c.BaseModuleName(), true, false) + ".so"
+	} else if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.getLibNameHelper(c.BaseModuleName(), true, false) + ".so"
+	}
+	panic(fmt.Errorf("getVndkFileName called on non-prebuiltLibraryLinker or non-libraryDecorator cc.linker module %s\n", c.Name()))
+}
+
 func CreateCommonLinkableInfo(ctx android.ModuleContext, mod VersionedLinkableInterface) *LinkableInfo {
 	sanitizeable := ctx.Module().(PlatformSanitizeable)
 	info := &LinkableInfo{
@@ -2961,6 +2974,12 @@ func CreateCommonLinkableInfo(ctx android.ModuleContext, mod VersionedLinkableIn
 		vi.AllStubsVersions()
 	}
 
+	if mod.IsLlndk() && !mod.IsVndkPrebuiltLibrary() {
+		// This matches the logic in llndkLibrariesTxtSingleton.GenerateBuildActions()
+		// which consumes this field.
+		info.LlndkTxtFilename = mod.LlndkFilename()
+	}
+
 	if !mod.PreventInstall() && fuzz.IsValid(ctx, mod.FuzzModuleStruct()) && mod.IsFuzzModule() {
 		info.FuzzSharedLibraries = mod.FuzzSharedLibraries()
 		fm := mod.FuzzPackagedModule()
@@ -2968,6 +2987,10 @@ func CreateCommonLinkableInfo(ctx android.ModuleContext, mod VersionedLinkableIn
 	}
 
 	return info
+}
+
+func (c *Module) LlndkFilename() string {
+	return c.getVndkFileName()
 }
 
 func (c *Module) setOutputFiles(ctx ModuleContext) {

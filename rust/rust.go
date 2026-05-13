@@ -511,6 +511,19 @@ func (mod *Module) SplitPerApiLevel() bool {
 	return cc.CanUseSdk(mod) && mod.IsCrt()
 }
 
+func (m *Module) SplitAllImageVariants() bool {
+	// llndk.libraries.txt is created by a singleton that collates all the
+	// llndk libraries using VisitAllModules in GenerateAndroidBuildActions.
+	//
+	// When only the primary "core" variants are created, the "vendor" variants
+	// of llndk libraries are not available in VisitAllModules.
+	// Keep the frontloaded variant creation for llndk libraries.
+
+	// TODO(b/505014246): This is no longer needed if we move towards an explicit
+	// list of LLNDK libraries in the llndk_libraries_txt module.
+	return m.NeedsLlndkVariants()
+}
+
 func (mod *Module) XrefRustFiles() android.Paths {
 	return mod.kytheFiles
 }
@@ -1076,6 +1089,14 @@ func (ctx *moduleContext) toolchain() config.Toolchain {
 
 func (ctx *moduleContext) IsLlndk() bool {
 	return ctx.RustModule().IsLlndk()
+}
+
+func (mod *Module) LlndkFilename() string {
+	if mod.OutputFile().Valid() {
+		return mod.OutputFile().Path().Base()
+	}
+	panic(fmt.Errorf("LldnkFilename() called on invalid OutputFile for module %s\n", mod.Name()))
+
 }
 
 func (ctx *depsContext) RustModule() *Module {

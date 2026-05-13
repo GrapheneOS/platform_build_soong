@@ -1145,3 +1145,46 @@ func TestLlndkLibrary_NonSharedLib(t *testing.T) {
 		`)
 
 }
+
+// Tests Rust inclusion in llndk.libraries.txt
+func TestLlndkLibrariesTxt(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		PrepareForIntegrationTestWithRust,
+	).RunTestWithBp(t, `
+		rust_ffi_shared {
+			name: "libllndk_rust",
+			crate_name: "llndk_rust",
+			srcs: ["foo.rs"],
+			llndk: {
+				symbol_file: "foo.map.txt",
+			},
+		}
+
+		rust_ffi_shared {
+			name: "libllndk_rust_stem",
+			crate_name: "llndk_rust_stem",
+			srcs: ["foo.rs"],
+			stem: "libllndk_rust_stem_ext",
+			llndk: {
+				symbol_file: "foo.map.txt",
+			},
+		}
+
+		llndk_libraries_txt {
+			name: "llndk.libraries.txt",
+		}
+	`)
+
+	// Check that libllndk_rust has a vendor variant
+	libllndk_rust := result.ModuleForTests(t, "libllndk_rust", "android_vendor_arm64_armv8-a_shared")
+	if libllndk_rust.Module() == nil {
+		t.Fatalf("libllndk_rust vendor variant not found")
+	}
+
+	llndkLibrariesTxt := result.SingletonForTests(t, "llndk_libraries_txt")
+	outputFile := llndkLibrariesTxt.Output(".intermediates/llndk.libraries.txt")
+	content := android.ContentFromFileRuleForTests(t, result.TestContext, outputFile)
+	android.AssertStringDoesContain(t, "llndk.libraries.txt content", content, "libllndk_rust.so")
+	android.AssertStringDoesContain(t, "llndk.libraries.txt content", content, "libllndk_rust_stem_ext.so")
+}
