@@ -50,13 +50,6 @@
       </selection-criteria>
     </api-surface>
 
-    <!-- A standalone API surface that includes the public, system, module-lib and system-server APIs. -->
-    <api-surface name="system-server-complete" extends="module-lib">
-      <selection-criteria>
-        <annotation-rule pattern="android.annotation.SystemApi(client=android.annotation.SystemApi.Client.SYSTEM_SERVER)"/>
-      </selection-criteria>
-    </api-surface>
-
     <!-- This is used in java/core-libraries/Android.bp. -->
     <api-surface name="core">
       <selection-criteria unannotated="show"/>
