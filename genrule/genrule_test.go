@@ -452,6 +452,44 @@ func TestGenruleCmd(t *testing.T) {
 	}
 }
 
+func TestGenruleWithSelect(t *testing.T) {
+	bp := `
+		my_var = select(soong_config_variable("my_namespace", "var1"), { any @ val: "1=" + val, default: "" }) + " " +
+		         select(soong_config_variable("my_namespace", "var2"), { any @ val: "2=" + val, default: "" }) + " " +
+		         select(soong_config_variable("my_namespace", "var3"), { any @ val: "3=" + val, default: "" }) + " " +
+		         select(soong_config_variable("my_namespace", "var4"), { any @ val: "4=" + val, default: "" }) + " " +
+		         select(soong_config_variable("my_namespace", "var5"), { any @ val: "5=" + val, default: "" }) + " " +
+		         select(soong_config_variable("my_namespace", "var6"), { any @ val: "6=" + val, default: "" }) + " " +
+		         select(soong_config_variable("my_namespace", "var7"), { any @ val: "7=" + val, default: "" })
+
+		genrule {
+			name: "foo",
+			out: ["out"],
+			cmd: "echo hello && " + my_var + " > $(out)",
+		}
+	`
+	result := android.GroupFixturePreparers(
+		prepareForGenRuleTest,
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.VendorVars = map[string]map[string]string{
+				"my_namespace": {
+					"var1": "v1",
+					"var2": "",
+					"var3": "v3",
+					"var4": "",
+					"var5": "v5",
+					"var6": "v6",
+					"var7": "v7",
+				},
+			}
+		}),
+	).RunTestWithBp(t, bp)
+
+	gen := result.Module("foo", "").(*Module)
+	expectedCmd := "echo hello && 1=v1 2= 3=v3 4= 5=v5 6=v6 7=v7 > __SBOX_SANDBOX_DIR__/out/out"
+	android.AssertStringEquals(t, "cmd", expectedCmd, gen.rawCommands[0])
+}
+
 func TestGenruleHashInputs(t *testing.T) {
 
 	// The basic idea here is to verify that the sbox command (which is
