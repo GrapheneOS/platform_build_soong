@@ -529,6 +529,9 @@ type ravenwoodLibgroup struct {
 
 	forceOSType   android.OsType
 	forceArchType android.ArchType
+
+	// Output file, unused, but it's needed by make.
+	outputFileForMake android.ModuleOutPath
 }
 
 func ravenwoodLibgroupFactory() android.Module {
@@ -611,9 +614,12 @@ func (r *ravenwoodLibgroup) GenerateAndroidBuildActions(ctx android.ModuleContex
 		names: jniDepNames,
 	})
 
+	var allInstalls android.InstallPaths
+	allInstalls = append(allInstalls, installDeps...)
+
 	install := func(to android.InstallPath, srcs ...android.Path) {
 		for _, s := range srcs {
-			ctx.InstallFile(to, s.Base(), s, installDeps...)
+			allInstalls = append(allInstalls, ctx.InstallFile(to, s.Base(), s, installDeps...))
 		}
 	}
 
@@ -682,12 +688,29 @@ func (r *ravenwoodLibgroup) GenerateAndroidBuildActions(ctx android.ModuleContex
 		}
 	}
 
-	// Normal build should perform install steps
-	ctx.Phony(r.BaseModuleName(), android.PathForPhony(ctx, r.BaseModuleName()+"-install"))
-
 	android.SetProvider(ctx, android.TestSuiteInfoProvider, android.TestSuiteInfo{
 		TestSuites: r.TestSuites(),
 	})
+
+	r.outputFileForMake = android.PathForModuleOut(ctx, "unused.txt")
+	ctx.Build(pctx, android.BuildParams{
+		Rule:      android.TouchRule,
+		Output:    r.outputFileForMake,
+		Implicits: allInstalls.Paths(),
+	})
+}
+
+func (r *ravenwoodLibgroup) AndroidMkEntries() []android.AndroidMkEntries {
+	return []android.AndroidMkEntries{android.AndroidMkEntries{
+		Class: "ETC",
+		// OutputFile is needed.
+		OutputFile: android.OptionalPathForPath(r.outputFileForMake),
+		ExtraEntries: []android.AndroidMkExtraEntriesFunc{
+			func(ctx android.AndroidMkExtraEntriesContext, entries *android.AndroidMkEntries) {
+				entries.SetBool("LOCAL_UNINSTALLABLE_MODULE", true)
+			},
+		},
+	}}
 }
 
 // collectTransitiveJniDeps returns all JNI dependencies, including transitive
