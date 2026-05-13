@@ -3937,6 +3937,10 @@ func (c *Module) depsToPaths(ctx ModuleContext) PathDeps {
 			return
 		}
 
+		if depTag == android.HostToolDepTag {
+			return
+		}
+
 		if depTag == deviceForHostDepTag {
 			if !ctx.Config().IsEnvTrue("ART_USE_SIMULATOR") {
 				ctx.ModuleErrorf("cannot be used without ART_USE_SIMULATOR set")
