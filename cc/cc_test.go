@@ -141,6 +141,7 @@ func TestPrepareForTestWithCcDefaultModules(t *testing.T) {
 	android.GroupFixturePreparers(
 		PrepareForTestWithCcDefaultModules,
 		android.PrepareForTestDisallowNonExistentPaths,
+		android.PrepareForTestWithHostTools("sbox"),
 	).RunTest(t)
 }
 

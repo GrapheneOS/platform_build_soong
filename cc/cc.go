@@ -3607,6 +3607,8 @@ func (c *Module) DepsMutator(actx android.BottomUpMutatorContext) {
 		)
 	}
 
+	ctx.AddHostToolDependencies("sbox")
+
 }
 
 func BeginMutator(ctx android.BottomUpMutatorContext) {

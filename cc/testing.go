@@ -638,6 +638,8 @@ var PrepareForTestWithCcDefaultModules = android.GroupFixturePreparers(
 	android.FixtureAddTextFile(DefaultCcCommonTestModulesDir+"Android.bp", commonDefaultModules()),
 	// Disable linux bionic by default.
 	android.FixtureAddTextFile(linuxBionicDefaultsPath, withoutLinuxBionic()),
+	// Add a rule builder dependency.
+	android.PrepareForTestWithHostTools("sbox"),
 )
 
 // Prepare a fixture to use all cc module types, mutators and singletons fully.
