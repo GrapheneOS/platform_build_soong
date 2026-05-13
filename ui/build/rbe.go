@@ -71,6 +71,7 @@ func getRBEVars(ctx Context, config Config) map[string]string {
 		// bump the maximum size a command's stdout can be before being truncated
 		"RBE_max_listen_size_kb": strconv.Itoa(16 * 1024),
 		"RBE_platform":           config.rbePlatform(),
+		"RBE_container_image":    config.rbeContainerImage(),
 	}
 	if config.StartReproxy() {
 		name, err := config.rbeSockAddr(absPath(ctx, config.rbeTmpDir()))
@@ -247,6 +248,7 @@ func createSisoCredsHelper(ctx Context, config Config) (string, error) {
 	cacheDir := config.rbeCacheDir()
 	helperArgs = strings.TrimSpace(helperArgs)
 	args := []string{helperPath, helperArgs, "--cache_dir", cacheDir, "-bazel_compat"}
+	os.MkdirAll(cacheDir, 0744)
 	cmdFile := filepath.Join(cacheDir, "soong-convert-command")
 	err := os.WriteFile(cmdFile, []byte(strings.Join(args, " ")), 0666)
 	return "build/soong/scripts/siso-creds-helper.py", err
@@ -319,6 +321,15 @@ func getRBEProject(ctx Context, config Config) string {
 	if !found {
 		// If RBE_project is not set, try RBE_metrics_project.
 		project, _ = config.environ.Get("RBE_metrics_project")
+	}
+	// Worst case, extract the project from RBE_instance.
+	// As a final fallback try fetching it from RBE_instance, which is normally something
+	// like "projects/{PROJECT}/instances/default_instance".
+	if instance, ok := config.environ.Get("RBE_instance"); ok {
+		parts := strings.Split(instance, "/")
+		if parts[0] == "projects" && parts[2] == "instances" {
+			project = parts[1]
+		}
 	}
 	if project == "" {
 		ctx.Printf("No RBE project found\n")

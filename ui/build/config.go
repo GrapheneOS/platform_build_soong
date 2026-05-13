@@ -452,8 +452,8 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 			// If not using RBE, don't use rewrapper.
 			ret.environ.Set("USE_REWRAPPER", "false")
 		} else if rbeValue && !rewrapperOk {
-			// Always have a value in USE_REWRAPPER when USE_RBE is true.
-			ret.environ.SetBool("USE_REWRAPPER", ret.UseRewrapper())
+			// USE_RBE=true and USE_REWRAPPER is not set.  Explicitly set it to false.
+			ret.environ.SetBool("USE_REWRAPPER", false)
 		}
 		// Otherwise, rbeValue is true and USE_REWRAPPER was already set.
 	}
@@ -700,8 +700,18 @@ func (config *configImpl) updateSisoConfigVars(makeVars map[string]string) {
 		config.SisoStringVars = make(map[string]string)
 	}
 	for _, k := range sisoStringVars {
-		// If the variable is not found, we want to set it to the empty string.
-		config.SisoStringVars[k] = makeVars[k]
+		// If we don't have a value (usually because we skipped product
+		// config) then use the envvar.
+		if config.skipConfig && makeVars[k] == "" {
+			if v, ok := config.environ.Get(k); ok {
+				config.SisoStringVars[k] = v
+			} else {
+				config.SisoStringVars[k] = os.Getenv(k)
+			}
+		} else {
+			// If the variable is not found, we want to set it to the empty string.
+			config.SisoStringVars[k] = makeVars[k]
+		}
 	}
 	if config.IsActionSandboxedBuild() {
 		config.SisoStringVars["nsjail_path"] = config.PrebuiltBuildTool("nsjail")
@@ -1806,6 +1816,14 @@ func (c *configImpl) rbePlatform() string {
 		}
 	}
 	return defaultRBEPlatform
+}
+
+func (c *configImpl) rbeContainerImage() string {
+	if v, ok := c.environ.Get("RBE_container_image"); ok {
+		return v
+	}
+	platform := c.rbePlatform()
+	return strings.TrimPrefix(platform, "container-image=")
 }
 
 func (c *configImpl) rbeDownloadTmpDir() string {
