@@ -94,15 +94,6 @@ func parsePrebuiltPath(ctx android.LoadHookContext, p string) (module string, ve
 // parseFinalizedPrebuiltPath is like parsePrebuiltPath, but verifies the version is numeric (a finalized version).
 func parseFinalizedPrebuiltPath(ctx android.LoadHookContext, p string) (module string, apiLevel android.ApiLevel, scope string) {
 	module, v, scope := parsePrebuiltPath(ctx, p)
-
-	// Hack for 37-prefinalized (b/489350505). This provides a stable reference for
-	// bp4a and mainline-beta builds that cannot use the finalized 37.0 SDK.
-	// TODO(b/491744570): Remove this hack
-	if v == "37-prefinalized" {
-		apiLevel, _ = android.ApiLevelFromUserWithConfig(ctx.Config(), "37")
-		return
-	}
-
 	var err error
 	apiLevel, err = android.ApiLevelFromUserWithConfig(ctx.Config(), v)
 	if err != nil {
