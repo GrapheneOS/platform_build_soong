@@ -29,7 +29,7 @@ if str(sdk_root) not in sys.path:
     sys.path.insert(0, str(sdk_root))
 
 from interface.errors import ToolError
-
+from api.constants import find_repo_root
 from api.env import BuildContext
 # Import defs to ensure tools are registered
 import interface.defs
@@ -76,14 +76,6 @@ def main() -> None:
 
     args = parser.parse_args()
 
-    # Path to the current script
-    current_script = Path(__file__).resolve()
-    # SDK root is two levels up from interface/cli.py
-    if current_script.parent.name == "interface":
-        sdk_root = current_script.parent.parent
-    else:
-        sdk_root = current_script.parent
-
     # settings.json location: Current Working Directory for output
     settings_file = Path.cwd() / "settings.json"
 
@@ -103,7 +95,7 @@ def main() -> None:
             print("Error: Invalid configuration (missing 'mcpServers.android_build').", file=sys.stderr)
             sys.exit(1)
 
-        android_build_top = os.getenv('ANDROID_BUILD_TOP', sdk_root.parent.parent.parent.parent.parent)
+        android_build_top = find_repo_root()
 
         cmd = server_config["command"]
         script_args = [arg.replace("${ANDROID_BUILD_TOP}", str(android_build_top)) for arg in server_config["args"]]
