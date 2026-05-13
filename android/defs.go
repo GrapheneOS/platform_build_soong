@@ -229,6 +229,7 @@ var (
 	Echo      = pctx.HostToolFunc(initToyboxTool("echo"))
 	Egrep     = pctx.HostToolFunc(initToyboxTool("egrep"))
 	Env       = pctx.HostToolFunc(initToyboxTool("env"))
+	Expr      = pctx.HostToolFunc(initToyboxTool("expr"))
 	File      = pctx.HostToolFunc(initToyboxTool("file"))
 	Find      = pctx.HostToolFunc(initToyboxTool("find"))
 	Getconf   = pctx.HostToolFunc(initToyboxTool("getconf"))
@@ -325,6 +326,7 @@ var commonToyboxSymlinks = map[string]blueprint.HostTool{
 	"echo":      Echo,
 	"egrep":     Egrep,
 	"env":       Env,
+	"expr":      Expr,
 	"file":      File,
 	"find":      Find,
 	"getconf":   Getconf,

@@ -561,7 +561,7 @@ var kspProcessingRule = pctx.AndroidRemoteStaticRule("ksp", android.RemoteRuleSu
 			android.Rm,
 			android.Dirname,
 			android.Basename,
-			config.Expr,
+			android.Expr,
 			bash,
 			config.JavaCmdTool,
 		},

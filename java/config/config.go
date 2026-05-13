@@ -474,5 +474,3 @@ func JavaHomeString(ctx android.PathContext) string {
 func javaHome(ctx android.PathContext) android.SourcePath {
 	return android.PathForSource(ctx, JavaHomeString(ctx))
 }
-
-var Expr = pctx.PathInterposerTool("expr")
