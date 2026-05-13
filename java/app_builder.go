@@ -311,11 +311,11 @@ func TransformJniLibsToJar(
 
 func (a *AndroidApp) generateJavaUsedByApex(ctx android.ModuleContext) {
 	// Skip generating the XML file for unbundled test apps that don't have the tools
-	if ctx.Config().UnbundledBuild() && !slices.Contains(ctx.Config().UnbundledBuildApps(), a.Name()) {
+	if ctx.Config().UnbundledBuild() && !slices.Contains(ctx.Config().UnbundledBuildApps(), ctx.ModuleName()) {
 		return
 	}
 	javaApiUsedByOutputFile := android.PathForModuleOut(ctx, a.installApkName+"_using.xml")
-	javaUsedByRule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	javaUsedByRule := android.NewRuleBuilder(pctx, ctx)
 	javaUsedByRule.Command().
 		BuiltTool("gen_apex_symbols").
 		Text("java_usedby").
