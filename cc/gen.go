@@ -76,9 +76,9 @@ func genYacc(ctx android.ModuleContext, rule *android.RuleBuilder, yaccFile andr
 	// android.sboxPathForOutput(outDir, outDir) returns the sbox placeholder for the out
 	// directory itself, without any filename appended.
 	sboxOutDir := cmd.PathForOutput(outDir)
-	sedCmd := "sed -i.bak 's#" + sboxOutDir + "#" + outDir.String() + "#'"
-	rule.Command().Text(sedCmd).Input(outFile)
-	rule.Command().Text(sedCmd).Input(headerFile)
+	sedCmd := "-i.bak 's#" + sboxOutDir + "#" + outDir.String() + "#'"
+	rule.Command().BuiltTool("sed").Text(sedCmd).Input(outFile)
+	rule.Command().BuiltTool("sed").Text(sedCmd).Input(headerFile)
 
 	var flags []string
 	if props != nil {
@@ -88,13 +88,13 @@ func genYacc(ctx android.ModuleContext, rule *android.RuleBuilder, yaccFile andr
 			locationHeader := outFile.InSameDir(ctx, "location.hh")
 			ret = append(ret, locationHeader)
 			cmd.ImplicitOutput(locationHeader)
-			rule.Command().Text(sedCmd).Input(locationHeader)
+			rule.Command().BuiltTool("sed").Text(sedCmd).Input(locationHeader)
 		}
 		if Bool(props.Gen_position_hh) {
 			positionHeader := outFile.InSameDir(ctx, "position.hh")
 			ret = append(ret, positionHeader)
 			cmd.ImplicitOutput(positionHeader)
-			rule.Command().Text(sedCmd).Input(positionHeader)
+			rule.Command().BuiltTool("sed").Text(sedCmd).Input(positionHeader)
 		}
 	}
 
@@ -258,7 +258,6 @@ func genSources(
 	yaccRule := func() *android.RuleBuilder {
 		if yaccRule_ == nil {
 			yaccRule_ = android.NewRuleBuilder(pctx, ctx).
-				SandboxDisabled().
 				Sbox(
 					android.PathForModuleGen(ctx, "yacc"),
 					android.PathForModuleGen(ctx, "yacc.sbox.textproto"))

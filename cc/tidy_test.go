@@ -79,14 +79,17 @@ func TestTidyFlagsWarningsAsErrors(t *testing.T) {
 		})
 	}
 	for _, test := range testCases {
+		fixture := prepareForCcTest
 		if test.errorMsg != "" {
-			testCcError(t, test.errorMsg, test.bp)
-			continue
+			fixture = fixture.ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(test.errorMsg))
 		}
 		variant := "android_arm64_armv8-a_shared"
-		ctx := testCc(t, test.bp)
+		result := fixture.RunTestWithBp(t, test.bp)
 		t.Run("caseTidyFlags", func(t *testing.T) {
-			flags := ctx.ModuleForTests(t, test.libName, variant).Rule("clangTidy").Args["tidyFlags"]
+			if test.errorMsg != "" {
+				return
+			}
+			flags := result.ModuleForTests(t, test.libName, variant).Rule("clangTidy").Args["tidyFlags"]
 			for _, flag := range test.flags {
 				if !strings.Contains(flags, flag) {
 					t.Errorf("tidyFlags %v for %s does not contain %s.", flags, test.libName, flag)

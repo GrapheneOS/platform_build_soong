@@ -141,6 +141,7 @@ func TestPrepareForTestWithCcDefaultModules(t *testing.T) {
 	android.GroupFixturePreparers(
 		PrepareForTestWithCcDefaultModules,
 		android.PrepareForTestDisallowNonExistentPaths,
+		android.PrepareForTestWithHostTools("sbox"),
 	).RunTest(t)
 }
 
@@ -321,12 +322,10 @@ func TestDataLibs(t *testing.T) {
 		}
  `
 
-	config := TestConfig(t.TempDir(), android.Android, nil, bp, nil)
-
-	ctx := testCcWithConfig(t, config)
-	testingModule := ctx.ModuleForTests(t, "main_test", "android_arm_armv7-a-neon")
+	result := prepareForCcTest.RunTestWithBp(t, bp)
+	testingModule := result.ModuleForTests(t, "main_test", "android_arm_armv7-a-neon")
 	testBinary := testingModule.Module().(*Module).linker.(*testBinary)
-	outputFiles := testingModule.OutputFiles(ctx, t, "")
+	outputFiles := testingModule.OutputFiles(result.TestContext, t, "")
 	if len(outputFiles) != 1 {
 		t.Errorf("expected exactly one output file. output files: [%s]", outputFiles)
 		return
@@ -558,13 +557,17 @@ func TestDoubleLoadbleDep(t *testing.T) {
 func TestDoubleLoadableDepError(t *testing.T) {
 	t.Parallel()
 	// Check whether an error is emitted when a LLNDK depends on a non-double_loadable lib.
-	testCcError(t, "module \".*\" variant \".*\": link.* \".*\" which is not LL-NDK, VNDK-SP, .*double_loadable", `
+	prepareForCcTest.
+		ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(
+			"module \".*\" variant \".*\": link.* \".*\" which is not LL-NDK, VNDK-SP, .*double_loadable",
+		)).RunTestWithBp(t, `
 		cc_library {
 			name: "libllndk",
 			shared_libs: ["libnondoubleloadable"],
 			llndk: {
 				symbol_file: "libllndk.map.txt",
-			}
+			},
+			split_all_variants: true,
 		}
 
 		cc_library {
@@ -575,14 +578,18 @@ func TestDoubleLoadableDepError(t *testing.T) {
 	`)
 
 	// Check whether an error is emitted when a LLNDK depends on a non-double_loadable vendor_available lib.
-	testCcError(t, "module \".*\" variant \".*\": link.* \".*\" which is not LL-NDK, VNDK-SP, .*double_loadable", `
+	prepareForCcTest.
+		ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(
+			"module \".*\" variant \".*\": link.* \".*\" which is not LL-NDK, VNDK-SP, .*double_loadable",
+		)).RunTestWithBp(t, `
 		cc_library {
 			name: "libllndk",
 			no_libcrt: true,
 			shared_libs: ["libnondoubleloadable"],
 			llndk: {
 				symbol_file: "libllndk.map.txt",
-			}
+			},
+			split_all_variants: true,
 		}
 
 		cc_library {
@@ -592,13 +599,17 @@ func TestDoubleLoadableDepError(t *testing.T) {
 	`)
 
 	// Check whether an error is emitted when a LLNDK depends on a non-double_loadable indirectly.
-	testCcError(t, "module \".*\" variant \".*\": link.* \".*\" which is not LL-NDK, VNDK-SP, .*double_loadable", `
+	prepareForCcTest.
+		ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(
+			`module \".*\" variant \".*\": link.* \".*\" which is not LL-NDK, VNDK-SP, .*double_loadable`,
+		)).RunTestWithBp(t, `
 		cc_library {
 			name: "libllndk",
 			shared_libs: ["libcoreonly"],
 			llndk: {
 				symbol_file: "libllndk.map.txt",
-			}
+			},
+			split_all_variants: true,
 		}
 
 		cc_library {
@@ -614,7 +625,10 @@ func TestDoubleLoadableDepError(t *testing.T) {
 	`)
 
 	// The error is not from 'client' but from 'libllndk'
-	testCcError(t, "module \"libllndk\".* links a library \"libnondoubleloadable\".*double_loadable", `
+	prepareForCcTest.
+		ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(
+			"module \"libllndk\".* links a library \"libnondoubleloadable\".*double_loadable",
+		)).RunTestWithBp(t, `
 		cc_library {
 			name: "client",
 			vendor_available: true,
@@ -641,6 +655,7 @@ func TestMakeLinkType(t *testing.T) {
 		cc_library {
 			name: "libvendor",
 			vendor: true,
+			split_all_variants: true,
 		}
 		vndk_prebuilt_shared {
 			name: "prevndk",
@@ -662,7 +677,8 @@ func TestMakeLinkType(t *testing.T) {
 			name: "libllndk",
 			llndk: {
 				symbol_file: "libllndk.map.txt",
-			}
+			},
+			split_all_variants: true,
 		}
 		cc_library {
 			name: "libllndkprivate",
@@ -676,9 +692,8 @@ func TestMakeLinkType(t *testing.T) {
 		}
 	`
 
-	config := TestConfig(t.TempDir(), android.Android, nil, bp, nil)
 	// native:vndk
-	ctx := testCcWithConfig(t, config)
+	result := prepareForCcTest.RunTestWithBp(t, bp)
 
 	vendorVariant27 := "android_vendor.27_arm64_armv8-a_shared"
 
@@ -694,7 +709,7 @@ func TestMakeLinkType(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			module := ctx.ModuleForTests(t, test.name, test.variant).Module().(*Module)
+			module := result.ModuleForTests(t, test.name, test.variant).Module().(*Module)
 			assertString(t, module.makeLinkType, test.expected)
 		})
 	}
@@ -1723,7 +1738,10 @@ func TestStaticDepsOrderWithStubs(t *testing.T) {
 
 func TestErrorsIfAModuleDependsOnDisabled(t *testing.T) {
 	t.Parallel()
-	testCcError(t, `module "libA" .* depends on disabled module "libB"`, `
+	prepareForCcTest.
+		ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(
+			`module "libA" .* depends on disabled module "libB"`,
+		)).RunTestWithBp(t, `
 		cc_library {
 			name: "libA",
 			srcs: ["foo.c"],
@@ -2066,14 +2084,13 @@ func TestInstallSharedLibs(t *testing.T) {
 		}
 	`
 
-	config := TestConfig(t.TempDir(), android.Android, nil, bp, nil)
-	ctx := testCcWithConfig(t, config)
+	result := prepareForCcTest.RunTestWithBp(t, bp)
 
-	hostBin := ctx.ModuleForTests(t, "bin", config.BuildOSTarget.String()).Description("install")
-	hostShared := ctx.ModuleForTests(t, "libshared", config.BuildOSTarget.String()+"_shared").Description("install")
-	hostRuntime := ctx.ModuleForTests(t, "libruntime", config.BuildOSTarget.String()+"_shared").Description("install")
-	hostTransitive := ctx.ModuleForTests(t, "libtransitive", config.BuildOSTarget.String()+"_shared").Description("install")
-	hostTool := ctx.ModuleForTests(t, "tool", config.BuildOSTarget.String()).Description("install")
+	hostBin := result.ModuleForTests(t, "bin", result.Config.BuildOSTarget.String()).Description("install")
+	hostShared := result.ModuleForTests(t, "libshared", result.Config.BuildOSTarget.String()+"_shared").Description("install")
+	hostRuntime := result.ModuleForTests(t, "libruntime", result.Config.BuildOSTarget.String()+"_shared").Description("install")
+	hostTransitive := result.ModuleForTests(t, "libtransitive", result.Config.BuildOSTarget.String()+"_shared").Description("install")
+	hostTool := result.ModuleForTests(t, "tool", result.Config.BuildOSTarget.String()).Description("install")
 
 	if g, w := hostBin.Implicits.Strings(), hostShared.Output.String(); !android.InList(w, g) {
 		t.Errorf("expected host bin dependency %q, got %q", w, g)
@@ -2095,10 +2112,10 @@ func TestInstallSharedLibs(t *testing.T) {
 		t.Errorf("expected no host bin dependency %q, got %q", w, g)
 	}
 
-	deviceBin := ctx.ModuleForTests(t, "bin", "android_arm64_armv8-a").Description("install")
-	deviceShared := ctx.ModuleForTests(t, "libshared", "android_arm64_armv8-a_shared").Description("install")
-	deviceTransitive := ctx.ModuleForTests(t, "libtransitive", "android_arm64_armv8-a_shared").Description("install")
-	deviceRuntime := ctx.ModuleForTests(t, "libruntime", "android_arm64_armv8-a_shared").Description("install")
+	deviceBin := result.ModuleForTests(t, "bin", "android_arm64_armv8-a").Description("install")
+	deviceShared := result.ModuleForTests(t, "libshared", "android_arm64_armv8-a_shared").Description("install")
+	deviceTransitive := result.ModuleForTests(t, "libtransitive", "android_arm64_armv8-a_shared").Description("install")
+	deviceRuntime := result.ModuleForTests(t, "libruntime", "android_arm64_armv8-a_shared").Description("install")
 
 	if g, w := deviceBin.OrderOnly.Strings(), deviceShared.Output.String(); !android.InList(w, g) {
 		t.Errorf("expected device bin dependency %q, got %q", w, g)
@@ -3139,13 +3156,13 @@ func TestStrippedAllOutputFile(t *testing.T) {
 			dist: {
 				targets: [ "dist_target" ],
 				tag: "stripped_all",
-			}
+			},
+			split_all_variants: true,
 		}
  `
-	config := TestConfig(t.TempDir(), android.Android, nil, bp, nil)
-	ctx := testCcWithConfig(t, config)
-	testingModule := ctx.ModuleForTests(t, "test_lib", "android_arm_armv7-a-neon_shared")
-	outputFile := testingModule.OutputFiles(ctx, t, "stripped_all")
+	result := prepareForCcTest.RunTestWithBp(t, bp)
+	testingModule := result.ModuleForTests(t, "test_lib", "android_arm_armv7-a-neon_shared")
+	outputFile := testingModule.OutputFiles(result.TestContext, t, "stripped_all")
 	if !strings.HasSuffix(outputFile.Strings()[0], "/stripped_all/test_lib.so") {
 		t.Errorf("Unexpected output file: %s", outputFile.Strings()[0])
 		return

@@ -563,7 +563,10 @@ func TestBundleLibrary_RelativeInstallPathError(t *testing.T) {
 
 func TestBundleLibrary_SharedLibError(t *testing.T) {
 	t.Parallel()
-	testCcError(t, `bundled library "libfoo" depends on "libexternal" which is not in bundled_libs or shared_libs of the bundle`, `
+	prepareForCcTest.
+		ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(
+			`bundled library "libfoo" depends on "libexternal" which is not in bundled_libs or shared_libs of the bundle`,
+		)).RunTestWithBp(t, `
 	cc_library {
 		name: "libfoo",
 		srcs: ["foo.c"],
