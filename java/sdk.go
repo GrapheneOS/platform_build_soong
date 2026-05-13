@@ -317,7 +317,7 @@ func createFrameworkAidl(stubsModules []string, path android.WritablePath, ctx a
 		}
 	}
 
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 	rule.MissingDeps(missingDeps)
 
 	var aidls android.Paths
@@ -326,9 +326,10 @@ func createFrameworkAidl(stubsModules []string, path android.WritablePath, ctx a
 			aidl := android.PathForOutput(ctx, "aidl", pathtools.ReplaceExtension(jar.Base(), "aidl"))
 
 			rule.Command().
-				Text("rm -f").Output(aidl)
+				BuiltTool("rm").Text("-f").Output(aidl)
 
 			rule.Command().
+				Textf("PATH=%s:$PATH", config.JavaToolchainString(ctx)).
 				BuiltTool("sdkparcelables").
 				Input(jar).
 				Output(aidl).
@@ -339,11 +340,11 @@ func createFrameworkAidl(stubsModules []string, path android.WritablePath, ctx a
 	}
 
 	rule.Command().
-		Text("rm -f").Output(path)
+		BuiltTool("rm").Text("-f").Output(path)
 	rule.Command().
-		Text("cat").
+		BuiltTool("cat").
 		Inputs(aidls).
-		Text("| sort -u >").
+		Text("|").BuiltTool("sort").Text("-u >").
 		Output(path)
 
 	return rule
@@ -365,16 +366,16 @@ func nonUpdatableFrameworkAidlPath(ctx android.PathContext) android.OutputPath {
 func createAPIFingerprint(ctx android.SingletonContext) {
 	out := android.ApiFingerprintPath(ctx)
 
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 
 	rule.Command().
-		Text("rm -f").Output(out)
+		BuiltTool("rm").Text("-f").Output(out)
 	cmd := rule.Command()
 
 	if ctx.Config().PlatformSdkCodename() == "REL" {
-		cmd.Text("echo REL >").Output(out)
+		cmd.BuiltTool("echo").Text("REL >").Output(out)
 	} else if ctx.Config().FrameworksBaseDirExists(ctx) && !ctx.Config().AlwaysUsePrebuiltSdks() {
-		cmd.Text("cat")
+		cmd.BuiltTool("cat")
 		apiTxtFileModules := []string{
 			"api_fingerprint",
 		}
@@ -395,7 +396,7 @@ func createAPIFingerprint(ctx android.SingletonContext) {
 	} else {
 		// Unbundled build
 		// TODO: use a prebuilt api_fingerprint.txt from prebuilts/sdk/current.txt once we have one
-		cmd.Text("echo").
+		cmd.BuiltTool("echo").
 			Flag(ctx.Config().PlatformPreviewSdkVersion()).
 			Text(">").
 			Output(out)
