@@ -12,12 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import os
 import json
 import subprocess
 from pathlib import Path
 from typing import Optional
 from interface.errors import ToolError
-from .constants import ENVSETUP_PATH
+from .constants import ENVSETUP_PATH, find_repo_root
 
 class BuildContext:
     def __init__(self, product: str, release: str, variant: str, env_overrides: Optional[dict[str, str]] = None) -> None:
@@ -55,13 +56,10 @@ class EnvSnapshot:
         self.release = release
         self.variant = variant
 
-        # The script is in api/, so the sdk root is one level up
-        sdk_root = Path(__file__).parent.parent
-        self.cache_dir = sdk_root / ".cache"
+        self.repo_root = find_repo_root()
+        out_dir = os.getenv("OUT_DIR", "out")
+        self.cache_dir = self.repo_root / out_dir / "soong/.ai_env_cache"
         self.cache_file = self.cache_dir / f"env_{product}_{release}_{variant}.json"
-
-        # The repo root is 6 levels up from the script
-        self.repo_root = sdk_root.parent.parent.parent.parent.parent
 
     @property
     def envsetup_path(self) -> Path:
