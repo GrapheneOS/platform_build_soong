@@ -207,11 +207,14 @@ func TestStubsVersions(t *testing.T) {
 			},
 		}
 	`
-	config := TestConfig(t.TempDir(), android.Android, nil, bp, nil)
-	config.TestProductVariables.Platform_version_active_codenames = []string{"R"}
-	ctx := testCcWithConfig(t, config)
+	result := android.GroupFixturePreparers(
+		prepareForCcTest,
+		android.FixtureModifyConfig(func(config android.Config) {
+			config.TestProductVariables.Platform_version_active_codenames = []string{"R"}
+		}),
+	).RunTestWithBp(t, bp)
 
-	variants := ctx.ModuleVariantsForTests("libfoo")
+	variants := result.ModuleVariantsForTests("libfoo")
 	for _, expectedVer := range []string{"29", "R", "current"} {
 		expectedVariant := "android_arm_armv7-a-neon_shared_" + expectedVer
 		if !inList(expectedVariant, variants) {
