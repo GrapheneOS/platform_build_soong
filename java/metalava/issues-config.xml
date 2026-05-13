@@ -19,5 +19,8 @@
     xsi:schemaLocation="http://www.google.com/tools/metalava/config ../../../../tools/metalava/metalava/src/main/resources/schemas/config.xsd">
   <issues>
     <!-- Add <issue...> elements here to apply across all Metalava invocations in Android. -->
+
+    <!-- Prevent anyone from using @hide with @SystemApi or @TestApi -->
+    <issue name="HiddenShowAnnotation" severity="error"/>
   </issues>
 </config>
