@@ -15,6 +15,7 @@ import (
 
 // helper function to create boot.img and boot_16k.img
 func createBootImageCommon(ctx android.LoadHookContext, kernelPath string, prebuiltBootImagePath string, dtbImg dtbImg, stem *string) bool {
+
 	getPartitionSize := func(partitionVariables android.PartitionVariables) proptools.Configurable[int64] {
 		return getPartitionSizeFromString(ctx, partitionVariables.BoardBootimagePartitionSize, "BOARD_BOOTIMAGE_PARTITION_SIZE")
 	}
@@ -76,23 +77,29 @@ func createBootImageCommon(ctx android.LoadHookContext, kernelPath string, prebu
 		return false
 	}
 
-	kernelDir := filepath.Dir(kernelPath)
-	kernelBase := filepath.Base(kernelPath)
-	kernelFilegroupName := generatedModuleName(ctx.Config(), "kernel"+*stem) // to prevent name collisions.
+	var kernelSrc string
+	if android.SrcIsModule(kernelPath) != "" {
+		kernelSrc = kernelPath
+	} else {
+		kernelDir := filepath.Dir(kernelPath)
+		kernelBase := filepath.Base(kernelPath)
+		kernelFilegroupName := generatedModuleName(ctx.Config(), "kernel"+*stem) // to prevent name collisions.
 
-	ctx.CreateModuleInDirectory(
-		android.FileGroupFactory,
-		kernelDir,
-		&struct {
-			Name       *string
-			Srcs       []string
-			Visibility []string
-		}{
-			Name:       proptools.StringPtr(kernelFilegroupName),
-			Srcs:       []string{kernelBase},
-			Visibility: []string{"//visibility:public"},
-		},
-	)
+		ctx.CreateModuleInDirectory(
+			android.FileGroupFactory,
+			kernelDir,
+			&struct {
+				Name       *string
+				Srcs       []string
+				Visibility []string
+			}{
+				Name:       proptools.StringPtr(kernelFilegroupName),
+				Srcs:       []string{kernelBase},
+				Visibility: []string{"//visibility:public"},
+			},
+		)
+		kernelSrc = ":" + kernelFilegroupName
+	}
 
 	var dtbPrebuilt *string
 	if dtbImg.include && dtbImg.imgType == "boot" {
@@ -107,7 +114,7 @@ func createBootImageCommon(ctx android.LoadHookContext, kernelPath string, prebu
 	ctx.CreateModule(
 		filesystem.BootimgFactory,
 		&filesystem.BootimgProperties{
-			Kernel_prebuilt: proptools.NewSimpleConfigurable(":" + kernelFilegroupName),
+			Kernel_prebuilt: proptools.NewSimpleConfigurable(kernelSrc),
 			Dtb_prebuilt:    dtbPrebuilt,
 			Cmdline:         cmdline,
 			Stem:            stem,
