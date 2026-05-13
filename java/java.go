@@ -2524,7 +2524,7 @@ func (j *Binary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 			}
 		} else {
 			j.wrapperFile = android.PathForSource(ctx, "build/soong/scripts/jar-wrapper.sh")
-			wrapperRuntimeHostToolDeps = append(wrapperRuntimeHostToolDeps, android.Basename, android.Dirname, config.Expr)
+			wrapperRuntimeHostToolDeps = append(wrapperRuntimeHostToolDeps, android.Basename, android.Dirname, android.Expr)
 		}
 	}
 

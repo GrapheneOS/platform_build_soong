@@ -588,7 +588,7 @@ type baseProperties struct {
 
 	// Host tool dependencies that are required at runtime. Each entry is one of the following:
 	// - Toybox symlinks (e.g. "cp", "ls", "cat")
-	// - Path interposer tools (e.g. "bash", "expr")
+	// - Path interposer tools (e.g. "bash")
 	// - Other host modules (e.g. "metalava")
 	Runtime_host_tool_deps []string
 }
