@@ -26,15 +26,13 @@ import (
 	"compress/flate"
 	"encoding/json"
 	"fmt"
+	"github.com/google/blueprint"
+	"github.com/google/blueprint/proptools"
 	"io"
-	"math"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
-
-	"github.com/google/blueprint"
-	"github.com/google/blueprint/proptools"
 )
 
 func init() {
@@ -357,7 +355,12 @@ func (c *soongApiSingleton) exportRecords(ctx android.SingletonContext, records 
 	if numChunks > 32 {
 		numChunks = 32
 	}
-	chunkSize := int(math.Ceil(float64(len(records)) / float64(numChunks)))
+
+	buckets := make([][]SoongApiModuleRecord, numChunks)
+	for i, rec := range records {
+		targetBucket := i % numChunks
+		buckets[targetBucket] = append(buckets[targetBucket], rec)
+	}
 
 	type jsonResult struct {
 		fileName string
@@ -370,20 +373,19 @@ func (c *soongApiSingleton) exportRecords(ctx android.SingletonContext, records 
 
 	// Use goroutines for parallel JSON serialization AND Zip compression.
 	for i := 0; i < numChunks; i++ {
-		start := i * chunkSize
-		end := min(start+chunkSize, len(records))
-		if start >= len(records) {
-			break
+		if len(buckets[i]) == 0 {
+			continue
 		}
 
-		wg.Go(func() {
-			chunk := records[start:end]
-			fileName := fmt.Sprintf("modules-%d.json", i)
+		wg.Add(1)
+		go func(idx int, chunk []SoongApiModuleRecord) {
+			defer wg.Done()
+			fileName := fmt.Sprintf("modules-%d.json", idx)
 
 			// 1. JSON Serialization
 			jsonData, err := json.Marshal(chunk)
 			if err != nil {
-				results[i] = jsonResult{err: fmt.Errorf("marshal failed: %w", err)}
+				results[idx] = jsonResult{err: fmt.Errorf("marshal failed: %w", err)}
 				return
 			}
 
@@ -391,34 +393,33 @@ func (c *soongApiSingleton) exportRecords(ctx android.SingletonContext, records 
 			// Give each goroutine its own buffer and zipWriter for parallel compression
 			var localZipBuf bytes.Buffer
 			localZipWriter := zip.NewWriter(&localZipBuf)
-
 			localZipWriter.RegisterCompressor(zip.Deflate, func(out io.Writer) (io.WriteCloser, error) {
 				return flate.NewWriter(out, flate.BestSpeed)
 			})
 
 			f, err := localZipWriter.Create(fileName)
 			if err != nil {
-				results[i] = jsonResult{err: fmt.Errorf("create zip entry failed: %w", err)}
+				results[idx] = jsonResult{err: fmt.Errorf("create zip entry failed: %w", err)}
 				return
 			}
 
 			if _, err := f.Write(jsonData); err != nil {
-				results[i] = jsonResult{err: fmt.Errorf("write to zip failed: %w", err)}
+				results[idx] = jsonResult{err: fmt.Errorf("write to zip failed: %w", err)}
 				return
 			}
 
 			// Must close the writer inside the goroutine to ensure the zip directory is written to the buffer
 			if err := localZipWriter.Close(); err != nil {
-				results[i] = jsonResult{err: fmt.Errorf("close local zip failed: %w", err)}
+				results[idx] = jsonResult{err: fmt.Errorf("close local zip failed: %w", err)}
 				return
 			}
 
 			// Store the compressed Zip buffer in the results
-			results[i] = jsonResult{
+			results[idx] = jsonResult{
 				fileName: fileName,
 				zipData:  &localZipBuf,
 			}
-		})
+		}(i, buckets[i])
 	}
 
 	// Wait for all goroutines to finish serialization and compression.
