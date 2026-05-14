@@ -22,6 +22,7 @@ import (
 	"android/soong/aidl_library"
 
 	"github.com/google/blueprint"
+	"github.com/google/blueprint/proptools"
 
 	"android/soong/android"
 )
@@ -297,6 +298,9 @@ func genSources(
 			info.protoOrderOnlyDeps = append(info.protoOrderOnlyDeps, headerFile)
 			generatedSources = append(generatedSources, ccFile)
 		case ".aidl":
+			if c, ok := ctx.Module().(*Module); ok && proptools.Bool(c.Properties.Has_no_aidl_srcs) {
+				ctx.ModuleErrorf("Cannot use has_no_aidl_srcs:true since this library contains %s", srcFile)
+			}
 			if aidlRule == nil {
 				aidlRule = android.NewRuleBuilder(pctx, ctx).
 					SandboxDisabled().
