@@ -3733,7 +3733,19 @@ func (c *Module) DepsMutator(actx android.BottomUpMutatorContext) {
 		)
 	}
 
-	ctx.AddHostToolDependencies("sbox")
+	ctx.AddHostToolDependencies("sbox", "dep_fixer")
+
+	if !c.Header() && !c.IsPrebuilt() && !proptools.Bool(c.Properties.Has_no_aidl_srcs) {
+		// Some cc modules have .aidl in their srcs.
+		// These are converted to .cpp files using aidl-cpp binary, so add that as a dependency.
+		// Exceptions include
+		// 1. Header and Prebuilt modules since they have no compile actions
+		// 2. aidl-cpp (itself)
+		// 3. Has_no_aidl_srcs: true, which will be set on transitive deps of aidl-cpp to prevent circular deps.
+		if ctx.OtherModuleExists("aidl-cpp") { // Check exists for minimal branches like main-build-tools
+			ctx.AddHostToolDependencies("aidl-cpp")
+		}
+	}
 
 }
 

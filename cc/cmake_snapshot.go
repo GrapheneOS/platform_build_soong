@@ -362,6 +362,9 @@ func (m *CmakeSnapshot) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		if ccInfo.CompilerInfo == nil {
 			return false // unsupported module type
 		}
+		if ctx.OtherModuleDependencyTag(dep) == android.HostToolDepTag {
+			return false // host build tool dependency
+		}
 		isAidlModule := ccInfo.CompilerInfo.AidlInterfaceInfo.Lang != ""
 
 		if !ccInfo.CmakeSnapshotSupported {
