@@ -20,6 +20,7 @@ from pathlib import Path
 from .env import BuildContext
 from .constants import SOONG_UI_BASH
 from interface.errors import ToolError
+from build_error_proto import build_error_pb2
 
 class BuildError(ToolError):
     """Custom exception for build failures."""
@@ -48,43 +49,40 @@ def strip_ansi_codes(text: str) -> str:
     ansi_escape = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
     return ansi_escape.sub('', text)
 
-def parse_build_log(raw_log: str) -> list[BuildFailure]:
+def parse_build_error_proto(binary_content: bytes) -> list[BuildFailure]:
     """
-    Parses the Android error.log content into a structured list of failures.
+    Parses the binary out/build_error protobuf file into structured BuildFailures.
     Returns a list of BuildFailure objects.
     """
-    # Remove ANSI codes to ensure clean regex matching
-    clean_log = strip_ansi_codes(raw_log)
+    try:
+        build_error = build_error_pb2.BuildError()
+        build_error.ParseFromString(binary_content)
+    except Exception as e:
+        return [BuildFailure(message=f"Failed to parse out/build_error protobuf: {e}")]
 
-    # Regex to extract structured Soong errors
-    # Format is defined in build/soong/ui/status/log.go
-    soong_pattern = re.compile(
-        r"FAILED:\s+(?P<target>.*)\n"
-        r"(?:Outputs:\s+(?P<outputs>.*)\n)?"
-        r"(?:Error:\s+(?P<error_summary>.*)\n)?"
-        r"(?:Command:\s+(?P<command>.*)\n)?"
-        r"Output:\n(?P<output>[\s\S]*?)(?=\n\nFAILED:|$)"
-    )
+    structured_failures = []
 
-    matches = list(soong_pattern.finditer(clean_log))
+    # 1. Parse individual action compilation failures
+    for err in build_error.action_errors:
+        clean_output = strip_ansi_codes(err.output.strip() if err.output else "")
 
-    if matches:
-        # Scenario 1: Structured Log Found
-        structured_failures = []
-        for m in matches:
-            data = m.groupdict()
+        failure = BuildFailure(
+            target=err.description.strip() if err.description else "",
+            command=err.command.strip() if err.command else "",
+            outputs=", ".join(err.artifacts) if err.artifacts else "",
+            message=clean_output or (err.error.strip() if err.error else "Build action failed.")
+        )
+        structured_failures.append(failure)
 
-            failure = BuildFailure(
-                target=(data.get("target") or "").strip(),
-                command=(data.get("command") or "").strip(),
-                outputs=(data.get("outputs") or "").strip(),
-                message=(data.get("output") or "").strip() or "Build failed."
-            )
-            structured_failures.append(failure)
+    # 2. Parse general build error messages
+    for msg in build_error.error_messages:
+        structured_failures.append(BuildFailure(message=msg.strip()))
+
+    if structured_failures:
         return structured_failures
-    else:
-        # Scenario 2: Unstructured / Ninja Error
-        return [BuildFailure(message=clean_log.strip())]
+
+    # Fallback if the list is empty
+    return [BuildFailure(message="Build failed with no action errors or general messages in protobuf.")]
 
 def _execute_build_command(ctx: BuildContext, targets: list[str], enforce_no_reanalysis: bool = False, progress_callback: Optional[Callable[[float, Optional[float]], None]] = None) -> int:
     """Helper to run a single Soong build command."""
@@ -133,14 +131,16 @@ def _create_failed_result(ctx: BuildContext, exit_code: int) -> BuildResult:
     env = ctx.env
     android_build_top = env.get('ANDROID_BUILD_TOP', "")
     out_dir = env.get("OUT_DIR", "out")
-    error_log_path = Path(android_build_top) / out_dir / "error.log"
+    build_error_path = Path(android_build_top) / out_dir / "build_error"
 
-    # Default fallback if no log exists
-    failure_details: list[BuildFailure] = [BuildFailure(message="No error.log found.")]
+    failure_details: list[BuildFailure] = [BuildFailure(message="No out/build_error protobuf found.")]
 
-    if error_log_path.exists():
-        with open(error_log_path, "r") as f:
-            failure_details = parse_build_log("".join(f.readlines()))
+    if build_error_path.exists():
+        try:
+            with open(build_error_path, "rb") as f:
+                failure_details = parse_build_error_proto(f.read())
+        except Exception as e:
+            failure_details = [BuildFailure(message=f"Failed to read out/build_error protobuf: {e}")]
 
     return BuildResult(success=False, exit_code=exit_code, failure_details=failure_details)
 

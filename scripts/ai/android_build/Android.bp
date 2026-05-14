@@ -8,6 +8,9 @@ python_defaults {
         "api/*.py",
         "interface/*.py",
     ],
+    libs: [
+        "soong_build_error_proto_py",
+    ],
     data: [
         "settings.json",
     ],
