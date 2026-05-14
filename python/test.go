@@ -82,6 +82,9 @@ type TestProperties struct {
 	// list of device binary modules that should be installed alongside the test
 	// This property adds 64bit AND 32bit variants of the dependency
 	Data_device_bins_both []string `android:"arch_variant"`
+
+	// Install the test into a folder named for the module in all test suites.
+	Per_testcase_directory *bool
 }
 
 type TestOptions struct {
@@ -222,14 +225,15 @@ func (p *PythonTestModule) GenerateAndroidBuildActions(ctx android.ModuleContext
 		configFileSuffix = "v2"
 	}
 	ctx.SetTestSuiteInfo(android.TestSuiteInfo{
-		TestSuites:       p.binaryProperties.Test_suites,
-		MainFile:         p.installSource,
-		MainFileStem:     p.installSource.Base(),
-		ConfigFile:       p.testConfig,
-		ConfigFileSuffix: configFileSuffix,
-		Data:             p.data,
-		NeedsArchFolder:  true,
-		IsUnitTest:       Bool(p.testProperties.Test_options.Unit_test),
+		TestSuites:           p.binaryProperties.Test_suites,
+		MainFile:             p.installSource,
+		MainFileStem:         p.installSource.Base(),
+		ConfigFile:           p.testConfig,
+		ConfigFileSuffix:     configFileSuffix,
+		Data:                 p.data,
+		NeedsArchFolder:      true,
+		PerTestcaseDirectory: proptools.Bool(p.testProperties.Per_testcase_directory),
+		IsUnitTest:           Bool(p.testProperties.Test_options.Unit_test),
 	})
 
 	moduleInfoJSON := ctx.ModuleInfoJSON()
@@ -280,6 +284,7 @@ func (p *PythonTestModule) AndroidMkEntries() []android.AndroidMkEntries {
 			}
 
 			entries.SetBoolIfTrue("LOCAL_DISABLE_AUTO_GENERATE_TEST_CONFIG", !BoolDefault(p.binaryProperties.Auto_gen_config, true))
+			entries.SetBoolIfTrue("LOCAL_COMPATIBILITY_PER_TESTCASE_DIRECTORY", proptools.Bool(p.testProperties.Per_testcase_directory))
 
 			p.testProperties.Test_options.SetAndroidMkEntries(entries)
 		})
