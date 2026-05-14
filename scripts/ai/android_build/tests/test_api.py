@@ -235,12 +235,13 @@ build nothing: phony
 
         mock_result = MagicMock()
         mock_result.returncode = 0
-        mock_result.stdout = "target:\n  input: rule\n    dep\n  outputs:\n    out"
+        mock_result.stdout = "target:\n  input: rule\n    dep\n    || order_only_dep\n  outputs:\n    out"
 
         mock_run.side_effect = [mock_out_dir, mock_result]
 
         q = query_ninja_target(self.ctx, "target")
         self.assertIn("dep", q.explicit_deps)
+        self.assertIn("order_only_dep", q.order_only_deps)
 
     @patch("subprocess.run")
     def test_check_dependency(self, mock_run: MagicMock) -> None:

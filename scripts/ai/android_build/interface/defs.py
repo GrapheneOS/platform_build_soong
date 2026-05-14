@@ -112,6 +112,7 @@ def run_ninja_query(ctx: BuildContext, args: NinjaQueryArgs, progress_callback: 
         "rule_name": result.rule_name,
         "explicit_deps": result.explicit_deps,
         "implicit_deps": result.implicit_deps,
+        "order_only_deps": result.order_only_deps,
         "outputs": result.outputs
     }
     return output
