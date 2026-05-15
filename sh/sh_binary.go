@@ -643,6 +643,7 @@ func (s *ShTest) AndroidMkEntries() []android.AndroidMkEntries {
 
 func initShBinaryModule(s *ShBinary) {
 	s.AddProperties(&s.properties)
+	s.SetCreateAllSupportedOsVariants(proptools.BoolPtr(true))
 }
 
 // sh_binary is for a shell script or batch file to be installed as an

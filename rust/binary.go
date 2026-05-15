@@ -79,6 +79,7 @@ func NewRustBinary(hod android.HostOrDeviceSupported) (*Module, *binaryDecorator
 	}
 
 	module.compiler = binary
+	module.SetCreateAllSupportedOsVariants(proptools.BoolPtr(true))
 
 	return module, binary
 }

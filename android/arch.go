@@ -574,6 +574,9 @@ func (o *osTransitionMutator) splitAll(ctx BaseModuleContext) bool {
 	if splitAllOsArchCommon(ctx) {
 		return true
 	}
+	if proptools.Bool(ctx.Module().base().commonProperties.CreateAllSupportedOsVariants) {
+		return true
+	}
 	// Soong benchmark builds
 	if ctx.Config().IsEnvTrue("SOONG_SPLIT_OPT_IN_VARIANTS_ON_DEMAND") {
 		return false
