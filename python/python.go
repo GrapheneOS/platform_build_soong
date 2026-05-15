@@ -98,6 +98,11 @@ type BaseProperties struct {
 	Embedded_launcher *bool
 }
 
+type MypyProperties struct {
+	// Whether to enable mypy lint for this module.
+	Enable_mypy *bool
+}
+
 // Used to store files of current module after expanding dependencies
 // @auto-generate: gob
 type pathMapping struct {
@@ -112,6 +117,7 @@ type PythonLibraryModule struct {
 
 	properties      BaseProperties
 	protoProperties android.ProtoProperties
+	mypyProperties  MypyProperties
 
 	// initialize before calling Init
 	hod      android.HostOrDeviceSupported
@@ -138,6 +144,8 @@ type PythonLibraryModule struct {
 	// any standalone python binaries that depend on this module.
 	bundleSharedLibs android.Paths
 
+	mypyStamp android.Path
+
 	libraryInfo PythonLibraryInfo
 }
 
@@ -150,7 +158,7 @@ func newModule(hod android.HostOrDeviceSupported, multilib android.Multilib) *Py
 }
 
 func (p *PythonLibraryModule) init() android.Module {
-	p.AddProperties(&p.properties, &p.protoProperties, &p.sourceProperties)
+	p.AddProperties(&p.properties, &p.protoProperties, &p.sourceProperties, &p.mypyProperties)
 	android.InitAndroidArchModule(p, p.hod, p.multilib)
 	android.InitDefaultableModule(p)
 	return p
@@ -174,9 +182,10 @@ type installDependencyTag struct {
 }
 
 var (
-	pythonLibTag = dependencyTag{name: "pythonLib"}
-	javaDataTag  = dependencyTag{name: "javaData"}
-	sharedLibTag = dependencyTag{name: "sharedLib"}
+	pythonLibTag   = dependencyTag{name: "pythonLib"}
+	javaDataTag    = dependencyTag{name: "javaData"}
+	sharedLibTag   = dependencyTag{name: "sharedLib"}
+	typeshedZipTag = dependencyTag{name: "typeshedZip"}
 	// The python interpreter, with soong module name "py3-launcher" or "py3-launcher-autorun".
 	launcherTag          = dependencyTag{name: "launcher"}
 	launcherSharedLibTag = installDependencyTag{name: "launcherSharedLib"}
@@ -244,6 +253,11 @@ func (p *PythonLibraryModule) DepsMutator(ctx android.BottomUpMutatorContext) {
 	p.AddDepsOnPythonLauncherAndStdlib(ctx, hostStdLibTag, hostLauncherTag, hostlauncherSharedLibTag, false, ctx.Config().BuildOSTarget)
 
 	ctx.AddHostToolDependencies("aprotoc", "soong_zip")
+
+	if BoolDefault(p.mypyProperties.Enable_mypy, false) {
+		ctx.AddHostToolDependencies("mypy", "zipsync")
+		ctx.AddDependency(ctx.Module(), typeshedZipTag, "mypy_typeshed_zip")
+	}
 }
 
 // AddDepsOnPythonLauncherAndStdlib will make the current module depend on the python stdlib,
@@ -371,6 +385,7 @@ func (p *PythonLibraryModule) GenerateAndroidBuildActions(ctx android.ModuleCont
 	p.genModulePathMappings(ctx, pkgPath, expandedSrcs, expandedData)
 
 	// generate the zipfile of all source and data files
+	p.lint(ctx)
 	p.srcsZip = p.createSrcsZip(ctx, pkgPath)
 	p.precompiledSrcsZip = p.precompileSrcs(ctx)
 	ctx.Phony("compile_all_python", p.precompiledSrcsZip)
@@ -404,6 +419,73 @@ func (p *PythonLibraryModule) GenerateAndroidBuildActions(ctx android.ModuleCont
 		BundleSharedLibs:   bundledSharedLibsDepSetBuilder.Build(),
 	}
 	android.SetProvider(ctx, PythonLibraryInfoProvider, p.libraryInfo)
+}
+
+func (p *PythonLibraryModule) lint(ctx android.ModuleContext) {
+	if !BoolDefault(p.mypyProperties.Enable_mypy, false) {
+		return
+	}
+
+	// Collect dependency srcsZip files for MYPYPATH import resolution
+	var depZips android.Paths
+	ctx.VisitDirectDepsProxyWithTag(pythonLibTag, func(dep android.ModuleProxy) {
+		if info, ok := android.OtherModuleProvider(ctx, dep, PythonLibraryInfoProvider); ok {
+			depZips = append(depZips, info.SrcsZip.ToList()...)
+		}
+	})
+	depZips = android.SortedUniquePaths(depZips)
+
+	rule := android.NewRuleBuilder(pctx, ctx)
+
+	// Unzip dependency zips into MYPYPATH directory for import resolution
+	mypyPathDir := android.PathForModuleOut(ctx, "mypy", "mypypath")
+	rule.Command().BuiltTool("rm").Flag("-rf").Text(mypyPathDir.String())
+	rule.Command().BuiltTool("mkdir").Flag("-p").Text(mypyPathDir.String())
+	if len(depZips) > 0 {
+		rule.Command().BuiltTool("zipsync").
+			FlagWithArg("-d ", mypyPathDir.String()).
+			Inputs(depZips)
+	}
+
+	// Unzip typeshed.zip into typeshed directory
+	typeshedDir := android.PathForModuleOut(ctx, "mypy", "typeshed")
+	rule.Command().BuiltTool("rm").Flag("-rf").Text(typeshedDir.String())
+	rule.Command().BuiltTool("mkdir").Flag("-p").Text(typeshedDir.String())
+
+	var typeshedZip android.Path
+	ctx.VisitDirectDepsProxyWithTag(typeshedZipTag, func(dep android.ModuleProxy) {
+		typeshedZip = android.OutputFileForModule(ctx, dep, "")
+	})
+
+	rule.Command().BuiltTool("zipsync").
+		FlagWithArg("-d ", typeshedDir.String()).
+		Input(typeshedZip)
+
+	stampFile := android.PathForModuleOut(ctx, "mypy", "mypy.stamp")
+	cacheDir := android.PathForModuleOut(ctx, "mypy", "cache")
+	rule.Command().BuiltTool("rm").Flag("-rf").Text(cacheDir.String())
+
+	cmd := rule.Command().
+		Text("MYPYPATH="+mypyPathDir.String()).
+		BuiltTool("mypy").
+		FlagWithArg("--custom-typeshed-dir ", typeshedDir.String()).
+		FlagWithArg("--cache-dir ", cacheDir.String()).
+		Flag("--follow-imports=silent")
+
+	expandedSrcs := android.PathsForModuleSrcExcludes(ctx, p.properties.Srcs, p.properties.Exclude_srcs)
+	var pySrcs android.Paths
+	for _, src := range expandedSrcs {
+		if src.Ext() == pyExt {
+			pySrcs = append(pySrcs, src)
+		}
+	}
+	cmd.Inputs(pySrcs)
+
+	rule.Command().Text("touch").Output(stampFile)
+
+	rule.Build("mypy", "mypy lint")
+
+	p.mypyStamp = stampFile
 }
 
 func isValidPythonPath(path string) error {
@@ -464,6 +546,10 @@ func (p *PythonLibraryModule) genModulePathMappings(ctx android.ModuleContext, p
 
 // createSrcsZip registers build actions to zip current module's sources and data.
 func (p *PythonLibraryModule) createSrcsZip(ctx android.ModuleContext, pkgPath string) android.Path {
+	var validations android.Paths
+	if p.mypyStamp != nil {
+		validations = append(validations, p.mypyStamp)
+	}
 	relativeRootMap := make(map[string]android.Paths)
 	var protoSrcs android.Paths
 	addPathMapping := func(path pathMapping) {
@@ -538,7 +624,8 @@ func (p *PythonLibraryModule) createSrcsZip(ctx android.ModuleContext, pkgPath s
 			Description: "python library archive",
 			Output:      origSrcsZip,
 			// as zip rule does not use $in, there is no real need to distinguish between Inputs and Implicits
-			Implicits: paths,
+			Implicits:   paths,
+			Validations: validations,
 			Args: map[string]string{
 				"args": strings.Join(parArgs, " "),
 			},
@@ -555,6 +642,7 @@ func (p *PythonLibraryModule) createSrcsZip(ctx android.ModuleContext, pkgPath s
 			Description: "combine python library archive",
 			Output:      combinedSrcsZip,
 			Inputs:      zips,
+			Validations: validations,
 		})
 		return combinedSrcsZip
 	}

@@ -112,7 +112,7 @@ type PythonTestModule struct {
 }
 
 func (p *PythonTestModule) init() android.Module {
-	p.AddProperties(&p.properties, &p.protoProperties)
+	p.AddProperties(&p.properties, &p.protoProperties, &p.mypyProperties)
 	p.AddProperties(&p.binaryProperties)
 	p.AddProperties(&p.testProperties)
 	android.InitAndroidArchModule(p, p.hod, p.multilib)
