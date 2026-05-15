@@ -270,6 +270,10 @@ type Module struct {
 
 	// Shared flags among stubs build rules of this module
 	sharedFlags cc.SharedFlags
+
+	sabi          *cc.SAbiProperties
+	sAbiDiff      android.Paths
+	sAbiDumpFiles android.Paths
 }
 
 func (mod *Module) Header() bool {
@@ -731,6 +735,13 @@ func (mod *Module) EnableCoverageIfNeeded() {
 	mod.coverage.Properties.CoverageEnabled = mod.coverage.Properties.NeedCoverageBuild
 }
 
+func (mod *Module) IsCoverageVariant() bool {
+	if mod.coverage != nil {
+		return mod.coverage.Properties.IsCoverageVariant
+	}
+	return false
+}
+
 func defaultsFactory() android.Module {
 	return DefaultsFactory()
 }
@@ -763,6 +774,7 @@ func DefaultsFactory(props ...any) android.Module {
 		&ClippyProperties{},
 		&SanitizeProperties{},
 		&cc.StripProperties{},
+		&cc.SAbiProperties{},
 		&fuzz.FuzzProperties{},
 	)
 
@@ -948,6 +960,114 @@ func (mod *Module) ApexAvailableFor() []string {
 	return android.FirstUniqueStrings(list)
 }
 
+func (mod *Module) LlndkSymbolFile() *string {
+	if library, ok := mod.compiler.(*libraryDecorator); ok {
+		return library.Properties.Llndk.Symbol_file
+	}
+	return nil
+}
+
+func (mod *Module) OverrideExportIncludeDirs() []string {
+	if library, ok := mod.compiler.(*libraryDecorator); ok {
+		return library.Properties.Llndk.Override_export_include_dirs
+	}
+	return nil
+}
+
+func (mod *Module) ExportedIncludes(ctx android.ModuleContext) android.Paths {
+	if library, ok := mod.compiler.(*libraryDecorator); ok {
+		return android.PathsForModuleSrc(ctx, library.Properties.Export_include_dirs)
+	}
+	return nil
+}
+
+func (mod *Module) ExportedSystemIncludes(ctx android.ModuleContext) android.Paths {
+	// Rust does not export system includes
+	return nil
+}
+
+func (mod *Module) ExportHeadersAsSystem() *bool {
+	if library, ok := mod.compiler.(*libraryDecorator); ok {
+		return library.Properties.Llndk.Export_headers_as_system
+	}
+	return nil
+}
+
+func (mod *Module) ShouldCreateSourceAbiDump() bool {
+	return mod.sabi != nil && mod.sabi.ShouldCreateSourceAbiDump
+}
+
+func (mod *Module) SetShouldCreateSourceAbiDump() {
+	if mod.sabi != nil {
+		mod.sabi.ShouldCreateSourceAbiDump = true
+	}
+}
+
+func (mod *Module) SabiProperties() *cc.SAbiProperties {
+	return mod.sabi
+}
+
+func (mod *Module) ExportedIncludeDirsForAbiCheck(ctx android.ModuleContext) []string {
+	if library, ok := mod.compiler.(*libraryDecorator); ok {
+		var includeDirs []string
+		if library.Properties.Llndk.Override_export_include_dirs != nil {
+			includeDirs = append(includeDirs, android.PathsForModuleSrc(
+				ctx, library.Properties.Llndk.Override_export_include_dirs).Strings()...)
+		} else {
+			includeDirs = append(includeDirs, android.PathsForModuleSrc(
+				ctx, library.Properties.Export_include_dirs).Strings()...)
+		}
+		return android.FirstUniqueStrings(includeDirs)
+	}
+	return nil
+}
+
+func (mod *Module) GetHeaderAbiCheckerProperties() cc.HeaderAbiCheckerProperties {
+	if library, ok := mod.compiler.(*libraryDecorator); ok {
+		return library.Properties.Header_abi_checker
+	}
+	return cc.HeaderAbiCheckerProperties{}
+}
+
+func (mod *Module) SymbolFileForAbiCheck(ctx android.ModuleContext) *string {
+	if library, ok := mod.compiler.(*libraryDecorator); ok {
+		if library.Properties.Header_abi_checker.Symbol_file != nil {
+			return library.Properties.Header_abi_checker.Symbol_file
+		}
+		if library.HasLLNDKStubs() {
+			return library.Properties.Llndk.Symbol_file
+		}
+	}
+	return nil
+}
+
+func (mod *Module) SetSAbiDiff(sAbiDiff android.Paths) {
+	mod.sAbiDiff = sAbiDiff
+}
+
+func (mod *Module) SAbiDiff() android.Paths {
+	return mod.sAbiDiff
+}
+
+func (mod *Module) IsNDKStubLibrary() bool {
+	// Rust does not yet support NDK libraries
+	return false
+}
+
+func (mod *Module) StubsSymbolFile() *string {
+	if library, ok := mod.compiler.(*libraryDecorator); ok {
+		return library.Properties.Stubs.Symbol_file
+	}
+	return nil
+}
+
+func (mod *Module) IsImplementationForLLNDKPublic() bool {
+	if library, ok := mod.compiler.(*libraryDecorator); ok {
+		return library.HasLLNDKStubs() && !Bool(library.Properties.Llndk.Private)
+	}
+	return false
+}
+
 func (mod *Module) getSharedFlags() *cc.SharedFlags {
 	shared := &mod.sharedFlags
 	if shared.FlagsMap == nil {
@@ -1003,6 +1123,9 @@ var _ cc.VersionedLinkableInterface = (*Module)(nil)
 func (mod *Module) Init() android.Module {
 	mod.AddProperties(&mod.Properties)
 	mod.AddProperties(&mod.VendorProperties)
+
+	mod.sabi = &cc.SAbiProperties{}
+	mod.AddProperties(mod.sabi)
 
 	if mod.afdo != nil {
 		mod.AddProperties(mod.afdo.props()...)
@@ -1254,6 +1377,7 @@ func (mod *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 			return
 		}
 		mod.outputFile = android.OptionalPathForPath(buildOutput.outputFile)
+		mod.sAbiDumpFiles = buildOutput.sAbiDumpFiles
 		ctx.CheckbuildFile(buildOutput.outputFile)
 		if buildOutput.kytheFile != nil {
 			mod.kytheFiles = append(mod.kytheFiles, buildOutput.kytheFile)
@@ -1310,6 +1434,7 @@ func (mod *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 		linkableInfo.StubsVersion = lib.StubsVersion()
 	}
 	linkableInfo.FuzzDependencies = cc.PropagateSharedLibraryFuzzerDependencies(ctx, android.OptionalPath{}, false)
+	linkableInfo.SAbiDumpFiles = mod.sAbiDumpFiles
 
 	android.SetProvider(ctx, cc.LinkableInfoProvider, linkableInfo)
 
@@ -2017,8 +2142,8 @@ func (mod *Module) depsToPaths(ctx android.ModuleContext) (PathDeps, []string) {
 					} else {
 						depPaths.reexportedHeaderLibHeaders = append(depPaths.reexportedHeaderLibHeaders, exportedInfo.IncludeDirs...)
 					}
-				}
 
+				}
 			case depTag == cc.LlndkHeaderLibTag:
 				exportedInfo, _ := android.OtherModuleProvider(ctx, dep, cc.FlagExporterInfoProvider)
 				depPaths.LlndkIncludeDirs = append(depPaths.LlndkIncludeDirs, exportedInfo.IncludeDirs...)

@@ -477,6 +477,13 @@ func IsSanitizableDependencyTag(tag blueprint.DependencyTag) bool {
 	}
 }
 
+func (mod *Module) IsSanitizerProductionSafe() bool {
+	return mod.sanitize == nil ||
+		(!mod.IsSanitizerEnabled(cc.Asan) &&
+			!mod.IsSanitizerEnabled(cc.Hwasan) &&
+			!mod.IsSanitizerEnabled(cc.Fuzzer))
+}
+
 func (m *Module) SanitizableDepTagChecker() cc.SantizableDependencyTagChecker {
 	return IsSanitizableDependencyTag
 }

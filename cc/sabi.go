@@ -63,7 +63,7 @@ type TaggedLsDumpsInfo []taggedLsDump
 var TaggedLsDumpsInfoProvider = blueprint.NewProvider[TaggedLsDumpsInfo]()
 
 // Properties for ABI compatibility checker in Android.bp.
-type headerAbiCheckerProperties struct {
+type HeaderAbiCheckerProperties struct {
 	// Enable ABI checks (even if this is not an LLNDK/VNDK lib)
 	Enabled *bool
 
@@ -88,11 +88,11 @@ type headerAbiCheckerProperties struct {
 	Ref_dump_dirs []string
 }
 
-func (props *headerAbiCheckerProperties) enabled() bool {
+func (props *HeaderAbiCheckerProperties) enabled() bool {
 	return Bool(props.Enabled)
 }
 
-func (props *headerAbiCheckerProperties) explicitlyDisabled() bool {
+func (props *HeaderAbiCheckerProperties) explicitlyDisabled() bool {
 	return !BoolDefault(props.Enabled, true)
 }
 
@@ -135,17 +135,17 @@ func (sabi *sabi) shouldCreateSourceAbiDump() bool {
 }
 
 // Returns a slice of strings that represent the ABI dumps generated for this module.
-func classifySourceAbiDump(m *Module) []lsdumpTag {
+func classifySourceAbiDump(m VersionedLinkableInterface) []lsdumpTag {
 	result := []lsdumpTag{}
-	headerAbiChecker := m.library.getHeaderAbiCheckerProperties(m)
+	headerAbiChecker := m.GetHeaderAbiCheckerProperties()
 	if headerAbiChecker.explicitlyDisabled() {
 		return result
 	}
 	if !m.InProduct() && !m.InVendor() {
-		if m.isImplementationForLLNDKPublic() {
+		if m.IsImplementationForLLNDKPublic() {
 			result = append(result, llndkLsdumpTag)
 		}
-		if m.library.HasStubsVariants() {
+		if m.HasStubsVariants() {
 			result = append(result, apexLsdumpTag)
 		}
 		if headerAbiChecker.enabled() {
@@ -174,8 +174,12 @@ var _ shouldCreateAbiDumpContext = android.OutgoingTransitionContext(nil)
 // Called from sabiTransitionMutator to check whether ABI dumps should be created for this module.
 // ctx should be wrapping a native library type module.
 func shouldCreateSourceAbiDumpForLibrary(ctx shouldCreateAbiDumpContext) bool {
-	m, ok := ctx.Module().(*Module)
+	m, ok := ctx.Module().(VersionedLinkableInterface)
 	if !ok {
+		return false
+	}
+
+	if !m.CcLibrary() {
 		return false
 	}
 
@@ -184,14 +188,12 @@ func shouldCreateSourceAbiDumpForLibrary(ctx shouldCreateAbiDumpContext) bool {
 		return false
 	}
 
-	// Only create ABI dump for native library module types.
-	if m.library == nil {
-		return false
-	}
-
 	// Don't create ABI dump for static libraries
 	// The sabi variant will be propagated to dependencies of ABI checked libraries.
-	if m.library.static() {
+	// We don't exclude Rust libraries here because they may be whole-static'd by
+	// CC libraries. Because they don't provide object files for the CC library
+	// to produce ABI dumps for, they need to provide their own ABI dump files.
+	if m.Static() && !m.RustLibraryInterface() {
 		return false
 	}
 
@@ -208,22 +210,24 @@ func shouldCreateSourceAbiDumpForLibrary(ctx shouldCreateAbiDumpContext) bool {
 	}
 
 	// Don't create ABI dump for prebuilts.
-	if m.Prebuilt() != nil || m.IsSnapshotPrebuilt() {
+	if m.IsPrebuilt() || m.IsSnapshotPrebuilt() {
 		return false
 	}
 
 	// Coverage builds have extra symbols.
-	if m.isCoverageVariant() {
+	if m.IsCoverageVariant() {
 		return false
 	}
 
 	// Some sanitizer variants may have different ABI.
-	if m.sanitize != nil && !m.sanitize.isVariantOnProductionDevice() {
-		return false
+	if s, ok := m.(PlatformSanitizeable); ok {
+		if !s.IsSanitizerProductionSafe() {
+			return false
+		}
 	}
 
 	// Don't create ABI dump for stubs.
-	if m.isNDKStubLibrary() || m.IsLlndk() || m.IsStubs() {
+	if m.IsNDKStubLibrary() || m.IsLlndk() || m.IsStubs() {
 		return false
 	}
 
@@ -263,7 +267,7 @@ func (s *sabiTransitionMutator) OutgoingTransition(ctx android.OutgoingTransitio
 	}
 
 	// Only create ABI dump for native shared libraries and their static library dependencies.
-	if m, ok := ctx.Module().(*Module); ok && m.sabi != nil {
+	if m, ok := ctx.Module().(VersionedLinkableInterface); ok && m.SabiProperties() != nil {
 		if shouldCreateSourceAbiDumpForLibrary(ctx) {
 			if IsStaticDepTag(ctx.DepTag()) || ctx.DepTag() == reuseObjTag {
 				return "sabi"
@@ -284,7 +288,7 @@ func (s *sabiTransitionMutator) IncomingTransition(ctx android.IncomingTransitio
 	}
 
 	if incomingVariation == "sabi" {
-		if m, ok := ctx.Module().(*Module); ok && m.sabi != nil {
+		if m, ok := ctx.Module().(VersionedLinkableInterface); ok && m.SabiProperties() != nil {
 			return "sabi"
 		}
 	}
@@ -293,15 +297,15 @@ func (s *sabiTransitionMutator) IncomingTransition(ctx android.IncomingTransitio
 }
 
 func (s *sabiTransitionMutator) Mutate(ctx android.BottomUpMutatorContext, variation string) {
-	if m, ok := ctx.Module().(*Module); ok && m.sabi != nil {
+	if m, ok := ctx.Module().(VersionedLinkableInterface); ok && m.SabiProperties() != nil {
 		if variation == "sabi" {
-			m.sabi.Properties.ShouldCreateSourceAbiDump = true
+			m.SetShouldCreateSourceAbiDump()
 			m.HideFromMake()
-			m.Properties.PreventInstall = true
+			m.SetPreventInstall()
 		} else if shouldCreateSourceAbiDumpForLibrary(ctx) {
 			// Escape hatch to not check any ABI dump.
 			if !ctx.Config().IsEnvTrue("SKIP_ABI_CHECKS") {
-				m.sabi.Properties.ShouldCreateSourceAbiDump = true
+				m.SetShouldCreateSourceAbiDump()
 			}
 		}
 	}

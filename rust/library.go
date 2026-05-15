@@ -116,6 +116,12 @@ type LibraryCompilerProperties struct {
 			No_stubs bool
 		}
 	}
+
+	// Properties for ABI compatibility checker
+	Header_abi_checker cc.HeaderAbiCheckerProperties
+
+	// Headers for LLNDK / Source ABI checking
+	Abi_header_files proptools.Configurable[[]string] `android:"path,arch_variant"`
 }
 
 type LibraryMutatedProperties struct {
@@ -664,9 +670,11 @@ func (library *libraryDecorator) compilerDeps(ctx DepsContext, deps Deps) Deps {
 			deps.CrtEnd = []string{"libc_musl_crtend_so"}
 		}
 	}
+	if library.HasLLNDKStubs() {
+		deps.LlndkHeaderLibs = append(deps.LlndkHeaderLibs, library.Properties.Llndk.Export_llndk_headers...)
+	}
 	if ctx.Module().(*Module).IsLlndk() {
 		deps.ExportedHeaderLibs = append(deps.ExportedHeaderLibs, library.Properties.Llndk.Export_llndk_headers...)
-		deps.LlndkHeaderLibs = append(deps.LlndkHeaderLibs, library.Properties.Llndk.Export_llndk_headers...)
 		if Bool(library.Properties.Llndk.Export_headers_as_system) {
 			ctx.PropertyErrorf("llndk.export_headers_as_system", "Rust modules do not support exporting headers as system")
 		}
@@ -735,6 +743,36 @@ func (library *libraryDecorator) compilerFlags(ctx ModuleContext, flags Flags) F
 	}
 
 	return flags
+}
+
+func (library *libraryDecorator) createSourceAbiDump(ctx ModuleContext, deps PathDeps, fileName string, outputFile android.Path) android.Paths {
+	exportedIncludeDirs := ctx.RustModule().ExportedIncludeDirsForAbiCheck(ctx)
+	exportedIncludeDirs = append(exportedIncludeDirs, deps.LlndkIncludeDirs.Strings()...)
+	exportedIncludeDirs = android.FirstUniqueStrings(exportedIncludeDirs)
+	exportedHeaderFlags := android.JoinWithPrefix(exportedIncludeDirs, "-I")
+
+	// Add system include flags as well
+	exportedHeaderFlags = strings.Join([]string{exportedHeaderFlags,
+		android.JoinWithPrefix(deps.LlndkSystemIncludeDirs.Strings(), "-isystem ")}, " ")
+
+	ccFlags := library.getApiStubsCcFlags(ctx)
+	sAbiDumpFiles := android.Paths{}
+
+	for _, header := range android.PathsForModuleSrc(ctx, library.Properties.Abi_header_files.GetOrDefault(ctx, nil)) {
+		// The dump file isn't an object, but we can repurpose this to ensure headers with the same names but
+		// different relative paths don't collide.
+		dumpFile := android.ObjPathWithExt(ctx, "abi_check", header, "sdump")
+		TransformHeaderToAbiDump(ctx, header, exportedHeaderFlags, ccFlags, deps.depGeneratedHeaders, nil, dumpFile)
+		sAbiDumpFiles = append(sAbiDumpFiles, dumpFile)
+	}
+
+	if ctx.RustModule().Shared() || ctx.RustModule().Dylib() {
+		// Unlike CC, we produce sAbiDumpFiles for Rlibs, but we don't need them linked unless they're
+		// in a shared dependency.
+		cc.LinkSAbiDumpFiles(ctx, deps.LlndkIncludeDirs, deps.LlndkSystemIncludeDirs,
+			sAbiDumpFiles, fileName, outputFile)
+	}
+	return sAbiDumpFiles
 }
 
 func (library *libraryDecorator) compile(ctx ModuleContext, flags Flags, deps PathDeps) buildOutput {
@@ -872,6 +910,10 @@ func (library *libraryDecorator) compile(ctx ModuleContext, flags Flags, deps Pa
 		ret.kytheFile = TransformSrctoStatic(ctx, crateRootPath, deps, flags, outputFile, checkJsonFile).kytheFile
 	} else if library.shared() {
 		ret.kytheFile = TransformSrctoShared(ctx, crateRootPath, deps, flags, outputFile, checkJsonFile).kytheFile
+	}
+
+	if ctx.RustModule().ShouldCreateSourceAbiDump() {
+		ret.sAbiDumpFiles = append(ret.sAbiDumpFiles, library.createSourceAbiDump(ctx, deps, fileName, outputFile)...)
 	}
 
 	// rlibs and dylibs propagate their shared, whole static, and rustlib dependencies

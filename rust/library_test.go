@@ -1007,6 +1007,7 @@ func TestLlndkLibrary(t *testing.T) {
 		llndk: {
 			symbol_file: "libllndk.map.txt",
 		},
+		abi_header_files: ["include/foo.h"],
 		export_include_dirs: ["include"],
 		split_all_variants: true,
 	}
@@ -1020,6 +1021,7 @@ func TestLlndkLibrary(t *testing.T) {
 			symbol_file: "libllndk.map.txt",
 			export_llndk_headers: ["libexternal_llndk_headers"],
 		},
+		abi_header_files: ["include/foo.h"],
 		split_all_variants: true,
 	}
 
@@ -1042,6 +1044,7 @@ func TestLlndkLibrary(t *testing.T) {
 			symbol_file: "libllndk.map.txt",
 			override_export_include_dirs: ["include_llndk"],
 		},
+		abi_header_files: ["include/foo.h"],
 		export_include_dirs: ["include"],
 		split_all_variants: true,
 	}
@@ -1078,7 +1081,29 @@ func TestLlndkLibrary(t *testing.T) {
 	checkExportedIncludeDirs("libllndk_with_external_headers", sharedVendorVariant,
 		[]string{"include_system_llndk"}, "include_llndk")
 	checkExportedIncludeDirs("libllndk_with_override_headers", sharedVendorVariant, nil, "include_llndk")
-	// TODO(b/490472628) Add header-abi-checker checks as in cc_test when Rust supports it.
+
+	checkAbiLinkerIncludeDirs := func(module string) {
+		t.Helper()
+		coreModule := result.ModuleForTests(t, module, "android_arm64_armv8-a_shared")
+		abiCheckFlags := ""
+		for _, output := range coreModule.AllOutputs() {
+			if strings.HasSuffix(output, ".sdump") {
+				abiCheckFlags = coreModule.Output(output).Args["exportDirs"]
+			}
+		}
+		vendorModule := result.ModuleForTests(t, module, sharedVendorVariant).Module()
+		vendorInfo, _ := android.OtherModuleProvider(result, vendorModule, cc.FlagExporterInfoProvider)
+
+		android.AssertStringEquals(t, module+" has different exported include dirs for vendor variant and ABI check",
+			strings.Join([]string{
+				android.JoinPathsWithPrefix(vendorInfo.IncludeDirs, "-I"),
+				android.JoinPathsWithPrefix(vendorInfo.SystemIncludeDirs, "-isystem ")}, " "),
+			abiCheckFlags)
+	}
+
+	checkAbiLinkerIncludeDirs("libllndk")
+	checkAbiLinkerIncludeDirs("libllndk_with_override_headers")
+	checkAbiLinkerIncludeDirs("libllndk_with_external_headers")
 }
 
 func TestLlndkHeaders(t *testing.T) {
@@ -1187,4 +1212,81 @@ func TestLlndkLibrariesTxt(t *testing.T) {
 	content := android.ContentFromFileRuleForTests(t, result.TestContext, outputFile)
 	android.AssertStringDoesContain(t, "llndk.libraries.txt content", content, "libllndk_rust.so")
 	android.AssertStringDoesContain(t, "llndk.libraries.txt content", content, "libllndk_rust_stem_ext.so")
+}
+
+func TestRustSabi(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		prepareForRustTest,
+		rustMockedFiles.AddToFixture(),
+	).RunTestWithBp(t, `
+		rust_ffi_shared {
+			name: "librust_sabi",
+			srcs: ["foo.rs"],
+			crate_name: "rust_sabi",
+			header_abi_checker: {
+				enabled: true,
+				symbol_file: "librust_sabi.map.txt",
+				exclude_symbol_versions: ["LIB_PRIVATE"],
+				ref_dump_dirs: ["abi-dumps"],
+			},
+
+			abi_header_files: ["include/foo.h"],
+			export_include_dirs: ["include"],
+		}
+	`)
+
+	librustSabi := result.ModuleForTests(t, "librust_sabi", "android_arm64_armv8-a_shared")
+
+	// Verify .sdump generation
+	sdump := librustSabi.Output("obj/abi_check/include/foo.sdump")
+	android.AssertStringDoesContain(t, "sdump input", sdump.Input.String(), "include/foo.h")
+
+	// Verify .lsdump (linked dump) generation
+	lsdump := librustSabi.Output("librust_sabi.so.lsdump")
+	android.AssertStringListContains(t, "lsdump inputs", lsdump.Inputs.Strings(), sdump.Output.String())
+
+	// Verify linker flags
+	linkerArgs := lsdump.Args["symbolFilter"]
+	android.AssertStringDoesContain(t, "linker flags", linkerArgs, "--exclude-symbol-version LIB_PRIVATE")
+}
+
+func TestRustSabiDumpPropagation(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		prepareForRustTest,
+		rustMockedFiles.AddToFixture(),
+	).RunTestWithBp(t, `
+		rust_ffi {
+			name: "libffi_static",
+			srcs: ["foo.rs"],
+			crate_name: "ffi_static",
+			header_abi_checker: {
+				enabled: true,
+				symbol_file: "librust_sabi.map.txt",
+				ref_dump_dirs: ["abi_check"]
+			},
+			abi_header_files: ["include/foo.h"],
+			export_include_dirs: ["include"],
+		}
+
+		cc_library_shared {
+			name: "libcc_shared",
+			srcs: ["foo.c"],
+			whole_static_libs: ["libffi_static"],
+			header_abi_checker: {
+				enabled: true,
+				symbol_file: "libcc_shared.map.txt",
+				ref_dump_dirs: ["abi_check"]
+			},
+		  use_whole_static_sabidumps: true,
+		}
+	`)
+
+	libccShared := result.ModuleForTests(t, "libcc_shared", "android_arm64_armv8-a_shared")
+
+	// Verify that the cc_library_shared's lsdump includes the sdump from the rust_ffi_static
+	lsdump := libccShared.Output("libcc_shared.so.lsdump")
+	android.AssertStringListContains(t, "lsdump inputs", lsdump.Inputs.Strings(),
+		"out/soong/.intermediates/libffi_static/android_arm64_armv8-a_rlib_rlib-std_sabi/obj/abi_check/include/foo.sdump")
 }

@@ -111,8 +111,9 @@ var (
 )
 
 type buildOutput struct {
-	outputFile android.Path
-	kytheFile  android.Path
+	outputFile    android.Path
+	kytheFile     android.Path
+	sAbiDumpFiles android.Paths
 }
 
 func init() {
@@ -185,6 +186,33 @@ func TransformSrcToObject(ctx ModuleContext, mainSrc android.Path, deps PathDeps
 func TransformSrctoRlib(ctx ModuleContext, mainSrc android.Path, deps PathDeps, flags Flags,
 	outputFile, checkJsonFile android.WritablePath) buildOutput {
 	return transformSrctoCrate(ctx, mainSrc, deps, flags, outputFile, checkJsonFile, getTransformProperties(ctx, "rlib"))
+}
+
+func TransformHeaderToAbiDump(ctx android.ModuleContext,
+	srcFile android.Path, exportedHeaderFlags string, ccFlags cc.Flags,
+	depGeneratedHeaders, orderOnly android.Paths, outputFile android.WritablePath) {
+
+	var cFlags []string
+	cFlags = append(cFlags, ccFlags.Global.CommonFlags...)
+	cFlags = append(cFlags, ccFlags.Global.CFlags...)
+	cFlags = append(cFlags, ccFlags.Local.CommonFlags...)
+	cFlags = append(cFlags, ccFlags.Local.CFlags...)
+	cFlags = append(cFlags, ccFlags.SystemIncludeFlags...)
+	cFlags = append(cFlags, ccFlags.NoOverrideFlags...)
+
+	cFlagsStr := strings.Join(cFlags, " ")
+
+	cc.TransformSourceToAbiDump(
+		ctx,
+		srcFile,
+		cFlagsStr,
+		exportedHeaderFlags,
+		"--dump-function-declarations",
+		depGeneratedHeaders,
+		orderOnly,
+		outputFile,
+		android.OptionalPathForPath(nil),
+	)
 }
 
 // TransformRlibstoStaticlib is assumed to be callable from the cc module, and
