@@ -97,16 +97,8 @@
     </api-surface>
 
     <!-- Stable API surface provided by external/conscrypt. -->
-    <api-surface name="core-platform-plus-public">
-      <selection-criteria unannotated="show">
-        <annotation-rule pattern="android.annotation.Hide" effect="hide"/>
-
-        <!--
-         ! Hide SystemApi and TestApi as they are separate API surfaces.
-         !-->
-        <annotation-rule pattern="android.annotation.SystemApi" effect="hide"/>
-        <annotation-rule pattern="android.annotation.TestApi" effect="hide"/>
-
+    <api-surface name="core-platform-plus-public" extends="core-platform-public" contents="standalone">
+      <selection-criteria>
         <annotation-rule pattern="libcore.api.CorePlatformApi(status=libcore.api.CorePlatformApi.Status.STABLE)" recursive="false"/>
       </selection-criteria>
     </api-surface>
