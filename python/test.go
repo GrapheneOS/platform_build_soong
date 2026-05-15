@@ -47,7 +47,6 @@ func PythonTestHostFactory() android.Module {
 func PythonTestFactory() android.Module {
 	module := NewTest(android.HostAndDeviceSupported)
 	module.multilib = android.MultilibBoth
-	module.SetCreateAllSupportedOsVariants(proptools.BoolPtr(true))
 	return module.init()
 }
 

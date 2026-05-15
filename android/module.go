@@ -451,11 +451,6 @@ type commonProperties struct {
 	// Set by osMutator
 	CompileOS OsType `blueprint:"mutated"`
 
-	// Whether all OS supported variants should be created upfront (specified via *_supported properties).
-	// This can be used by modules to control its OS variant creation, even when no reverse
-	// dependency has explicitly requested it.
-	CreateAllSupportedOsVariants *bool `blueprint:"mutated"`
-
 	// Set to true after the arch mutator has run on this module and set CompileTarget,
 	// CompileMultiTargets, and CompilePrimary
 	ArchReady bool `blueprint:"mutated"`
@@ -1595,10 +1590,6 @@ func (m *ModuleBase) EffectiveLicenseFiles() Paths {
 
 func (m *ModuleBase) SplitAllImageVariants() bool {
 	return false
-}
-
-func (m *ModuleBase) SetCreateAllSupportedOsVariants(c *bool) {
-	m.commonProperties.CreateAllSupportedOsVariants = c
 }
 
 // computeInstallDeps finds the installed paths of all dependencies that have a dependency

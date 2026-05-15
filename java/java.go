@@ -2373,7 +2373,6 @@ func TestFactory() android.Module {
 	module.Module.linter.properties.Lint.Test_module_type = proptools.BoolPtr(true)
 	module.Module.sourceProperties.Test_only = proptools.BoolPtr(true)
 	module.Module.sourceProperties.Top_level_test_target = true
-	module.SetCreateAllSupportedOsVariants(proptools.BoolPtr(true))
 
 	InitJavaModule(module, android.HostAndDeviceSupported)
 	return module
@@ -2605,8 +2604,6 @@ func BinaryFactory() android.Module {
 
 	android.InitAndroidArchModule(module, android.HostAndDeviceSupported, android.MultilibCommon)
 	android.InitDefaultableModule(module)
-
-	module.SetCreateAllSupportedOsVariants(proptools.BoolPtr(true))
 
 	return module
 }
