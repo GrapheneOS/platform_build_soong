@@ -477,7 +477,7 @@ type FixturePreparer interface {
 	// In order to allow the Config object to be customized separately to the TestContext a lot of
 	// existing test code has `test...WithConfig` funcs that allow the Config object to be supplied
 	// from the test and then have the TestContext created and configured automatically. e.g.
-	// testCcErrorWithConfig, testJavaWithConfig, etc.
+	// testJavaWithConfig, etc.
 	//
 	// This method allows those methods to be migrated to use the test fixture pattern without
 	// requiring that every test that uses those methods be migrated at the same time. That allows
