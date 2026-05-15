@@ -5487,3 +5487,37 @@ func TestSystemServerAppViolatingDexpreopt_Transitive(t *testing.T) {
 		}),
 	).ExtendWithErrorHandler(errorHandler).RunTestWithBp(t, bp)
 }
+
+func getSymbolicOutput(ctx android.OtherModuleProviderContext, module android.ModuleOrProxy) *android.SymbolicOutputInfos {
+	if info, ok := android.OtherModuleProvider(ctx, module, android.CommonModuleInfoProvider); ok {
+		return info.SymbolicOutput
+	}
+	return nil
+}
+
+func TestAndroidAppSymbolicOutput(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		prepareForJavaTest,
+		cc.PrepareForTestWithCcDefaultModules,
+	).RunTestWithBp(t, `
+		android_app {
+			name: "foo",
+			srcs: ["a.java"],
+			jni_libs: ["libjni"],
+			sdk_version: "current",
+		}
+
+		cc_library {
+			name: "libjni",
+			stl: "none",
+			sdk_version: "current",
+		}
+	`)
+
+	foo := result.ModuleForTests(t, "foo", "android_common").Module()
+	symbolicOutput := getSymbolicOutput(result.TestContext.OtherModuleProviderAdaptor(), foo)
+	if symbolicOutput == nil || len(*symbolicOutput) == 0 {
+		t.Errorf("Expected SymbolicOutput to be populated for AndroidApp with JNI and Dex")
+	}
+}

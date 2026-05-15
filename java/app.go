@@ -1372,7 +1372,7 @@ func (a *AndroidApp) generateAndroidBuildActions(ctx android.ModuleContext) {
 
 	if !a.IsHideFromMake() {
 		if a.embeddedJniLibs {
-			cc.CopySymbolsAndSetSymbolsInfoProvider(ctx, &cc.SymbolInfos{
+			cc.CopySymbolsAndAppendSymbolicOutputInfo(ctx, &cc.SymbolInfos{
 				Symbols: a.GetJniSymbolInfos(ctx, a.installPathForJNISymbols),
 			})
 		}
