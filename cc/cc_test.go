@@ -75,17 +75,6 @@ func (t *testApexTransitionMutator) Mutate(ctx android.BottomUpMutatorContext, v
 	android.SetProvider(ctx, android.ApexInfoProvider, apexInfo)
 }
 
-// testCcWithConfig runs tests using the prepareForCcTest
-//
-// See testCc for an explanation as to how to stop using this deprecated method.
-//
-// deprecated
-func testCcWithConfig(t *testing.T, config android.Config) *android.TestContext {
-	t.Helper()
-	result := prepareForCcTest.RunTestWithConfig(t, config)
-	return result.TestContext
-}
-
 // testCc runs tests using the prepareForCcTest
 //
 // Do not add any new usages of this, instead use the prepareForCcTest directly as it makes it much
