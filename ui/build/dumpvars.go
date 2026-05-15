@@ -121,6 +121,10 @@ func dumpMakeVars(ctx Context, config Config, goals, vars []string, tmpDir strin
 		"--kati_stats",
 		"dump-many-vars",
 		"MAKECMDGOALS="+strings.Join(goals, " "))
+	if targetRelease, ok := cmd.Environment.Get("TARGET_RELEASE"); ok {
+		cmd.Args = append(cmd.Args, fmt.Sprintf("TARGET_RELEASE=%s", targetRelease))
+		cmd.Environment.Unset("TARGET_RELEASE")
+	}
 	switch which {
 	case DUMPVARS_PRE_CONFIG:
 		cmd.Environment.Set("CALLED_PRE_PRODUCT_CONFIG", "true")
