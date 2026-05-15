@@ -79,3 +79,13 @@ bootstrap_go_package {
         "build_progress_proto/build_progress.pb.go",
     ],
 }
+
+python_library_host {
+    name: "soong_build_error_proto_py",
+    srcs: [
+        "build_error_proto/build_error.proto",
+    ],
+    proto: {
+        canonical_path_from_root: false,
+    },
+}

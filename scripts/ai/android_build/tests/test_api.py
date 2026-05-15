@@ -22,7 +22,8 @@ from pathlib import Path
 from typing import Optional, Any
 from unittest.mock import patch, MagicMock, PropertyMock
 from api.env import BuildContext
-from api.build import build_targets, parse_build_log, BuildError
+from api.build import build_targets, parse_build_error_proto, BuildError
+from build_error_proto import build_error_pb2
 from api.config import get_build_vars, get_aconfig_flag
 from api.ninja import query_ninja_target, depends_on, get_command
 from api.module import get_module_info
@@ -144,11 +145,17 @@ build nothing: phony
         mock_proc.stderr = io.StringIO("")
         mock_popen.return_value = mock_proc
 
-        # Create error.log in the mocked location
+        # Create build_error in the mocked location
         root = self.mock_env.return_value["ANDROID_BUILD_TOP"]
-        error_log_path = Path(root) / "out" / "error.log"
-        error_log_path.parent.mkdir(parents=True, exist_ok=True)
-        error_log_path.write_text("FAILED: target\nError: something broke\nOutput:\ncompiler error")
+        build_error_path = Path(root) / "out" / "build_error"
+        build_error_path.parent.mkdir(parents=True, exist_ok=True)
+
+        pb = build_error_pb2.BuildError()
+        err = pb.action_errors.add()
+        err.description = "target"
+        err.output = "compiler error"
+        err.error = "something broke"
+        build_error_path.write_bytes(pb.SerializeToString())
 
         result = build_targets(self.ctx, ["nothing"])
 
@@ -157,34 +164,37 @@ build nothing: phony
         self.assertIsNotNone(result.failure_details)
         self.assertEqual(result.failure_details[0].message, "compiler error") # type: ignore
 
-    def test_parse_build_log_structured(self) -> None:
-        raw_log = "FAILED: target\nError: compilation failed\nOutput:\nerror at line 1"
-        result = parse_build_log(raw_log)
+    def test_parse_build_error_proto_success(self) -> None:
+        pb = build_error_pb2.BuildError()
+        err = pb.action_errors.add()
+        err.description = "//my:target"
+        err.command = "javac"
+        err.output = "error at line 1"
+        err.artifacts.append("out.jar")
+        err.error = "exit=1"
+        pb.error_messages.append("general error")
+
+        result = parse_build_error_proto(pb.SerializeToString())
+        self.assertEqual(len(result), 2)
+        self.assertEqual(result[0].target, "//my:target")
         self.assertEqual(result[0].message, "error at line 1")
+        self.assertEqual(result[1].message, "general error")
 
-    def test_parse_build_log_unstructured(self) -> None:
-        raw_log = "generic error"
-        result = parse_build_log(raw_log)
-        self.assertEqual(result[0].message, raw_log)
-
-    def test_parse_build_log_ansi(self) -> None:
-        # Siso log with ANSI codes and multiple lines of output
-        raw_log = (
-            "\x1b[31;1mFAILED: //.:target\x1b[0m\n"
-            "Output:\n"
-            "some_file.cpp:1:5: \x1b[31merror:\x1b[0m use of undeclared identifier 'x'\n"
-            "    1 | int x = y;\n"
-            "      |         ^\n"
-            "\n"
-            "\x1b[31;1mFAILED: //.:next_target\x1b[0m\n"
-        )
-        result = parse_build_log(raw_log)
+    def test_parse_build_error_proto_malformed(self) -> None:
+        binary_content = b"malformed binary protobuf"
+        result = parse_build_error_proto(binary_content)
         self.assertEqual(len(result), 1)
-        self.assertEqual(result[0].target, "//.:target")
-        self.assertIn("use of undeclared identifier 'x'", result[0].message)
-        self.assertIn("int x = y;", result[0].message)
-        # Ensure ANSI codes are stripped from fields
-        self.assertNotIn("\x1b[", result[0].target or "")
+        self.assertIn("Failed to parse out/build_error protobuf", result[0].message)
+
+    def test_parse_build_error_proto_ansi(self) -> None:
+        pb = build_error_pb2.BuildError()
+        err = pb.action_errors.add()
+        err.description = "//my:target"
+        err.output = "\x1b[31;1mFAILED: //.:target\x1b[0m\nsome_file.cpp:1: \x1b[31merror:\x1b[0m undeclared identifier"
+
+        result = parse_build_error_proto(pb.SerializeToString())
+        self.assertEqual(len(result), 1)
+        self.assertIn("undeclared identifier", result[0].message)
         self.assertNotIn("\x1b[", result[0].message or "")
 
     @patch("subprocess.run")
