@@ -234,9 +234,14 @@ func TestStubsVersions_NotSorted(t *testing.T) {
 			},
 		}
 	`
-	config := TestConfig(t.TempDir(), android.Android, nil, bp, nil)
-	config.TestProductVariables.Platform_version_active_codenames = []string{"R"}
-	testCcErrorWithConfig(t, `"libfoo" .*: versions: not sorted`, config)
+	android.GroupFixturePreparers(
+		prepareForCcTest,
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.Platform_version_active_codenames = []string{"R"}
+		}),
+	).
+		ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(`"libfoo" .*: versions: not sorted`)).
+		RunTestWithBp(t, bp)
 }
 
 func TestStubsVersions_ParseError(t *testing.T) {
