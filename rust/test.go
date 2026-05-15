@@ -118,8 +118,6 @@ func NewRustTest(hod android.HostOrDeviceSupported) (*Module, *testDecorator) {
 	}
 
 	module.compiler = test
-	module.SetCreateAllSupportedOsVariants(proptools.BoolPtr(true))
-
 	return module, test
 }
 
