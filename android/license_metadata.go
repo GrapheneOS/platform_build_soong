@@ -82,6 +82,11 @@ func buildLicenseMetadata(ctx *moduleContext, licenseMetadataFile WritablePath, 
 		if ctx.OtherModuleDependencyTag(dep) == RequiredDepTag {
 			return
 		}
+		// Host tool dependencies are used in soong rule builders, and have not been tracked
+		// historically when building meta_lic.
+		if ctx.OtherModuleDependencyTag(dep) == HostToolDepTag {
+			return
+		}
 
 		if info := commonInfo.LicenseMetadata; info != nil {
 			allDepMetadataFiles = append(allDepMetadataFiles, info.LicenseMetadataPath)
