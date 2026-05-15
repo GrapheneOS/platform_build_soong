@@ -433,9 +433,14 @@ type libraryProperties struct {
 	Patch_module   *string
 	Libs           []string
 	Static_libs    []string
-	Compile_dex    *bool
-	Java_version   *string
-	Openjdk9       struct {
+	// Expected to be identical to static_libs for java_sdk_library top-level wrappers to
+	// ensure that intermediate physical stub interface jars linked by underlying macro structures
+	// are natively forwarded to downstream consumers compiling against these composite API
+	// containers, ensuring downstream projects pass StrictDeps checks cleanly.
+	Exported_static_libs []string
+	Compile_dex          *bool
+	Java_version         *string
+	Openjdk9             struct {
 		Srcs       []string
 		Javacflags []string
 	}
@@ -607,6 +612,7 @@ func (module *SdkLibrary) createTopLevelStubsLibrary(
 		staticLib = module.fromTextStubsLibraryModuleName(apiScope)
 	}
 	props.Static_libs = append(props.Static_libs, staticLib)
+	props.Exported_static_libs = append(props.Exported_static_libs, staticLib)
 
 	mctx.CreateModule(LibraryFactory, &props, module.sdkComponentPropertiesForChildLibrary())
 }
@@ -622,6 +628,7 @@ func (module *SdkLibrary) createTopLevelExportableStubsLibrary(
 
 	staticLib := module.exportableFromSourceStubsLibraryModuleName(apiScope)
 	props.Static_libs = append(props.Static_libs, staticLib)
+	props.Exported_static_libs = append(props.Exported_static_libs, staticLib)
 
 	mctx.CreateModule(LibraryFactory, &props, module.sdkComponentPropertiesForChildLibrary())
 }
