@@ -30,46 +30,58 @@ def __step_config(ctx, vars, step_config):
         ])
         return step_config
 
-    java16_actions = [
-        "g.java.d8",
-        "g.java.d8Inc",
-        "g.java.r8",
-        "g.java.javac",
-        "m.*.metalava",
-        "m.*.lint",
-        "g.java.kotlinc",
-    ]
-
-    default_actions = [
-        "g.java.jarjar",
-        "g.java.aapt2Link",
-        "g.java.aapt2LinkAndGen",
-        "g.java.aapt2Compile",
-        "g.java.aapt2CompileZip",
-        "g.java.aapt2Convert",
-    ]
-
     step_config["rules"].extend([
         {
-            "name": action_name,
-            "action": action_name,
+            "name": "g.java.d8",
+            "action": "g.java.d8",
             "remote": True,
             "platform_ref": "java16",
             "timeout": "20m",
             "deps": "none",  # disable remote: failed to get gcc deps: failed to normalize args: unsupported commandline.
-        }
-        for action_name in java16_actions
-    ])
-    step_config["rules"].extend([
-        {
-            "name": action_name,
-            "action": action_name,
+        },
+	{
+            "name": "g.java.d8Inc",
+            "action": "g.java.d8Inc",
             "remote": True,
-            "platform_ref": "default",
+            "platform_ref": "java16",
+            "timeout": "20m",
+        },
+        {
+            "name": "g.java.r8",
+            "action": "g.java.r8",
+            "remote": True,
+            "platform_ref": "java16",
             "timeout": "20m",
             "deps": "none",  # disable remote: failed to get gcc deps: failed to normalize args: unsupported commandline.
-        }
-        for action_name in default_actions
+        },
+        {
+            "name": "g.java.javac",
+            "action": "g.java.javac",
+            "remote": True,
+            "platform_ref": "java16",
+            "timeout": "20m",
+        },
+        {
+            "name": "m.*.metalava",
+            "action": "m.*.metalava",
+            "remote": True,
+            "platform_ref": "java16",
+            "timeout": "20m",
+        },
+        {
+            "name": "m.*.lint",
+            "action": "m.*.lint",
+            "remote": True,
+            "platform_ref": "java16",
+            "timeout": "20m",
+        },
+        {
+            "name": "g.java.kotlinc",
+            "action": "g.java.kotlinc",
+            "remote": True,
+            "platform_ref": "java16",
+            "timeout": "20m",
+        },
     ])
     return step_config
 
