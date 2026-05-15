@@ -537,20 +537,12 @@ func (b *BootclasspathFragmentModule) DepsMutator(ctx android.BottomUpMutatorCon
 		ctx.AddDependency(ctx.Module(), moduleInFragmentDepTag, name)
 	}
 	ctx.AddHostToolDependencies(
-		"dex2oat",
-		"dex2oatd",
 		"generate_hiddenapi_lists",
 		"hiddenapi",
 		"metalava",
 		"signature_patterns",
 		"soong_zip",
 	)
-	// ART tools are skipped or use prebuilts in unbundled builds.
-	// We conditionally add them to the graph to prevent thin-manifest crashes.
-	global := dexpreopt.GetGlobalConfig(ctx)
-	if !global.DisableGenerateProfile || !ctx.Config().UnbundledBuild() {
-		ctx.AddHostToolDependencies("profman")
-	}
 	b.classpathFragmentBase().DepsMutator(ctx)
 }
 
