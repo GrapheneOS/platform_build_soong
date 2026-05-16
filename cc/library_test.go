@@ -256,7 +256,9 @@ func TestStubsVersions_ParseError(t *testing.T) {
 		}
 	`
 
-	testCcError(t, `"libfoo" .*: versions: "X" could not be parsed as an integer and is not a recognized codename`, bp)
+	prepareForCcTest.
+		ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(`"libfoo" .*: versions: "X" could not be parsed as an integer and is not a recognized codename`)).
+		RunTestWithBp(t, bp)
 }
 
 func TestLibraryVersionScript(t *testing.T) {

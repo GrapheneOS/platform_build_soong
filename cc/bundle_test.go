@@ -241,7 +241,9 @@ func TestBundleLibrary(t *testing.T) {
 	})
 
 	t.Run("duplicate bundle error", func(t *testing.T) {
-		testCcError(t, `bundled in a different module`, `
+		prepareForCcTest.
+			ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(`bundled in a different module`)).
+			RunTestWithBp(t, `
 		cc_library {
 			name: "libfoo",
 			srcs: ["foo.c"],
@@ -266,7 +268,9 @@ func TestBundleLibrary(t *testing.T) {
 	})
 
 	t.Run("target_bundle missing error", func(t *testing.T) {
-		testCcError(t, "`target_bundle: \"libbundle\"` is missing", `
+		prepareForCcTest.
+			ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern("`target_bundle: \"libbundle\"` is missing")).
+			RunTestWithBp(t, `
 		cc_library {
 			name: "libfoo",
 			srcs: ["foo.c"],
@@ -546,12 +550,15 @@ func TestBundleLibrary_Stem(t *testing.T) {
 
 func TestBundleLibrary_RelativeInstallPathError(t *testing.T) {
 	t.Parallel()
-	testCcError(t, `bundled library "libfoo" cannot have relative_install_path`, `
+	prepareForCcTest.
+		ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(`bundled library "libfoo" cannot have relative_install_path`)).
+		RunTestWithBp(t, `
 	cc_library {
 		name: "libfoo",
 		srcs: ["foo.c"],
 		relative_install_path: "foo",
 		target_bundle: "libbundle",
+		split_all_variants: true,
 	}
 
 	cc_library_bundle {
