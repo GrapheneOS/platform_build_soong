@@ -216,19 +216,17 @@ func (e *errorProtoLog) FinishAction(result ActionResult, counts Counts) {
 		Artifacts:   result.Outputs,
 		Error:       proto.String(result.Error.Error()),
 	})
+}
 
+func (e *errorProtoLog) Flush() {
 	err := writeToFile(&e.errorProto, e.filename)
 	if err != nil {
 		e.log.Printf("Failed to write file %s: %v\n", e.filename, err)
 	}
 }
 
-func (e *errorProtoLog) Flush() {
-	//Not required.
-}
-
 func (e *errorProtoLog) Message(level MsgLevel, message string) {
-	if level > ErrorLvl {
+	if level >= ErrorLvl {
 		e.errorProto.ErrorMessages = append(e.errorProto.ErrorMessages, message)
 	}
 }
