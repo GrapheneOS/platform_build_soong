@@ -223,6 +223,7 @@ var (
 	Cut       = pctx.HostToolFunc(initToyboxTool("cut"))
 	Date      = pctx.HostToolFunc(initToyboxTool("date"))
 	Dd        = pctx.HostToolFunc(initToyboxTool("dd"))
+	Diff      = pctx.HostToolFunc(initToyboxTool("diff"))
 	Dirname   = pctx.HostToolFunc(initToyboxTool("dirname"))
 	Dos2unix  = pctx.HostToolFunc(initToyboxTool("dos2unix"))
 	Du        = pctx.HostToolFunc(initToyboxTool("du"))
@@ -320,6 +321,7 @@ var commonToyboxSymlinks = map[string]blueprint.HostTool{
 	"cut":       Cut,
 	"date":      Date,
 	"dd":        Dd,
+	"diff":      Diff,
 	"dirname":   Dirname,
 	"dos2unix":  Dos2unix,
 	"du":        Du,
