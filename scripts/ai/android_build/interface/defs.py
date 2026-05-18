@@ -84,10 +84,7 @@ def run_build(ctx: BuildContext, args: BuildArgs, progress_callback: Optional[Ca
         else:
              # Return result for structured reporting before error
              # Actual build error
-             failure = failures[0] if failures else None
-             msg = f"Build Failed: {failure.message}" if failure else "Build Failed"
-             if failure and failure.target:
-                 msg += f" (Target: {failure.target})"
+             msg = "Build Failed:\n" + "\n".join([f"{f.message} (Target: {f.target})" if f.target else f.message for f in failures]) if failures else "Build Failed"
              raise ToolError(msg)
 
     return dataclasses.asdict(result)
@@ -113,9 +110,12 @@ def run_ninja_query(ctx: BuildContext, args: NinjaQueryArgs, progress_callback: 
         "explicit_deps": result.explicit_deps,
         "implicit_deps": result.implicit_deps,
         "order_only_deps": result.order_only_deps,
+        "validations": result.validations,
+        "validations_for": result.validations_for,
         "outputs": result.outputs
     }
     return output
+
 
 @register_tool("check_dependency", CheckDependencyArgs, wrapped_func=ninja.depends_on)
 def run_check_dependency(ctx: BuildContext, args: CheckDependencyArgs, progress_callback: Optional[Callable[[float, Optional[float]], None]] = None) -> dict[str, Any]:
