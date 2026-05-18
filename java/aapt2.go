@@ -16,6 +16,7 @@ package java
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -86,6 +87,43 @@ var aapt2CompileRule = pctx.AndroidStaticRule("aapt2Compile",
 	},
 	"outDir", "cFlags")
 
+// expandSymlinkDir evaluates if p is a directory symlink and expands it into its individual virtual file paths.
+// Returns the list of virtual paths and true if the symlink was successfully evaluated and expanded.
+func expandSymlinkDir(ctx android.ModuleContext, absSrcDir string, p android.Path) (android.Paths, bool) {
+	absPath := filepath.Join(absSrcDir, p.String())
+	stat, err := os.Lstat(absPath)
+	if err != nil || stat.Mode()&os.ModeSymlink == 0 {
+		return nil, false
+	}
+
+	resolved, err := filepath.EvalSymlinks(absPath)
+	if err != nil {
+		return nil, false
+	}
+
+	resolvedStat, err := os.Stat(resolved)
+	if err != nil || !resolvedStat.IsDir() {
+		return nil, false
+	}
+
+	relResolved, err := filepath.Rel(absSrcDir, resolved)
+	if err != nil {
+		return nil, false
+	}
+
+	globbedFiles := ctx.GlobFiles(filepath.Join(relResolved, "**/*"), nil)
+	virtualPaths := make(android.Paths, 0, len(globbedFiles))
+	for _, gf := range globbedFiles {
+		subPath, err := filepath.Rel(relResolved, gf.String())
+		if err != nil {
+			continue
+		}
+		virtualRelPath := filepath.Join(p.String(), subPath)
+		virtualPaths = append(virtualPaths, android.PathForSource(ctx, virtualRelPath))
+	}
+	return virtualPaths, true
+}
+
 // aapt2Compile compiles resources and puts the results in the requested directory.
 func aapt2Compile(ctx android.ModuleContext, dir android.Path, paths android.Paths,
 	flags []string, productToFilter string, featureFlagsPaths android.Paths) android.WritablePaths {
@@ -107,6 +145,22 @@ func aapt2Compile(ctx android.ModuleContext, dir android.Path, paths android.Pat
 	for _, featureFlagsPath := range android.SortedUniquePaths(featureFlagsPaths) {
 		flags = append(flags, "--feature-flags", "@"+featureFlagsPath.String())
 	}
+
+	// Single-level globbing tracks directory symlinks as file artifacts without traversing them.
+	// Passing directory paths directly to aapt2 compile is unsupported ("resource file cannot be a directory"),
+	// and under sandboxing, directory symlinks become dangling if their physical targets belong to other shards.
+	// To handle this, we detect all directory symlinks, glob their real target files on disk, and expand them into
+	// virtual individual file paths (e.g., values-mcc330-pt/strings.xml) before partitioning them into shards.
+	absSrcDir := android.AbsSrcDirForExistingUseCases()
+	var expandedPaths android.Paths
+	for _, p := range paths {
+		if virtualPaths, expanded := expandSymlinkDir(ctx, absSrcDir, p); expanded {
+			expandedPaths = append(expandedPaths, virtualPaths...)
+		} else {
+			expandedPaths = append(expandedPaths, p)
+		}
+	}
+	paths = expandedPaths
 
 	// Shard the input paths so that they can be processed in parallel. If we shard them into too
 	// small chunks, the additional cost of spinning up aapt2 outweighs the performance gain. The
