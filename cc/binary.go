@@ -224,6 +224,7 @@ func newBinary(hod android.HostOrDeviceSupported) (*Module, *binaryDecorator) {
 	module.sdkMemberTypes = []android.SdkMemberType{
 		ccBinarySdkMemberType,
 	}
+	module.SetCreateAllSupportedOsVariants(proptools.BoolPtr(true))
 	return module, binary
 }
 
