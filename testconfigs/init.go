@@ -28,7 +28,4 @@ func RegisterTestConfigComponents(ctx android.RegistrationContext) {
 	ctx.RegisterModuleType("test_workflow", TestWorkflowFactory)
 	ctx.RegisterModuleType("test_execution_plan", TestExecutionPlanFactory)
 	ctx.RegisterModuleType("test_scheduling_plan", TestSchedulingPlanFactory)
-
-	// Singletons
-	ctx.RegisterParallelSingletonType("test_config_zipper", TestConfigZipperFactory)
 }
