@@ -641,6 +641,56 @@ func TestResourceDirs(t *testing.T) {
 	}
 }
 
+func TestAutomaticResourceDirsSymlinks(t *testing.T) {
+	t.Parallel()
+	fs := android.MockFS{
+		"res/values/strings.xml":                       nil,
+		"res/values-pt-rBR -> ../res_target/values-pt": nil,
+		"res_target/values-pt/strings.xml":             nil,
+	}
+
+	bp := `
+		android_app {
+			name: "foo",
+			sdk_version: "current",
+			resource_dirs: ["res"],
+		}
+	`
+
+	result := android.GroupFixturePreparers(
+		PrepareForTestWithJavaDefaultModules,
+		fs.AddToFixture(),
+	).RunTestWithBp(t, bp)
+
+	module := result.ModuleForTests(t, "foo", "android_common")
+	resourceList := module.MaybeOutput("aapt2/res.list")
+
+	// Verify the compiled resource outputs
+	var compiledOutputs []string
+	if resourceList.Rule != nil {
+		compiledOutputs = append(compiledOutputs, resourceList.Inputs.Strings()...)
+	}
+	overlayList := module.MaybeOutput("aapt2/overlay.list")
+	if overlayList.Rule != nil {
+		compiledOutputs = append(compiledOutputs, overlayList.Inputs.Strings()...)
+	}
+
+	var gotOutputs []string
+	prefix := "out/soong/.intermediates/foo/android_common/"
+	for _, out := range compiledOutputs {
+		gotOutputs = append(gotOutputs, strings.TrimPrefix(out, prefix))
+	}
+	sort.Strings(gotOutputs)
+
+	expectedOutputs := []string{
+		"aapt2/res/values-pt-rBR_strings.arsc.flat",
+		"aapt2/res/values_strings.arsc.flat",
+	}
+	sort.Strings(expectedOutputs)
+
+	android.AssertDeepEquals(t, "compiled outputs", expectedOutputs, gotOutputs)
+}
+
 func TestLibraryAssets(t *testing.T) {
 	t.Parallel()
 	bp := `
