@@ -1582,6 +1582,8 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 
 		j.outputFile = j.headerJarFile
 		return &JavaInfo{
+			DirectSrcFiles:                      j.uniqueSrcFiles,
+			KotlinCommonSrcFiles:                kotlinCommonSrcFiles,
 			HeaderJars:                          android.PathsIfNonNil(j.headerJarFile),
 			LocalHeaderJarsPreJarjar:            android.PathsIfNonNil(preJarjarHeaderJarFile),
 			LocalHeaderJars:                     localHeaderJars,
@@ -2435,6 +2437,8 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 	j.transitivePccApks = depset.New(depset.POSTORDER, nil, deps.transitivePccApks)
 
 	return &JavaInfo{
+		DirectSrcFiles:           j.uniqueSrcFiles,
+		KotlinCommonSrcFiles:     kotlinCommonSrcFiles,
 		HeaderJars:               android.PathsIfNonNil(j.headerJarFile),
 		LocalHeaderJarsPreJarjar: android.PathsIfNonNil(combinedHeaderJarFile),
 		RepackagedHeaderJars:     android.PathsIfNonNil(repackagedHeaderJarFile),

@@ -522,6 +522,12 @@ type JavaInfo struct {
 	ApexDependencyInfo       *ApexDependencyInfo
 
 	MaxSdkVersion android.ApiLevel
+
+	// The direct source files of this module (excluding static dependencies)
+	DirectSrcFiles android.Paths
+
+	// The Kotlin multiplatform common source files (common_srcs) of this module
+	KotlinCommonSrcFiles android.Paths
 }
 
 var JavaInfoProvider = blueprint.NewProvider[*JavaInfo]()

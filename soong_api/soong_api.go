@@ -26,13 +26,14 @@ import (
 	"compress/flate"
 	"encoding/json"
 	"fmt"
-	"github.com/google/blueprint"
-	"github.com/google/blueprint/proptools"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
+
+	"github.com/google/blueprint"
+	"github.com/google/blueprint/proptools"
 )
 
 func init() {
@@ -130,6 +131,13 @@ type SoongApiModuleRecord struct {
 	TestModules       []testconfigs.ModuleProperties           `json:"test_modules,omitempty"`
 	TestArgs          []string                                 `json:"test_args,omitempty"`
 	TestCodeUnderTest []string                                 `json:"test_code_under_test,omitempty"`
+
+	// Java / CC / Rust / Python (Srcs and Module Deps)
+	SrcFiles      []string `json:"src_files,omitempty"`
+	SrcModuleDeps []string `json:"src_module_deps,omitempty"`
+
+	// Java
+	KotlinCommonSrcFiles []string `json:"kotlin_common_src_files,omitempty"`
 }
 
 func soongApiSingletonFactory() android.Singleton {
@@ -277,7 +285,11 @@ func (c *soongApiSingleton) fillTestMetadata(ctx android.SingletonContext, m and
 
 // fillLanguageMetadata handles Java, CC, and Rust specific logic including dependency analysis.
 func (c *soongApiSingleton) fillLanguageMetadata(ctx android.SingletonContext, m android.ModuleProxy, record *SoongApiModuleRecord) {
-	_, isJava := android.OtherModuleProvider(ctx, m, java.JavaInfoProvider)
+	javaInfo, isJava := android.OtherModuleProvider(ctx, m, java.JavaInfoProvider)
+	if isJava {
+		record.SrcFiles = pathsToStrings(javaInfo.DirectSrcFiles)
+		record.KotlinCommonSrcFiles = pathsToStrings(javaInfo.KotlinCommonSrcFiles)
+	}
 	_, isCc := android.OtherModuleProvider(ctx, m, cc.CcInfoProvider)
 	_, isRust := android.OtherModuleProvider(ctx, m, rust.RustInfoProvider)
 
@@ -311,6 +323,11 @@ func (c *soongApiSingleton) fillLanguageMetadata(ctx android.SingletonContext, m
 					record.LibFiles = append(record.LibFiles, depFiles...)
 				}
 			}
+		}
+
+		// Capture logical source module dependencies (e.g. filegroup, genrule) generically
+		if android.IsSourceDepTag(tag) {
+			record.SrcModuleDeps = append(record.SrcModuleDeps, depName)
 		}
 
 		if isCc || isRust {
@@ -368,6 +385,8 @@ func (c *soongApiSingleton) cleanupRecord(record *SoongApiModuleRecord) {
 	record.Libs = android.FirstUniqueStrings(record.Libs)
 	record.LibFiles = android.FirstUniqueStrings(record.LibFiles)
 	record.HeaderLibs = android.FirstUniqueStrings(record.HeaderLibs)
+	record.SrcModuleDeps = android.FirstUniqueStrings(record.SrcModuleDeps)
+	record.KotlinCommonSrcFiles = android.FirstUniqueStrings(record.KotlinCommonSrcFiles)
 }
 
 // exportRecords serializes the metadata and sets up the build rules for the zip and database.

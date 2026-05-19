@@ -7638,12 +7638,42 @@ func (r JavaInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 	if err = r.MaxSdkVersion.Encode(ctx, buf); err != nil {
 		return err
 	}
+
+	if r.DirectSrcFiles == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.DirectSrcFiles)); err != nil {
+			return err
+		}
+		for val34 := 0; val34 < len(r.DirectSrcFiles); val34++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.DirectSrcFiles[val34]); err != nil {
+				return err
+			}
+		}
+	}
+
+	if r.KotlinCommonSrcFiles == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.KotlinCommonSrcFiles)); err != nil {
+			return err
+		}
+		for val35 := 0; val35 < len(r.KotlinCommonSrcFiles); val35++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.KotlinCommonSrcFiles[val35]); err != nil {
+				return err
+			}
+		}
+	}
 	return err
 }
 
 func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":java.JavaInfo")
-	hasher.WriteInt(62)
+	hasher.WriteInt(64)
 	hasher.WriteString(":java.android.Paths")
 	hasher.WriteString(":.[]Path")
 	hasher.WriteInt(len(r.HeaderJars))
@@ -8799,6 +8829,66 @@ func (r JavaInfo) CustomHash(hasher *proptools.Hasher) error {
 	if err := r.MaxSdkVersion.CustomHash(hasher); err != nil {
 		return err
 	}
+	hasher.WriteString(":java.android.Paths")
+	hasher.WriteString(":.[]Path")
+	hasher.WriteInt(len(r.DirectSrcFiles))
+	for val157 := 0; val157 < len(r.DirectSrcFiles); val157++ {
+		hasher.WriteString("android/soong/android:android.Path")
+		val158 := r.DirectSrcFiles[val157] == nil
+		if val158 {
+			hasher.WriteByte(0)
+		} else {
+			if v := reflect.ValueOf(r.DirectSrcFiles[val157]); v.Kind() == reflect.Ptr {
+				if v.IsNil() {
+					panic(fmt.Errorf("nil pointer is not supported in interface"))
+				} else {
+					val159 := r.DirectSrcFiles[val157] == nil
+					if val159 {
+						hasher.WriteByte(0)
+					} else {
+						val160 := func(hasher *proptools.Hasher) error {
+							return r.DirectSrcFiles[val157].(proptools.CustomHash).CustomHash(hasher)
+						}
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val160); err != nil {
+							return err
+						}
+					}
+				}
+			} else {
+				r.DirectSrcFiles[val157].(proptools.CustomHash).CustomHash(hasher)
+			}
+		}
+	}
+	hasher.WriteString(":java.android.Paths")
+	hasher.WriteString(":.[]Path")
+	hasher.WriteInt(len(r.KotlinCommonSrcFiles))
+	for val161 := 0; val161 < len(r.KotlinCommonSrcFiles); val161++ {
+		hasher.WriteString("android/soong/android:android.Path")
+		val162 := r.KotlinCommonSrcFiles[val161] == nil
+		if val162 {
+			hasher.WriteByte(0)
+		} else {
+			if v := reflect.ValueOf(r.KotlinCommonSrcFiles[val161]); v.Kind() == reflect.Ptr {
+				if v.IsNil() {
+					panic(fmt.Errorf("nil pointer is not supported in interface"))
+				} else {
+					val163 := r.KotlinCommonSrcFiles[val161] == nil
+					if val163 {
+						hasher.WriteByte(0)
+					} else {
+						val164 := func(hasher *proptools.Hasher) error {
+							return r.KotlinCommonSrcFiles[val161].(proptools.CustomHash).CustomHash(hasher)
+						}
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val164); err != nil {
+							return err
+						}
+					}
+				}
+			} else {
+				r.KotlinCommonSrcFiles[val161].(proptools.CustomHash).CustomHash(hasher)
+			}
+		}
+	}
 	return nil
 }
 
@@ -9474,6 +9564,42 @@ func (r *JavaInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 
 	if err = r.MaxSdkVersion.Decode(ctx, buf); err != nil {
 		return err
+	}
+
+	var val200 int
+	err = gobtools.DecodeInt(buf, &val200)
+	if err != nil {
+		return err
+	}
+	if val200 != -1 {
+		r.DirectSrcFiles = make([]android.Path, val200)
+		for val201 := 0; val201 < int(val200); val201++ {
+			if val203, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+				return err
+			} else if val203 == nil {
+				r.DirectSrcFiles[val201] = nil
+			} else {
+				r.DirectSrcFiles[val201] = val203.(android.Path)
+			}
+		}
+	}
+
+	var val206 int
+	err = gobtools.DecodeInt(buf, &val206)
+	if err != nil {
+		return err
+	}
+	if val206 != -1 {
+		r.KotlinCommonSrcFiles = make([]android.Path, val206)
+		for val207 := 0; val207 < int(val206); val207++ {
+			if val209, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+				return err
+			} else if val209 == nil {
+				r.KotlinCommonSrcFiles[val207] = nil
+			} else {
+				r.KotlinCommonSrcFiles[val207] = val209.(android.Path)
+			}
+		}
 	}
 
 	return err
