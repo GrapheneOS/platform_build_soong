@@ -678,6 +678,10 @@ type BaseProperties struct {
 			Exclude_required []string `android:"arch_variant"`
 		} `android:"arch_variant"`
 	} `android:"arch_variant"`
+
+	// Set to true if the cc library does not contain any .aidl in its srcs.
+	// Used to prevent circular dependency on aidl-cpp gen tool.
+	Has_no_aidl_srcs *bool
 }
 
 type VendorProperties struct {
