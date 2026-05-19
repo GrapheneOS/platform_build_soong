@@ -44,7 +44,7 @@ var (
 
 	_ = pctx.HostBinToolVariable("bindgenCmd", "bindgen")
 	_ = pctx.VariableFunc("bindgenHostPrebuiltTag", func(ctx android.PackageVarContext) string {
-		if ctx.Config().UseHostMusl() {
+		if ctx.Config().BuildOS == android.LinuxMusl && ctx.Config().BuildArch == android.X86_64 {
 			// This is a hack to use the glibc bindgen binary until we have a musl version checked in.
 			return "linux-x86"
 		} else {
@@ -52,7 +52,7 @@ var (
 		}
 	})
 	_ = pctx.VariableFunc("bindgenClangLibdir", func(ctx android.PackageVarContext) string {
-		if ctx.Config().UseHostMusl() {
+		if ctx.Config().BuildOS == android.LinuxMusl && ctx.Config().BuildArch == android.X86_64 {
 			return "musl/lib/"
 		} else {
 			return "lib/"
