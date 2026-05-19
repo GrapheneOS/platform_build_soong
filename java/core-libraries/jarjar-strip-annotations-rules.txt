@@ -3,3 +3,4 @@ strip-annotation android.annotation.Nullable
 strip-annotation androidx.annotation.RecentlyNonNull
 strip-annotation androidx.annotation.RecentlyNullable
 strip-annotation android.annotation.FlaggedApi
+strip-annotation android.annotation.RequiresFlag
