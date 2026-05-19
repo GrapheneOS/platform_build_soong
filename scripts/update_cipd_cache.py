@@ -137,26 +137,19 @@ def main():
     with open(ensure_out, 'w') as f:
       f.write('$ResolvedVersions resolved_versions.txt\n')
       for p in package_versions:
-        f.write(f'@Subdir {p[0].replace("/", "_")}_{p[1].replace(":", "_")}\n')
         f.write(f'{p[0]} {p[1]}\n')
 
-    cipd_tmp = os.path.join(soong_cipd_out, 'cipd_tmp')
-    os.mkdir(cipd_tmp)
     print('Downloading packages...')
     subprocess.run(
         [
             os.path.join('prebuilts', 'cipd', cipd_dir, 'cipd'),
-            # TODO(b/500385256) switch to ensure-cached once available,
-            # and get rid of cipd_tmp.
-            'ensure',
-            '-cache-dir',
-            'cipd_cache',
+            'cache-prepare',
+            '-trim',
             '-ensure-file',
             ensure_out,
-            '-root',
-            cipd_tmp,
             '-log-level',
             'error',
+            'cipd_cache',
         ],
         check=True,
     )
