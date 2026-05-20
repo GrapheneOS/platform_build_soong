@@ -46,6 +46,9 @@ var soongApiPctx = android.NewPackageContext("android/soong/android/soong_api")
 // module's properties intended for database storage (soong_api.db),
 // rather than a functional Soong module object.
 type SoongApiModuleRecord struct {
+
+	////////// Common Module Properties //////////
+
 	// Identity
 	Name     string `json:"name"`
 	Type     string `json:"type"`
@@ -63,32 +66,42 @@ type SoongApiModuleRecord struct {
 	// Status
 	Disabled bool `json:"disabled,omitempty"`
 
+	// The team (defined by the owner/vendor) who owns the module.
+	Team string `json:"team,omitempty"`
+
+	// Licenses declared on the module.
+	Licenses []string `json:"license,omitempty"`
+
 	// Artifacts
-	TrendyTeamId                     string   `json:"trendy_team_id,omitempty"`
-	InstallFiles                     []string `json:"install_files,omitempty"`
-	BuiltFiles                       []string `json:"built_files,omitempty"`
-	Licenses                         []string `json:"license,omitempty"`
-	LicenseKinds                     []string `json:"license_kinds,omitempty"`
-	LicenseText                      []string `json:"license_text,omitempty"`
-	LicensePackageName               string   `json:"license_package_name,omitempty"`
-	PackageDefaultApplicableLicenses []string `json:"package_default_applicable_licenses,omitempty"` // module_type=package
-	LicenseKindConditions            []string `json:"license_kind_conditions,omitempty"`
-	LicenseKindUrl                   string   `json:"license_kind_url,omitempty"`
+	InstallFiles []string `json:"install_files,omitempty"`
+	BuiltFiles   []string `json:"built_files,omitempty"`
 
 	// Test related
 	TestOnly       bool `json:"test_only,omitempty"`
 	TopLevelTarget bool `json:"top_level_target,omitempty"`
 
-	// Test Configuration Properties (Flat & Generic)
-	TestImports       []string                                 `json:"test_imports,omitempty"`
-	TestFilePatterns  []string                                 `json:"test_file_patterns,omitempty"`
-	TestWorkflows     []string                                 `json:"test_workflows,omitempty"`
-	ExecutionPlan     *testconfigs.TestExecutionPlanInlinable  `json:"execution_plan,omitempty"`
-	SchedulingPlan    *testconfigs.TestSchedulingPlanInlinable `json:"scheduling_plan,omitempty"`
-	TestRelatedPlans  []string                                 `json:"test_related_plans,omitempty"`
-	TestModules       []testconfigs.ModuleProperties           `json:"test_modules,omitempty"`
-	TestArgs          []string                                 `json:"test_args,omitempty"`
-	TestCodeUnderTest []string                                 `json:"test_code_under_test,omitempty"`
+	////////// Module Type Specific Properties //////////
+
+	// Module type: team
+	TrendyTeamId string `json:"trendy_team_id,omitempty"`
+
+	// Module type: package
+	PackageDefaultApplicableLicenses []string `json:"package_default_applicable_licenses,omitempty"`
+
+	// Module type: license
+	LicenseKinds       []string `json:"license_kinds,omitempty"`
+	LicenseText        []string `json:"license_text,omitempty"`
+	LicensePackageName string   `json:"license_package_name,omitempty"`
+
+	// Module type: license_kind
+	LicenseKindConditions []string `json:"license_kind_conditions,omitempty"`
+	LicenseKindUrl        string   `json:"license_kind_url,omitempty"`
+
+	// Module type: cipd_package
+	CipdVersion     string `json:"cipd_version,omitempty"`
+	CipdPackageName string `json:"cipd_package_name,omitempty"`
+
+	////////// Language Specific Properties //////////
 
 	// Java / CC / Rust
 	Libs           []string `json:"libs,omitempty"`             // Java javalib / CC sharedLibs
@@ -105,9 +118,18 @@ type SoongApiModuleRecord struct {
 	CrtLibs     []string `json:"crt_libs,omitempty"`
 	CrtLibFiles []string `json:"crt_lib_files,omitempty"`
 
-	// CIPD
-	CipdVersion     string `json:"cipd_version,omitempty"`
-	CipdPackageName string `json:"cipd_package_name,omitempty"`
+	////////// Test Configuration Properties //////////
+
+	// Test Configuration Properties (Flat & Generic)
+	TestImports       []string                                 `json:"test_imports,omitempty"`
+	TestFilePatterns  []string                                 `json:"test_file_patterns,omitempty"`
+	TestWorkflows     []string                                 `json:"test_workflows,omitempty"`
+	ExecutionPlan     *testconfigs.TestExecutionPlanInlinable  `json:"execution_plan,omitempty"`
+	SchedulingPlan    *testconfigs.TestSchedulingPlanInlinable `json:"scheduling_plan,omitempty"`
+	TestRelatedPlans  []string                                 `json:"test_related_plans,omitempty"`
+	TestModules       []testconfigs.ModuleProperties           `json:"test_modules,omitempty"`
+	TestArgs          []string                                 `json:"test_args,omitempty"`
+	TestCodeUnderTest []string                                 `json:"test_code_under_test,omitempty"`
 }
 
 func soongApiSingletonFactory() android.Singleton {
@@ -164,6 +186,8 @@ func (c *soongApiSingleton) fillCommonMetadata(record *SoongApiModuleRecord, com
 	record.Os = common.Target.Os.Name
 	record.Arch = common.Target.ArchVariation()
 
+	record.Team = common.Team
+
 	if common.InstallFiles != nil {
 		record.InstallFiles = pathsToStrings(common.InstallFiles.InstallFiles)
 	}
@@ -217,7 +241,7 @@ func (c *soongApiSingleton) fillTestMetadata(ctx android.SingletonContext, m and
 		record.TestWorkflows = trigger.Test_workflows
 
 		if trigger.Owners.Team != "" {
-			record.TrendyTeamId = trigger.Owners.Team
+			record.Team = trigger.Owners.Team
 		}
 
 		// Map inline configurations to the same generic fields
