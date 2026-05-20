@@ -19,6 +19,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/blueprint/proptools"
+
 	"android/soong/android"
 )
 
@@ -122,4 +124,46 @@ func TestPrebuiltApis_WithMixedVersionCodes(t *testing.T) {
 	android.AssertStringEquals(t, "Expected latest foo = api level 34.1", "prebuilts/sdk/34.1/public/api/foo.txt", foo_input)
 	android.AssertStringEquals(t, "Expected latest bar = api level 34.1", "prebuilts/sdk/34.1/public/api/bar.txt", bar_input)
 	android.AssertStringEquals(t, "Expected latest baz = api level 34", "prebuilts/sdk/34/public/api/baz.txt", baz_input)
+}
+
+func TestPrebuiltApis_NextApiDir(t *testing.T) {
+	t.Parallel()
+	runTest := func(t *testing.T, codename string, versionFull string, expectedDir string) {
+		result := android.GroupFixturePreparers(
+			prepareForJavaTest,
+			android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+				variables.Platform_sdk_codename = proptools.StringPtr(codename)
+				variables.Platform_sdk_version_full = proptools.StringPtr(versionFull)
+				if codename == "REL" {
+					variables.Platform_sdk_final = proptools.BoolPtr(true)
+				} else {
+					variables.Platform_sdk_final = proptools.BoolPtr(false)
+					variables.Platform_version_active_codenames = []string{codename}
+				}
+			}),
+			FixtureWithPrebuiltApis(map[string][]string{
+				"37.1":    {"foo"},
+				"current": {"foo"},
+			}),
+			android.MockFS{
+				"prebuilts/sdk/dev/public/api/foo-incompatibilities.txt":  nil,
+				"prebuilts/sdk/37.1/public/api/foo-incompatibilities.txt": nil,
+			}.AddToFixture(),
+		).RunTest(t)
+
+		mod := result.ModuleForTests(t, "foo-incompatibilities.api.public.latest", "")
+		rule := mod.Rule("generator")
+		src := rule.Implicits[0].String()
+
+		expectedPath := "prebuilts/sdk/" + expectedDir + "/public/api/foo-incompatibilities.txt"
+		android.AssertStringEquals(t, "Expected incompatibilities source", expectedPath, src)
+	}
+
+	t.Run("DEV build uses dev", func(t *testing.T) {
+		runTest(t, "DEV" /* codename */, "37.1" /* versionFull */, "dev" /* expectedDir */)
+	})
+
+	t.Run("REL build uses version full", func(t *testing.T) {
+		runTest(t, "REL" /* codename */, "37.1" /* versionFull */, "37.1" /* expectedDir */)
+	})
 }

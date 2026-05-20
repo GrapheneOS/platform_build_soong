@@ -323,7 +323,24 @@ func prebuiltApiFiles(mctx android.LoadHookContext, p *prebuiltApis) {
 
 	// Create incompatibilities tracking files for all modules, if we have a "next" api.
 	incompatibilities := make(map[string]bool)
-	if nextApiDir := p.properties.Next_api_dir.GetOrDefault(eval, ""); nextApiDir != "" {
+	var nextApiDir string
+	codename := mctx.Config().PlatformSdkCodename()
+	if codename == "REL" {
+		versionFull := mctx.Config().PlatformSdkVersionFull()
+		if versionFull == "" {
+			versionFull = mctx.Config().PlatformSdkVersion().String()
+		}
+		apiLevel, err := android.ApiLevelFromUserWithConfig(mctx.Config(), versionFull)
+		if err != nil {
+			mctx.ModuleErrorf("Failed to parse PlatformSdkVersionFull %q: %v", versionFull, err)
+			return
+		}
+		nextApiDir = apiLevel.GetSdkVersion()
+	} else {
+		nextApiDir = "dev"
+	}
+
+	if nextApiDir != "" {
 		files := globScopeDir(mctx, nextApiDir, "api/*incompatibilities.txt")
 		for _, f := range files {
 			filename, _, scope := parsePrebuiltPath(mctx, f)
