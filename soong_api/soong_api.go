@@ -70,7 +70,7 @@ type SoongApiModuleRecord struct {
 	Team string `json:"team,omitempty"`
 
 	// Licenses declared on the module.
-	Licenses []string `json:"license,omitempty"`
+	Licenses []string `json:"licenses,omitempty"`
 
 	// Artifacts
 	InstallFiles []string `json:"install_files,omitempty"`
