@@ -36,12 +36,13 @@ func RegisterPrebuiltApisBuildComponents(ctx android.RegistrationContext) {
 
 type prebuiltApisProperties struct {
 	// list of api version directories
-	Api_dirs proptools.Configurable[[]string]
+	Api_dirs []string
 
 	// Directory containing finalized api txt files for extension versions.
 	// Extension versions higher than the base sdk extension version will
 	// be assumed to be finalized later than all Api_dirs.
-	Extensions_dir proptools.Configurable[string]
+	Extensions_dir *string
+
 
 	// The sdk_version of java_import modules generated based on jar files.
 	// Defaults to "current"
@@ -175,8 +176,7 @@ func createEmptyFile(mctx android.LoadHookContext, name string) {
 // <api-dir>/<scope>/<glob> for all api-dir and scope.
 func globApiDirs(mctx android.LoadHookContext, p *prebuiltApis, api_dir_glob string) []string {
 	var files []string
-	eval := p.getEvaluator(mctx)
-	for _, apiver := range p.properties.Api_dirs.GetOrDefault(eval, nil) {
+	for _, apiver := range p.properties.Api_dirs {
 		files = append(files, globScopeDir(mctx, apiver, api_dir_glob)...)
 	}
 	return files
@@ -186,12 +186,7 @@ func globApiDirs(mctx android.LoadHookContext, p *prebuiltApis, api_dir_glob str
 // <extension-dir>/<version>/<scope>/<glob> for all version and scope.
 func globExtensionDirs(mctx android.LoadHookContext, p *prebuiltApis, extension_dir_glob string) []string {
 	// <extensions-dir>/<num>/<extension-dir-glob>
-	eval := p.getEvaluator(mctx)
-	extDir := p.properties.Extensions_dir.GetOrDefault(eval, "")
-	if extDir == "" {
-		return nil
-	}
-	return globScopeDir(mctx, extDir+"/*", extension_dir_glob)
+	return globScopeDir(mctx, *p.properties.Extensions_dir+"/*", extension_dir_glob)
 }
 
 // globScopeDir collects all the files in the given subdir across all scopes that match the given glob, e.g. '*.jar' or 'api/*.txt'.
@@ -288,8 +283,7 @@ func prebuiltApiFiles(mctx android.LoadHookContext, p *prebuiltApis) {
 	}
 
 	latest := getLatest(apiLevelFiles, false)
-	eval := p.getEvaluator(mctx)
-	if extDir := p.properties.Extensions_dir.GetOrDefault(eval, ""); extDir != "" {
+	if p.properties.Extensions_dir != nil {
 		extensionApiFiles := globExtensionDirs(mctx, p, "api/*.txt")
 		for k, v := range getLatest(extensionApiFiles, true) {
 			if _, exists := latest[k]; !exists {
@@ -378,38 +372,6 @@ func prebuiltApiFiles(mctx android.LoadHookContext, p *prebuiltApis) {
 		android.ReverseSliceInPlace(srcs)
 		createCombinedApiFilegroupModule(mctx, name, srcs)
 	}
-}
-
-// releaseFlagOnlyEvaluator and configurableEvaluatorContextWrapper are a hack to enable bp4a config to build.
-// TODO(b/491744570): Refactor prebuilt_apis to not require evaluating the flags during module creation.
-func (p *prebuiltApis) getEvaluator(ctx android.LoadHookContext) proptools.ConfigurableEvaluator {
-	return releaseFlagOnlyEvaluator{p.ConfigurableEvaluator(configurableEvaluatorContextWrapper{ctx})}
-}
-
-type releaseFlagOnlyEvaluator struct {
-	proptools.ConfigurableEvaluator
-}
-
-func (e releaseFlagOnlyEvaluator) EvaluateConfiguration(condition proptools.ConfigurableCondition, property string) proptools.ConfigurableValue {
-	if condition.FunctionName() != "release_flag" {
-		e.PropertyErrorf(property, "Only release_flag is supported in selects for prebuilt_apis, found %s", condition.FunctionName())
-		return proptools.ConfigurableValueUndefined()
-	}
-	return e.ConfigurableEvaluator.EvaluateConfiguration(condition, property)
-}
-
-// configurableEvaluatorContextWrapper is a wrapper for android.LoadHookContext
-// that allows evaluating configurable properties during load hooks by overriding
-// HasMutatorFinished("defaults") to return true.
-type configurableEvaluatorContextWrapper struct {
-	android.LoadHookContext
-}
-
-func (c configurableEvaluatorContextWrapper) HasMutatorFinished(mutatorName string) bool {
-	if mutatorName == "defaults" {
-		return true
-	}
-	return c.LoadHookContext.HasMutatorFinished(mutatorName)
 }
 
 func createPrebuiltApiModules(mctx android.LoadHookContext) {
