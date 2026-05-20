@@ -288,7 +288,7 @@ func registerVisibilityMutators(ctx RegistrationContext) {
 // The rule checker needs to be registered before defaults expansion to correctly check that
 // //visibility:xxx isn't combined with other packages in the same list in any one module.
 func RegisterVisibilityRuleChecker(ctx RegisterMutatorsContext) {
-	ctx.BottomUp("visibilityRuleChecker", visibilityRuleChecker)
+	ctx.BottomUp("visibilityRuleChecker", visibilityRuleChecker).SkipRerunOnDemand()
 }
 
 // Registers the function that gathers the visibility rules for each module.

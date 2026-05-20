@@ -430,6 +430,9 @@ func (mutator *mutator) register(ctx *Context) {
 	if mutator.prePartial {
 		handle.PrePartial()
 	}
+	if mutator.skipRerunOnDemand {
+		handle.SkipRerunOnDemand()
+	}
 }
 
 type MutatorHandle interface {
@@ -465,6 +468,10 @@ type MutatorHandle interface {
 
 	// PrePartial marks the mutator to be the pre-partial marker mutator.
 	PrePartial() MutatorHandle
+
+	// SkipRerunOnDemand marks the mutator as one that should be skipped during
+	// rerunMutatorsOnVariantOnDemand.
+	SkipRerunOnDemand() MutatorHandle
 }
 
 type TransitionMutatorHandle interface {
@@ -516,6 +523,11 @@ func (mutator *mutator) NeverFar() MutatorHandle {
 
 func (mutator *mutator) PrePartial() MutatorHandle {
 	mutator.prePartial = true
+	return mutator
+}
+
+func (mutator *mutator) SkipRerunOnDemand() MutatorHandle {
+	mutator.skipRerunOnDemand = true
 	return mutator
 }
 
