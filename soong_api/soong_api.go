@@ -177,7 +177,11 @@ func (c *soongApiSingleton) fillLicenseMetadata(ctx android.SingletonContext, m 
 	if licInfo, ok := android.OtherModuleProvider(ctx, m, android.LicenseInfoProvider); ok {
 		record.LicensePackageName = proptools.String(licInfo.PackageName)
 		record.LicenseKinds = licInfo.EffectiveLicenseKinds
-		record.LicenseText = licInfo.EffectiveLicenseText.Strings()
+		licenseTexts := make([]string, 0, len(licInfo.EffectiveLicenseText))
+		for _, np := range licInfo.EffectiveLicenseText {
+			licenseTexts = append(licenseTexts, np.Path.String())
+		}
+		record.LicenseText = licenseTexts
 	}
 
 	if record.Type == "package" && common.PackageInfo != nil {
