@@ -43,12 +43,6 @@ type prebuiltApisProperties struct {
 	// be assumed to be finalized later than all Api_dirs.
 	Extensions_dir proptools.Configurable[string]
 
-	// The next API directory can optionally point to a directory where
-	// files incompatibility-tracking files are stored for the current
-	// "in progress" API. Each module present in one of the api_dirs will have
-	// a <module>-incompatibilities.api.<scope>.latest module created.
-	Next_api_dir proptools.Configurable[string]
-
 	// The sdk_version of java_import modules generated based on jar files.
 	// Defaults to "current"
 	Imports_sdk_version *string
