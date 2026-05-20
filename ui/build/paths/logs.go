@@ -39,6 +39,25 @@ type LogEntry struct {
 	Parents  []LogProcess
 }
 
+type SocketAddr struct {
+	OriginalName string
+	Name         string
+	Cleanup      func()
+}
+
+// Return a usable version of the socket "name", or an error.
+//
+// After finishing use of the socket, call SocketAddr.Cleanup().
+func SocketAddrFactory(name string) (*SocketAddr, error) {
+	ret := &SocketAddr{
+		OriginalName: name,
+	}
+	name, cleanup, err := getSocketAddr(name)
+	ret.Name = name
+	ret.Cleanup = cleanup
+	return ret, err
+}
+
 const timeoutDuration = time.Duration(100) * time.Millisecond
 
 type socketAddrFunc func(string) (string, func(), error)

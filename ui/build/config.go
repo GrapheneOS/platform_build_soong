@@ -29,7 +29,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -1891,25 +1890,6 @@ func (c *configImpl) rbeAuth() (string, string) {
 		}
 	}
 	return "RBE_use_application_default_credentials", "true"
-}
-
-func (c *configImpl) rbeSockAddr(dir string) (string, error) {
-	// Absolute path socket addresses have a prefix of //. This should
-	// be included in the length limit.
-	maxNameLen := len(syscall.RawSockaddrUnix{}.Path) - 2
-	base := fmt.Sprintf("reproxy_%v.sock", rbeRandPrefix)
-
-	name := filepath.Join(dir, base)
-	if len(name) < maxNameLen {
-		return name, nil
-	}
-
-	name = filepath.Join("/tmp", base)
-	if len(name) < maxNameLen {
-		return name, nil
-	}
-
-	return "", fmt.Errorf("cannot generate a proxy socket address shorter than the limit of %v", maxNameLen)
 }
 
 // IsGooglerEnvironment returns true if the current build is running
