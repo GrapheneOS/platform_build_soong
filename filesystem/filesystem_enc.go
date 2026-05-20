@@ -954,6 +954,10 @@ func (r FilesystemInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error
 		return err
 	}
 
+	if err = gobtools.EncodeString(buf, r.ErofsCompressor); err != nil {
+		return err
+	}
+
 	if err = gobtools.EncodeInterface(ctx, buf, r.SelinuxFc); err != nil {
 		return err
 	}
@@ -1032,7 +1036,7 @@ func (r FilesystemInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error
 
 func (r FilesystemInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":filesystem.FilesystemInfo")
-	hasher.WriteInt(30)
+	hasher.WriteInt(31)
 	hasher.WriteString(":filesystem.android.Path")
 	val1 := r.Output == nil
 	if val1 {
@@ -1252,6 +1256,8 @@ func (r FilesystemInfo) CustomHash(hasher *proptools.Hasher) error {
 			r.ErofsCompressHints.(proptools.CustomHash).CustomHash(hasher)
 		}
 	}
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.ErofsCompressor)
 	hasher.WriteString(":filesystem.android.Path")
 	val30 := r.SelinuxFc == nil
 	if val30 {
@@ -1614,20 +1620,25 @@ func (r *FilesystemInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) erro
 		r.ErofsCompressHints = val36.(android.Path)
 	}
 
-	if val38, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+	err = gobtools.DecodeString(buf, &r.ErofsCompressor)
+	if err != nil {
 		return err
-	} else if val38 == nil {
-		r.SelinuxFc = nil
-	} else {
-		r.SelinuxFc = val38.(android.Path)
 	}
 
-	if val40, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+	if val39, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 		return err
-	} else if val40 == nil {
+	} else if val39 == nil {
+		r.SelinuxFc = nil
+	} else {
+		r.SelinuxFc = val39.(android.Path)
+	}
+
+	if val41, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+		return err
+	} else if val41 == nil {
 		r.FilesystemConfig = nil
 	} else {
-		r.FilesystemConfig = val40.(android.Path)
+		r.FilesystemConfig = val41.(android.Path)
 	}
 
 	if err = r.Owners.Decode(ctx, buf); err != nil {
@@ -1639,25 +1650,25 @@ func (r *FilesystemInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) erro
 		return err
 	}
 
-	if val44, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+	if val45, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 		return err
-	} else if val44 == nil {
+	} else if val45 == nil {
 		r.PropFileForMiscInfo = nil
 	} else {
-		r.PropFileForMiscInfo = val44.(android.Path)
+		r.PropFileForMiscInfo = val45.(android.Path)
 	}
 
-	var val46 bool
-	if err = gobtools.DecodeBool(buf, &val46); err != nil {
+	var val47 bool
+	if err = gobtools.DecodeBool(buf, &val47); err != nil {
 		return err
 	}
-	if !val46 {
-		var val45 int64
-		err = gobtools.DecodeInt64(buf, &val45)
+	if !val47 {
+		var val46 int64
+		err = gobtools.DecodeInt64(buf, &val46)
 		if err != nil {
 			return err
 		}
-		r.PartitionSize = &val45
+		r.PartitionSize = &val46
 	}
 
 	err = gobtools.DecodeBool(buf, &r.UseAvb)
@@ -1675,12 +1686,12 @@ func (r *FilesystemInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) erro
 		return err
 	}
 
-	if val52, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+	if val53, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 		return err
-	} else if val52 == nil {
+	} else if val53 == nil {
 		r.AvbKey = nil
 	} else {
-		r.AvbKey = val52.(android.Path)
+		r.AvbKey = val53.(android.Path)
 	}
 
 	err = gobtools.DecodeString(buf, &r.PartitionName)
@@ -1698,28 +1709,28 @@ func (r *FilesystemInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) erro
 		return err
 	}
 
-	if val57, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+	if val58, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 		return err
-	} else if val57 == nil {
+	} else if val58 == nil {
 		r.checkVintfLog = nil
 	} else {
-		r.checkVintfLog = val57.(android.Path)
+		r.checkVintfLog = val58.(android.Path)
 	}
 
-	if val59, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+	if val60, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 		return err
-	} else if val59 == nil {
+	} else if val60 == nil {
 		r.DexoptSourceZip = nil
 	} else {
-		r.DexoptSourceZip = val59.(android.Path)
+		r.DexoptSourceZip = val60.(android.Path)
 	}
 
-	if val61, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+	if val62, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 		return err
-	} else if val61 == nil {
+	} else if val62 == nil {
 		r.RootDirTimestamp = nil
 	} else {
-		r.RootDirTimestamp = val61.(android.Path)
+		r.RootDirTimestamp = val62.(android.Path)
 	}
 
 	err = gobtools.DecodeBool(buf, &r.Prebuilt)

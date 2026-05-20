@@ -572,6 +572,7 @@ type FilesystemInfo struct {
 	// Path to compress hints file for erofs filesystems
 	// This will be nil for other fileystems like ext4
 	ErofsCompressHints android.Path
+	ErofsCompressor    string
 
 	SelinuxFc android.Path
 
@@ -918,6 +919,11 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		erofsCompressHints = android.PathForModuleSrc(ctx, v.Get())
 	}
 
+	var erofsCompressor string
+	if v := f.properties.Erofs.Compressor.Get(ctx); v.IsPresent() {
+		erofsCompressor = v.Get()
+	}
+
 	var installedFilesStructList []InstalledFilesStruct
 	if !usePrebuilt {
 		installedFilesStructList = []InstalledFilesStruct{buildInstalledFiles(ctx, partitionNameForInstalledFiles, rebasedDir, f.output)}
@@ -1034,6 +1040,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 			includeFilesInstalledFiles(ctx),
 		),
 		ErofsCompressHints: erofsCompressHints,
+		ErofsCompressor:    erofsCompressor,
 		SelinuxFc:          f.selinuxFc,
 		FilesystemConfig:   f.generateFilesystemConfig(ctx, rootDir, rebasedDir),
 		Owners: depset.New(

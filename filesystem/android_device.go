@@ -1639,6 +1639,9 @@ func (a *androidDevice) addMiscInfo(ctx android.ModuleContext) android.Path {
 		if fsInfos[partition].ErofsCompressHints != nil {
 			builder.Command().Textf("echo %s_erofs_compress_hints=%s >> %s", partition, fsInfos[partition].ErofsCompressHints, miscInfo)
 		}
+		if fsInfos[partition].ErofsCompressor != "" {
+			builder.Command().Textf("echo %s_erofs_compressor=%s >> %s", partition, fsInfos[partition].ErofsCompressor, miscInfo)
+		}
 	}
 	if proptools.String(a.deviceProps.Releasetools_extension) != "" {
 		releaseTools := android.PathForModuleSrc(ctx, proptools.String(a.deviceProps.Releasetools_extension))
