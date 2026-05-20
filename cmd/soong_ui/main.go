@@ -19,6 +19,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -133,6 +134,8 @@ func main() {
 	buildStarted := time.Now()
 
 	checkEnvsetupIsFromCurrentTree()
+
+	maybeCoerceEnvForABFS()
 
 	// Resolve Soong environment variable values.
 	// If any defaults are provided for ${TARGET_RELEASE}, use them for any unset variables.
@@ -692,4 +695,23 @@ func checkEnvsetupIsFromCurrentTree() {
 		fmt.Fprintf(os.Stderr, "ERROR: It looks like you've ran envsetup.sh in a different android tree. Please use a fresh terminal for this build.\n")
 		os.Exit(1)
 	}
+}
+
+// When Android workspaces are ABFS based, we default into
+// deterministic build behavior. However, SKIP_ABFS_COERCE
+// can serve as an opt out.
+func maybeCoerceEnvForABFS() {
+	if os.Getenv("SKIP_ABFS_COERCE") != "" {
+		return
+	}
+
+	// If we're not in an abfs mount, early exit.
+	cmd := exec.Command("abfs", "hash", ".")
+	if err := cmd.Run(); err != nil {
+		return
+	}
+
+	os.Setenv("SOONG_NINJA", "ninjago")
+	os.Setenv("BUILD_HOSTNAME", "abfs-builder")
+	os.Setenv("BUILD_DATETIME", "1")
 }
