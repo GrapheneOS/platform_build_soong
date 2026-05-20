@@ -407,6 +407,9 @@ type JavaInfo struct {
 	// The source files of this module and all its transitive static dependencies.
 	TransitiveSrcFiles depset.DepSet[android.Path]
 
+	// The PCC APKs of this module and all its transitive dependencies.
+	TransitivePccApks depset.DepSet[android.Path]
+
 	// ExportedPlugins is a list of paths that should be used as annotation processors for any
 	// module that depends on this module.
 	ExportedPlugins android.Paths
@@ -867,24 +870,24 @@ type deps struct {
 	// are provided by systemModules.
 	java9Classpath classpath
 
-	processorPath           classpath ``
-	errorProneProcessorPath classpath
-	processorClasses        []string
-	pluginOutputs           pluginOutputs
-	staticJars              android.Paths
-	staticHeaderJars        android.Paths
-	staticResourceJars      android.Paths
-	aidlIncludeDirs         android.Paths
-	srcs                    android.Paths
-	srcJars                 android.Paths
-	systemModules           *systemModules
-	aidlPreprocess          android.OptionalPath
-	composeEmbeddablePlugin android.OptionalPath
-	composePlugin           android.OptionalPath
-	kSnapshotFiles          map[string]android.Path
-	kotlinPlugins           android.Paths
-	aconfigProtoFiles       android.Paths
-
+	processorPath              classpath ``
+	errorProneProcessorPath    classpath
+	processorClasses           []string
+	pluginOutputs              pluginOutputs
+	staticJars                 android.Paths
+	staticHeaderJars           android.Paths
+	staticResourceJars         android.Paths
+	aidlIncludeDirs            android.Paths
+	srcs                       android.Paths
+	srcJars                    android.Paths
+	systemModules              *systemModules
+	aidlPreprocess             android.OptionalPath
+	composeEmbeddablePlugin    android.OptionalPath
+	composePlugin              android.OptionalPath
+	kSnapshotFiles             map[string]android.Path
+	kotlinPlugins              android.Paths
+	aconfigProtoFiles          android.Paths
+	transitivePccApks          []depset.DepSet[android.Path]
 	headerJarOverride          android.OptionalPath
 	headerJarOverridePreJarjar android.OptionalPath
 

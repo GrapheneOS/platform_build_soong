@@ -553,6 +553,9 @@ type Module struct {
 	// the source files of this module and all its static dependencies
 	transitiveSrcFiles depset.DepSet[android.Path]
 
+	// the PCC APKs of this module and all its transitive dependencies
+	transitivePccApks depset.DepSet[android.Path]
+
 	// jar file containing implementation classes and resources including static library
 	// dependencies
 	implementationAndResourcesJar android.Path
@@ -2429,6 +2432,8 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 
 	overridableMinSdkVersion := j.overridableProperties.Min_sdk_version.Get(ctx)
 
+	j.transitivePccApks = depset.New(depset.POSTORDER, nil, deps.transitivePccApks)
+
 	return &JavaInfo{
 		HeaderJars:               android.PathsIfNonNil(j.headerJarFile),
 		LocalHeaderJarsPreJarjar: android.PathsIfNonNil(combinedHeaderJarFile),
@@ -2451,6 +2456,7 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 		SrcJarDeps:                          j.srcJarDeps,
 		KSnapshotFiles:                      j.kSnapshotFiles,
 		TransitiveSrcFiles:                  j.transitiveSrcFiles,
+		TransitivePccApks:                   j.transitivePccApks,
 		ExportedPlugins:                     j.exportedPluginJars,
 		ExportedPluginClasses:               j.exportedPluginClasses,
 		ExportedPluginDisableTurbine:        j.exportedDisableTurbine,
@@ -3103,6 +3109,10 @@ func (j *Module) collectDeps(ctx android.ModuleContext) deps {
 			}
 
 			maps.Copy(deps.kSnapshotFiles, dep.KSnapshotFiles)
+
+			if android.IsSourceDepTag(tag) {
+				deps.transitivePccApks = append(deps.transitivePccApks, dep.TransitivePccApks)
+			}
 
 			switch tag {
 			case bootClasspathTag:
