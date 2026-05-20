@@ -201,11 +201,11 @@ func TestCipdPackagePrefixAndSuffix(t *testing.T) {
 	if zipRule.Args["tempZipDir"] != wantTempZipDir {
 		t.Errorf("zipRule.Args[\"tempZipDir\"] = %q, want %q", zipRule.Args["tempZipDir"], wantTempZipDir)
 	}
-	if export.Args["package"] != wantPackage {
-		t.Errorf("export.Args[\"package\"] = %v, want %v", export.Args["package"], wantPackage)
+	if zipRule.Args["package"] != wantPackage {
+		t.Errorf("zipRule.Args[\"package\"] = %v, want %v", zipRule.Args["package"], wantPackage)
 	}
-	if export.Args["version"] != wantVersion {
-		t.Errorf("export.Args[\"version\"] = %v, want %v", export.Args["version"], wantVersion)
+	if zipRule.Args["version"] != wantVersion {
+		t.Errorf("zipRule.Args[\"version\"] = %v, want %v", zipRule.Args["version"], wantVersion)
 	}
 
 	zipTaggedOutputs := module.OutputFiles(result.TestContext, t, ".zip")
@@ -289,11 +289,11 @@ func TestCipdPackage_NoVariant(t *testing.T) {
 	if zipRule.Args["tempZipDir"] != wantTempZipDir {
 		t.Errorf("zipRule.Args[\"tempZipDir\"] = %q, want %q", zipRule.Args["tempZipDir"], wantTempZipDir)
 	}
-	if export.Args["package"] != wantPackage {
-		t.Errorf("export.Args[\"package\"] = %v, want %v", export.Args["package"], wantPackage)
+	if zipRule.Args["package"] != wantPackage {
+		t.Errorf("zipRule.Args[\"package\"] = %v, want %v", zipRule.Args["package"], wantPackage)
 	}
-	if export.Args["version"] != wantVersion {
-		t.Errorf("export.Args[\"version\"] = %v, want %v", export.Args["version"], wantVersion)
+	if zipRule.Args["version"] != wantVersion {
+		t.Errorf("zipRule.Args[\"version\"] = %v, want %v", zipRule.Args["version"], wantVersion)
 	}
 
 	zipTaggedOutputs := module.OutputFiles(result.TestContext, t, ".zip")
