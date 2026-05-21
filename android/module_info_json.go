@@ -9,7 +9,8 @@ import (
 )
 
 func init() {
-	RegisterParallelSingletonType("soong_only_module_info", soongOnlyModuleInfoSingletonFactory).SupportsPartial()
+	RegisterParallelSingletonType("soong_only_module_info", soongOnlyModuleInfoSingletonFactory).
+		SupportsPartial().AddToolDeps("merge_module_info_json")
 }
 
 //go:generate go run ../../blueprint/gobtools/codegen
