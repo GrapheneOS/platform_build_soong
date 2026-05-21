@@ -25,7 +25,9 @@ import (
 )
 
 func init() {
-	android.RegisterParallelSingletonType("sdk", sdkSingletonFactory).SupportsPartial()
+	android.RegisterParallelSingletonType("sdk", sdkSingletonFactory).
+		SupportsPartial().
+		AddToolDeps("api_fingerprint")
 
 	android.RegisterMakeVarsProvider(pctx, sdkMakeVars)
 }
