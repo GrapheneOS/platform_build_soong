@@ -457,6 +457,12 @@ func (p *PythonLibraryModule) lint(ctx android.ModuleContext) {
 		typeshedZip = android.OutputFileForModule(ctx, dep, "")
 	})
 
+	if typeshedZip == nil {
+		typeshedError := android.PathForModuleOut(ctx, "typeshed_error")
+		android.ErrorRule(ctx, typeshedError, "typeshed.zip not found")
+		typeshedZip = typeshedError
+	}
+
 	rule.Command().BuiltTool("zipsync").
 		FlagWithArg("-d ", typeshedDir.String()).
 		Input(typeshedZip)
