@@ -367,8 +367,6 @@ func (c *soongApiSingleton) cleanupRecord(record *SoongApiModuleRecord) {
 	record.StaticLibFiles = android.FirstUniqueStrings(record.StaticLibFiles)
 	record.Libs = android.FirstUniqueStrings(record.Libs)
 	record.LibFiles = android.FirstUniqueStrings(record.LibFiles)
-	record.WholeStaticLibs = android.FirstUniqueStrings(record.WholeStaticLibs)
-	record.WholeStaticLibFiles = android.FirstUniqueStrings(record.WholeStaticLibFiles)
 	record.HeaderLibs = android.FirstUniqueStrings(record.HeaderLibs)
 }
 
