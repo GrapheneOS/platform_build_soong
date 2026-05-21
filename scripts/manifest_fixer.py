@@ -300,6 +300,8 @@ def add_pcc_attributes(doc):
   manifest = parse_manifest(doc)
 
   for application in get_or_create_applications(doc, manifest):
+    application.setAttributeNS(android_ns, 'android:backupAgentProcess', 'privateComputeCore')
+
     for tag in ['activity', 'activity-alias', 'provider', 'service', 'receiver']:
       for component in get_children_with_tag(application, tag):
         component.setAttributeNS(android_ns, 'android:privateComputeCore', 'true')
