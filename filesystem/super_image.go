@@ -494,6 +494,9 @@ func (s *superImage) dumpDynamicPartitionInfo(ctx android.ModuleContext, sb *str
 		addStr("super_image_in_update_package", "true")
 	}
 	addStr("super_partition_size", strconv.Itoa(proptools.Int(s.properties.Size)))
+	if ctx.Config().ProductVariables().PartitionVarsForSoongMigrationOnlyDoNotUse.TargetUserimagesSparseExtDisabled {
+		addStr("build_non_sparse_super_partition", "true")
+	}
 	if s.properties.Size_warn_limit != nil {
 		addStr("super_partition_warn_limit", strconv.Itoa(proptools.Int(s.properties.Size_warn_limit)))
 	}
