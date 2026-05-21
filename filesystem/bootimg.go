@@ -453,6 +453,11 @@ func (b *bootimg) buildBootImage(ctx android.ModuleContext, kernel android.Path)
 	for _, fragment := range b.properties.Ramdisk_fragment_modules {
 		fragmentModule := ctx.GetDirectDepProxyWithTag(fragment, bootimgRamdiskFragmentDep)
 		if info, exists := android.OtherModuleProvider(ctx, fragmentModule, ramdiskFragmentInfoProvider); exists {
+			if info.Ramdisk_name != "16K" {
+				// mkbootimg only accepts {none,platform,recovery,dlkm} or an integer for --ramdisk_type.
+				// "16K" is not a valid type and cannot be parsed as an integer, so we skip it.
+				cmd.FlagWithArg("--ramdisk_type ", strings.ToUpper(info.Ramdisk_name))
+			}
 			cmd.FlagWithArg("--ramdisk_name ", info.Ramdisk_name)
 			cmd.FlagWithInput("--vendor_ramdisk_fragment ", info.Output)
 			rfi = append(rfi, info)

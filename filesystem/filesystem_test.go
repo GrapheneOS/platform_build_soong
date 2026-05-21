@@ -955,6 +955,7 @@ bootimg {
 	vendorBootImg := result.ModuleForTests(t, "vendor_boot", "android_arm64_armv8-a")
 	mkBootimgCmd := vendorBootImg.Rule("build_bootimg").RuleParams.Command
 	android.AssertStringDoesContain(t, "Did not find vendor_ramdisk_fragment when building bootimg", mkBootimgCmd, "--ramdisk_name dlkm --vendor_ramdisk_fragment out/soong/.intermediates/vendor_ramdisk_fragment/android_common/vendor_ramdisk_fragment.img")
+	android.AssertStringDoesContain(t, "Did not find --ramdisk_type DLKM when building bootimg", mkBootimgCmd, "--ramdisk_type DLKM")
 }
 
 func TestRamdiskFragmentInTargetFiles(t *testing.T) {
