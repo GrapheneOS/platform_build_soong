@@ -21,6 +21,10 @@ import traceback
 from pathlib import Path
 import io
 import contextlib
+import time
+import shutil
+from google.protobuf.message import DecodeError
+from build_progress_proto import build_progress_pb2
 
 # Add the SDK root to sys.path for absolute imports
 # This file is in interface/cli.py, so root is two levels up
@@ -31,6 +35,7 @@ if str(sdk_root) not in sys.path:
 from interface.errors import ToolError
 from api.constants import find_repo_root
 from api.env import BuildContext
+from api.build import ProgressCallbackType
 # Import defs to ensure tools are registered
 import interface.defs
 from interface.registry import TOOLS
@@ -55,7 +60,10 @@ def generate_mcp_config_data() -> dict[str, Any]:
       }
     }
 
+
+
 def main() -> None:
+    android_build_top = find_repo_root()
     # If no arguments are provided, run as MCP Server
     if len(sys.argv) == 1:
         server = MCPServer()
@@ -73,6 +81,11 @@ def main() -> None:
         subparser = subparsers.add_parser(tool_name, help=f"Run {tool_name}")
         # Note: --args-json is removed from mcp.json generation but required for CLI execution by Agent
         subparser.add_argument("--args-json", type=str, required=True, help="JSON arguments for the tool")
+
+    # Add static peek-progress subcommand for human observability
+    progress_parser = subparsers.add_parser("peek-progress", help="Peek at the active build progress")
+    progress_parser.add_argument("--args-json", action="store_true", help="JSON arguments for the tool")
+    progress_parser.add_argument("--watch", action="store_true", help="Stream a live, animating progress bar on the console")
 
     args = parser.parse_args()
 
@@ -95,8 +108,6 @@ def main() -> None:
             print("Error: Invalid configuration (missing 'mcpServers.android_build').", file=sys.stderr)
             sys.exit(1)
 
-        android_build_top = find_repo_root()
-
         cmd = server_config["command"]
         script_args = [arg.replace("${ANDROID_BUILD_TOP}", str(android_build_top)) for arg in server_config["args"]]
         env_vars = {k: v.replace("${ANDROID_BUILD_TOP}", str(android_build_top)) for k, v in server_config.get("env", {}).items()}
@@ -118,6 +129,102 @@ def main() -> None:
         parser.print_help()
         sys.exit(1)
 
+    if args.command == "peek-progress":
+        # peek-progress runs outside the dynamic tool registry
+        out_dir = os.environ.get("OUT_DIR", "out")
+        progress_file_path = android_build_top / out_dir / "build_progress.pb"
+
+        def format_time(seconds: int) -> str:
+            if seconds < 60:
+                return f"{seconds}s"
+            minutes, secs = divmod(seconds, 60)
+            if minutes < 60:
+                return f"{minutes}m {secs}s"
+            hours, mins = divmod(minutes, 60)
+            return f"{hours}h {mins}m {secs}s"
+
+        # ANSI Terminal Styling Codes
+        COLOR_GREEN = "\033[32m"
+        COLOR_GREY = "\033[90m"
+        COLOR_CYAN = "\033[36m"
+        STYLE_RESET = "\033[0m"
+        CURSOR_UP_ONE = "\033[A"
+        CLEAR_LINE = "\033[K"
+
+        # Tracking state for multi-line console overwrites
+        is_first_render = True
+
+        def render_progress_bar(finished: int, total: int, est_time_ms: float, start_time: float, width: int = 30) -> None:
+            nonlocal is_first_render
+            if not total:
+                return
+
+            percent = (finished / total)
+            filled_length = int(round(width * percent))
+
+            # ANSI styled progress bar (Green for filled, Dark Grey for empty)
+            bar_filled = f"{COLOR_GREEN}" + '█' * filled_length + f"{STYLE_RESET}"
+            bar_empty = f"{COLOR_GREY}" + '░' * (width - filled_length) + f"{STYLE_RESET}"
+            bar = bar_filled + bar_empty
+
+            etr_str = "--"
+            if est_time_ms > 0:
+                etr_seconds = int(max(0.0, (est_time_ms / 1000.0) - time.time()))
+                etr_str = format_time(etr_seconds)
+            elif finished > 0:
+                elapsed = time.time() - start_time
+                throughput = finished / elapsed
+                etr_seconds = int((total - finished) / throughput)
+                etr_str = format_time(etr_seconds)
+
+            term_columns = shutil.get_terminal_size().columns
+
+            line1 = f"[{bar}] {int(percent * 100)}% ({finished}/{total} actions) | ETR: {etr_str}"
+
+            # Prevent Line-Wrap corruption by truncating outputs to terminal columns
+            if len(line1) > term_columns:
+                line1 = line1[:term_columns]
+
+            if not is_first_render:
+                sys.stdout.write(f"\r{CURSOR_UP_ONE}{CLEAR_LINE}")
+
+            # Write both lines cleanly
+            sys.stdout.write(f"\r{line1}\n{CLEAR_LINE}")
+            sys.stdout.flush()
+            is_first_render = False
+
+        if not progress_file_path.exists():
+            print(json.dumps({"status": "error", "message": "No active build progress file found."}))
+            sys.exit(1)
+
+        cli_start_time = time.time()
+        try:
+            while True:
+                progress = build_progress_pb2.BuildProgress() # type: ignore[attr-defined]
+                progress.ParseFromString(progress_file_path.read_bytes())
+
+                finished = int(progress.finished_actions or 0) # type: ignore[attr-defined]
+                total = int(progress.total_actions or 0) # type: ignore[attr-defined]
+                est_ms = float(progress.estimated_completion_time_unix_ms or 0) # type: ignore[attr-defined]
+
+                if args.watch:
+                    render_progress_bar(finished, total, est_ms, cli_start_time)
+                    if total > 0 and finished >= total:
+                        sys.stdout.write("\nBuild complete.\n")
+                        break
+                else:
+                    print(json.dumps({
+                        "status": "success",
+                        "finished_actions": finished,
+                        "total_actions": total,
+                        "estimated_completion_time_ms": est_ms,
+                    }))
+                    break
+                time.sleep(0.5)
+        except KeyboardInterrupt:
+            sys.exit(130)
+        sys.exit(0)
+
     tool_def = TOOLS[args.command]
 
     debug_mode = args.debug
@@ -137,10 +244,12 @@ def main() -> None:
         f_out = io.StringIO()
         f_err = io.StringIO()
 
-        def progress_callback(current: float, total: Optional[float] = None) -> None:
-            msg = {"mcp_type": "progress", "current": current}
+        def progress_callback(current: float, total: Optional[float] = None, etr: Optional[float] = None) -> None:
+            msg: dict[str, Any] = {"mcp_type": "progress", "current": current}
             if total is not None:
                 msg["total"] = total
+            if etr is not None:
+                msg["estimated_remaining_seconds"] = etr
             assert sys.__stderr__ is not None
             sys.__stderr__.write(json.dumps(msg) + "\n")
             sys.__stderr__.flush()

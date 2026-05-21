@@ -195,8 +195,8 @@ class MCPServer:
             # Prepare Progress Callback
             progress_callback = None
             if progress_token is not None:
-                def progress_callback(current: float, total: Optional[float] = None) -> None:
-                    self.send_progress(progress_token, current, total)
+                def progress_callback(current: float, total: Optional[float] = None, etr: Optional[float] = None) -> None:
+                    self.send_progress(progress_token, current, total, etr)
 
             # Capture Output
             output_text = ""
@@ -267,13 +267,15 @@ class MCPServer:
                 content.append({"type": "text", "text": f"--- Stderr ---\n{error_text}"})
             return self.create_error(request_id, -32603, str(e), content=content)
 
-    def send_progress(self, progress_token: Any, progress: float, total: Optional[float] = None) -> None:
+    def send_progress(self, progress_token: Any, progress: float, total: Optional[float] = None, etr: Optional[float] = None) -> None:
         params = {
             "progressToken": progress_token,
             "progress": progress
         }
         if total is not None:
             params["total"] = total
+        if etr is not None:
+            params["estimated_remaining_seconds"] = etr
 
         notification = JsonRpcNotification(
             method="notifications/progress",

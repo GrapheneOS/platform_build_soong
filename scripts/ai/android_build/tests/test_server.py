@@ -23,6 +23,7 @@ from interface.server import MCPServer
 # Needed to register the TOOLS
 import interface.defs
 from api.env import BuildContext
+from api.build import ProgressCallbackType
 from interface.schema import ToolArgs
 from interface.errors import ToolError
 from interface.registry import TOOLS, ToolDefinition
@@ -125,9 +126,9 @@ class TestMCPServer(unittest.TestCase):
             release: str = "r"
             variant: str = "v"
 
-        def progress_tool(ctx: BuildContext, args: ProgressArgs, progress_callback: Optional[Callable[[float, Optional[float]], None]] = None) -> None:
+        def progress_tool(ctx: BuildContext, args: ProgressArgs, progress_callback: Optional[ProgressCallbackType] = None) -> None:
             if progress_callback:
-                progress_callback(50.0, 100.0)
+                progress_callback(50.0, 100.0, None)
 
         # Inject into TOOLS
         original_tools = TOOLS.copy()
@@ -272,7 +273,7 @@ class TestMCPServer(unittest.TestCase):
             release: str = "r"
             variant: str = "v"
 
-        def error_tool(ctx: BuildContext, args: ErrorArgs, progress_callback: Optional[Callable[[float, Optional[float]], None]] = None) -> None:
+        def error_tool(ctx: BuildContext, args: ErrorArgs, progress_callback: Optional[ProgressCallbackType] = None) -> None:
             raise ValueError("Something went wrong in tool execution")
 
         # Inject into TOOLS
@@ -345,7 +346,7 @@ class TestMCPServer(unittest.TestCase):
             release: str = "r"
             variant: str = "v"
 
-        def clean_error_tool(ctx: BuildContext, args: CleanErrorArgs, progress_callback: Optional[Callable[[float, Optional[float]], None]] = None) -> None:
+        def clean_error_tool(ctx: BuildContext, args: CleanErrorArgs, progress_callback: Optional[ProgressCallbackType] = None) -> None:
             raise ToolError("This is a clean error message.")
 
         # Inject into TOOLS

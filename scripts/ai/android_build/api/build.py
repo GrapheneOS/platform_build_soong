@@ -22,6 +22,8 @@ from .constants import SOONG_UI_BASH
 from interface.errors import ToolError
 from build_error_proto import build_error_pb2
 
+ProgressCallbackType = Callable[[float, Optional[float], Optional[float]], None]
+
 class BuildError(ToolError):
     """Custom exception for build failures."""
     def __init__(self, message: str, exit_code: int, logs: str) -> None:
@@ -84,7 +86,7 @@ def parse_build_error_proto(binary_content: bytes) -> list[BuildFailure]:
     # Fallback if the list is empty
     return [BuildFailure(message="Build failed with no action errors or general messages in protobuf.")]
 
-def _execute_build_command(ctx: BuildContext, targets: list[str], enforce_no_reanalysis: bool = False, progress_callback: Optional[Callable[[float, Optional[float]], None]] = None) -> int:
+def _execute_build_command(ctx: BuildContext, targets: list[str], enforce_no_reanalysis: bool = False, progress_callback: Optional[ProgressCallbackType] = None) -> int:
     """Helper to run a single Soong build command."""
     env = ctx.env
     android_build_top = env.get('ANDROID_BUILD_TOP')
@@ -101,28 +103,11 @@ def _execute_build_command(ctx: BuildContext, targets: list[str], enforce_no_rea
         command,
         env=env,
         cwd=android_build_top,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
         encoding='utf-8',
         text=True
     )
-
-    # Progress regex: [ 10% 100/1000] ... or [ 8% 14/172 3s remaining] ...
-    # Groups: 1=percent, 2=current, 3=total
-    progress_re = re.compile(r"^\[\s*(\d+)%\s+(\d+)/(\d+)(?:.*)?\]")
-
-    if process.stdout:
-        for line in iter(process.stdout.readline, ''):
-            if progress_callback:
-                match = progress_re.match(line)
-                if match:
-                    current = float(match.group(2))
-                    total = float(match.group(3))
-                    progress_callback(current, total)
-
-    if process.stderr:
-        for line in iter(process.stderr.readline, ''):
-            pass
 
     return process.wait()
 
@@ -144,7 +129,7 @@ def _create_failed_result(ctx: BuildContext, exit_code: int) -> BuildResult:
 
     return BuildResult(success=False, exit_code=exit_code, failure_details=failure_details)
 
-def build_targets(ctx: BuildContext, targets: list[str], clean: bool = False, enforce_no_reanalysis: bool = False, progress_callback: Optional[Callable[[float, Optional[float]], None]] = None) -> BuildResult:
+def build_targets(ctx: BuildContext, targets: list[str], clean: bool = False, enforce_no_reanalysis: bool = False, progress_callback: Optional[ProgressCallbackType] = None) -> BuildResult:
     """
     Executes an Android build for the given targets.
 

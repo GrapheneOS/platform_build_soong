@@ -24,6 +24,8 @@ from unittest.mock import patch, MagicMock, PropertyMock
 from api.env import BuildContext
 from api.build import build_targets, parse_build_error_proto, BuildError
 from build_error_proto import build_error_pb2
+from build_progress_proto import build_progress_pb2
+import time
 from api.config import get_build_vars, get_aconfig_flag
 from api.ninja import query_ninja_target, depends_on, get_command
 from api.module import get_module_info
@@ -108,18 +110,13 @@ build nothing: phony
         mock_proc = MagicMock()
         mock_proc.returncode = 0
         mock_proc.wait.return_value = 0
-        mock_proc.stdout = io.StringIO("[ 50% 1/2] Building...\n[100% 2/2] Done\n")
+        mock_proc.stdout = io.StringIO("")
         mock_proc.stderr = io.StringIO("")
         mock_popen.return_value = mock_proc
 
-        progress_updates = []
-        def cb(c: float, t: Optional[float]) -> None:
-            progress_updates.append((c, t))
-
-        result = build_targets(self.ctx, ["nothing"], progress_callback=cb)
+        result = build_targets(self.ctx, ["nothing"])
 
         self.assertTrue(result.success)
-        self.assertEqual(len(progress_updates), 2)
 
     @patch("subprocess.Popen")
     def test_build_targets_clean(self, mock_popen: MagicMock) -> None:
