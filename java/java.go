@@ -362,7 +362,8 @@ type JavaInfo struct {
 	TransitiveStaticLibsHeaderJarsForR8 depset.DepSet[android.Path]
 
 	// depset of header jars for this module and all transitive static dependencies
-	TransitiveStaticLibsHeaderJars depset.DepSet[android.Path]
+	TransitiveStaticLibsHeaderJars           depset.DepSet[android.Path]
+	TransitiveStaticLibsRepackagedHeaderJars depset.DepSet[android.Path]
 
 	// depset of implementation jars for this module and all transitive static dependencies
 	TransitiveStaticLibsImplementationJars depset.DepSet[android.Path]
@@ -390,6 +391,9 @@ type JavaInfo struct {
 
 	// LocalHeaderJars is a list of jars that contain classes from this module, but not from any static dependencies.
 	LocalHeaderJars android.Paths
+	// LocalRepackagedHeaderJars is a list of jars that contain classes from this module and repackaged flags.
+	// If repackaging is not required, this will be similar to LocalHeaderJars.
+	LocalRepackagedHeaderJars android.Paths
 
 	// KotlinHeaderJars is a jar that only contains Kotlin classes from this module, but not from any static dependencies.
 	KotlinHeaderJars android.Paths
@@ -913,9 +917,10 @@ type deps struct {
 
 	disableTurbine bool
 
-	transitiveStaticLibsHeaderJars         []depset.DepSet[android.Path]
-	transitiveStaticLibsImplementationJars []depset.DepSet[android.Path]
-	transitiveStaticLibsResourceJars       []depset.DepSet[android.Path]
+	transitiveStaticLibsHeaderJars           []depset.DepSet[android.Path]
+	transitiveStaticLibsRepackagedHeaderJars []depset.DepSet[android.Path]
+	transitiveStaticLibsImplementationJars   []depset.DepSet[android.Path]
+	transitiveStaticLibsResourceJars         []depset.DepSet[android.Path]
 }
 
 func checkProducesJars(ctx android.ModuleContext, dep android.SourceFilesInfo, module android.ModuleProxy) {
@@ -3210,14 +3215,15 @@ func (al *ApiLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	al.addKSnapshot(ctx, al.stubsJar)
 
 	javaInfo := &JavaInfo{
-		HeaderJars:                             android.PathsIfNonNil(al.stubsJar),
-		LocalHeaderJars:                        android.PathsIfNonNil(al.stubsJar),
-		TransitiveStaticLibsHeaderJars:         depset.New(depset.PREORDER, android.PathsIfNonNil(al.stubsJar), nil),
-		TransitiveStaticLibsImplementationJars: depset.New(depset.PREORDER, android.PathsIfNonNil(al.stubsJar), nil),
-		ImplementationAndResourcesJars:         android.PathsIfNonNil(al.stubsJar),
-		ImplementationJars:                     android.PathsIfNonNil(al.stubsJar),
-		AidlIncludeDirs:                        android.Paths{},
-		StubsLinkType:                          Stubs,
+		HeaderJars:                               android.PathsIfNonNil(al.stubsJar),
+		LocalHeaderJars:                          android.PathsIfNonNil(al.stubsJar),
+		TransitiveStaticLibsHeaderJars:           depset.New(depset.PREORDER, android.PathsIfNonNil(al.stubsJar), nil),
+		TransitiveStaticLibsRepackagedHeaderJars: depset.New(depset.PREORDER, android.PathsIfNonNil(al.stubsJar), nil),
+		TransitiveStaticLibsImplementationJars:   depset.New(depset.PREORDER, android.PathsIfNonNil(al.stubsJar), nil),
+		ImplementationAndResourcesJars:           android.PathsIfNonNil(al.stubsJar),
+		ImplementationJars:                       android.PathsIfNonNil(al.stubsJar),
+		AidlIncludeDirs:                          android.Paths{},
+		StubsLinkType:                            Stubs,
 		// No aconfig libraries on api libraries
 	}
 	setExtraJavaInfo(ctx, al, javaInfo)
@@ -3718,20 +3724,21 @@ func (j *Import) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	}
 
 	javaInfo := &JavaInfo{
-		InstallFile:                            installFile,
-		HeaderJars:                             android.PathsIfNonNil(j.combinedHeaderFile),
-		LocalHeaderJars:                        localStrippedJars,
-		TransitiveLibsHeaderJarsForR8:          j.transitiveLibsHeaderJarsForR8,
-		TransitiveStaticLibsHeaderJarsForR8:    j.transitiveStaticLibsHeaderJarsForR8,
-		TransitiveStaticLibsHeaderJars:         completeStaticLibsHeaderJars,
-		TransitiveStaticLibsImplementationJars: completeStaticLibsImplementationJars,
-		TransitiveStaticLibsResourceJars:       completeStaticLibsResourceJars,
-		ImplementationAndResourcesJars:         android.PathsIfNonNil(j.combinedImplementationFile),
-		ImplementationJars:                     android.PathsIfNonNil(implementationJarFile.WithoutRel()),
-		ResourceJars:                           android.PathsIfNonNil(resourceJarFile),
-		AidlIncludeDirs:                        j.exportAidlIncludeDirs,
-		StubsLinkType:                          j.stubsLinkType,
-		KSnapshotFiles:                         j.kSnapshotFiles,
+		InstallFile:                              installFile,
+		HeaderJars:                               android.PathsIfNonNil(j.combinedHeaderFile),
+		LocalHeaderJars:                          localStrippedJars,
+		TransitiveLibsHeaderJarsForR8:            j.transitiveLibsHeaderJarsForR8,
+		TransitiveStaticLibsHeaderJarsForR8:      j.transitiveStaticLibsHeaderJarsForR8,
+		TransitiveStaticLibsHeaderJars:           completeStaticLibsHeaderJars,
+		TransitiveStaticLibsRepackagedHeaderJars: completeStaticLibsHeaderJars,
+		TransitiveStaticLibsImplementationJars:   completeStaticLibsImplementationJars,
+		TransitiveStaticLibsResourceJars:         completeStaticLibsResourceJars,
+		ImplementationAndResourcesJars:           android.PathsIfNonNil(j.combinedImplementationFile),
+		ImplementationJars:                       android.PathsIfNonNil(implementationJarFile.WithoutRel()),
+		ResourceJars:                             android.PathsIfNonNil(resourceJarFile),
+		AidlIncludeDirs:                          j.exportAidlIncludeDirs,
+		StubsLinkType:                            j.stubsLinkType,
+		KSnapshotFiles:                           j.kSnapshotFiles,
 		// TODO(b/289117800): LOCAL_ACONFIG_FILES for prebuilts
 	}
 	setExtraJavaInfo(ctx, j, javaInfo)

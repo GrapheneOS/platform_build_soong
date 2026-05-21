@@ -102,6 +102,7 @@ bootstrap_go_package {
         "app_test.go",
         "container_test.go",
         "bootclasspath_fragment_test.go",
+        "bcp_flags_test.go",
         "device_host_converter_test.go",
         "dex_test.go",
         "dexpreopt_test.go",
