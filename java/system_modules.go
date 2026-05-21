@@ -308,7 +308,14 @@ func (system *systemModulesImport) Prebuilt() *android.Prebuilt {
 // modules.
 func (system *systemModulesImport) ComponentDepsMutator(ctx android.BottomUpMutatorContext) {
 	for _, lib := range system.properties.Libs {
-		ctx.AddVariationDependencies(nil, systemModulesLibsTag, android.PrebuiltNameFromSource(lib))
+		prebuiltName := android.PrebuiltNameFromSource(lib)
+		if ctx.OtherModuleExists(prebuiltName) {
+			ctx.AddVariationDependencies(nil, systemModulesLibsTag, prebuiltName)
+		} else {
+			// This can happen during the rerun of mutators for passive module, in which
+			// case the prebuilt module has already been renamed by prebuilt_rename mutator,
+			ctx.AddVariationDependencies(nil, systemModulesLibsTag, lib)
+		}
 	}
 }
 
