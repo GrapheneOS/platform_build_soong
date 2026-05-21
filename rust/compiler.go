@@ -521,6 +521,16 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags) Flag
 		}
 	}
 
+	if ctx.RustModule().compiler.Thinlto() {
+		if !ctx.Config().Eng() {
+			// Always enable LTO for non-eng (production) builds.
+			flags.GlobalRustFlags = flags.GlobalRustFlags.AppendNoDeps("-C lto=thin")
+		} else if ctx.RustModule().Static() {
+			// In eng builds, only enable LTO for static libraries to avoid C++ link mismatches.
+			flags.GlobalRustFlags = flags.GlobalRustFlags.AppendNoDeps("-C lto=thin")
+		}
+	}
+
 	flags.RustFlags = append(flags.RustFlags, lintFlags)
 	flags.RustFlags = append(flags.RustFlags, compiler.Properties.Flags...)
 	flags.RustFlags = append(flags.RustFlags, "--edition="+compiler.edition())
