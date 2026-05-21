@@ -1339,6 +1339,9 @@ func (a *AndroidApp) generateAndroidBuildActions(ctx android.ModuleContext) {
 
 	if javaInfo != nil {
 		javaInfo.OutputFile = a.outputFile
+		if a.pccOutputFile != nil {
+			javaInfo.TransitivePccApks = depset.New(depset.POSTORDER, android.Paths{a.pccOutputFile}, []depset.DepSet[android.Path]{javaInfo.TransitivePccApks})
+		}
 		setExtraJavaInfo(ctx, a, javaInfo)
 		android.SetProvider(ctx, JavaInfoProvider, javaInfo)
 	}
@@ -1918,12 +1921,10 @@ func (a *AndroidTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	a.extraTestConfigs = android.PathsForModuleSrc(ctx, a.testProperties.Test_options.Extra_test_configs)
 	a.data = android.PathsForModuleSrc(ctx, a.testProperties.Data.GetOrDefault(ctx, nil))
 	if a.pccOutputFile != nil {
-		// TODO(b/513117896): consider dependency traversal to be recursive.
 		ctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
 			if android.IsSourceDepTag(ctx.OtherModuleDependencyTag(dep)) {
-				pccApks, _ := android.OutputFilesForModuleOrErr(ctx, dep, ".pcc.apk")
-				if len(pccApks) > 0 {
-					a.data = append(a.data, pccApks...)
+				if depInfo, ok := android.OtherModuleProvider(ctx, dep, JavaInfoProvider); ok {
+					a.data = append(a.data, depInfo.TransitivePccApks.ToList()...)
 				}
 			}
 		})
