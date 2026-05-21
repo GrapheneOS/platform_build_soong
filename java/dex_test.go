@@ -472,6 +472,143 @@ func TestD8(t *testing.T) {
 		fooD8.Args["d8Flags"], "--debug")
 }
 
+func TestD8ReleaseMode(t *testing.T) {
+	t.Parallel()
+	bp := `
+		java_library {
+			name: "lib",
+			srcs: ["foo.java"],
+			installable: true,
+		}
+
+		android_app {
+			name: "app",
+			srcs: ["foo.java"],
+			platform_apis: true,
+			optimize: {
+				enabled: false,
+			},
+		}
+
+		java_library {
+			name: "lib_explicit_debug",
+			srcs: ["foo.java"],
+			installable: true,
+			dxflags: ["--debug"],
+		}
+
+		java_library {
+			name: "lib_explicit_release",
+			srcs: ["foo.java"],
+			installable: true,
+			dxflags: ["--release"],
+		}
+	`
+
+	testCases := []struct {
+		name           string
+		releaseDefault bool
+		eng            bool
+		env            map[string]string
+		expected       map[string]string // module -> expected flag ("--release", "--debug", or "" for neither)
+	}{
+		{
+			name:           "default_behavior",
+			releaseDefault: false,
+			eng:            false,
+			expected: map[string]string{
+				"lib":                  "",
+				"app":                  "--release",
+				"lib_explicit_debug":   "--debug",
+				"lib_explicit_release": "--release",
+			},
+		},
+		{
+			name:           "release_mode_by_default",
+			releaseDefault: true,
+			eng:            false,
+			expected: map[string]string{
+				"lib":                  "--release",
+				"app":                  "--release",
+				"lib_explicit_debug":   "--debug",
+				"lib_explicit_release": "--release",
+			},
+		},
+		{
+			name:           "eng_build",
+			releaseDefault: false,
+			eng:            true,
+			expected: map[string]string{
+				"lib":                  "--debug",
+				"app":                  "--debug",
+				"lib_explicit_debug":   "--debug",
+				"lib_explicit_release": "--release",
+			},
+		},
+		{
+			name:           "release_mode_by_default_on_eng_build",
+			releaseDefault: true,
+			eng:            true,
+			expected: map[string]string{
+				"lib":                  "--debug",
+				"app":                  "--debug",
+				"lib_explicit_debug":   "--debug",
+				"lib_explicit_release": "--release",
+			},
+		},
+		{
+			name:           "release_mode_by_default_with_NO_OPTIMIZE_DX",
+			releaseDefault: true,
+			eng:            false,
+			env:            map[string]string{"NO_OPTIMIZE_DX": "true"},
+			expected: map[string]string{
+				"lib":                  "--debug",
+				"app":                  "--debug",
+				"lib_explicit_debug":   "--debug",
+				"lib_explicit_release": "--debug", // Overridden by NO_OPTIMIZE_DX
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			preparers := android.GroupFixturePreparers(
+				PrepareForTestWithJavaDefaultModules,
+				android.PrepareForTestWithBuildFlag("RELEASE_D8_RELEASE_MODE_BY_DEFAULT", strconv.FormatBool(tc.releaseDefault)),
+				android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+					if tc.eng {
+						variables.Eng = proptools.BoolPtr(true)
+					}
+				}),
+			)
+			if tc.env != nil {
+				preparers = android.GroupFixturePreparers(preparers, android.FixtureMergeEnv(tc.env))
+			}
+			result := preparers.RunTestWithBp(t, bp)
+
+			for moduleName, expectedFlag := range tc.expected {
+				module := result.ModuleForTests(t, moduleName, "android_common")
+				d8 := module.Rule("d8")
+				flags := d8.Args["d8Flags"]
+
+				switch expectedFlag {
+				case "--release":
+					android.AssertStringDoesContain(t, fmt.Sprintf("expected --release in %s d8 flags", moduleName), flags, "--release")
+					android.AssertStringDoesNotContain(t, fmt.Sprintf("expected no --debug in %s d8 flags", moduleName), flags, "--debug")
+				case "--debug":
+					android.AssertStringDoesContain(t, fmt.Sprintf("expected --debug in %s d8 flags", moduleName), flags, "--debug")
+					android.AssertStringDoesNotContain(t, fmt.Sprintf("expected no --release in %s d8 flags", moduleName), flags, "--release")
+				case "":
+					android.AssertStringDoesNotContain(t, fmt.Sprintf("expected no --release in %s d8 flags", moduleName), flags, "--release")
+					android.AssertStringDoesNotContain(t, fmt.Sprintf("expected no --debug in %s d8 flags", moduleName), flags, "--debug")
+				default:
+					t.Fatalf("unexpected expectedFlag: %s", expectedFlag)
+				}
+			}
+		})
+	}
+}
+
 func TestProguardFlagsInheritanceStatic(t *testing.T) {
 	t.Parallel()
 	result := PrepareForTestWithJavaDefaultModules.RunTestWithBp(t, `
