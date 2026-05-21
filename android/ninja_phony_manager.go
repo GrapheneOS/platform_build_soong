@@ -23,7 +23,7 @@ import (
 )
 
 func init() {
-	RegisterParallelSingletonType("ninja_phony_manager", ninjaPhonyManagerFactory)
+	RegisterParallelSingletonType("ninja_phony_manager", ninjaPhonyManagerFactory).SupportsPartial()
 }
 
 type CreateNinjaPhonyOnceContext interface {
