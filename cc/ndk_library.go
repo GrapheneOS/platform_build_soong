@@ -211,10 +211,11 @@ func getNDKKnownLibs(config android.Config) *[]string {
 	}).(*[]string)
 }
 
-func (c *stubDecorator) compilerInit(ctx BaseModuleContext) {
-	c.baseCompiler.compilerInit(ctx)
-
-	name := ctx.baseModuleName()
+func ndkLibsMutator(ctx android.BottomUpMutatorContext) {
+	if !strings.HasSuffix(ctx.ModuleName(), ndkLibrarySuffix) {
+		return
+	}
+	name := ctx.Module().BaseModuleName()
 	if strings.HasSuffix(name, ndkLibrarySuffix) {
 		ctx.PropertyErrorf("name", "Do not append %q manually, just use the base name", ndkLibrarySuffix)
 	}

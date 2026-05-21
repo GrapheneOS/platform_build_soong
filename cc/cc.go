@@ -304,6 +304,10 @@ func init() {
 func RegisterCCBuildComponents(ctx android.RegistrationContext) {
 	ctx.RegisterModuleType("cc_defaults", defaultsFactory)
 
+	ctx.PrePartialMutators(func(ctx android.RegisterMutatorsContext) {
+		ctx.BottomUp("ndk_libs", ndkLibsMutator).MutatesGlobalState()
+	})
+
 	ctx.PreDepsMutators(func(ctx android.RegisterMutatorsContext) {
 		ctx.Transition("sdk", &sdkTransitionMutator{})
 		ctx.BottomUp("llndk", llndkMutator)
@@ -852,7 +856,6 @@ type Generator interface {
 // compiler is the interface for a compiler helper object. Different module decorators may implement
 // this helper differently.
 type compiler interface {
-	compilerInit(ctx BaseModuleContext)
 	compilerDeps(ctx DepsContext, deps Deps) Deps
 	compilerFlags(ctx ModuleContext, flags Flags, deps PathDeps) Flags
 	compilerProps() []interface{}
@@ -3238,9 +3241,7 @@ func (c *Module) begin(ctx BaseModuleContext) {
 	for _, generator := range c.generators {
 		generator.GeneratorInit(ctx)
 	}
-	if c.compiler != nil {
-		c.compiler.compilerInit(ctx)
-	}
+
 	if c.linker != nil {
 		c.linker.linkerInit(ctx)
 	}

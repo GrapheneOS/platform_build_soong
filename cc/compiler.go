@@ -295,8 +295,6 @@ func (compiler *baseCompiler) includeBuildDirectory() bool {
 	return includeBuildDirectory(compiler.Properties.Include_build_directory)
 }
 
-func (compiler *baseCompiler) compilerInit(ctx BaseModuleContext) {}
-
 func (compiler *baseCompiler) compilerDeps(ctx DepsContext, deps Deps) Deps {
 	deps.GeneratedSources = append(deps.GeneratedSources, compiler.Properties.Generated_sources...)
 	deps.GeneratedSources = removeListFromList(deps.GeneratedSources, compiler.Properties.Exclude_generated_sources)
