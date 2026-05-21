@@ -32,6 +32,8 @@ type PackageContext struct {
 	blueprint.PackageContext
 }
 
+var MandatoryTargets = []string{"soong_build"}
+
 func NewPackageContext(pkgPath string) PackageContext {
 	return PackageContext{blueprint.NewPackageContext(pkgPath)}
 }
@@ -332,6 +334,7 @@ func (p PackageContext) hostToolParams(name string) func(ctx PathContext) bluepr
 }
 
 func (p PackageContext) HostTool(name string) blueprint.HostTool {
+	MandatoryTargets = append(MandatoryTargets, name)
 	return p.HostToolFunc(p.hostToolParams(name))
 }
 
