@@ -59,6 +59,7 @@ var PrepareForTestWithJavaBuildComponents = android.GroupFixturePreparers(
 		"metalava",
 		"rm",
 		"sbox",
+		"soong_javac_wrapper",
 		"soong_zip",
 		"touch",
 		"zipsync",

@@ -101,6 +101,9 @@ type JavadocProperties struct {
 
 	// names of the output files used in args that will be generated
 	Out []string
+
+	// list of files or filegroups that should be mounted in the sandbox for the compile/doc-generation rule.
+	Compile_data []string `android:"path"`
 }
 
 type ApiToCheck struct {
@@ -543,6 +546,10 @@ func (j *Javadoc) expandArgs(ctx android.ModuleContext, cmd *android.RuleBuilder
 	}
 
 	cmd.Implicits(argFiles)
+
+	if len(j.properties.Compile_data) > 0 {
+		cmd.Implicits(android.PathsForModuleSrc(ctx, j.properties.Compile_data))
+	}
 }
 
 func (j *Javadoc) DepsMutator(ctx android.BottomUpMutatorContext) {
@@ -642,10 +649,14 @@ func (d *Droiddoc) DepsMutator(ctx android.BottomUpMutatorContext) {
 
 	if Bool(d.properties.Dokka_enabled) {
 		ctx.AddHostToolDependencies("dokka")
+	} else {
+		ctx.AddHostToolDependencies("soong_javac_wrapper")
 	}
 }
 
 func (d *Droiddoc) doclavaDocsFlags(ctx android.ModuleContext, cmd *android.RuleBuilderCommand, docletPath classpath) {
+	cmd.ImplicitBuiltTool("cat").ImplicitBuiltTool("date")
+
 	buildNumberFile := ctx.Config().BuildNumberFile(ctx)
 	buildDateFile := ctx.Config().BuildDateFile(ctx)
 	// Droiddoc always gets "-source 1.8" because it doesn't support 1.9 sources.  For modules with 1.9
@@ -826,7 +837,7 @@ func dokkaCmd(ctx android.ModuleContext, rule *android.RuleBuilder,
 	// Dokka doesn't support bootClasspath, so combine these two classpath vars for Dokka.
 	dokkaClasspath := append(bootclasspath.Paths(), classpath.Paths()...)
 
-	return rule.Command().
+	cmd := rule.Command().
 		BuiltTool("dokka").
 		Flag(config.JavacVmFlags).
 		Flag("-J--add-opens=java.base/java.lang=ALL-UNNAMED").
@@ -835,6 +846,13 @@ func dokkaCmd(ctx android.ModuleContext, rule *android.RuleBuilder,
 		FlagWithArg("-format ", "dac").
 		FlagWithArg("-dacRoot ", "/reference/kotlin").
 		FlagWithArg("-output ", outDir.String())
+
+	// Add JDK 21 dependencies because Dokka wrapper script hardcodes JDK 21.
+	// See b/452243072 and external/dokka/scripts/jar-wrapper.sh.
+	_, java21Deps, _, _ := config.Java21CmdTool.GetValueAndDeps(ctx.Config())
+	cmd.Implicits(android.PathsForSource(ctx, java21Deps))
+
+	return cmd
 }
 
 func (d *Droiddoc) GenerateAndroidBuildActions(ctx android.ModuleContext) {
@@ -848,7 +866,7 @@ func (d *Droiddoc) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	outDir := android.PathForModuleOut(ctx, "out")
 	srcJarDir := android.PathForModuleOut(ctx, "srcjars")
 
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 
 	srcJarList := zipSyncCmd(ctx, rule, srcJarDir, d.Javadoc.srcJars)
 

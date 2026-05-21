@@ -401,19 +401,22 @@ var javaRemoteToolchainInputs = map[string][]string{
 }
 
 var JavaCmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.HostToolParams {
-	return createJavaHostTool(ctx, "java")
+	return createJavaHostTool(ctx, "java", JavaHomeString(ctx))
 })
 
 var JavacCmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.HostToolParams {
-	return createJavaHostTool(ctx, "javac")
+	return createJavaHostTool(ctx, "javac", JavaHomeString(ctx))
 })
 
 var JavadocCmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.HostToolParams {
-	return createJavaHostTool(ctx, "javadoc")
+	return createJavaHostTool(ctx, "javadoc", JavaHomeString(ctx))
 })
 
-func createJavaHostTool(ctx android.PathContext, name string) blueprint.HostToolParams {
-	jh := JavaHomeString(ctx)
+var Java21CmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.HostToolParams {
+	return createJavaHostTool(ctx, "java", "prebuilts/jdk/jdk21/linux-x86")
+})
+
+func createJavaHostTool(ctx android.PathContext, name string, jh string) blueprint.HostToolParams {
 	result := filepath.Join(jh, "bin/"+name)
 	var depsPaths []string
 	depsPaths = append(depsPaths, result)
