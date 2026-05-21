@@ -932,6 +932,15 @@ func VariableMutator(mctx BottomUpMutatorContext) {
 		return
 	}
 
+	if _, isDefaultsModule := mctx.Module().(Defaults); isDefaultsModule {
+		// Do not apply product variables to "defaults" modules directly.
+		// Product variables from a defaults module are merged into the
+		// target modules during the defaults-application phase. Thus, when
+		// this mutator runs on the final modules, the inherited product
+		// variables are already present.
+		return
+	}
+
 	// TODO: depend on config variable, create variants, propagate variants up tree
 	a := module.base()
 
