@@ -366,18 +366,15 @@ func (bundle *bundleLibraryDecorator) link(ctx ModuleContext,
 	return bundle.libraryDecorator.link(ctx, flags, deps, objs)
 }
 
-// install for bundleLibraryDecorator handles installing symlinks to bundled libraries
-// when Redirect_to_bundle is false (default).
+// Installs the bundle along with the symlinks to the bundled libraries.
+// They are installed in subdir("bundles") when redirect_to_bundle:false.
 func (bundle *bundleLibraryDecorator) install(ctx ModuleContext, file android.Path) {
-	if !proptools.Bool(bundle.BundleProperties.Redirect_to_bundle) {
-		ctx.VisitDirectDepsProxyWithTag(bundleDepTag, func(m android.ModuleProxy) {
-			if info, ok := android.OtherModuleProvider(ctx, m, SharedLibraryInfoProvider); ok {
-				symlinkName := info.SharedLibrary.Base()
-				// Symlink points to <bundle_libName>.so because both are in bundles/ subdir
-				ctx.InstallAbsoluteSymlink(bundle.baseInstaller.installDir(ctx), symlinkName, file.Base())
-			}
-		})
-	}
+	ctx.VisitDirectDepsProxyWithTag(bundleDepTag, func(m android.ModuleProxy) {
+		if info, ok := android.OtherModuleProvider(ctx, m, SharedLibraryInfoProvider); ok {
+			symlinkName := info.SharedLibrary.Base()
+			ctx.InstallAbsoluteSymlink(bundle.baseInstaller.installDir(ctx), symlinkName, file.Base())
+		}
+	})
 
 	bundle.baseInstaller.install(ctx, file)
 }
@@ -418,19 +415,6 @@ func bundleLibraryFactory() android.Module {
 	return module.Init()
 }
 
-func getBundleReplacement(ctx android.BaseModuleContext, dep android.ModuleProxy) (string, bool) {
-	// Header libs don't need bundle replacement.
-	if l, ok := ctx.Module().(LinkableInterface); ok && l.Header() {
-		return "", false
-	}
-
-	info, isBundled := android.OtherModuleProvider(ctx, dep, TargetBundleProvider)
-	if isBundled && !android.InList(ctx.ModuleName(), info.BundledLibs) {
-		return info.BundleName, info.RedirectToBundle
-	}
-	return "", false
-}
-
 // Created per cc_library_bundle to break the cycle between a bundle module
 // and bundled modules. Bundled modules will depend on this to get the bundle
 // information.
@@ -469,30 +453,28 @@ func (t bundleInstallDependencyTag) ExcludeFromApexContents() {}
 // to the bundle, but the bundle still needs to be installed.
 var bundleInstallDepTag = bundleInstallDependencyTag{}
 
-func addBundleDependencyIfBundled(ctx android.BottomUpMutatorContext, variations []blueprint.Variation, depTag blueprint.DependencyTag, dep android.ModuleProxy, far bool) {
-	bundleName, redirect := getBundleReplacement(ctx, dep)
-	if bundleName == "" {
+func addBundleDependencyIfBundled(ctx android.BottomUpMutatorContext, dep android.ModuleProxy) {
+	info, isBundled := android.OtherModuleProvider(ctx, dep, TargetBundleProvider)
+	if !isBundled {
+		return
+	}
+	// Skip if the source module is bundled to avoid cyclic dependency.
+	if android.InList(ctx.ModuleName(), info.BundledLibs) {
 		return
 	}
 
-	if redirect {
-		if tag, ok := depTag.(libraryDependencyTag); ok {
-			tag.excludeInApex = true
-			depTag = tag
-		} else {
-			panic(fmt.Errorf("Unexpected dependency tag: %T", depTag))
-		}
-	} else {
-		// Even if not redirected, the module using the bundled library still
-		// needs to depend on the bundle for installation.
-		depTag = bundleInstallDepTag
+	// Install the bundle only if an installable module (shared/binary) depends on it.
+	linkable, ok := ctx.Module().(LinkableInterface)
+	if !ok {
+		return
+	}
+	if !linkable.Binary() && !(linkable.CcLibrary() && linkable.Shared()) {
+		return
 	}
 
-	if far {
-		ctx.AddFarVariationDependencies(variations, depTag, bundleName)
-	} else {
-		ctx.AddVariationDependencies(variations, depTag, bundleName)
-	}
+	ctx.AddVariationDependencies([]blueprint.Variation{
+		{Mutator: "link", Variation: "shared"},
+	}, bundleInstallDepTag, info.BundleName)
 }
 
 // bundleMutator is a BottomUp mutator that adds the dependency

@@ -3445,11 +3445,10 @@ func AddSharedLibDependenciesWithVersions(ctx android.BottomUpMutatorContext, mo
 		modules = ctx.AddVariationDependencies(variations, depTag, name)
 	}
 
-	// If the dep is bundled, add the bundle library as well.
-	// The actual replacement (if redirect_to_bundle:true) will happen in depsToPaths()
-	// by skipping the bundled libraries.
+	// If the dep is bundled, add "installDep" to the bundle library as well so that the bundle
+	// is installed.
 	if len(modules) > 0 && !modules[0].IsNil() {
-		addBundleDependencyIfBundled(ctx, variations, depTag, modules[0], far)
+		addBundleDependencyIfBundled(ctx, modules[0])
 	}
 }
 
@@ -4143,24 +4142,6 @@ func (c *Module) depsToPaths(ctx ModuleContext) PathDeps {
 						ctx.AddMissingDependencies([]string{depName})
 					}
 					return
-				}
-
-				// Skip if the dep is replaced by a bundle.
-				// Bundle replacement works with only platform/core variant.
-				if apexInfo.IsForPlatform() {
-					if bundleName, redirect := getBundleReplacement(ctx, dep); bundleName != "" && redirect {
-						// While skipping the dep, use its include_dirs and re-export them.
-						// Note that the bundle library can't export include_dirs. Otherwise, clients
-						// would get the include_dirs from all of bundled libraries.
-						depPaths.IncludeDirs = append(depPaths.IncludeDirs, depExporterInfo.IncludeDirs...)
-						depPaths.SystemIncludeDirs = append(depPaths.SystemIncludeDirs, depExporterInfo.SystemIncludeDirs...)
-						depPaths.GeneratedDeps = append(depPaths.GeneratedDeps, depExporterInfo.GeneratedHeaders...)
-						depPaths.GeneratedDeps = append(depPaths.GeneratedDeps, depExporterInfo.Deps...)
-						if libDepTag.reexportFlags {
-							reexportExporter(depExporterInfo)
-						}
-						return
-					}
 				}
 
 				sharedLibraryInfo, returnedDepExporterInfo := ChooseStubOrImpl(ctx, dep)
