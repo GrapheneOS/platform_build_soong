@@ -43,7 +43,6 @@ type prebuiltApisProperties struct {
 	// be assumed to be finalized later than all Api_dirs.
 	Extensions_dir *string
 
-
 	// The sdk_version of java_import modules generated based on jar files.
 	// Defaults to "current"
 	Imports_sdk_version *string
@@ -86,7 +85,8 @@ func parsePrebuiltPath(ctx android.LoadHookContext, p string) (module string, ve
 	return
 }
 
-// parseFinalizedPrebuiltPath is like parsePrebuiltPath, but verifies the version is numeric (a finalized version).
+// parseFinalizedPrebuiltPath extracts the module name, API level, and scope from a path
+// like "37.0/public/api/foo.txt". It returns "foo", an ApiLevel for "37.0", and "public".
 func parseFinalizedPrebuiltPath(ctx android.LoadHookContext, p string) (module string, apiLevel android.ApiLevel, scope string) {
 	module, v, scope := parsePrebuiltPath(ctx, p)
 	var err error
@@ -94,6 +94,18 @@ func parseFinalizedPrebuiltPath(ctx android.LoadHookContext, p string) (module s
 	if err != nil {
 		ctx.ModuleErrorf("Unable to read version for prebuilt api '%v': %v", v, err)
 		return
+	}
+	return
+}
+
+// parseFinalizedExtensionPrebuiltPath extracts the module name, extension version, and scope from a path
+// like "extensions/22/public/api/foo.txt". It returns "foo", 22, and "public".
+func parseFinalizedExtensionPrebuiltPath(ctx android.LoadHookContext, p string) (module string, extVersion int, scope string) {
+	module, v, scope := parsePrebuiltPath(ctx, p)
+	var err error
+	extVersion, err = strconv.Atoi(v)
+	if err != nil {
+		ctx.ModuleErrorf("Unable to parse extension version %q: %v", v, err)
 	}
 	return
 }
@@ -259,14 +271,35 @@ func prebuiltApiFiles(mctx android.LoadHookContext, p *prebuiltApis) {
 		createApiModule(mctx, PrebuiltApiModuleName(module, scope, apiLevel.GetSdkVersion()), f)
 	}
 
+	// Honor release flags to limit the selected versions of API files.
+	// Previously, .latest targets always pointed to the absolute latest version.
+	sdkVersionFull := mctx.Config().PlatformSdkVersionFull()
+	applySdkLimit := sdkVersionFull != ""
+	var maxApiLevel android.ApiLevel
+	if applySdkLimit {
+		maxApiLevel = android.ApiLevelFrom(mctx, sdkVersionFull)
+		if maxApiLevel.IsInvalid() {
+			mctx.ModuleErrorf("Failed to parse PlatformSdkVersionFull %q", sdkVersionFull)
+			return
+		}
+	}
+	maxExtVer := mctx.Config().PlatformSdkExtensionVersion()
+
 	// Figure out the latest version of each module/scope
 	type latestApiInfo struct {
 		module, scope, path string
 		apiLevel            android.ApiLevel
+		extVersion          int
 		isExtensionApiFile  bool
 	}
 
-	getLatest := func(files []string, isExtensionApiFile bool) map[string]latestApiInfo {
+	// Track all discovered modules to ensure they all have .latest targets,
+	// even if they are completely filtered out, due to the current release configuration.
+	allDiscoveredModules := make(map[string]bool)
+
+	// Finds the highest platform SDK version for each module/scope
+	// that is at most the limit specified by PlatformSdkVersionFull.
+	getLatestSdk := func(files []string) map[string]latestApiInfo {
 		m := make(map[string]latestApiInfo)
 		for _, f := range files {
 			module, apiLevel, scope := parseFinalizedPrebuiltPath(mctx, f)
@@ -274,23 +307,67 @@ func prebuiltApiFiles(mctx android.LoadHookContext, p *prebuiltApis) {
 				continue
 			}
 			key := module + "." + scope
+			allDiscoveredModules[key] = true
+
+			if applySdkLimit && apiLevel.GreaterThan(maxApiLevel) {
+				continue
+			}
+
 			info, exists := m[key]
 			if !exists || apiLevel.GreaterThan(info.apiLevel) {
-				m[key] = latestApiInfo{module, scope, f, apiLevel, isExtensionApiFile}
+				m[key] = latestApiInfo{module, scope, f, apiLevel, 0, false}
 			}
 		}
 		return m
 	}
 
-	latest := getLatest(apiLevelFiles, false)
+	// Finds the highest extension version for each module/scope
+	// that is at most the limit specified by PlatformSdkExtensionVersion.
+	getLatestExtension := func(files []string) map[string]latestApiInfo {
+		m := make(map[string]latestApiInfo)
+		for _, f := range files {
+			module, extVersion, scope := parseFinalizedExtensionPrebuiltPath(mctx, f)
+			if strings.HasSuffix(module, "incompatibilities") {
+				continue
+			}
+			key := module + "." + scope
+			allDiscoveredModules[key] = true
+
+			if extVersion > maxExtVer {
+				continue
+			}
+
+			info, exists := m[key]
+			if !exists || extVersion > info.extVersion {
+				m[key] = latestApiInfo{module, scope, f, android.NoneApiLevel, extVersion, true}
+			}
+		}
+		return m
+	}
+
+	latest := getLatestSdk(apiLevelFiles)
 	if p.properties.Extensions_dir != nil {
 		extensionApiFiles := globExtensionDirs(mctx, p, "api/*.txt")
-		for k, v := range getLatest(extensionApiFiles, true) {
+		for k, v := range getLatestExtension(extensionApiFiles) {
 			if _, exists := latest[k]; !exists {
-				mctx.ModuleErrorf("Module %v finalized for extension %s but never during an API level; likely error", v.module, v.apiLevel.GetSdkVersion())
+				mctx.ModuleErrorf("Module %v finalized for extension %d but never during an API level; likely error", v.module, v.extVersion)
 			}
 			// The extension version is always at least as new as the last sdk int version (potentially identical)
 			latest[k] = v
+		}
+	}
+
+	// Now handle modules discovered but completely filtered out.
+	for k := range allDiscoveredModules {
+		if _, exists := latest[k]; !exists {
+			parts := strings.Split(k, ".")
+			module := parts[0]
+			scope := parts[1]
+			name := PrebuiltApiModuleName(module, scope, "latest")
+			createEmptyFile(mctx, name)
+
+			// Add a dummy entry so it gets processed in the loops below
+			latest[k] = latestApiInfo{module, scope, "", android.NoneApiLevel, 0, false}
 		}
 	}
 
@@ -301,9 +378,19 @@ func prebuiltApiFiles(mctx android.LoadHookContext, p *prebuiltApis) {
 		info := latest[k]
 		name := PrebuiltApiModuleName(info.module, info.scope, "latest")
 		latestExtensionVersionModuleName := PrebuiltApiModuleName(info.module, info.scope, "latest.extension_version")
+
+		if info.path == "" {
+			// Module discovered but completely filtered out by flags.
+			// Write "0" to signal it is not available.
+			createLatestApiModuleExtensionVersionFile(mctx, latestExtensionVersionModuleName, "0")
+			continue
+		}
+
 		if info.isExtensionApiFile {
-			createLatestApiModuleExtensionVersionFile(mctx, latestExtensionVersionModuleName, strconv.Itoa(info.apiLevel.FinalInt()))
+			// Module is an extension API. Write the extension version.
+			createLatestApiModuleExtensionVersionFile(mctx, latestExtensionVersionModuleName, strconv.Itoa(info.extVersion))
 		} else {
+			// Module is a platform API. Write "-1" to indicate it's not an extension.
 			createLatestApiModuleExtensionVersionFile(mctx, latestExtensionVersionModuleName, "-1")
 		}
 		createApiModule(mctx, name, info.path)
