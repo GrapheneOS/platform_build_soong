@@ -649,6 +649,7 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 
 		fifo := filepath.Join(config.OutDir(), ".ninja_fifo")
 		nr := status.NewNinjaReader(ctx, ctx.Status.StartTool(), fifo, ctx.SigNumFunc)
+		defer ctx.RecordBuildActionMetrics()
 		func() {
 			defer nr.Close()
 			var ninjaEnv Environment
