@@ -94,6 +94,10 @@ func (a ApexInfo) Variation() string {
 	return a.ApexVariationName
 }
 
+func (a ApexInfo) MatchesAny() bool {
+	return false
+}
+
 // Minimize is called during a transition from a module with a unique variation per apex to a module that should
 // share variations between apexes.  It returns a minimized ApexInfo that removes any apex names and replaces
 // the variation name with one computed from the remaining properties.
