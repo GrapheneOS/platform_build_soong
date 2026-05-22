@@ -14,6 +14,7 @@ python_defaults {
     data: [
         "settings.json",
     ],
+    enable_mypy: true,
 }
 
 python_library_host {
@@ -46,4 +47,5 @@ python_test_host {
     test_options: {
         unit_test: true,
     },
+    enable_mypy: true,
 }
