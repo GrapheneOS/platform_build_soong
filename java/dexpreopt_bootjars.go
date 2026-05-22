@@ -536,10 +536,10 @@ func (dbj *dexpreoptBootJars) DepsMutator(ctx android.BottomUpMutatorContext) {
 		"soong_zip",
 	)
 	global := dexpreopt.GetGlobalConfig(ctx)
-	if dexpreopt.IsDex2oatNeeded(ctx) || !ctx.Config().UnbundledBuild() {
+	if !ctx.Config().UnbundledBuild() && dexpreopt.IsDex2oatNeeded(ctx) {
 		ctx.AddHostToolDependencies("oatdump")
 	}
-	if !global.DisableGenerateProfile || !ctx.Config().UnbundledBuild() {
+	if !ctx.Config().UnbundledBuild() && !global.DisableGenerateProfile {
 		ctx.AddHostToolDependencies("profman")
 	}
 }
@@ -1495,6 +1495,10 @@ type profileInstallInfo struct {
 var profileInstallInfoProvider = blueprint.NewProvider[profileInstallInfo]()
 
 func bootImageProfileRuleForFramework(ctx android.ModuleContext, image *bootImageConfig) (android.WritablePath, android.RuleBuilderInstalls) {
+	if ctx.Config().UnbundledBuild() {
+		return nil, nil
+	}
+
 	if !image.isProfileGuided() || image != defaultBootImageConfig(ctx) {
 		return nil, nil
 	}
@@ -1550,6 +1554,10 @@ func bootFrameworkProfileRule(ctx android.ModuleContext, image *bootImageConfig)
 }
 
 func dumpOatRules(ctx android.ModuleContext, image *bootImageConfig) {
+	if ctx.Config().UnbundledBuild() {
+		return
+	}
+
 	var allPhonies android.Paths
 	name := image.name
 	globalSoong := dexpreopt.GetGlobalSoongConfig(ctx)
