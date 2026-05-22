@@ -382,9 +382,9 @@ func (p PackageContext) PathInterposerTool(name string) blueprint.HostTool {
 }
 
 func isPathInterposerTool(toolName string) bool {
-	if toolName == "java" {
-		// Java is allowed in the path interposer configuration, but it shouldn't be.
-		// We should use the in-tree java instead.
+	if toolName != "diff" {
+		// Diff is the only remaining path interposer tool we need, and it
+		// will be removed as well once some bugs are fixed in the toybox version.
 		return false
 	}
 	val, ok := paths.Configuration[toolName]

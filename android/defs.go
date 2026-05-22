@@ -290,6 +290,49 @@ var (
 	CpIfChanged     = pctx.HostTool("cp_if_changed")
 	Zip2zip         = pctx.HostTool("zip2zip")
 
+	bashHostToolFunc = func(isSh bool) func(ctx PathContext) blueprint.HostToolParams {
+		symlinkName := "bash"
+		if isSh {
+			symlinkName = "sh"
+		}
+		return func(ctx PathContext) blueprint.HostToolParams {
+			switch ctx.Config().PrebuiltOS() {
+			case "linux-x86":
+				return blueprint.HostToolParams{
+					Value: "prebuilts/build-tools/path/linux-x86/" + symlinkName,
+					Deps: []string{
+						"prebuilts/build-tools/path/linux-x86/" + symlinkName,
+						"prebuilts/build-tools/linux-x86/bin/bash",
+						"prebuilts/build-tools/linux-x86/lib64/libc++.so",
+					},
+				}
+			case "linux-arm64":
+				return blueprint.HostToolParams{
+					Value: "prebuilts/build-tools/path/linux-arm64/" + symlinkName,
+					Deps: []string{
+						"prebuilts/build-tools/path/linux-arm64/" + symlinkName,
+						"prebuilts/build-tools/linux-arm64/bin/bash",
+						// Statically linked, no libc++.so
+					},
+				}
+			case "darwin-x86":
+				return blueprint.HostToolParams{
+					Value: "prebuilts/build-tools/path/darwin-x86/" + symlinkName,
+					Deps: []string{
+						"prebuilts/build-tools/path/darwin-x86/" + symlinkName,
+						"prebuilts/build-tools/darwin-x86/bin/bash",
+						"prebuilts/build-tools/darwin-x86/lib64/libc++.dylib",
+					},
+				}
+			default:
+				panic("No bash prebuilt for " + ctx.Config().PrebuiltOS())
+			}
+		}
+	}
+
+	Bash = pctx.HostToolFunc(bashHostToolFunc(false))
+	Sh   = pctx.HostToolFunc(bashHostToolFunc(true))
+
 	// prebuiltSymlinkHostTool returns a function that resolves a host tool symlink
 	// and its underlying real binary, ensuring both are added to the Ninja dependencies.
 	prebuiltSymlinkHostTool = func(symlinkName, realBinName string) func(ctx PathContext) blueprint.HostToolParams {
@@ -380,15 +423,18 @@ var commonToyboxSymlinks = map[string]blueprint.HostTool{
 	"xxd":       Xxd,
 }
 
-// isToyboxTool returns true if the given tool is a toybox tool
-func isToyboxTool(toolName string) bool {
-	_, ok := commonToyboxSymlinks[toolName]
-	return ok
-}
-
-func getToyboxTool(toolName string) (blueprint.HostTool, bool) {
-	if tool, ok := commonToyboxSymlinks[toolName]; ok {
-		return tool, true
+// Returns a blueprint.HostTool for one of several "special" tools that
+// are not source-built modules. Currently this is the toybox tools, and
+// some path interposer tools.
+func getSpecialHostTool(toolName string) (blueprint.HostTool, bool) {
+	if t, ok := commonToyboxSymlinks[toolName]; ok {
+		return t, true
+	}
+	switch toolName {
+	case "bash":
+		return Bash, true
+	case "sh":
+		return Sh, true
 	}
 	return blueprint.HostTool{}, false
 }
@@ -451,10 +497,10 @@ func DepfileVerifierRule(ctx ModuleContext, outPath WritablePath, depfile Path, 
 	})
 }
 
-var toyboxToolDeps = func(ctx PathContext, name string) Paths {
+func toyboxToolDeps(ctx PathContext, name string) Paths {
 	binary := PathForSource(ctx, fmt.Sprintf("prebuilts/build-tools/%s/bin/toybox", ctx.Config().PrebuiltOS()))
 	symlink := PathForSource(ctx, fmt.Sprintf("prebuilts/build-tools/path/%s/%s", ctx.Config().PrebuiltOS(), name))
-	deps := Paths{binary, symlink}
+	deps := Paths{symlink, binary}
 	if ctx.Config().PrebuiltOSIsMusl() {
 		libcMusl := PathForSource(ctx, fmt.Sprintf("prebuilts/build-tools/%s/lib64/libc_musl.so", ctx.Config().PrebuiltOS()))
 		deps = append(deps, libcMusl)

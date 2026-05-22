@@ -943,8 +943,13 @@ func (r *RuleBuilder) Build(name string, desc string) {
 		commandString = "#!/usr/bin/env bash\nset -eu\n\n" + commandString + "\n"
 		WriteExecutableFileRuleVerbatim(r.ctx, script, commandString)
 		inputs = append(inputs, script)
-		inputs = append(inputs, pathInterposerToolDeps(r.ctx, "bash")...)
-		orderOnlys = append(orderOnlys, pathInterposerToolOrderOnlys(r.ctx, "bash")...)
+		bashDeps, bashOrderOnlys, err := r.ctx.Config().DepsPathsFromHostTool(r.ctx, Bash)
+		if err != nil {
+			panic(err)
+		}
+
+		inputs = append(inputs, bashDeps...)
+		orderOnlys = append(orderOnlys, bashOrderOnlys...)
 		commandString = script.String()
 	}
 
@@ -1425,10 +1430,20 @@ func (c *RuleBuilderCommand) builtToolImpl(tool string, implicit bool) *RuleBuil
 		addTool = c.Tool
 	}
 
-	if isToyboxTool(tool) {
-		paths := toyboxToolDeps(ctx, tool)
-		addTool(paths[1])        // symlink
-		c.ImplicitTool(paths[0]) // binary
+	if tool, ok := getSpecialHostTool(tool); ok {
+		depPaths, orderOnlys, err := ctx.Config().DepsPathsFromHostTool(ctx, tool)
+		if err != nil {
+			panic(err)
+		}
+		// TODO(b/475013705): it's currently assumed that the first dep is the tool to use.
+		// We should really use value instead, but that could be a path to a built file,
+		// in which case we would need to rewrite it if this was an sbox'd rule (as sbox'd
+		// rules always use out/ as their out dir), or not rewrite it if it wasn't a path.
+		addTool(depPaths[0])
+		c.ImplicitTools(depPaths[1:])
+		for _, orderOnly := range orderOnlys {
+			c.OrderOnly(orderOnly)
+		}
 		return c
 	}
 

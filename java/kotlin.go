@@ -76,8 +76,6 @@ var nonIncKotlinCmd = concat(android.Rm, ` -rf "$classesDir" "$headerClassesDir"
 
 var moveDeltaStateFile = concat(android.Mv, ` $newStateFile $priorStateFile && `, android.Rm, ` $sourceDeltaFile`)
 
-var bash = pctx.PathInterposerTool("bash")
-
 var kotlinc = pctx.AndroidRemoteStaticRule("kotlinc", android.RemoteRuleSupports{},
 	blueprint.RuleParams{
 		Command2: blueprint.NewCommand(concat(inputDeltaCmd, ` && `, nonIncKotlinCmd, ` && `, moveDeltaStateFile)...),
@@ -101,7 +99,7 @@ var kotlinc = pctx.AndroidRemoteStaticRule("kotlinc", android.RemoteRuleSupports
 			"${config.KotlinStdlibJdk8Jar}",
 		},
 		CommandDepsTools: []blueprint.HostTool{
-			bash,
+			android.Bash,
 			android.Dirname,
 			android.Uname,
 			config.JavaCmdTool,
@@ -575,7 +573,7 @@ var kspProcessingRule = pctx.AndroidRemoteStaticRule("ksp", android.RemoteRuleSu
 			android.Dirname,
 			android.Basename,
 			android.Expr,
-			bash,
+			android.Bash,
 			config.JavaCmdTool,
 		},
 		Rspfile:        "$out.rsp",
@@ -640,7 +638,7 @@ var kaptStubs = pctx.AndroidRemoteStaticRule("kaptStubs", android.RemoteRuleSupp
 			android.Mkdir,
 			android.Dirname,
 			android.Uname,
-			bash,
+			android.Bash,
 			config.JavaCmdTool,
 		},
 		Rspfile:        "$out.rsp",

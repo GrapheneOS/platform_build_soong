@@ -1033,49 +1033,56 @@ func (c *config) HostToolPath(ctx PathContext, tool string) Path {
 
 // DepsPathsFromHostTool returns the paths of the host tool and its dependencies and order-only dependencies.
 // The first Paths is for the host tool and its dependencies, and the second Paths is for order-only dependencies.
-func (c *config) DepsPathsFromHostTool(ctx ModuleContext, tool blueprint.HostTool) (paths Paths, orderOnlyPaths Paths) {
+func (c *config) DepsPathsFromHostTool(ctx PathContext, tool blueprint.HostTool) (paths Paths, orderOnlyPaths Paths, err error) {
 	toolName, err := tool.Name(ctx.Config())
 	if err != nil {
-		ctx.ModuleErrorf("failed to get host tool name: %v", err)
+		return nil, nil, fmt.Errorf("failed to get host tool name: %v", err)
 	}
 
-	paths, orderOnlyPaths, found := c.DepsPathsFromHostToolName(ctx, toolName)
-	// If the tool has already been found, return immediately.
-	if found {
-		return paths, orderOnlyPaths
-	}
-
-	getPath := func(path string) Path {
+	getPath := func(path string) (Path, error) {
 		if relPath, err := filepath.Rel(ctx.Config().OutDir(), path); err == nil && !strings.HasPrefix(relPath, "../") {
-			return PathForArbitraryOutput(ctx, relPath)
+			return PathForArbitraryOutput(ctx, relPath), nil
 		}
 		// "-deps" phony path is incompatible with rule builders due to sbox.
 		// This should not be added to the return value. Instead, the host tool should be
 		// added as a module dependency and handled by HostToolAndDepsPathsFromHostToolName.
 		if strings.HasSuffix(path, "-deps") {
-			ctx.ModuleErrorf("host tool %q should be added as a module dependency using AddHostToolDependencies", toolName)
+			return nil, fmt.Errorf("host tool %q should be added as a module dependency using AddHostToolDependencies", toolName)
 		}
-		return PathForSource(ctx, path)
+		return PathForSource(ctx, path), nil
 	}
 
 	_, deps, orderOnlys, _ := tool.GetValueAndDeps(ctx.Config())
 
 	for _, dep := range deps {
-		paths = append(paths, getPath(dep))
+		path, err := getPath(dep)
+		if err != nil {
+			return nil, nil, err
+		}
+		paths = append(paths, path)
 	}
 	for _, orderOnly := range orderOnlys {
-		orderOnlyPaths = append(orderOnlyPaths, getPath(orderOnly))
+		path, err := getPath(orderOnly)
+		if err != nil {
+			return nil, nil, err
+		}
+		orderOnlyPaths = append(orderOnlyPaths, path)
 	}
-	return paths, orderOnlyPaths
+	return paths, orderOnlyPaths, nil
 }
 
 // DepsPathsFromHostToolName returns the paths of the host tool and its dependencies and order-only dependencies.
 // The first Paths is for the host tool and its dependencies, and the second Paths is for order-only dependencies.
 // found is true if the tool was found.
 func (c *config) DepsPathsFromHostToolName(ctx ModuleContext, toolName string) (paths Paths, orderOnlyPaths Paths, found bool) {
-	// 1. Check if the tool is a toybox tool
-	if isToyboxTool(toolName) {
-		return toyboxToolDeps(ctx, toolName), nil, true
+	// 1. Check if the tool is a "special" tool, toybox or other prebuilt
+	if tool, ok := getSpecialHostTool(toolName); ok {
+		deps, orderOnlys, err := c.DepsPathsFromHostTool(ctx, tool)
+		if err != nil {
+			ctx.ModuleErrorf("%s", err)
+			return nil, nil, false
+		}
+		return deps, orderOnlys, true
 	}
 
 	// 2. Check if the tool is a path interposer tool

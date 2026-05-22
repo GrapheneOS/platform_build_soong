@@ -1276,8 +1276,8 @@ func TestRuntimeHostToolDeps(t *testing.T) {
 		AssertStringListContains(t, "command deps expected to contain toybox symlink", commandDeps, toyboxDep.String())
 	}
 
-	// Check that the command deps contain path interposer tool and its dependencies
-	AssertStringListContains(t, "command deps expected to contain path interposer tool", commandDeps, "out/.path_interposer")
+	// Check that the command deps do not contain path interposer tool (used to be used for bash, but no longer is)
+	AssertStringListDoesNotContain(t, "command deps expected to not contain path interposer tool", commandDeps, "out/.path_interposer")
 
 	// Check that the command deps contain the host tool
 	AssertStringListContains(t, "command deps expected to contain host tool", commandDeps, getTestInstallPath(PathForHostInstall(ctx, "bin", "bar")))

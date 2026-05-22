@@ -1169,7 +1169,11 @@ func (c *moduleContext) AddRuntimeHostToolDeps(deps ...blueprint.HostTool) {
 	}
 
 	for _, tool := range deps {
-		paths, orderOnlys := c.Config().DepsPathsFromHostTool(c, tool)
+		paths, orderOnlys, err := c.Config().DepsPathsFromHostTool(c, tool)
+		if err != nil {
+			c.ModuleErrorf("%s", err)
+			continue
+		}
 		c.AddRuntimeDeps(paths...)
 		c.AddRuntimeOrderOnlys(orderOnlys...)
 	}
