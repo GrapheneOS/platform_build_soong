@@ -32,6 +32,7 @@ import (
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/bootstrap"
 	"github.com/google/blueprint/pathtools"
+	"github.com/google/blueprint/prebuiltos"
 	"github.com/google/blueprint/proptools"
 
 	"android/soong/android/soongconfig"
@@ -1132,32 +1133,13 @@ func (c *config) HostCcSharedLibPath(ctx PathContext, lib string) Path {
 
 // PrebuiltOS returns the name of the host OS used in prebuilts directories.
 func (c *config) PrebuiltOS() string {
-	return prebuiltOS()
+	return prebuiltos.PrebuiltOS()
 }
 
 // PrebuiltOSIsMusl returns true if the value returned by PrebuiltOS is used in
 // paths that contain prebuilts that were built against the hermetic musl libc.
 func (c *config) PrebuiltOSIsMusl() bool {
 	return c.UseHostMusl() && c.BuildArch != X86_64
-}
-
-// PrebuiltOS returns the name of the host OS used in prebuilts directories.
-func prebuiltOS() string {
-	switch runtime.GOOS {
-	case "linux":
-		switch runtime.GOARCH {
-		case "amd64":
-			return "linux-x86"
-		case "arm64":
-			return "linux-arm64"
-		default:
-			panic(fmt.Errorf("Unknown GOARCH %s", runtime.GOARCH))
-		}
-	case "darwin":
-		return "darwin-x86"
-	default:
-		panic(fmt.Errorf("Unknown GOOS %s", runtime.GOOS))
-	}
 }
 
 // GoRoot returns the path to the root directory of the Go toolchain.

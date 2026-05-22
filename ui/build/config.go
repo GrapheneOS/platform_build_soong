@@ -31,6 +31,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/blueprint/prebuiltos"
 	"google.golang.org/protobuf/proto"
 
 	"android/soong/finder/fs"
@@ -1467,21 +1468,7 @@ func (c *configImpl) SoongOutDir() string {
 }
 
 func (c *configImpl) PrebuiltOS() string {
-	switch runtime.GOOS {
-	case "linux":
-		switch runtime.GOARCH {
-		case "amd64":
-			return "linux-x86"
-		case "arm64":
-			return "linux-arm64"
-		default:
-			panic(fmt.Errorf("Unknown GOARCH %s", runtime.GOARCH))
-		}
-	case "darwin":
-		return "darwin-x86"
-	default:
-		panic(fmt.Errorf("Unknown GOOS %s", runtime.GOOS))
-	}
+	return prebuiltos.PrebuiltOS()
 }
 
 func (c *configImpl) HostToolDir() string {

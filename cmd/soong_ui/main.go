@@ -21,7 +21,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -38,6 +37,7 @@ import (
 	"android/soong/ui/tracer"
 
 	"github.com/google/blueprint"
+	"github.com/google/blueprint/prebuiltos"
 )
 
 // A command represents an operation to be executed in the soong build
@@ -706,24 +706,7 @@ func maybeCoerceEnvForABFS() {
 		return
 	}
 
-	var hostOS string
-	switch runtime.GOOS {
-	case "linux":
-		switch runtime.GOARCH {
-		case "amd64":
-			hostOS = "linux-x86"
-		case "arm64":
-			hostOS = "linux-arm64"
-		default:
-			return
-		}
-	case "darwin":
-		hostOS = "darwin-x86"
-	default:
-		return
-	}
-
-	abfsBox := filepath.Join("prebuilts/build-tools", hostOS, "bin", "abfsbox")
+	abfsBox := filepath.Join("prebuilts/build-tools", prebuiltos.PrebuiltOS(), "bin", "abfsbox")
 
 	// If we're not in an abfs mount, early exit.
 	cmd := exec.Command(abfsBox, "hash", ".")
