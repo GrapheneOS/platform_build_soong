@@ -150,7 +150,7 @@ build nothing: phony
         build_error_path = Path(root) / "out" / "build_error"
         build_error_path.parent.mkdir(parents=True, exist_ok=True)
 
-        pb = build_error_pb2.BuildError()  # type: ignore
+        pb = build_error_pb2.BuildError()
         err = pb.action_errors.add()
         err.description = "target"
         err.output = "compiler error"
@@ -165,7 +165,7 @@ build nothing: phony
         self.assertEqual(result.failure_details[0].message, "compiler error") # type: ignore
 
     def test_parse_build_error_proto_success(self) -> None:
-        pb = build_error_pb2.BuildError()  # type: ignore
+        pb = build_error_pb2.BuildError()
         err = pb.action_errors.add()
         err.description = "//my:target"
         err.command = "javac"
@@ -187,13 +187,12 @@ build nothing: phony
         self.assertIn("Failed to parse out/build_error protobuf", result[0].message)
 
     def test_parse_build_error_proto_ansi(self) -> None:
-        pb = build_error_pb2.BuildError()  # type: ignore
+        pb = build_error_pb2.BuildError()
         err = pb.action_errors.add()
         err.description = "//my:target"
         err.output = "\x1b[31;1mFAILED: //.:target\x1b[0m\nsome_file.cpp:1: \x1b[31merror:\x1b[0m undeclared identifier"
 
         result = parse_build_error_proto(pb.SerializeToString())
-
         self.assertEqual(len(result), 1)
         self.assertIn("undeclared identifier", result[0].message)
         self.assertNotIn("\x1b[", result[0].message or "")
