@@ -543,6 +543,12 @@ func (p *PythonLibraryModule) genModulePathMappings(ctx android.ModuleContext, p
 			continue
 		}
 		runfilesPath := filepath.Join(pkgPath, d.Rel())
+		// Python expects native libraries to have a .so extension on all platforms.
+		// Given that Soong generates .dylib extension on Darwin, we need to translate
+		// the extension to .so on Darwin.
+		if ctx.Target().Os == android.Darwin && filepath.Ext(runfilesPath) == ".dylib" {
+			runfilesPath = strings.TrimSuffix(runfilesPath, ".dylib") + ".so"
+		}
 		path := pathMapping{module: ctx.ModuleName(), dest: runfilesPath, src: d}
 		if !checkForDuplicateOutputPath(ctx, destToPyData, path) {
 			p.dataPathMappings = append(p.dataPathMappings, path)
@@ -556,11 +562,11 @@ func (p *PythonLibraryModule) createSrcsZip(ctx android.ModuleContext, pkgPath s
 	if p.mypyStamp != nil {
 		validations = append(validations, p.mypyStamp)
 	}
-	relativeRootMap := make(map[string]android.Paths)
+	relativeRootMap := make(map[string][]pathMapping)
 	var protoSrcs android.Paths
 	addPathMapping := func(path pathMapping) {
 		relativeRoot := strings.TrimSuffix(path.src.String(), path.src.Rel())
-		relativeRootMap[relativeRoot] = append(relativeRootMap[relativeRoot], path.src)
+		relativeRootMap[relativeRoot] = append(relativeRootMap[relativeRoot], path)
 	}
 
 	// "srcs" or "data" properties may contain filegroups so it might happen that
@@ -610,17 +616,16 @@ func (p *PythonLibraryModule) createSrcsZip(ctx android.ModuleContext, pkgPath s
 
 		// Use -symlinks=false so that the symlinks in the bazel output directory are followed
 		parArgs := []string{"-symlinks=false"}
-		if pkgPath != "" {
-			// use package path as path prefix
-			parArgs = append(parArgs, `-P `+pkgPath)
-		}
 		paths := android.Paths{}
 		for _, root := range roots {
 			// specify relative root of file in following -f arguments
 			parArgs = append(parArgs, `-C `+root)
 			for _, path := range relativeRootMap[root] {
-				parArgs = append(parArgs, `-f `+path.String())
-				paths = append(paths, path)
+				// This file path mapping is required as Python requires .so file as native library extension.
+				// Thus, the file extension is changed from .dylib to .so on Darwin host.
+				parArgs = append(parArgs, `-e `+path.dest)
+				parArgs = append(parArgs, `-f `+path.src.String())
+				paths = append(paths, path.src)
 			}
 		}
 
