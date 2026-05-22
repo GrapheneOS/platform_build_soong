@@ -112,20 +112,32 @@
     </api-surface>
 
     <!--
-     ! The `intra-core` API surface is completely standalone. It is provided and used by libcore, external/conscrypt and
-     ! external/icu to bootstrap the build and resolve dependency cycles between the three modules.
+     ! An API surface that avoids having to use `public` defined above.
+     !
+     ! This is not actually used in the build. It is here to ensure that the public API is included in the intra core
+     ! stubs.
+     !
+     ! This exists solely to separate this hierarchy from the one above. That will allow Metalava to automatically
+     ! compute the surfaces in each hierarchy and treat them as a single unit.
      !-->
-    <api-surface name="intra-core">
-      <selection-criteria>
+    <api-surface name="intra-core-public">
+      <selection-criteria unannotated="show">
         <annotation-rule pattern="android.annotation.Hide" effect="hide"/>
 
         <!--
-         ! Hide SystemApi and CorePlatformApi as they are separate API surfaces. If something is annotated with one of
-         ! them and @IntraCoreApi then the @IntraCoreApi will win in this surface as show beats hide.
+         ! Hide SystemApi and CorePlatformApi as they are separate API surfaces.
          !-->
         <annotation-rule pattern="android.annotation.SystemApi" effect="hide"/>
         <annotation-rule pattern="libcore.api.CorePlatformApi" effect="hide"/>
+      </selection-criteria>
+    </api-surface>
 
+    <!--
+     ! The `intra-core` API surface extends public and provides the necessary APIs to bootstrap the build and resolve
+     ! dependency cycles between the libcore, external/conscrypt and external/icu modules.
+     !-->
+    <api-surface name="intra-core" extends="intra-core-public">
+      <selection-criteria>
         <annotation-rule pattern="libcore.api.IntraCoreApi" recursive="false"/>
       </selection-criteria>
     </api-surface>
