@@ -22,5 +22,8 @@
 
     <!-- Prevent anyone from using @hide with @SystemApi or @TestApi -->
     <issue name="HiddenShowAnnotation" severity="error"/>
+
+    <!-- Prevent anyone from mixing @TestApi and @SystemApi(PRIVILEGED_APPS) on the same item -->
+    <issue name="OverlappingApiSurfaces" severity="error"/>
   </issues>
 </config>
