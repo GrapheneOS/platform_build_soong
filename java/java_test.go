@@ -48,6 +48,8 @@ var prepareForJavaTest = android.GroupFixturePreparers(
 	genrule.PrepareForTestWithGenRuleBuildComponents,
 	// Get the CC build components but not default modules.
 	cc.PrepareForTestWithCcBuildComponents,
+	// Deps of cc modules.
+	android.PrepareForTestWithHostTools("sbox", "dep_fixer", "aidl-cpp"),
 	// Include all the default java modules.
 	PrepareForTestWithDexpreopt,
 	// Include aconfig modules.

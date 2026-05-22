@@ -639,7 +639,7 @@ var PrepareForTestWithCcDefaultModules = android.GroupFixturePreparers(
 	// Disable linux bionic by default.
 	android.FixtureAddTextFile(linuxBionicDefaultsPath, withoutLinuxBionic()),
 	// Add a rule builder dependency.
-	android.PrepareForTestWithHostTools("sbox"),
+	android.PrepareForTestWithHostTools("sbox", "dep_fixer", "aidl-cpp"),
 )
 
 // Prepare a fixture to use all cc module types, mutators and singletons fully.

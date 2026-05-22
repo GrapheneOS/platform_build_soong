@@ -133,7 +133,6 @@ func genAidl(
 
 	outDir := android.PathForModuleGen(ctx, outDirBase)
 	cppFile = outDir.Join(ctx, aidlPackage, baseName+".cpp")
-	depFile := outDir.Join(ctx, aidlPackage, baseName+".cpp.d")
 	headerI := outDir.Join(ctx, aidlPackage, baseName+".h")
 	headerBn := outDir.Join(ctx, aidlPackage, "Bn"+shortName+".h")
 	headerBp := outDir.Join(ctx, aidlPackage, "Bp"+shortName+".h")
@@ -142,7 +141,6 @@ func genAidl(
 	cmd.BuiltTool("aidl-cpp").
 		// libc++ is default stl for aidl-cpp (a cc_binary_host module)
 		ImplicitTool(ctx.Config().HostCcSharedLibPath(ctx, "libc++")).
-		FlagWithDepFile("-d", depFile).
 		Flag("--ninja").
 		Flag(aidlFlags).
 		Input(aidlFile).
@@ -303,7 +301,6 @@ func genSources(
 			}
 			if aidlRule == nil {
 				aidlRule = android.NewRuleBuilder(pctx, ctx).
-					SandboxDisabled().
 					Sbox(
 						android.PathForModuleGen(ctx, "aidl"),
 						android.PathForModuleGen(ctx, "aidl.sbox.textproto"))
