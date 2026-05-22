@@ -55,7 +55,7 @@ def parse_build_error_proto(binary_content: bytes) -> list[BuildFailure]:
     Returns a list of BuildFailure objects.
     """
     try:
-        build_error = build_error_pb2.BuildError()  # type: ignore
+        build_error = build_error_pb2.BuildError()
         build_error.ParseFromString(binary_content)
     except Exception as e:
         return [BuildFailure(message=f"Failed to parse out/build_error protobuf: {e}")]
