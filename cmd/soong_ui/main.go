@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -705,8 +706,27 @@ func maybeCoerceEnvForABFS() {
 		return
 	}
 
+	var hostOS string
+	switch runtime.GOOS {
+	case "linux":
+		switch runtime.GOARCH {
+		case "amd64":
+			hostOS = "linux-x86"
+		case "arm64":
+			hostOS = "linux-arm64"
+		default:
+			return
+		}
+	case "darwin":
+		hostOS = "darwin-x86"
+	default:
+		return
+	}
+
+	abfsBox := filepath.Join("prebuilts/build-tools", hostOS, "bin", "abfsbox")
+
 	// If we're not in an abfs mount, early exit.
-	cmd := exec.Command("abfs", "hash", ".")
+	cmd := exec.Command(abfsBox, "hash", ".")
 	if err := cmd.Run(); err != nil {
 		return
 	}
