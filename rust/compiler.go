@@ -586,11 +586,9 @@ func (compiler *baseCompiler) compilerDeps(ctx DepsContext, deps Deps) Deps {
 
 	if !Bool(compiler.Properties.No_stdlibs) {
 		for _, stdlib := range config.Stdlibs {
-			// If we're building for the build host, use the prebuilt stdlibs, unless the host
-			// is linux_bionic which doesn't have prebuilts.
-			if ctx.Host() && !ctx.Target().HostCross && ctx.Target().Os != android.LinuxBionic {
-				stdlib = "prebuilt_" + stdlib
-			}
+			// Compute the name of the stdlib library module to use based on the module's OS and architecture.
+			stdlib = stdlibModuleName(ctx.Target().Os, ctx.Target().Arch.ArchType,
+				ctx.Config().BuildOS, ctx.Config().BuildArch, stdlib)
 			deps.Stdlibs = append(deps.Stdlibs, stdlib)
 		}
 	}
