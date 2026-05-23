@@ -92,7 +92,7 @@ func Ramdisk16kImgFactory() android.Module {
 }
 
 func (p *ramdisk16kImg) DepsMutator(ctx android.BottomUpMutatorContext) {
-	ctx.AddHostToolDependencies("ramdisk_16k_builder", "extract_kernel", "depmod", "lz4", "mkbootfs")
+	ctx.AddHostToolDependencies("ramdisk_16k_builder", "extract_kernel", "depmod", "lz4", "mkbootfs", "sbox")
 }
 
 // Extracts version information from the kernel and packages the .ko modules in
@@ -109,7 +109,7 @@ func (p *ramdisk16kImg) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	// llvm-strip is a symlink to llvm-objcopy
 	llvmObjcopy := config.ClangPath(ctx, "bin/llvm-objcopy")
 
-	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled().Sbox(
+	builder := android.NewRuleBuilder(pctx, ctx).Sbox(
 		outputDir,
 		android.PathForModuleOut(ctx, "ramdisk_16k_intermediates.textproto"),
 	)
@@ -127,6 +127,10 @@ func (p *ramdisk16kImg) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		Flag("--llvm-strip").Input(llvmStrip).Implicit(llvmObjcopy).
 		Flag("--lz4").BuiltTool("lz4").
 		Flag("--mkbootfs").BuiltTool("mkbootfs").
+		FlagWithInput("--xz ", ctx.Config().PrebuiltBuildTool(ctx, "xz")).
+		FlagWithInput("--bzip2 ", ctx.Config().PrebuiltBuildTool(ctx, "bzip2")).
+		ImplicitBuiltTool("cp").
+		ImplicitBuiltTool("gzip").
 		// depmod needs libc++
 		// TODO: Get this from the depmod dep automatically
 		ImplicitTool(ctx.Config().HostCcSharedLibPath(ctx, "libc++")).
