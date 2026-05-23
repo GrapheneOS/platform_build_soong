@@ -17,13 +17,11 @@ package paths
 import (
 	"context"
 	"io/ioutil"
-	"net"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -155,65 +153,5 @@ func TestSendLogError(t *testing.T) {
 		}()
 
 		<-done
-	})
-}
-
-func TestSocketAddrFactory(t *testing.T) {
-	t.Run("Short name", func(t *testing.T) {
-		d, err := ioutil.TempDir("", "short")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer os.RemoveAll(d)
-		f := filepath.Join(d, "sock")
-
-		addr, err := SocketAddrFactory(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer addr.Cleanup()
-
-		if addr.OriginalName != f {
-			t.Errorf("Expected OriginalName %q, got %q", f, addr.OriginalName)
-		}
-		if addr.Name != f {
-			t.Errorf("Expected Name %q, got %q", f, addr.Name)
-		}
-	})
-
-	t.Run("Long name", func(t *testing.T) {
-		// Create a long directory path
-		d, err := ioutil.TempDir("", strings.Repeat("l", 150))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer os.RemoveAll(d)
-		f := filepath.Join(d, "sock")
-
-		addr, err := SocketAddrFactory(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer addr.Cleanup()
-
-		if addr.OriginalName != f {
-			t.Errorf("Expected OriginalName %q, got %q", f, addr.OriginalName)
-		}
-		if len(addr.Name) >= len(f) {
-			t.Errorf("Expected Name %q to be shorter than %q", addr.Name, f)
-		}
-
-		// Check that Name is actually usable (it should be shorter than max name len)
-		maxNameLen := len(syscall.RawSockaddrUnix{}.Path)
-		if len(addr.Name) >= maxNameLen {
-			t.Errorf("Expected Name %q to be shorter than %d", addr.Name, maxNameLen)
-		}
-
-		// Verify that we can listen on it
-		ln, err := net.Listen("unix", addr.Name)
-		if err != nil {
-			t.Fatalf("Failed to listen on %q: %v", addr.Name, err)
-		}
-		ln.Close()
 	})
 }

@@ -146,11 +146,9 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 			if instance, ok := config.environ.Get("RBE_instance"); ok {
 				args = append(args, "--reapi_instance", instance)
 			}
-			if _, ok := config.environ.Get("RBE_service"); ok {
-				if ctx.RBEProxyAddr == nil {
-					ctx.RBEProxyAddr = getRBEproxySocket(ctx, config)
-				}
-				args = append(args, "--reapi_address", "unix://"+ctx.RBEProxyAddr.Name)
+			if service, ok := config.environ.Get("RBE_service"); ok {
+				service = getRBEproxySocket(ctx, config)
+				args = append(args, "--reapi_address", service)
 			}
 			args = append(args, "--reapi_insecure")
 		default:
