@@ -19,7 +19,6 @@ import (
 	"io"
 	"os"
 
-	"android/soong/ui/build/paths"
 	"android/soong/ui/execution_metrics"
 	"android/soong/ui/logger"
 	"android/soong/ui/metrics"
@@ -49,9 +48,7 @@ type ContextImpl struct {
 
 	SigNumFunc func() os.Signal
 
-	RBEConnAddr  *paths.SocketAddr
-	RBEProxyAddr *paths.SocketAddr
-	RBEProxyCmd  *Cmd
+	RBEProxyCmd *Cmd
 
 	FinalStdout []string
 }

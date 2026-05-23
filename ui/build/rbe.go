@@ -26,7 +26,6 @@ import (
 	"text/template"
 
 	"android/soong/remoteexec"
-	"android/soong/ui/build/paths"
 	"android/soong/ui/metrics"
 )
 
@@ -75,17 +74,12 @@ func getRBEVars(ctx Context, config Config) map[string]string {
 		"RBE_container_image":    config.rbeContainerImage(),
 	}
 	if config.StartReproxy() {
-		dir := absPath(ctx, config.rbeTmpDir())
-		base := fmt.Sprintf("reproxy_%v.sock", rbeRandPrefix)
-		socketPath := filepath.Join(dir, base)
-
-		rbeConnAddr, err := paths.SocketAddrFactory(socketPath)
+		name, err := config.rbeSockAddr(absPath(ctx, config.rbeTmpDir()))
 		if err != nil {
 			ctx.Fatalf("Error retrieving socket address: %v", err)
 			return nil
 		}
-		ctx.RBEConnAddr = rbeConnAddr
-		vars["RBE_server_address"] = fmt.Sprintf("unix://%v", rbeConnAddr.Name)
+		vars["RBE_server_address"] = fmt.Sprintf("unix://%v", name)
 	}
 
 	rf := 1.0
@@ -266,11 +260,9 @@ func startRBEproxy(ctx Context, config Config) {
 
 	ctx.Status.Status("Starting rbe...")
 	executable := config.SisoBin()
-	rbeProxyAddr := getRBEproxySocket(ctx, config)
-	ctx.RBEProxyAddr = rbeProxyAddr
 	args := []string{
 		"proxy",
-		"--addr", fmt.Sprintf("unix://%s", rbeProxyAddr.Name),
+		"--addr", getRBEproxySocket(ctx, config),
 	}
 	authType, _ := config.rbeAuth()
 	switch authType {
@@ -310,7 +302,7 @@ func startRBEproxy(ctx Context, config Config) {
 	ctx.RBEProxyCmd = cmd
 }
 
-func getRBEproxySocket(ctx Context, config Config) *paths.SocketAddr {
+func getRBEproxySocket(ctx Context, config Config) string {
 	service, ok := config.environ.Get("RBE_service")
 	if !ok {
 		ctx.Fatalf("RBE_service is not set")
@@ -321,11 +313,7 @@ func getRBEproxySocket(ctx Context, config Config) *paths.SocketAddr {
 	if err != nil {
 		ctx.Fatalf("Could not resolve %s to an absolute path: %v\n", rel_socket, err)
 	}
-	addr, err := paths.SocketAddrFactory(abs_socket)
-	if err != nil {
-		ctx.Fatalf("Error creating socket address: %v", err)
-	}
-	return addr
+	return fmt.Sprintf("unix://%s", abs_socket)
 }
 
 func getRBEProject(ctx Context, config Config) string {
@@ -370,21 +358,9 @@ func stopRBE(ctx Context, config Config) {
 		if err != nil {
 			ctx.Fatalf("rbe bootstrap with shutdown failed with: %v\n%s\n", err, output)
 		}
-		if ctx.RBEConnAddr != nil {
-			if err := os.Remove(ctx.RBEConnAddr.OriginalName); err != nil && !os.IsNotExist(err) {
-				ctx.Printf("failed to clean up reproxy socket %s: %v.\n", ctx.RBEConnAddr.OriginalName, err)
-			}
-			ctx.RBEConnAddr.Cleanup()
-		}
 	} else if config.StartRBEproxy() {
 		if ctx.RBEProxyCmd != nil {
 			ctx.RBEProxyCmd.Kill()
-		}
-		if ctx.RBEProxyAddr != nil {
-			if err := os.Remove(ctx.RBEProxyAddr.OriginalName); err != nil && !os.IsNotExist(err) {
-				ctx.Printf("failed to clean up rbe proxy socket %s: %v.\n", ctx.RBEProxyAddr.OriginalName, err)
-			}
-			ctx.RBEProxyAddr.Cleanup()
 		}
 	}
 
