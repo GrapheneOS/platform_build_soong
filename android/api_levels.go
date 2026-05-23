@@ -24,7 +24,7 @@ import (
 //go:generate go run ../../blueprint/gobtools/codegen
 
 func init() {
-	RegisterParallelSingletonType("api_levels", ApiLevelsSingleton)
+	RegisterParallelSingletonType("api_levels", ApiLevelsSingleton).SupportsPartial()
 }
 
 const previewAPILevelBase = 9000

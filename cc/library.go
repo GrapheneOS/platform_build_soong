@@ -230,6 +230,8 @@ type FlagExporterProperties struct {
 
 func init() {
 	RegisterLibraryBuildComponents(android.InitRegistrationContext)
+
+	android.AddMandatoryTargets("bssl_inject_hash")
 }
 
 func RegisterLibraryBuildComponents(ctx android.RegistrationContext) {
