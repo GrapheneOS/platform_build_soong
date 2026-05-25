@@ -507,7 +507,7 @@ func (f *filesystem) DepsMutator(ctx android.BottomUpMutatorContext) {
 		ctx.AddHostToolDependencies("aconfig")
 	}
 
-	ctx.AddHostToolDependencies("conv_linker_config", "soong_zip", "sbox")
+	ctx.AddHostToolDependencies("conv_linker_config", "soong_zip", "sbox", "sefcontext_compile")
 	if f.properties.Fsverity.Inputs.GetOrDefault(ctx, nil) != nil {
 		ctx.AddHostToolDependencies("aapt2", "apksigner")
 	}
@@ -1637,7 +1637,7 @@ func (f *filesystem) buildImageUsingBuildImage(
 }
 
 func (f *filesystem) buildFileContexts(ctx android.ModuleContext) android.Path {
-	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	builder := android.NewRuleBuilder(pctx, ctx)
 	fcBin := android.PathForModuleOut(ctx, "file_contexts.bin")
 	builder.Command().BuiltTool("sefcontext_compile").
 		FlagWithOutput("-o ", fcBin).
