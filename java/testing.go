@@ -471,6 +471,7 @@ func gatherRequiredDepsForTest() string {
 		"aconfig-annotations-lib",
 		"aconfig_storage_stub",
 		"unsupportedappusage",
+		"checks-sdk-int-at-least-annotation",
 	}
 
 	for _, extra := range extraModules {

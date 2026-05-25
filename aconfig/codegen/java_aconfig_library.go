@@ -77,9 +77,10 @@ func (callbacks *JavaAconfigDeclarationsLibraryCallbacks) DepsMutator(module *ja
 	if addLibraries {
 		// Add aconfig-annotations-lib as a dependency for the optimization / code stripping annotations
 		module.AddSharedLibrary("aconfig-annotations-lib")
+		module.AddSharedLibrary("aconfig_storage_stub")
+		module.AddSharedLibrary("checks-sdk-int-at-least-annotation")
 		// TODO(b/303773055): Remove the annotation after access issue is resolved.
 		module.AddSharedLibrary("unsupportedappusage")
-		module.AddSharedLibrary("aconfig_storage_stub")
 	}
 }
 
