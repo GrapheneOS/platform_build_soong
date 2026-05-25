@@ -953,6 +953,24 @@ func transformJavaToClassesInc(ctx android.ModuleContext, outputFile android.Wri
 	deps = append(deps, flags.javacFlagsDeps...)
 
 	if flags.strictDepsLevel == "warn" || flags.strictDepsLevel == "error" {
+		// In incremental Java compilation (javac-inc), only modified Java source files
+		// are passed to the compiler. Unmodified Java source files in the same module
+		// are resolved from the module's own Turbine header jar(s) (shardingHeaderJars)
+		// placed on the classpath.
+		//
+		// However, when strict dependencies are enabled (strict_deps: "warn"|"error"),
+		// the JavaStrictDepsPlugin flags symbols resolved from these local header jars
+		// as a violation because the module's own jar is not listed as a direct
+		// dependency inside the Android.bp file. We explicitly allowlist them here
+		// to prevent these false-positive violations.
+		//
+		// Note: Kotlin-only modules do not suffer from this because kotlin-incremental-client
+		// maintains an internal compilation cache database inside its working directories
+		// to resolve unchanged local symbols natively, without placing the module's
+		// own jar on the compiler classpath.
+		for _, jar := range shardingHeaderJars {
+			flags.allowedDirectDeps = append(flags.allowedDirectDeps, jar.String())
+		}
 		rspFile := outputFile.ReplaceExtension(ctx, "strict_deps.rsp")
 		flags, deps = injectStrictDepsFlags(ctx, flags, deps, rspFile)
 	}
