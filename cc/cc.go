@@ -214,6 +214,13 @@ type CcInfo struct {
 var CcInfoProvider = blueprint.NewProvider[*CcInfo]()
 
 // @auto-generate: gob
+type DepsInfo struct {
+	SharedLibs []string
+}
+
+var DepsInfoProvider = blueprint.NewMutatorProvider[DepsInfo]("deps")
+
+// @auto-generate: gob
 type LinkableInfo struct {
 	// StaticExecutable returns true if this is a binary module with "static_executable: true".
 	StaticExecutable     bool
@@ -3335,6 +3342,10 @@ func (c *Module) deps(ctx DepsContext) Deps {
 			ctx.PropertyErrorf("export_generated_headers", "Generated header module not in generated_headers: '%s'", gen)
 		}
 	}
+
+	android.SetProvider(ctx, DepsInfoProvider, DepsInfo{
+		SharedLibs: deps.SharedLibs,
+	})
 
 	return deps
 }

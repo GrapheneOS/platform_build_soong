@@ -344,24 +344,24 @@ func (bundle *bundleLibraryDecorator) linkerInit(ctx BaseModuleContext) {
 // whole_static_libs to include all their symbols in the final bundle shared library.
 func (bundle *bundleLibraryDecorator) linkerDeps(ctx DepsContext, deps Deps) Deps {
 	deps.WholeStaticLibs = append(deps.WholeStaticLibs, bundle.BundleProperties.Bundled_libs...)
+
+	// Collect shared_libs of bundled libraries
+	var collectedSharedLibs []string
+	ctx.VisitDirectDepsProxyWithTag(bundleDepTag, func(m android.ModuleProxy) {
+		if info, ok := android.OtherModuleProvider(ctx, m, DepsInfoProvider); ok {
+			collectedSharedLibs = append(collectedSharedLibs, info.SharedLibs...)
+		}
+	})
+
+	// Filter out bundled_libs
+	filteredSharedLibs, _ := android.FilterList(collectedSharedLibs, bundle.BundleProperties.Bundled_libs)
+	deps.SharedLibs = append(deps.SharedLibs, filteredSharedLibs...)
+
 	return bundle.libraryDecorator.linkerDeps(ctx, deps)
 }
 
 func (bundle *bundleLibraryDecorator) link(ctx ModuleContext,
 	flags Flags, deps PathDeps, objs Objects) android.Path {
-
-	// Validate that all shared_libs of bundled libraries are either in bundled_libs or in shared_libs of the bundle.
-	bundleBundledLibs := bundle.BundleProperties.Bundled_libs
-	bundleSharedLibs := bundle.baseLinker.Properties.Shared_libs.GetOrDefault(ctx, nil)
-	ctx.VisitDirectDepsProxyWithTag(bundleDepTag, func(m android.ModuleProxy) {
-		if ccInfo, ok := android.OtherModuleProvider(ctx, m, CcInfoProvider); ok && ccInfo.LinkerInfo != nil {
-			for _, s := range ccInfo.LinkerInfo.SharedLibs {
-				if !android.InList(s, bundleBundledLibs) && !android.InList(s, bundleSharedLibs) {
-					ctx.ModuleErrorf("bundled library %q depends on %q which is not in bundled_libs or shared_libs of the bundle", ctx.OtherModuleName(m), s)
-				}
-			}
-		}
-	})
 
 	// 1. Collect Transitive Whole Paths from bundled static libs.
 	// We need to find all static libraries (.a) that are ALREADY transitively

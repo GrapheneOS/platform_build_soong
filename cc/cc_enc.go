@@ -550,6 +550,7 @@ func init() {
 	SanitizeInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(SanitizeInfo) })
 	StlInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(StlInfo) })
 	CcInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(CcInfo) })
+	DepsInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(DepsInfo) })
 	LinkableInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(LinkableInfo) })
 	InstallPairGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(InstallPair) })
 	RustRlibDepGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(RustRlibDep) })
@@ -3313,6 +3314,65 @@ var CcInfoGobRegId int16
 
 func (r CcInfo) GetTypeId() int16 {
 	return CcInfoGobRegId
+}
+
+func (r DepsInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
+	var err error
+
+	if r.SharedLibs == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.SharedLibs)); err != nil {
+			return err
+		}
+		for val1 := 0; val1 < len(r.SharedLibs); val1++ {
+			if err = gobtools.EncodeString(buf, r.SharedLibs[val1]); err != nil {
+				return err
+			}
+		}
+	}
+	return err
+}
+
+func (r DepsInfo) CustomHash(hasher *proptools.Hasher) error {
+	hasher.WriteString(":cc.DepsInfo")
+	hasher.WriteInt(1)
+	hasher.WriteString(":.[]string")
+	hasher.WriteInt(len(r.SharedLibs))
+	for val1 := 0; val1 < len(r.SharedLibs); val1++ {
+		hasher.WriteString(":.string")
+		hasher.WriteString(r.SharedLibs[val1])
+	}
+	return nil
+}
+
+func (r *DepsInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
+	var err error
+
+	var val2 int
+	err = gobtools.DecodeInt(buf, &val2)
+	if err != nil {
+		return err
+	}
+	if val2 != -1 {
+		r.SharedLibs = make([]string, val2)
+		for val3 := 0; val3 < int(val2); val3++ {
+			err = gobtools.DecodeString(buf, &r.SharedLibs[val3])
+			if err != nil {
+				return err
+			}
+		}
+	}
+
+	return err
+}
+
+var DepsInfoGobRegId int16
+
+func (r DepsInfo) GetTypeId() int16 {
+	return DepsInfoGobRegId
 }
 
 func (r LinkableInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {

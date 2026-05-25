@@ -521,12 +521,9 @@ func TestBundleLibrary_RelativeInstallPathError(t *testing.T) {
 	}`)
 }
 
-func TestBundleLibrary_SharedLibError(t *testing.T) {
+func TestBundleLibrary_SharedLibAutomatic(t *testing.T) {
 	t.Parallel()
-	prepareForCcTest.
-		ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(
-			`bundled library "libfoo" depends on "libexternal" which is not in bundled_libs or shared_libs of the bundle`,
-		)).RunTestWithBp(t, `
+	ctx := testCc(t, `
 	cc_library {
 		name: "libfoo",
 		srcs: ["foo.c"],
@@ -544,6 +541,20 @@ func TestBundleLibrary_SharedLibError(t *testing.T) {
 		bundled_libs: ["libfoo"],
 		redirect_to_bundle: false,
 	}`)
+
+	// Verify that libbundle depends on libexternal
+	libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared").ModuleProxy()
+	found := false
+	ctx.VisitDirectDepsProxiesWithTags(libbundle, func(dep blueprint.ModuleProxy, tag blueprint.DependencyTag) {
+		if dep.Name() == "libexternal" {
+			if IsSharedDepTag(tag) {
+				found = true
+			}
+		}
+	})
+	if !found {
+		t.Errorf("expected libbundle to depend on libexternal")
+	}
 }
 
 func TestBundleLibrary_IncludeDir(t *testing.T) {
