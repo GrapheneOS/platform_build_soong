@@ -966,20 +966,11 @@ func (r *RuleBuilder) Build(name string, desc string) {
 	if !ok {
 		panic("Could not get caller of rulebuilder")
 	}
-	// absSrcDir is "" in tests
-	if absSrcDir != "" {
-		absSrcDirWithSlash := absSrcDir
-		if !strings.HasSuffix(absSrcDirWithSlash, "/") {
-			absSrcDirWithSlash += "/"
-		}
-		if after, ok := strings.CutPrefix(file, absSrcDirWithSlash); ok {
-			file = after
-		} else if after, ok := strings.CutPrefix(file, "/src/"); ok {
-			// Builds run with action sandboxing will return /src/... from runtime.Caller()
-			file = after
-		} else {
-			panic(fmt.Sprintf("Could not relitivize path %s", file))
-		}
+	// absSrcDir is "" in tests, and the build-tools build runs `go test` directly, without going
+	// through soong/blueprint, so -trimpath is not used. Also developers run `go test` locally
+	// without -trimpath, so relax this check in that case.
+	if filepath.IsAbs(file) && absSrcDir != "" {
+		panic(fmt.Sprintf("runtime.Caller returned absolute path, missing -trimpath? %s", file))
 	}
 
 	r.ctx.Build(r.pctx, BuildParams{
