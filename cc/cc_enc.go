@@ -5606,12 +5606,20 @@ func (r StaticLibraryInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) er
 	if err = r.TransitiveStaticLibrariesForOrdering.EncodeInterface(ctx, buf); err != nil {
 		return err
 	}
+
+	if err = r.TransitiveWholeStaticLibs.EncodeInterface(ctx, buf); err != nil {
+		return err
+	}
+
+	if err = r.TransitiveStaticLibs.EncodeInterface(ctx, buf); err != nil {
+		return err
+	}
 	return err
 }
 
 func (r StaticLibraryInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":cc.StaticLibraryInfo")
-	hasher.WriteInt(5)
+	hasher.WriteInt(7)
 	hasher.WriteString(":cc.android.Path")
 	val1 := r.StaticLibrary == nil
 	if val1 {
@@ -5700,6 +5708,64 @@ func (r StaticLibraryInfo) CustomHash(hasher *proptools.Hasher) error {
 	if err := r.TransitiveStaticLibrariesForOrdering.Hash(hasher, "android.Path", val12); err != nil {
 		return err
 	}
+	val17 := func(hasher *proptools.Hasher, val13 android.Path) error {
+		hasher.WriteString(":cc.android.Path")
+		val14 := val13 == nil
+		if val14 {
+			hasher.WriteByte(0)
+		} else {
+			if v := reflect.ValueOf(val13); v.Kind() == reflect.Ptr {
+				if v.IsNil() {
+					panic(fmt.Errorf("nil pointer is not supported in interface"))
+				} else {
+					val15 := val13 == nil
+					if val15 {
+						hasher.WriteByte(0)
+					} else {
+						val16 := func(hasher *proptools.Hasher) error { return val13.(proptools.CustomHash).CustomHash(hasher) }
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val16); err != nil {
+							return err
+						}
+					}
+				}
+			} else {
+				val13.(proptools.CustomHash).CustomHash(hasher)
+			}
+		}
+		return nil
+	}
+	if err := r.TransitiveWholeStaticLibs.Hash(hasher, "android.Path", val17); err != nil {
+		return err
+	}
+	val22 := func(hasher *proptools.Hasher, val18 android.Path) error {
+		hasher.WriteString(":cc.android.Path")
+		val19 := val18 == nil
+		if val19 {
+			hasher.WriteByte(0)
+		} else {
+			if v := reflect.ValueOf(val18); v.Kind() == reflect.Ptr {
+				if v.IsNil() {
+					panic(fmt.Errorf("nil pointer is not supported in interface"))
+				} else {
+					val20 := val18 == nil
+					if val20 {
+						hasher.WriteByte(0)
+					} else {
+						val21 := func(hasher *proptools.Hasher) error { return val18.(proptools.CustomHash).CustomHash(hasher) }
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val21); err != nil {
+							return err
+						}
+					}
+				}
+			} else {
+				val18.(proptools.CustomHash).CustomHash(hasher)
+			}
+		}
+		return nil
+	}
+	if err := r.TransitiveStaticLibs.Hash(hasher, "android.Path", val22); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -5741,6 +5807,14 @@ func (r *StaticLibraryInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) e
 	}
 
 	if err = r.TransitiveStaticLibrariesForOrdering.DecodeInterface(ctx, buf); err != nil {
+		return err
+	}
+
+	if err = r.TransitiveWholeStaticLibs.DecodeInterface(ctx, buf); err != nil {
+		return err
+	}
+
+	if err = r.TransitiveStaticLibs.DecodeInterface(ctx, buf); err != nil {
 		return err
 	}
 

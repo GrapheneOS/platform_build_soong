@@ -363,6 +363,53 @@ func (bundle *bundleLibraryDecorator) link(ctx ModuleContext,
 		}
 	})
 
+	// 1. Collect Transitive Whole Paths from bundled static libs.
+	// We need to find all static libraries (.a) that are ALREADY transitively
+	// whole-archived (merged) inside other bundled libraries.
+	transitiveWholeLibs := collectTransitiveWholeStaticLibs(ctx)
+	transitiveWholePaths := depset.New(depset.POSTORDER, nil, transitiveWholeLibs).ToList()
+
+	// 2. Filter and Omit (Deduplication)
+	// If 'libfoo' and 'libbar' are both in 'bundled_libs', and 'libfoo' already
+	// whole-archives 'libbar' (libfoo.a contains libbar.a's objects), then linking
+	// both libfoo.a and libbar.a with --whole-archive will cause duplicate symbol
+	// errors in the linker.
+	//
+	// By filtering out 'transitiveWholePaths' (which contains libbar.a since it is
+	// transitively whole-archived by libfoo.a) from the bundle's direct 'deps.WholeStaticLibs'
+	// (which has [libfoo.a, libbar.a]), we safely omit libbar.a. The linker will
+	// still get libbar's symbols because they are already physically inside libfoo.a.
+	originalWholeLibs := deps.WholeStaticLibs
+	filteredWholeLibs, _ := android.FilterPathList(deps.WholeStaticLibs, transitiveWholePaths)
+	deps.WholeStaticLibs = filteredWholeLibs
+
+	// 3. Collect and Link Transitive Static Libraries (Promoting them to normal StaticLibs)
+	// If a bundled library 'libfoo' depends on a normal static library 'libbar' (static_libs),
+	// 'libfoo.a' does NOT contain 'libbar.a''s objects. To prevent undefined reference errors,
+	// the bundle must link 'libbar.a' dynamically/normally.
+	//
+	// We collect all transitive static libraries from direct whole static dependencies,
+	// exclude the ones that are already whole-archived (directly or transitively via originalWholeLibs),
+	// and append the remainder to deps.StaticLibs.
+	transitiveStaticLibs := collectTransitiveStaticLibs(ctx)
+	allTransitiveStaticLibs := depset.New(depset.TOPOLOGICAL, nil, transitiveStaticLibs).ToList()
+	// Omit the ones that are already whole-archived in the bundle (either directly or transitively)
+	remainingStaticLibs, _ := android.FilterPathList(allTransitiveStaticLibs, originalWholeLibs)
+
+	// CRITICAL SAFETY: We must NEVER statically link low-level runtime/STL libraries
+	// (like libc++_static, libunwind, libgcc) into the bundle. Doing so would cause
+	// duplicate runtime symbols (ODR violations) in processes that load both the bundle
+	// and the system shared libc++.so dynamically, leading to std::bad_cast boot crashes.
+	var cleanRemainingStaticLibs android.Paths
+	for _, lib := range remainingStaticLibs {
+		name := lib.Base()
+		if name == "libc++_static.a" || name == "libunwind.a" || name == "libgcc.a" || name == "libgcc_stripped.a" {
+			continue
+		}
+		cleanRemainingStaticLibs = append(cleanRemainingStaticLibs, lib)
+	}
+	deps.StaticLibs = append(deps.StaticLibs, android.FirstUniquePaths(cleanRemainingStaticLibs)...)
+
 	return bundle.libraryDecorator.link(ctx, flags, deps, objs)
 }
 
@@ -1419,6 +1466,17 @@ func (library *libraryDecorator) linkStatic(ctx ModuleContext,
 	ctx.CheckbuildFile(outputFile)
 
 	if library.static() {
+		// Note on the difference between WholeStaticLibsFromPrebuilts and TransitiveWholeStaticLibs:
+		//
+		// 1. WholeStaticLibsFromPrebuilts: This is an OPERATIONAL list of prebuilt .a files.
+		//    Since prebuilt libraries don't have .o files, we cannot merge them using objects.
+		//    Instead, the archiver rule (llvm-ar) uses this list to physically extract and merge
+		//    their prebuilt .a contents into this module's output .a file at build time.
+		//
+		// 2. TransitiveWholeStaticLibs: This is a METADATA map (depset) of all direct and transitive
+		//    whole static libraries (both source and prebuilt). It is not used for physical merging
+		//    by this module itself, but is propagated up to allow downstream consumers (like cc_library_bundle)
+		//    to perform clean deduplication and avoid double whole-archiving.
 		android.SetProvider(ctx, StaticLibraryInfoProvider, StaticLibraryInfo{
 			StaticLibrary:                outputFile,
 			ReuseObjects:                 library.reuseObjects,
@@ -1429,6 +1487,14 @@ func (library *libraryDecorator) linkStatic(ctx ModuleContext,
 				Direct(outputFile).
 				Transitive(deps.TranstiveStaticLibrariesForOrdering).
 				Build(),
+			TransitiveWholeStaticLibs: depset.NewBuilder[android.Path](depset.POSTORDER).
+				Direct(deps.WholeStaticLibs...).
+				Transitive(collectTransitiveWholeStaticLibs(ctx)...).
+				Build(),
+			TransitiveStaticLibs: depset.NewBuilder[android.Path](depset.TOPOLOGICAL).
+				Direct(deps.StaticLibs...).
+				Transitive(collectTransitiveStaticLibs(ctx)...).
+				Build(),
 		})
 	}
 
@@ -1437,6 +1503,32 @@ func (library *libraryDecorator) linkStatic(ctx ModuleContext,
 	}
 
 	return outputFile
+}
+
+func collectTransitiveWholeStaticLibs(ctx ModuleContext) []depset.DepSet[android.Path] {
+	var transitiveWholeLibs []depset.DepSet[android.Path]
+	ctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
+		tag := ctx.OtherModuleDependencyTag(dep)
+		if IsWholeStaticDepTag(tag) {
+			if info, ok := android.OtherModuleProvider(ctx, dep, StaticLibraryInfoProvider); ok {
+				transitiveWholeLibs = append(transitiveWholeLibs, info.TransitiveWholeStaticLibs)
+			}
+		}
+	})
+	return transitiveWholeLibs
+}
+
+func collectTransitiveStaticLibs(ctx ModuleContext) []depset.DepSet[android.Path] {
+	var transitiveLibs []depset.DepSet[android.Path]
+	ctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
+		tag := ctx.OtherModuleDependencyTag(dep)
+		if IsStaticDepTag(tag) || IsWholeStaticDepTag(tag) {
+			if info, ok := android.OtherModuleProvider(ctx, dep, StaticLibraryInfoProvider); ok {
+				transitiveLibs = append(transitiveLibs, info.TransitiveStaticLibs)
+			}
+		}
+	})
+	return transitiveLibs
 }
 
 func ndkSharedLibDeps(ctx ModuleContext) android.Paths {

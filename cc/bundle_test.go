@@ -719,3 +719,99 @@ func TestHeaderLibDependencyOnBundledLib(t *testing.T) {
 		t.Errorf("expected libuser NOT to depend on libbundle with an installation dependency tag")
 	}
 }
+
+func TestBundleLibraryStaticDeduplication(t *testing.T) {
+	t.Parallel()
+	ctx := testCc(t, `
+		cc_library_bundle {
+			name: "libbundle",
+			bundled_libs: ["libfoo", "libbar"],
+			redirect_to_bundle: true,
+			system_shared_libs: [],
+			split_all_variants: true,
+		}
+
+		cc_library {
+			name: "libfoo",
+			srcs: ["foo.c"],
+			whole_static_libs: ["libbar"],
+			system_shared_libs: [],
+			split_all_variants: true,
+			target_bundle: "libbundle",
+		}
+
+		cc_library {
+			name: "libbar",
+			srcs: ["bar.c"],
+			system_shared_libs: [],
+			split_all_variants: true,
+			target_bundle: "libbundle",
+		}
+	`)
+
+	libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+	ldRule := libbundle.Rule("ld")
+
+	// Verify that libfoo.a is in the implicits (linked whole)
+	hasFooLib := false
+	// Verify that libbar.a is NOT in the implicits (deduplicated!)
+	hasBarLib := false
+	for _, implicit := range ldRule.Implicits {
+		if strings.Contains(implicit.String(), "/libfoo.a") {
+			hasFooLib = true
+		}
+		if strings.Contains(implicit.String(), "/libbar.a") {
+			hasBarLib = true
+		}
+	}
+	if !hasFooLib {
+		t.Errorf("expected libbundle to link against libfoo.a, but not found in implicits: %v", ldRule.Implicits)
+	}
+	if hasBarLib {
+		t.Errorf("expected libbundle NOT to link against libbar.a (should be deduplicated), but found in implicits: %v", ldRule.Implicits)
+	}
+}
+
+func TestBundleLibraryTransitiveStaticLibs(t *testing.T) {
+	t.Parallel()
+	ctx := testCc(t, `
+		cc_library_bundle {
+			name: "libbundle",
+			bundled_libs: ["libfoo"],
+			redirect_to_bundle: true,
+			system_shared_libs: [],
+			split_all_variants: true,
+		}
+
+		cc_library {
+			name: "libfoo",
+			srcs: ["foo.c"],
+			static_libs: ["libbar"], // normal static lib!
+			system_shared_libs: [],
+			split_all_variants: true,
+			target_bundle: "libbundle",
+		}
+
+		cc_library {
+			name: "libbar",
+			srcs: ["bar.c"],
+			system_shared_libs: [],
+			split_all_variants: true,
+			target_bundle: "libbundle",
+		}
+	`)
+
+	libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+	ldRule := libbundle.Rule("ld")
+
+	// Verify that libbar.a is linked!
+	hasBarLib := false
+	for _, implicit := range ldRule.Implicits {
+		if strings.Contains(implicit.String(), "/libbar.a") {
+			hasBarLib = true
+		}
+	}
+	if !hasBarLib {
+		t.Errorf("expected libbundle to link against libbar.a (transitive static dependency of libfoo), but not found in implicits: %v", ldRule.Implicits)
+	}
+}
