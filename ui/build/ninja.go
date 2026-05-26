@@ -53,6 +53,7 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 	// progress of the build.
 	fifo := filepath.Join(config.OutDir(), ".ninja_fifo")
 	nr := status.NewNinjaReader(ctx, ctx.Status.StartTool(), fifo, ctx.SigNumFunc)
+	defer ctx.RecordBuildActionMetrics()
 	defer nr.Close()
 
 	var executable string

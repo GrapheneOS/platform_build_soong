@@ -40,10 +40,10 @@ import (
 
 	"android/soong/shared"
 
-	"google.golang.org/protobuf/proto"
-
 	soong_metrics_proto "android/soong/ui/metrics/metrics_proto"
 	mk_metrics_proto "android/soong/ui/metrics/mk_metrics_proto"
+
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -263,4 +263,10 @@ func (m *Metrics) Begin(name, desc string) *Event {
 
 func (m *Metrics) SetNinjaFileSize(size *int64) {
 	m.metrics.NinjaFileSize = size
+}
+
+func (m *Metrics) SetBuildActionMetrics(bam *soong_metrics_proto.BuildActionMetrics) {
+	m.Lock()
+	defer m.Unlock()
+	m.metrics.BuildActionMetrics = bam
 }

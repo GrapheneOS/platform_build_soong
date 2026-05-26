@@ -25,6 +25,8 @@ import (
 	soong_metrics_proto "android/soong/ui/metrics/metrics_proto"
 	"android/soong/ui/status"
 	"android/soong/ui/tracer"
+
+	"google.golang.org/protobuf/proto"
 )
 
 // Context combines a context.Context, logger.Logger, and terminal.Writer.
@@ -123,4 +125,16 @@ type ExecutionMetricsEventAdaptor struct {
 // End adapts the TraceEvent.End method to match the execution_metrics.Event interface.
 func (e ExecutionMetricsEventAdaptor) End() {
 	e.TraceEvent.End()
+}
+
+func (c *ContextImpl) RecordBuildActionMetrics() {
+	if c.Status == nil || c.Metrics == nil {
+		return
+	}
+	counts := c.Status.Counts()
+	c.Metrics.SetBuildActionMetrics(&soong_metrics_proto.BuildActionMetrics{
+		Total:    proto.Uint64(uint64(counts.TotalActions)),
+		Finished: proto.Uint64(uint64(counts.FinishedActions)),
+		Failed:   proto.Uint64(uint64(counts.FailedActions)),
+	})
 }
