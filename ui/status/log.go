@@ -273,12 +273,18 @@ func (b *buildProgressLog) Write(p []byte) (int, error) {
 }
 
 func (b *buildProgressLog) updateCounters(counts Counts) {
+	var estTimeMs *int64
+	if !counts.EstimatedTime.IsZero() {
+		estTimeMs = proto.Int64(counts.EstimatedTime.UnixMilli())
+	}
+
 	err := writeToFile(
 		&soong_build_progress_proto.BuildProgress{
-			CurrentActions:  proto.Uint64(uint64(counts.RunningActions)),
-			FinishedActions: proto.Uint64(uint64(counts.FinishedActions)),
-			TotalActions:    proto.Uint64(uint64(counts.TotalActions)),
-			FailedActions:   proto.Uint64(b.failedActions),
+			CurrentActions:                proto.Uint64(uint64(counts.RunningActions)),
+			FinishedActions:               proto.Uint64(uint64(counts.FinishedActions)),
+			TotalActions:                  proto.Uint64(uint64(counts.TotalActions)),
+			FailedActions:                 proto.Uint64(b.failedActions),
+			EstimatedCompletionTimeUnixMs: estTimeMs,
 		},
 		b.filename,
 	)

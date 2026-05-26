@@ -35,4 +35,7 @@ message BuildProgress {
 
   // Total number of actions that reported as a failure.
   optional uint64 failed_actions = 4;
+
+  // Estimated absolute completion time represented as a Unix timestamp in milliseconds.
+  optional int64 estimated_completion_time_unix_ms = 5;
 }

@@ -89,3 +89,13 @@ python_library_host {
         canonical_path_from_root: false,
     },
 }
+
+python_library_host {
+    name: "soong_build_progress_proto_py",
+    srcs: [
+        "build_progress_proto/build_progress.proto",
+    ],
+    proto: {
+        canonical_path_from_root: false,
+    },
+}
