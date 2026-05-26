@@ -41,8 +41,12 @@ def __step_config(ctx, vars, step_config):
     ]
 
     default_actions = [
+        "g.java.aapt2Compile",
+        "g.java.aapt2CompileZip",
+        "g.java.aapt2Convert",
         "g.java.aapt2Link",
         "g.java.aapt2LinkAndGen",
+        "g.java.jarjar",
     ]
 
     step_config["rules"].extend([
