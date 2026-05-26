@@ -27,6 +27,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"android/soong/ui/build/paths"
 )
 
 const (
@@ -38,7 +40,7 @@ type cipdProxy struct {
 	cmd      *Cmd
 	wg       sync.WaitGroup
 	stopping atomic.Bool
-	unixsock string
+	unixsock *paths.SocketAddr
 }
 
 func cipdPath(config Config) string {
@@ -64,18 +66,23 @@ func shouldRunCIPDProxy(ctx Context, config Config) bool {
 func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 	ctx.Status.Status("Starting CIPD proxy server...")
 
-	unixsock := absPath(ctx, filepath.Join(config.SoongOutDir(), "cipd_proxy.sock"))
-	if _, err := os.Stat(unixsock); err == nil {
-		ctx.Verbosef("%s was not cleaned up from the last build, deleting it.", unixsock)
-		if err := os.Remove(unixsock); err != nil {
+	socketPath := absPath(ctx, filepath.Join(config.SoongOutDir(), "cipd_proxy.sock"))
+	if _, err := os.Stat(socketPath); err == nil {
+		ctx.Verbosef("%s was not cleaned up from the last build, deleting it.", socketPath)
+		if err := os.Remove(socketPath); err != nil {
 			log.Fatal(err)
 		}
+	}
+
+	unixsock, err := paths.SocketAddrFactory(socketPath, paths.UsedInNsjail)
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	cipdArgs := []string{
 		"proxy", "-proxy-policy", cipdProxyPolicyPath,
 		"-log-level", "warning",
-		"-unix-socket", unixsock,
+		"-unix-socket", unixsock.Name,
 	}
 
 	// RBE instructions for non-corp machines set both RBE_credentials_helper and
@@ -178,8 +185,8 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 		}
 		if strings.HasPrefix(l, cipdProxyUrlKey) {
 			proxyUrl := strings.TrimSpace(l[len(cipdProxyUrlKey)+1:])
-			if proxyUrl != "unix://"+unixsock {
-				log.Fatalf("unexpected unix socket returned by cipd proxy: %s, expected unix://%s", proxyUrl, unixsock)
+			if proxyUrl != "unix://"+unixsock.Name {
+				log.Fatalf("unexpected unix socket returned by cipd proxy: %s, expected unix://%s", proxyUrl, unixsock.Name)
 			}
 			config.environ.Set(cipdProxyUrlKey, proxyUrl)
 			ctx.Verbosef("Started CIPD proxy listening on %s", proxyUrl)
@@ -193,7 +200,8 @@ func (c *cipdProxy) Stop(ctx Context) {
 	c.stopping.Store(true)
 	c.cmd.Process.Kill()
 	c.wg.Wait()
-	if err := os.Remove(c.unixsock); err != nil {
-		ctx.Printf("failed to clean up cipd proxy socket %s.\n", c.unixsock)
+	if err := os.Remove(c.unixsock.OriginalName); err != nil && !os.IsNotExist(err) {
+		ctx.Printf("failed to clean up cipd proxy socket %s: %v.\n", c.unixsock.OriginalName, err)
 	}
+	c.unixsock.Cleanup()
 }
