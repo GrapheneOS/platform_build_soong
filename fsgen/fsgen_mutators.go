@@ -153,6 +153,9 @@ type FsGenState struct {
 	// Name of the generated recovery fstab module name
 	recoveryFstabModuleName string
 
+	// Source (e.g. ":module" or "//namespace:module") for the generated microdroid_vendor_digest.
+	microdroidVendorDigestSrc string
+
 	// Mapping of the partition type to the list of overridden modules that will be listed as
 	// `Overridden_modules` in the generated filesystem modules
 	overriddenModuleNames map[string][]string
@@ -467,6 +470,22 @@ func collectDepsMutator(mctx android.BottomUpMutatorContext) {
 
 	image, imageOk := mctx.Module().(android.ImageInterface)
 
+	microdroidVendorImageModule := proptools.String(mctx.Config().ProductVariables().MicrodroidVendorImageModule)
+	if microdroidVendorImageModule != "" && moduleName == microdroidVendorImageModule {
+		namespacePath := mctx.Namespace().Path
+		if namespacePath == "." {
+			if fsGenState.microdroidVendorDigestSrc == "" {
+				fsGenState.microdroidVendorDigestSrc = ":" + moduleName
+			}
+			// Otherwise, prioritize the qualified name.
+		} else if strings.HasPrefix(fsGenState.microdroidVendorDigestSrc, "//") {
+			prevNamespace := strings.Split(strings.TrimPrefix(fsGenState.microdroidVendorDigestSrc, "//"), ":")[0]
+			mctx.ModuleErrorf("MICRODROID_VENDOR_IMAGE_MODULE (%s) defined in multiple namespaces: %s and %s", moduleName, prevNamespace, namespacePath)
+		} else {
+			fsGenState.microdroidVendorDigestSrc = fmt.Sprintf("//%s:%s", namespacePath, moduleName)
+		}
+	}
+
 	if _, ok := fsGenState.depCandidatesMap[moduleName]; ok {
 		installPartition := m.PartitionTag(mctx.DeviceConfig())
 		systemPartitionFalsePositive := installPartition == "system" && android.InList(m.ImageVariation().Variation, []string{
@@ -636,6 +655,19 @@ func setDepsMutator(mctx android.BottomUpMutatorContext) {
 	}
 	removeOverriddenDeps(mctx)
 	fsGenState := mctx.Config().Get(fsGenStateOnceKey).(*FsGenState)
+
+	if fsGenState.microdroidVendorDigestSrc != "" && !mctx.Module().UseGenericConfig() && mctx.ModuleName() == generatedModuleName(mctx.Config(), "microdroid_vendor_digest") {
+		proptools.AppendMatchingProperties(
+			mctx.Module().GetProperties(),
+			&struct {
+				Srcs proptools.Configurable[[]string]
+			}{
+				Srcs: android.NewSimpleConfigurable([]string{fsGenState.microdroidVendorDigestSrc}),
+			},
+			nil,
+		)
+	}
+
 	fsDeps := fsGenState.fsDeps
 	m := mctx.Module()
 	if partition := fsGenState.soongGeneratedPartitions.typeForName(m.Name()); partition != "" {
