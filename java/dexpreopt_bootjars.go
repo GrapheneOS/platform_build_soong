@@ -528,6 +528,20 @@ func (dbj *dexpreoptBootJars) DepsMutator(ctx android.BottomUpMutatorContext) {
 		// platform-bootclasspath doesn't exist.
 		addDependencyOntoApexModulePair(ctx, "com.android.art", "art-bootclasspath-fragment", fragment)
 	}
+
+	ctx.AddHostToolDependencies(
+		"dex2oat",
+		"dex2oatd",
+		"merge_zips",
+		"soong_zip",
+	)
+	global := dexpreopt.GetGlobalConfig(ctx)
+	if !ctx.Config().UnbundledBuild() && dexpreopt.IsDex2oatNeeded(ctx) {
+		ctx.AddHostToolDependencies("oatdump")
+	}
+	if !ctx.Config().UnbundledBuild() && !global.DisableGenerateProfile {
+		ctx.AddHostToolDependencies("profman")
+	}
 }
 
 // Create a dependency from dex_bootjars to the specific apexes selected using all_apex_contributions
@@ -817,7 +831,7 @@ func (d *dexpreoptBootJars) buildBootZip(ctx android.ModuleContext) {
 
 	bootZipFirstPart := android.PathForModuleOut(ctx, "boot_zip", "boot_first_part.zip")
 	bootZip := android.PathForModuleOut(ctx, "boot_zip", "boot.zip")
-	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	builder := android.NewRuleBuilder(pctx, ctx)
 	cmd := builder.Command().BuiltTool("soong_zip").
 		FlagWithOutput("-o ", bootZipFirstPart).
 		FlagWithArg("-C ", filepath.Dir(filepath.Dir(bootclasspathDexFiles[0].String())))
@@ -1120,7 +1134,7 @@ func buildBootImageZipInPredefinedLocation(ctx android.ModuleContext, image *boo
 		zipFiles = append(zipFiles, filesByArch[archType]...)
 	}
 
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 	rule.Command().
 		BuiltTool("soong_zip").
 		FlagWithOutput("-o ", image.zip).
@@ -1228,15 +1242,15 @@ func buildBootImageVariant(ctx android.ModuleContext, image *bootImageVariant, p
 	oatLocation := dexpreopt.PathToLocation(outputPath, arch)
 	imagePath := outputPath.ReplaceExtension(ctx, "art")
 
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 
-	rule.Command().Text("mkdir").Flag("-p").Flag(symbolsDir.String())
-	rule.Command().Text("rm").Flag("-f").
+	rule.Command().BuiltTool("mkdir").Flag("-p").Flag(symbolsDir.String())
+	rule.Command().BuiltTool("rm").Flag("-f").
 		Flag(symbolsDir.Join(ctx, "*.art").String()).
 		Flag(symbolsDir.Join(ctx, "*.oat").String()).
 		Flag(symbolsDir.Join(ctx, "*.vdex").String()).
 		Flag(symbolsDir.Join(ctx, "*.invocation").String())
-	rule.Command().Text("rm").Flag("-f").
+	rule.Command().BuiltTool("rm").Flag("-f").
 		Flag(outputDir.Join(ctx, "*.art").String()).
 		Flag(outputDir.Join(ctx, "*.oat").String()).
 		Flag(outputDir.Join(ctx, "*.vdex").String()).
@@ -1255,7 +1269,7 @@ func buildBootImageVariant(ctx android.ModuleContext, image *bootImageVariant, p
 
 	invocationPath := outputPath.ReplaceExtension(ctx, "invocation")
 
-	cmd.Tool(globalSoong.Dex2oat).
+	cmd.BuiltTool(dexpreopt.Dex2oatModuleName(ctx.Config())).
 		Flag("--avoid-storing-invocation").
 		FlagWithOutput("--write-invocation-to=", invocationPath).ImplicitOutput(invocationPath).
 		Flag("--runtime-arg").FlagWithArg("-Xms", global.Dex2oatImageXms).
@@ -1356,21 +1370,21 @@ func buildBootImageVariant(ctx android.ModuleContext, image *bootImageVariant, p
 	}
 
 	if image.target.Os == android.Android {
-		cmd.Text("$(cat").Input(globalSoong.UffdGcFlag).Text(")")
-		cmd.Text("$(cat").Input(globalSoong.ProfileCodeFlag).Text(")")
+		cmd.Text("$(").BuiltTool("cat").Input(globalSoong.UffdGcFlag).Text(")")
+		cmd.Text("$(").BuiltTool("cat").Input(globalSoong.ProfileCodeFlag).Text(")")
 	}
 
 	if global.BootFlags != "" {
 		cmd.Flag(global.BootFlags)
 	}
 
-	cmd.Text("$(cat").Input(globalSoong.AssumeValueFlags).Text(")")
+	cmd.Text("$(").BuiltTool("cat").Input(globalSoong.AssumeValueFlags).Text(")")
 
 	if extraFlags != "" {
 		cmd.Flag(extraFlags)
 	}
 
-	cmd.Textf(`|| ( echo %s ; false )`, proptools.ShellEscape(failureMessage))
+	cmd.Text("|| (").BuiltTool("echo").Textf(`%s ; false )`, proptools.ShellEscape(failureMessage))
 
 	installDir := filepath.Dir(image.imagePathOnDevice)
 
@@ -1430,14 +1444,13 @@ Rebuild with ART_BOOT_IMAGE_EXTRA_ARGS="--runtime-arg -verbose:verifier" to see 
 // Mainline modules.
 func bootImageProfileRuleCommon(ctx android.ModuleContext, name string, dexFiles android.Paths,
 	dexLocations []string, bootProfilePathsInHRF android.Paths, noPreloadClassesFile string) android.WritablePath {
-	globalSoong := dexpreopt.GetGlobalSoongConfig(ctx)
 	global := dexpreopt.GetGlobalConfig(ctx)
 
 	if global.DisableGenerateProfile {
 		return nil
 	}
 
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 
 	// Remove duplicates while preserving order to ensure deterministic builds.
 	bootProfilePathsInHRF = android.FirstUniquePaths(bootProfilePathsInHRF)
@@ -1447,13 +1460,13 @@ func bootImageProfileRuleCommon(ctx android.ModuleContext, name string, dexFiles
 	// generating the profile for the ART module, `profman` only keeps the entries for the ART module
 	// and not the platform.
 	bootImageProfile := android.PathForModuleOut(ctx, name, "boot-image-profile.txt")
-	rule.Command().Text("cat").Inputs(bootProfilePathsInHRF).Text(">").Output(bootImageProfile)
+	rule.Command().BuiltTool("cat").Inputs(bootProfilePathsInHRF).Text(">").Output(bootImageProfile)
 
 	profile := android.PathForModuleOut(ctx, name, "boot.prof")
 
 	cmd := rule.Command().
 		Text(`ANDROID_LOG_TAGS="*:e"`).
-		Tool(globalSoong.Profman).
+		BuiltTool("profman").
 		Flag("--output-profile-type=boot").
 		FlagWithInput("--create-profile-from=", bootImageProfile).
 		FlagForEachInput("--apk=", dexFiles).
@@ -1482,6 +1495,10 @@ type profileInstallInfo struct {
 var profileInstallInfoProvider = blueprint.NewProvider[profileInstallInfo]()
 
 func bootImageProfileRuleForFramework(ctx android.ModuleContext, image *bootImageConfig) (android.WritablePath, android.RuleBuilderInstalls) {
+	if ctx.Config().UnbundledBuild() {
+		return nil, nil
+	}
+
 	if !image.isProfileGuided() || image != defaultBootImageConfig(ctx) {
 		return nil, nil
 	}
@@ -1500,7 +1517,7 @@ func bootImageProfileRuleForFramework(ctx android.ModuleContext, image *bootImag
 		image.getAnyAndroidVariant().dexLocationsDeps, profiles, image.noPreloadClassesFile)
 
 	if profile != nil {
-		rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		rule := android.NewRuleBuilder(pctx, ctx)
 		rule.Install(profile, "/system/etc/boot-image.prof")
 		return profile, rule.Installs()
 	}
@@ -1510,7 +1527,6 @@ func bootImageProfileRuleForFramework(ctx android.ModuleContext, image *bootImag
 // bootFrameworkProfileRule generates the rule to create the boot framework profile and
 // returns a path to the generated file.
 func bootFrameworkProfileRule(ctx android.ModuleContext, image *bootImageConfig) (android.WritablePath, android.RuleBuilderInstalls) {
-	globalSoong := dexpreopt.GetGlobalSoongConfig(ctx)
 	global := dexpreopt.GetGlobalConfig(ctx)
 
 	if global.DisableGenerateProfile || ctx.Config().UnbundledBuild() {
@@ -1522,10 +1538,10 @@ func bootFrameworkProfileRule(ctx android.ModuleContext, image *bootImageConfig)
 
 	profile := image.dir.Join(ctx, "boot.bprof")
 
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 	rule.Command().
 		Text(`ANDROID_LOG_TAGS="*:e"`).
-		Tool(globalSoong.Profman).
+		BuiltTool("profman").
 		Flag("--output-profile-type=bprof").
 		FlagWithInput("--create-profile-from=", bootFrameworkProfile).
 		FlagForEachInput("--apk=", image.dexPathsDeps.Paths()).
@@ -1538,6 +1554,10 @@ func bootFrameworkProfileRule(ctx android.ModuleContext, image *bootImageConfig)
 }
 
 func dumpOatRules(ctx android.ModuleContext, image *bootImageConfig) {
+	if ctx.Config().UnbundledBuild() {
+		return
+	}
+
 	var allPhonies android.Paths
 	name := image.name
 	globalSoong := dexpreopt.GetGlobalSoongConfig(ctx)
@@ -1550,7 +1570,7 @@ func dumpOatRules(ctx android.ModuleContext, image *bootImageConfig) {
 		}
 		// Create a rule to call oatdump.
 		output := android.PathForOutput(ctx, name+"."+suffix+".oatdump.txt")
-		rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		rule := android.NewRuleBuilder(pctx, ctx)
 		imageLocationsOnHost, _ := image.imageLocations()
 
 		cmd := rule.Command().
@@ -1561,18 +1581,18 @@ func dumpOatRules(ctx android.ModuleContext, image *bootImageConfig) {
 			FlagWithOutput("--output=", output).
 			FlagWithArg("--instruction-set=", arch.String())
 		if image.target.Os == android.Android {
-			cmd.Text("$(cat").Input(globalSoong.ProfileCodeFlag).Text(")")
-			cmd.Text("$(cat").Input(globalSoong.UffdGcFlag).Text(")")
+			cmd.Text("$(").BuiltTool("cat").Input(globalSoong.ProfileCodeFlag).Text(")")
+			cmd.Text("$(").BuiltTool("cat").Input(globalSoong.UffdGcFlag).Text(")")
 		}
 		rule.Build("dump-oat-"+name+"-"+suffix, "dump oat "+name+" "+arch.String())
 
 		// Create a phony rule that depends on the output file and prints the path.
 		phony := android.PathForPhony(ctx, "dump-oat-"+name+"-"+suffix)
-		rule = android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		rule = android.NewRuleBuilder(pctx, ctx)
 		rule.Command().
 			Implicit(output).
 			ImplicitOutput(phony).
-			Text("echo").FlagWithArg("Output in ", output.String())
+			BuiltTool("echo").FlagWithArg("Output in ", output.String())
 		rule.Build("phony-dump-oat-"+name+"-"+suffix, "dump oat "+name+" "+arch.String())
 
 		allPhonies = append(allPhonies, phony)
@@ -1684,6 +1704,7 @@ func (dbj *artBootImages) DepsMutator(ctx android.BottomUpMutatorContext) {
 		typ: dexpreoptBootJar,
 	}
 	ctx.AddVariationDependencies(ctx.Config().AndroidCommonTarget.Variations(), tag, "dex_bootjars")
+	ctx.AddHostToolDependencies("soong_zip")
 }
 
 func (d *artBootImages) GenerateAndroidBuildActions(ctx android.ModuleContext) {
@@ -1712,9 +1733,9 @@ func (d *artBootImages) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 				// Create a phony target that can ART run-tests can depend on.
 				ctx.Phony(d.Name(), installs...)
 
-				rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+				rule := android.NewRuleBuilder(pctx, ctx)
 				cmd := rule.Command().
-					Tool(ctx.Config().HostToolPath(ctx, "soong_zip")).
+					BuiltTool("soong_zip").
 					FlagWithOutput("-o ", d.zipFile)
 
 				for _, install := range hostInstallsInfo.installs {
@@ -1737,9 +1758,9 @@ func (d *artBootImages) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 				// create an empty file so that the `art_boot_images` is known to the packaging system.
 				d.outputFile = android.OptionalPathForPath(android.PathForModuleOut(ctx, "undefined_art_boot_images"))
 				// Create a valid, empty zip file.
-				rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+				rule := android.NewRuleBuilder(pctx, ctx)
 				rule.Command().
-					Tool(ctx.Config().HostToolPath(ctx, "soong_zip")).
+					BuiltTool("soong_zip").
 					FlagWithOutput("-o ", d.zipFile)
 				rule.Build("create_empty_art_boot_images_zip", "creating empty art boot images zip for "+ctx.Arch().String())
 			}
