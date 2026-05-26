@@ -334,16 +334,16 @@ func (l *linter) writeLintProjectXML(ctx android.ModuleContext, rule *android.Ru
 }
 
 func VerifyStrictUpdatabilityChecks(ctx android.ModuleContext, baselines android.Paths) android.Path {
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 	baselineRspFile := android.PathForModuleOut(ctx, "lint_strict_updatability_check_baselines.rsp")
 	outputFile := android.PathForModuleOut(ctx, "lint_strict_updatability_check.stamp")
-	rule.Command().Text("rm -f").Output(outputFile)
+	rule.Command().BuiltTool("rm").Flag("-f").Output(outputFile)
 	rule.Command().
 		BuiltTool("lint_strict_updatability_checks").
 		FlagWithArg("--name ", ctx.ModuleName()).
 		FlagWithRspFileInputList("--baselines ", baselineRspFile, baselines).
 		FlagForEachArg("--disallowed_issues ", updatabilityChecks)
-	rule.Command().Text("touch").Output(outputFile)
+	rule.Command().BuiltTool("touch").Output(outputFile)
 	rule.Build("lint_strict_updatability_checks", "lint strict updatability checks")
 
 	return outputFile
@@ -768,7 +768,7 @@ func lintZip(ctx android.BuilderContext, paths android.Paths, outputPath android
 		return paths[i].String() < paths[j].String()
 	})
 
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 
 	rule.Command().BuiltTool("soong_zip").
 		FlagWithOutput("-o ", outputPath).

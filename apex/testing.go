@@ -21,7 +21,7 @@ const testDefaultUpdatableModuleVersion = "340090000"
 var PrepareForTestWithApexBuildComponents = android.GroupFixturePreparers(
 	android.FixtureRegisterWithContext(registerApexBuildComponents),
 	android.FixtureRegisterWithContext(registerApexKeyBuildComponents),
-	android.PrepareForTestWithHostTools("cp_if_changed"),
+	android.PrepareForTestWithHostTools("cp_if_changed", "soong_zip", "lint_strict_updatability_checks"),
 	android.FixtureAddTextFile("all_apex_certs/Android.bp", `
 		all_apex_certs { name: "all_apex_certs" }
 	`),
