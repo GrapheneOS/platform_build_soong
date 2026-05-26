@@ -799,6 +799,20 @@ class AddPccAttributesTest(unittest.TestCase):
     output = self.run_test(manifest_input)
     self.assert_xml_equal(output, expected)
 
+  def test_isolated_service(self):
+    manifest_input = self.manifest_tmpl % (
+        '    <application>\n'
+        '        <service android:name=".IsolatedService" android:isolatedProcess="true"/>\n'
+        '        <service android:name=".NormalService"/>\n'
+        '    </application>\n')
+    expected = self.manifest_tmpl % (
+        '    <application android:backupAgentProcess="privateComputeCore">\n'
+        '        <service android:name=".IsolatedService" android:isolatedProcess="true"/>\n'
+        '        <service android:name=".NormalService" android:privateComputeCore="true"/>\n'
+        '    </application>\n')
+    output = self.run_test(manifest_input)
+    self.assert_xml_equal(output, expected)
+
 
 if __name__ == '__main__':
   unittest.main(verbosity=2)

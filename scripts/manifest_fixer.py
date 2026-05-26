@@ -304,6 +304,10 @@ def add_pcc_attributes(doc):
 
     for tag in ['activity', 'activity-alias', 'provider', 'service', 'receiver']:
       for component in get_children_with_tag(application, tag):
+        if tag == 'service':
+          isolated = component.getAttributeNodeNS(android_ns, 'isolatedProcess')
+          if isolated is not None and isolated.value == 'true':
+            continue
         component.setAttributeNS(android_ns, 'android:privateComputeCore', 'true')
 
 
