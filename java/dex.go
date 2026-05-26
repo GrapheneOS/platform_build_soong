@@ -1061,14 +1061,17 @@ func (d *dexer) compileDex(ctx android.ModuleContext, dexParams *compileDexParam
 		if ctx.Config().IsEnvTrue("R8_DUMP_INPUT") {
 			r8Inputs := android.PathForModuleOut(ctx, "r8inputs.zip")
 			r8JvmFlags = append(r8JvmFlags, "-JDcom.android.tools.r8.dumpinputtofile="+r8Inputs.String())
+			implicitOutputs = append(implicitOutputs, r8Inputs)
 		}
 		if ctx.Config().IsEnvTrue("R8_DUMP_KEEP_RADIUS") {
 			r8KeepRadius := android.PathForModuleOut(ctx, "r8keepradius.pb")
 			r8JvmFlags = append(r8JvmFlags, "-JDcom.android.tools.r8.dumpkeepradiustofile="+r8KeepRadius.String())
+			implicitOutputs = append(implicitOutputs, r8KeepRadius)
 		}
 		if ctx.Config().IsEnvTrue("R8_DUMP_PERFETTO_TRACE") {
 			r8PerfettoTrace := android.PathForModuleOut(ctx, "r8trace.ptrace")
 			r8JvmFlags = append(r8JvmFlags, "-JDcom.android.tools.r8.dumptracetofile="+r8PerfettoTrace.String())
+			implicitOutputs = append(implicitOutputs, r8PerfettoTrace)
 		}
 
 		args["r8Flags"] = strings.Join(slices.Concat(r8JvmFlags, commonFlags, r8Flags), " ")
