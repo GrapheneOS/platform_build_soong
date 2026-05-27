@@ -297,8 +297,6 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 			"TARGET_BUILD_APPS",
 			// The variant of the product being built. e.g. eng, userdebug, debug.
 			"TARGET_BUILD_VARIANT",
-			// The product name of the product being built, e.g. aosp_arm, aosp_flame.
-			"TARGET_PRODUCT",
 			// b/147197813 - used by art-check-debug-apex-gen
 			"EMMA_INSTRUMENT_FRAMEWORK",
 
