@@ -603,6 +603,4 @@ func runDistActions(ctx Context, config Config) {
 		distFlagsFile := filepath.Join(buildFlagsDir, filepath.Base(flagsFile))
 		os.WriteFile(distFlagsFile, flagsData, 0666)
 	}
-
-	runStagingSnapshot(ctx, config)
 }
