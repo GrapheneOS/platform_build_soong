@@ -149,6 +149,12 @@ func (m *Metrics) BuildConfig(b *soong_metrics_proto.BuildConfig) {
 	m.metrics.BuildConfig = b
 }
 
+// SoongEnvVars.SoongSisoRacing reflects the value of SOONG_SISO_RACING.
+// SisoRacing can also be enabled by the build flag RELEASE_SISO_RACING.
+func (m *Metrics) SetSisoRacing(value bool) {
+	m.metrics.BuildConfig.SisoRacing = proto.Bool(value)
+}
+
 // SystemResourceInfo stores information related to the host system such
 // as total CPU and memory.
 func (m *Metrics) SystemResourceInfo(b *soong_metrics_proto.SystemResourceInfo) {

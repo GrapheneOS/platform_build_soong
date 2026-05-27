@@ -947,9 +947,7 @@ func buildConfig(config Config) *smpb.BuildConfig {
 	if value, ok := config.environ.Get("SOONG_INCREMENTAL_ANALYSIS"); ok {
 		ensure().SoongIncrementalAnalysis = proto.String(value)
 	}
-	if value, ok := config.environ.Get("SOONG_SISO_RACING"); ok {
-		ensure().SoongSisoRacing = proto.String(value)
-	}
+	ensure().SoongSisoRacing = proto.String(strconv.FormatBool(config.EnableSisoRacing()))
 	if value, ok := config.environ.Get("SOONG_SISO_FALLBACK_ON_ERROR"); ok {
 		ensure().SoongSisoFallbackOnError = proto.String(value)
 	}
@@ -1187,8 +1185,16 @@ func (c *configImpl) EnforceNoReanalysis() bool {
 	return c.enforceNoReanalysis || c.Environment().IsEnvTrue("SOONG_ENFORCE_NO_REANALYSIS")
 }
 
+// Is Siso racing enabled?
+//
+// If SOONG_SISO_RACING=false, then it's not.
+// Otherwise if either SOONG_SISO_RACING=true or RELEASE_SISO_RACING=true, then it is.
 func (c *configImpl) EnableSisoRacing() bool {
-	return c.Environment().IsEnvTrue("SOONG_SISO_RACING")
+	if c.Environment().IsFalse("SOONG_SISO_RACING") {
+		return false
+	}
+	return isTrue(c.releaseConfigVars["RELEASE_SISO_RACING"]) ||
+		c.Environment().IsEnvTrue("SOONG_SISO_RACING")
 }
 
 func (c *configImpl) FallbackOnExecError() bool {

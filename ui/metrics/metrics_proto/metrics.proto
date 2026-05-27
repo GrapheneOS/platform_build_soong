@@ -197,6 +197,9 @@ message BuildConfig {
 
   // If this was the first build in a cartfs workspace with a copied out/ dir.
   optional bool cartfs_first_build_copied_out_dir = 12;
+
+  // Whether siso_racing was ultimately enabled (via build flag or envvar).
+  optional bool siso_racing = 13;
 }
 
 message SoongEnvVars {
