@@ -21,7 +21,7 @@ import (
 )
 
 func setCipdProxyUrl(env map[string]string) {
-	env["CIPD_PROXY_URL"] = "/fake/url"
+	env["SOONG_USE_CIPD_PROXY"] = "true"
 }
 
 func TestCipdPackagePrefix_SuffixMissing(t *testing.T) {
