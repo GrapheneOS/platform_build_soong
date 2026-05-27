@@ -1090,9 +1090,7 @@ func (a *AndroidLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) 
 	if global.AllSystemServerJars(ctx).ContainsJar(android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())) {
 		ensureSystemServerModulePartitions(ctx, "jar")
 	}
-	if checkSdkViolation, ok := ctx.Config().GetBuildFlag("RELEASE_AAR_SDK_VIOLATION_CHECK"); ok && checkSdkViolation == "true" {
-		a.checkSdkVersions(ctx)
-	}
+	a.checkSdkVersions(ctx)
 	packageNameProp := a.aaptProperties.Package_name.Get(ctx)
 	if packageNameProp.IsPresent() {
 		if a.aaptProperties.Manifest.GetOrDefault(ctx, "") != "" {
