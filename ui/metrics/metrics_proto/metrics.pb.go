@@ -754,8 +754,10 @@ type BuildConfig struct {
 	UseRewrapper *bool `protobuf:"varint,11,opt,name=use_rewrapper,json=useRewrapper" json:"use_rewrapper,omitempty"`
 	// If this was the first build in a cartfs workspace with a copied out/ dir.
 	CartfsFirstBuildCopiedOutDir *bool `protobuf:"varint,12,opt,name=cartfs_first_build_copied_out_dir,json=cartfsFirstBuildCopiedOutDir" json:"cartfs_first_build_copied_out_dir,omitempty"`
-	unknownFields                protoimpl.UnknownFields
-	sizeCache                    protoimpl.SizeCache
+	// Whether siso_racing was ultimately enabled (via build flag or envvar).
+	SisoRacing    *bool `protobuf:"varint,13,opt,name=siso_racing,json=sisoRacing" json:"siso_racing,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 // Default values for BuildConfig fields.
@@ -838,6 +840,13 @@ func (x *BuildConfig) GetUseRewrapper() bool {
 func (x *BuildConfig) GetCartfsFirstBuildCopiedOutDir() bool {
 	if x != nil && x.CartfsFirstBuildCopiedOutDir != nil {
 		return *x.CartfsFirstBuildCopiedOutDir
+	}
+	return false
+}
+
+func (x *BuildConfig) GetSisoRacing() bool {
+	if x != nil && x.SisoRacing != nil {
+		return *x.SisoRacing
 	}
 	return false
 }
@@ -2844,7 +2853,7 @@ const file_metrics_proto_rawDesc = "" +
 	"\x05ARM64\x10\x02\x12\a\n" +
 	"\x03X86\x10\x03\x12\n" +
 	"\n" +
-	"\x06X86_64\x10\x04J\x04\b\x1b\x10\x1c\"\xa5\x04\n" +
+	"\x06X86_64\x10\x04J\x04\b\x1b\x10\x1c\"\xc6\x04\n" +
 	"\vBuildConfig\x12\x17\n" +
 	"\ause_rbe\x18\x02 \x01(\bR\x06useRbe\x12\x18\n" +
 	"\atargets\x18\x06 \x03(\tR\atargets\x12y\n" +
@@ -2854,7 +2863,9 @@ const file_metrics_proto_rawDesc = "" +
 	"soong_only\x18\n" +
 	" \x01(\bR\tsoongOnly\x12#\n" +
 	"\ruse_rewrapper\x18\v \x01(\bR\fuseRewrapper\x12G\n" +
-	"!cartfs_first_build_copied_out_dir\x18\f \x01(\bR\x1ccartfsFirstBuildCopiedOutDir\"t\n" +
+	"!cartfs_first_build_copied_out_dir\x18\f \x01(\bR\x1ccartfsFirstBuildCopiedOutDir\x12\x1f\n" +
+	"\vsiso_racing\x18\r \x01(\bR\n" +
+	"sisoRacing\"t\n" +
 	"\x15NinjaWeightListSource\x12\f\n" +
 	"\bNOT_USED\x10\x00\x12\r\n" +
 	"\tNINJA_LOG\x10\x01\x12\x16\n" +

@@ -59,11 +59,12 @@ var sisoStringVars = []string{
 // to call into make, to retain compatibility.
 func DumpMakeVars(ctx Context, config Config, goals, vars []string) (map[string]string, error) {
 	soongUiVars := map[string]func() string{
-		"OUT_DIR":     func() string { return config.OutDir() },
-		"DIST_DIR":    func() string { return config.DistDir() },
-		"TMPDIR":      func() string { return absPath(ctx, config.TempDir()) },
-		"SOONG_NINJA": func() string { return config.ninjaCommand.String() },
-		"SOONG_ONLY":  func() string { return strconv.FormatBool(config.soongOnlyRequested) },
+		"OUT_DIR":           func() string { return config.OutDir() },
+		"DIST_DIR":          func() string { return config.DistDir() },
+		"TMPDIR":            func() string { return absPath(ctx, config.TempDir()) },
+		"SOONG_NINJA":       func() string { return config.ninjaCommand.String() },
+		"SOONG_ONLY":        func() string { return strconv.FormatBool(config.soongOnlyRequested) },
+		"SOONG_SISO_RACING": func() string { return strconv.FormatBool(config.EnableSisoRacing()) },
 	}
 
 	makeVars := make([]string, 0, len(vars))
@@ -241,6 +242,7 @@ func Banner(config Config, make_vars map[string]string) string {
 		fmt.Fprintf(b, "SOONG_ONLY=%t\n", make_vars["PRODUCT_SOONG_ONLY"] == "true")
 	}
 
+	fmt.Fprintf(b, "SOONG_SISO_RACING=%t\n", config.EnableSisoRacing())
 	fmt.Fprintf(b, "SOONG_INCREMENTAL_ANALYSIS=%t\n", config.incrementalBuildActions)
 
 	if len(config.partialAnalysisTargets) > 0 {
@@ -288,6 +290,7 @@ func runMakeProductConfig(ctx Context, config Config) {
 		"RELEASE_USE_RKATI",
 		"RELEASE_BUILD_WITH_JDK_25",
 		"RELEASE_SOONG_INCREMENTAL_ANALYSIS",
+		"RELEASE_SISO_RACING",
 	}
 
 	allVars := slices.Concat([]string{
@@ -409,6 +412,7 @@ func runMakeProductConfig(ctx Context, config Config) {
 	}
 
 	ctx.Metrics.SetSoongOnly(config.soongOnlyRequested)
+	ctx.Metrics.SetSisoRacing(config.EnableSisoRacing())
 
 	// Enable incremental analysis by default if requested by the build flag, unless it
 	// was set explicitly by the environment configuration.
