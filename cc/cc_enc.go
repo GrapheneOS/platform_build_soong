@@ -5663,6 +5663,10 @@ func (r StaticLibraryInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) er
 		}
 	}
 
+	if err = gobtools.EncodeBool(buf, r.PrivateToBundle); err != nil {
+		return err
+	}
+
 	if err = r.TransitiveStaticLibrariesForOrdering.EncodeInterface(ctx, buf); err != nil {
 		return err
 	}
@@ -5679,7 +5683,7 @@ func (r StaticLibraryInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) er
 
 func (r StaticLibraryInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":cc.StaticLibraryInfo")
-	hasher.WriteInt(7)
+	hasher.WriteInt(8)
 	hasher.WriteString(":cc.android.Path")
 	val1 := r.StaticLibrary == nil
 	if val1 {
@@ -5738,6 +5742,12 @@ func (r StaticLibraryInfo) CustomHash(hasher *proptools.Hasher) error {
 				r.WholeStaticLibsFromPrebuilts[val4].(proptools.CustomHash).CustomHash(hasher)
 			}
 		}
+	}
+	hasher.WriteString(":.bool")
+	if r.PrivateToBundle {
+		hasher.WriteByte(1)
+	} else {
+		hasher.WriteByte(0)
 	}
 	val12 := func(hasher *proptools.Hasher, val8 android.Path) error {
 		hasher.WriteString(":cc.android.Path")
@@ -5864,6 +5874,11 @@ func (r *StaticLibraryInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) e
 				r.WholeStaticLibsFromPrebuilts[val8] = val10.(android.Path)
 			}
 		}
+	}
+
+	err = gobtools.DecodeBool(buf, &r.PrivateToBundle)
+	if err != nil {
+		return err
 	}
 
 	if err = r.TransitiveStaticLibrariesForOrdering.DecodeInterface(ctx, buf); err != nil {
