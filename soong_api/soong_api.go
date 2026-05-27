@@ -56,7 +56,8 @@ type SoongApiModuleRecord struct {
 	BaseType string `json:"base_type,omitempty"`
 
 	// Location
-	Path string `json:"path"`
+	Path      string `json:"path"`
+	Namespace string `json:"namespace,omitempty"`
 
 	// Target / Variation Info
 	Os            string `json:"os,omitempty"`
@@ -162,6 +163,11 @@ func (c *soongApiSingleton) GenerateBuildActions(ctx android.SingletonContext) {
 			Path:          ctx.ModuleDir(m),
 			Variant:       ctx.ModuleSubDir(m),
 			IsPrimaryArch: ctx.IsPrimaryModule(m),
+		}
+
+		ns := ctx.OtherModuleNamespace(m)
+		if ns != nil && ns.Path != "." {
+			record.Namespace = ns.Path
 		}
 
 		// Fill metadata by categories
