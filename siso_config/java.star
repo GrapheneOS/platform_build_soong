@@ -47,6 +47,7 @@ def __step_config(ctx, vars, step_config):
         "g.java.aapt2Link",
         "g.java.aapt2LinkAndGen",
         "g.java.jarjar",
+        "g.java.kaptStubs",
     ]
 
     step_config["rules"].extend([
