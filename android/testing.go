@@ -31,6 +31,7 @@ import (
 	mkparser "android/soong/androidmk/parser"
 
 	"github.com/google/blueprint"
+	"github.com/google/blueprint/prebuiltos"
 	"github.com/google/blueprint/proptools"
 )
 
@@ -168,7 +169,7 @@ var PrepareForTestWithPrebuiltToybox = prepareForTestWithPrebuiltToybox()
 
 func prepareForTestWithPrebuiltToybox() FixturePreparer {
 	fs := make(MockFS)
-	os := prebuiltOS()
+	os := prebuiltos.PrebuiltOS()
 	fs["prebuilts/build-tools/"+os+"/bin/toybox"] = nil
 	for _, name := range SortedKeys(commonToyboxSymlinks) {
 		fs["prebuilts/build-tools/path/"+os+"/"+name] = nil
@@ -1628,7 +1629,7 @@ func PrepareForTestWithHostTools(hostTools ...string) FixturePreparer {
 
 	for _, hostTool := range hostTools {
 		if _, ok := commonToyboxSymlinks[hostTool]; ok {
-			prebuiltOS := prebuiltOS()
+			prebuiltOS := prebuiltos.PrebuiltOS()
 			fs["prebuilts/build-tools/"+prebuiltOS+"/bin/toybox"] = []byte{}
 			fs["prebuilts/build-tools/path/"+prebuiltOS+"/"+hostTool] = []byte{}
 		} else {
@@ -1651,7 +1652,7 @@ func PrepareForTestWithPrebuiltBuildTools(buildTools ...string) FixturePreparer 
 	fs := make(MockFS)
 
 	for _, buildTool := range buildTools {
-		fs["prebuilts/build-tools/"+prebuiltOS()+"/bin/"+buildTool] = []byte{}
+		fs["prebuilts/build-tools/"+prebuiltos.PrebuiltOS()+"/bin/"+buildTool] = []byte{}
 	}
 
 	return GroupFixturePreparers(
@@ -1663,8 +1664,8 @@ func PrepareForTestWithPrebuiltBuildTools(buildTools ...string) FixturePreparer 
 func PrepareForTestWithPrebuiltAwk() FixturePreparer {
 	fs := make(MockFS)
 
-	fs["prebuilts/build-tools/"+prebuiltOS()+"/bin/one-true-awk"] = []byte{}
-	fs["prebuilts/build-tools/path/"+prebuiltOS()+"/awk"] = []byte{}
+	fs["prebuilts/build-tools/"+prebuiltos.PrebuiltOS()+"/bin/one-true-awk"] = []byte{}
+	fs["prebuilts/build-tools/path/"+prebuiltos.PrebuiltOS()+"/awk"] = []byte{}
 
 	return GroupFixturePreparers(
 		fs.AddToFixture(),
