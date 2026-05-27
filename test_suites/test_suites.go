@@ -27,6 +27,7 @@ import (
 
 	"android/soong/android"
 	"android/soong/java"
+	"android/soong/java/config"
 	"android/soong/phony"
 )
 
@@ -38,11 +39,10 @@ var (
 	_ = pctx.HostBinToolVariable("buildLicenseMetadataCmd", "build_license_metadata")
 
 	licenseMetadataRule = pctx.AndroidStaticRule("licenseMetadataRule", blueprint.RuleParams{
-		Command:         "${buildLicenseMetadataCmd} -o $out @${out}.rsp",
-		CommandDeps:     []string{"${buildLicenseMetadataCmd}"},
-		Rspfile:         "${out}.rsp",
-		RspfileContent:  "${args}",
-		SandboxDisabled: true,
+		Command:        "${buildLicenseMetadataCmd} -o $out @${out}.rsp",
+		CommandDeps:    []string{"${buildLicenseMetadataCmd}"},
+		Rspfile:        "${out}.rsp",
+		RspfileContent: "${args}",
 	}, "args")
 )
 
@@ -363,20 +363,21 @@ func generateApiMapReport(ctx android.SingletonContext, pctx android.PackageCont
 	sboxManifest := android.PathForOutput(ctx, "api_map_report_temps", moduleName, fmt.Sprintf("%s_genrule.sbox.textproto", moduleName))
 	outputFileName := fmt.Sprintf("%s-%s.xml", suite, reportType.String())
 	jarFilesList := hostOutApiMap.Join(ctx, fmt.Sprintf("%s_jar_files_%s.txt", suite, reportType.String()))
-	jarFiles_rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	jarFiles_rule := android.NewRuleBuilder(pctx, ctx)
 	jarFiles_rule.Command().
-		Text("cat").
+		BuiltTool("cat").
 		Inputs(jarFileLists).
 		Text(">").
 		Output(jarFilesList)
 	jarFiles_rule.Build(jarFilesList.Base(), fmt.Sprintf("Jar files list for %s", suite))
 
 	rule := android.NewRuleBuilder(pctx, ctx).
-		SandboxDisabled().
 		Sbox(sboxOut, sboxManifest)
 	switch reportType {
 	case apiMapReportType:
-		rule.Command().BuiltTool("cts-api-map").
+		cmd := rule.Command()
+		cmd.Text(fmt.Sprintf("PATH=%s:$PATH", cmd.PathForTool(config.JavaToolchain(ctx)))).
+			BuiltTool("cts-api-map").
 			Flag("-j 4").
 			Flag("-m api_map").
 			Flag("-m xts_annotation").
@@ -388,7 +389,9 @@ func generateApiMapReport(ctx android.SingletonContext, pctx android.PackageCont
 			Implicits(apiXmlFiles).
 			Implicits(dependencies)
 	case apiInheritReportType:
-		rule.Command().BuiltTool("cts-api-map").
+		cmd := rule.Command()
+		cmd.Text(fmt.Sprintf("PATH=%s:$PATH", cmd.PathForTool(config.JavaToolchain(ctx)))).
+			BuiltTool("cts-api-map").
 			Flag("-j 4").
 			Flag("-m xts_api_inherit").
 			FlagWithArg("-a ", strings.Join(apiXmlFiles.Strings(), ",")).
@@ -517,7 +520,7 @@ func buildTestSuite(ctx android.SingletonContext, suiteName string, files androi
 	installedPaths := android.SortedUniquePaths(files.Paths())
 
 	outputFile := pathForPackaging(ctx, suiteName+".zip")
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 	rule.Command().BuiltTool("soong_zip").
 		FlagWithOutput("-o ", outputFile).
 		FlagWithArg("-P ", "host/testcases").
@@ -603,7 +606,7 @@ func packageTestSuite(
 	testsZipCmdTargetFileInput := android.PathForIntermediates(ctx, suiteConfig.name+"_target_list.txt")
 	var testsZipCmdHostFileInputContent, testsZipCmdTargetFileInputContent []string
 
-	testsZipBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	testsZipBuilder := android.NewRuleBuilder(pctx, ctx)
 	testsZipCmd := testsZipBuilder.Command().
 		BuiltTool("soong_zip").
 		Flag("-sha256").
@@ -744,7 +747,7 @@ func packageTestSuite(
 		testsZipCmd.FlagWithOutput("-o ", unmergedTestsZip)
 		testsZipBuilder.Build(suiteConfig.name+"-unmerged", "building "+suiteConfig.name+" unmerged zip")
 
-		mergeBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		mergeBuilder := android.NewRuleBuilder(pctx, ctx)
 		mergeBuilder.Command().
 			BuiltTool("merge_zips").
 			Output(testsZip).
@@ -759,7 +762,7 @@ func packageTestSuite(
 	testsConfigsZipBuilder.Build(suiteConfig.name+"-configs", "building "+suiteConfig.name+" configs zip")
 
 	if suiteConfig.buildHostSharedLibsZip {
-		testsHostSharedLibsZipBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		testsHostSharedLibsZipBuilder := android.NewRuleBuilder(pctx, ctx)
 		testsHostSharedLibsZipCmd := testsHostSharedLibsZipBuilder.Command().
 			BuiltTool("soong_zip").
 			Flag("-d").
@@ -783,7 +786,7 @@ func packageTestSuite(
 		android.WriteFileRule(ctx, generalTestsHostFilesListText, strings.Join(hostFilesListLines, "\n"))
 		android.WriteFileRule(ctx, generalTestsTargetFilesListText, strings.Join(targetFilesListLines, "\n"))
 	}
-	testsListZipBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	testsListZipBuilder := android.NewRuleBuilder(pctx, ctx)
 	testsListZipBuilder.Command().
 		BuiltTool("soong_zip").
 		Flag("-d").
@@ -828,7 +831,7 @@ func buildCompatibilitySuitePackage(
 
 	// Some make rules still rely on the zip being at this location
 	out := hostOutSuite.Join(ctx, fmt.Sprintf("android-%s.zip", testSuiteName))
-	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	builder := android.NewRuleBuilder(pctx, ctx)
 	cmd := builder.Command().BuiltTool("soong_zip").
 		FlagWithOutput("-o ", out).
 		FlagWithArg("-e ", subdir+"/tools/version.txt").
@@ -837,7 +840,7 @@ func buildCompatibilitySuitePackage(
 	// Tools need to be copied to the test suite folder for other tools to use, like
 	// <suite>-tradefed run commandAndExit
 	copyTool := func(tool android.Path) {
-		builder.Command().Text("cp").Input(tool).Output(hostOutTools.Join(ctx, tool.Base()))
+		builder.Command().BuiltTool("cp").Input(tool).Output(hostOutTools.Join(ctx, tool.Base()))
 	}
 
 	hostTools := suite.ToolFiles
@@ -859,14 +862,14 @@ func buildCompatibilitySuitePackage(
 		cmd.
 			FlagWithArg("-e ", subdir+"/tools/aliases").
 			FlagWithInput("-f ", suite.Aliases)
-		builder.Command().Text("cp").Input(suite.Aliases).Output(hostOutTools.Join(ctx, "aliases"))
+		builder.Command().BuiltTool("cp").Input(suite.Aliases).Output(hostOutTools.Join(ctx, "aliases"))
 	}
 
 	if suite.DynamicConfig != nil {
 		cmd.
 			FlagWithArg("-e ", subdir+"/testcases/"+testSuiteName+".dynamic").
 			FlagWithInput("-f ", suite.DynamicConfig)
-		builder.Command().Text("cp").Input(suite.DynamicConfig).Output(hostOutTestCases.Join(ctx, testSuiteName+".dynamic"))
+		builder.Command().BuiltTool("cp").Input(suite.DynamicConfig).Output(hostOutTestCases.Join(ctx, testSuiteName+".dynamic"))
 	}
 
 	hostSharedLibs := suite.HostSharedLibs
@@ -874,7 +877,7 @@ func buildCompatibilitySuitePackage(
 		cmd.
 			FlagWithArg("-e ", subdir+"/lib64/"+hostSharedLib.Base()).
 			FlagWithInput("-f ", hostSharedLib)
-		builder.Command().Text("cp").Input(hostSharedLib).Output(hostOutSuite.Join(ctx, subdir, "lib64", hostSharedLib.Base()))
+		builder.Command().BuiltTool("cp").Input(hostSharedLib).Output(hostOutSuite.Join(ctx, subdir, "lib64", hostSharedLib.Base()))
 	}
 
 	licenceInfos := slices.Concat(android.GetNoticeModuleInfos(ctx, testSuiteModules), suite.ToolNoticeInfo)
@@ -941,7 +944,7 @@ func buildCompatibilitySuitePackage(
 		sort.Strings(listLines)
 		android.WriteFileRule(ctx, testsListTxt, strings.Join(listLines, "\n"))
 
-		testsListZipBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		testsListZipBuilder := android.NewRuleBuilder(pctx, ctx)
 		testsListZipBuilder.Command().
 			BuiltTool("soong_zip").
 			FlagWithOutput("-o ", testsListZip).
@@ -954,7 +957,7 @@ func buildCompatibilitySuitePackage(
 	}
 
 	if suite.BuildMetadata {
-		metadata_rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		metadata_rule := android.NewRuleBuilder(pctx, ctx)
 		compatibility_files_metadata := hostOutSuite.Join(ctx, fmt.Sprintf("%s_files_metadata.textproto", testSuiteName))
 
 		metadata_rule.Command().BuiltTool("file_metadata_generation").
@@ -989,7 +992,7 @@ func buildSharedReport(
 	metaLicOutput := compatibilityOutput.Join(ctx, "meta_lic")
 	// Aggregate license metadata from all component modules into a single file.
 	var componentMetadataFiles android.Paths
-	meta_builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	meta_builder := android.NewRuleBuilder(pctx, ctx)
 	for _, mod := range testSuiteModules {
 		if provider := android.OtherModulePointerProviderOrDefault(ctx, mod, android.CommonModuleInfoProvider).LicenseMetadata; provider != nil && provider.LicenseMetadataPath != nil {
 			if testSuite, ok := android.OtherModuleProvider(ctx, mod, android.TestSuiteInfoProvider); ok && testSuite.TestSuiteInstalls != nil {
@@ -999,7 +1002,7 @@ func buildSharedReport(
 						if f.Dst.Ext() == ".jar" || f.Dst.Ext() == ".apk" {
 							subdir_meta_file := strings.TrimPrefix(f.Dst.String(), hostOutSubDir) + ".meta_lic"
 							target_meta_file := metaLicOutput.Join(ctx, subdir_meta_file)
-							meta_builder.Command().Text("cp").
+							meta_builder.Command().BuiltTool("cp").
 								Input(provider.LicenseMetadataPath).
 								Output(target_meta_file)
 							componentMetadataFiles = append(componentMetadataFiles, target_meta_file)
@@ -1026,7 +1029,7 @@ func buildSharedReport(
 			}
 			for _, f := range installed_files {
 				target_tool_file := metaLicOutput.Join(ctx, "tools", f+".meta_lic")
-				meta_builder.Command().Text("cp").
+				meta_builder.Command().BuiltTool("cp").
 					Input(info.LicenseMetadataFile).
 					Output(target_tool_file)
 				componentMetadataFiles = append(componentMetadataFiles, target_tool_file)
@@ -1057,7 +1060,7 @@ func buildSharedReport(
 	})
 
 	// Only gts build shared report. The output is gts-shared-report.txt.
-	gtsReportBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	gtsReportBuilder := android.NewRuleBuilder(pctx, ctx)
 	reportCmd := gtsReportBuilder.Command().BuiltTool("generate_gts_shared_report")
 	reportCmd.FlagWithInput("--checkshare ", ctx.Config().HostToolPath(ctx, "compliance_checkshare"))
 	shared_report := hostOutSuite.Join(ctx, "gts-shared-report.txt")
@@ -1074,12 +1077,8 @@ func buildSharedReport(
 func addJdkToZip(ctx android.SingletonContext, command *android.RuleBuilderCommand, subdir string) {
 	jdkHome := filepath.Dir(ctx.Config().Getenv("ANDROID_JAVA_HOME")) + "/linux-x86"
 	glob := jdkHome + "/**/*"
-	files, err := ctx.GlobWithDeps(glob, nil)
-	if err != nil {
-		ctx.Errorf("Could not glob %s: %s", glob, err)
-		return
-	}
-	paths := android.PathsForSource(ctx, files)
+	// Use GlobFiles to get list of files.
+	paths := android.GlobFilesOutsideModuleDir(ctx, glob, nil)
 
 	command.
 		FlagWithArg("-P ", subdir+"/jdk").
