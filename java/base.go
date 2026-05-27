@@ -1949,7 +1949,7 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 				// of 5.8 sources per srcjar, but a median of 1, a standard deviation of 10, and a max of 48 source files.
 				shardSrcJarsList := android.ShardPaths(srcJars, shardSize/5)
 				startIdx := len(shardSrcs)
-				if j.properties.Javac_srcjar_shards != nil && *(j.properties.Javac_srcjar_shards) > 0 && ctx.Config().GetBuildFlagBool("RELEASE_BALANCE_JAVAC_SRCJAR_SHARDS") {
+				if j.properties.Javac_srcjar_shards != nil && *(j.properties.Javac_srcjar_shards) > 0 {
 					srcJarShards := int(*(j.properties.Javac_srcjar_shards))
 					shardSrcJarsList = []android.Paths{}
 					var srcJarSplits android.WritablePaths
