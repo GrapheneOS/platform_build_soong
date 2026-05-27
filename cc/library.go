@@ -366,6 +366,17 @@ func (bundle *bundleLibraryDecorator) linkerDeps(ctx DepsContext, deps Deps) Dep
 func (bundle *bundleLibraryDecorator) link(ctx ModuleContext,
 	flags Flags, deps PathDeps, objs Objects) android.Path {
 
+	ctx.VisitDirectDepsProxyWithTag(bundleDepTag, func(dep android.ModuleProxy) {
+		if info, ok := android.OtherModuleProvider(ctx, dep, LinkableInfoProvider); ok {
+			if info.RelativeInstallPath != "" {
+				ctx.OtherModulePropertyErrorf(dep,
+					"relative_install_path",
+					"bundled library %q cannot have relative_install_path",
+					ctx.OtherModuleName(dep))
+			}
+		}
+	})
+
 	// 1. Collect Transitive Whole Paths from bundled static libs.
 	// We need to find all static libraries (.a) that are ALREADY transitively
 	// whole-archived (merged) inside other bundled libraries.
@@ -579,9 +590,6 @@ func bundleMarkMutator(ctx android.BottomUpMutatorContext) {
 				if !android.InList(ctx.ModuleName(), info.BundledLibs) {
 					return
 				}
-				if c.RelativeInstallPath() != "" {
-					ctx.ModuleErrorf("bundled library %q cannot have relative_install_path", c.BaseModuleName())
-				}
 				// Bundled library is replaced with a bundle
 				if info.RedirectToBundle {
 					c.SetPreventInstall()
@@ -593,14 +601,16 @@ func bundleMarkMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	if c, ok := ctx.Module().(*Module); ok {
-		if _, ok := c.linker.(*bundleLibraryDecorator); ok {
+		if bundle, ok := c.linker.(*bundleLibraryDecorator); ok {
 			if c.Shared() && c.ImageVariation().Variation == android.CoreVariation {
 				ctx.VisitDirectDepsProxyWithTag(bundleDepTag, func(m android.ModuleProxy) {
 					info, isBundledIn := android.OtherModuleProvider(ctx, m, TargetBundleProvider)
-					// Check if a bundled library sets target_bundle correctly.
-					if !isBundledIn {
+					// Bundled libs must set if redirect_to_bundle:true.
+					if proptools.Bool(bundle.BundleProperties.Redirect_to_bundle) && !isBundledIn {
 						ctx.OtherModuleErrorf(m, "`target_bundle: %q` is missing", ctx.ModuleName())
-					} else if info.BundleName != ctx.ModuleName() {
+					}
+					// Check if a bundled library sets target_bundle correctly.
+					if isBundledIn && info.BundleName != ctx.ModuleName() {
 						ctx.PropertyErrorf("bundled_libs", "bundling a module(%q) that's bundled in a different module: %q", ctx.OtherModuleName(m), info.BundleName)
 					}
 

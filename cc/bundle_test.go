@@ -253,6 +253,28 @@ func TestBundleLibrary(t *testing.T) {
 		}`)
 	})
 
+	t.Run("target_bundle can be missing if redirect_to_bundle is false", func(t *testing.T) {
+		ctx := testCc(t, `
+		cc_library {
+			name: "libfoo",
+			srcs: ["foo.c"],
+		}
+
+		cc_library_bundle {
+			name: "libbundle",
+			bundled_libs: ["libfoo"],
+			redirect_to_bundle: false,
+		}`)
+
+		fooSymlink := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared").Output("libfoo.so")
+		if fooSymlink.Args["fromPath"] != "libbundle.so" {
+			t.Errorf("expected symlink target to be libbundle.so, but got %q", fooSymlink.Args["fromPath"])
+		}
+		if !strings.HasSuffix(fooSymlink.Output.String(), "/bundles/libfoo.so") {
+			t.Errorf("expected symlink output to be /bundles/libfoo.so, but got %q", fooSymlink.Output.String())
+		}
+	})
+
 	t.Run("dependency among bundled libs", func(t *testing.T) {
 		testCc(t, `
 		cc_library {
