@@ -36,7 +36,9 @@ var (
 
 	zip = pctx.AndroidStaticRule("zip",
 		blueprint.RuleParams{
-			Command2: blueprint.NewCommand(soongZip, " -o $out $args"),
+			Command2:       blueprint.NewCommand(soongZip, " -o $out @$out.rsp"),
+			Rspfile:        "$out.rsp",
+			RspfileContent: "$args",
 		},
 		"args")
 
