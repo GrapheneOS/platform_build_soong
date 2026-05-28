@@ -127,6 +127,7 @@ type mutator struct {
 	mutatesGlobalState      bool
 	neverFar                bool
 	prePartial              bool
+	skipRerunOnDemand       bool
 }
 
 var _ sortableComponent = &mutator{}
