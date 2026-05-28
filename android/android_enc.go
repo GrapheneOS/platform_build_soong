@@ -12556,7 +12556,42 @@ func (r NoticeModuleInfos) GetTypeId() int16 {
 
 // begin of override_module.go
 func init() {
+	OverrideModuleInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(OverrideModuleInfo) })
 	OverrideInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(OverrideInfo) })
+}
+
+func (r OverrideModuleInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
+	var err error
+
+	if err = gobtools.EncodeString(buf, r.OverriddenModuleName); err != nil {
+		return err
+	}
+	return err
+}
+
+func (r OverrideModuleInfo) CustomHash(hasher *proptools.Hasher) error {
+	hasher.WriteString(":android.OverrideModuleInfo")
+	hasher.WriteInt(1)
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.OverriddenModuleName)
+	return nil
+}
+
+func (r *OverrideModuleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
+	var err error
+
+	err = gobtools.DecodeString(buf, &r.OverriddenModuleName)
+	if err != nil {
+		return err
+	}
+
+	return err
+}
+
+var OverrideModuleInfoGobRegId int16
+
+func (r OverrideModuleInfo) GetTypeId() int16 {
+	return OverrideModuleInfoGobRegId
 }
 
 func (r OverrideInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {

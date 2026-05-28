@@ -254,10 +254,22 @@ func overrideModuleDepsMutator(ctx BottomUpMutatorContext) {
 				ctx.OtherModuleName(prebuiltDep))
 		}
 		SetProvider(ctx, overrideModuleDefaultInfoProvider, info)
+		SetProvider(ctx, OverrideModuleInfoProvider, OverrideModuleInfo{
+			OverriddenModuleName: base,
+		})
 	}
 }
 
 var overrideModuleDefaultInfoProvider = blueprint.NewMutatorProvider[overrideTransitionMutatorInfo]("override_deps")
+
+// OverrideModuleInfo contains the base module name overridden by this override module.
+// @auto-generate: gob
+type OverrideModuleInfo struct {
+	OverriddenModuleName string
+}
+
+// OverrideModuleInfoProvider is the provider key for OverrideModuleInfo.
+var OverrideModuleInfoProvider = blueprint.NewMutatorProvider[OverrideModuleInfo]("override_deps")
 
 var OverrideInfoProvider = blueprint.NewMutatorProvider[OverrideInfo]("override_mutate")
 
