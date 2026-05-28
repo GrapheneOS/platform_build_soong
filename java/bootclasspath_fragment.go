@@ -537,12 +537,17 @@ func (b *BootclasspathFragmentModule) DepsMutator(ctx android.BottomUpMutatorCon
 		ctx.AddDependency(ctx.Module(), moduleInFragmentDepTag, name)
 	}
 	ctx.AddHostToolDependencies(
+		"dex2oat",
+		"dex2oatd",
 		"generate_hiddenapi_lists",
 		"hiddenapi",
 		"metalava",
 		"signature_patterns",
 		"soong_zip",
 	)
+	if ctx.OtherModuleExists("profman") {
+		ctx.AddHostToolDependencies("profman")
+	}
 	b.classpathFragmentBase().DepsMutator(ctx)
 }
 
