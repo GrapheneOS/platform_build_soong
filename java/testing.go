@@ -123,12 +123,13 @@ var prepareForTestWithFrameworkDeps = android.GroupFixturePreparers(
 		defaultJavaDir + "/api/system-server-removed.txt": nil,
 
 		// Needed for R8 rules on apps
-		"build/make/core/proguard.flags":             nil,
-		"build/make/core/proguard_basic_keeps.flags": nil,
-		"build/make/core/proguard/enumvalues.flags":  nil,
-		"build/make/core/proguard/kotlin.flags":      nil,
-		"prebuilts/cmdline-tools/shrinker.xml":       nil,
-		defaultJavaDir + "/framework-private.flags":  nil,
+		"build/make/core/proguard.flags":              nil,
+		"build/make/core/proguard_basic_keeps.flags":  nil,
+		"build/make/core/proguard/checknotnull.flags": nil,
+		"build/make/core/proguard/enumvalues.flags":   nil,
+		"build/make/core/proguard/kotlin.flags":       nil,
+		"prebuilts/cmdline-tools/shrinker.xml":        nil,
+		defaultJavaDir + "/framework-private.flags":   nil,
 	}.AddToFixture(),
 
 	android.PrepareForTestWithHostTools("zipsync", "metalava", "soong_zip", "sbox"),

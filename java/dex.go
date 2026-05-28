@@ -811,11 +811,7 @@ func (d *dexer) r8Flags(ctx android.ModuleContext, dexParams *compileDexParams, 
 	// that defaults to a filegroup populated based on build flags.
 	flagFiles := android.Paths{
 		android.PathForSource(ctx, "build/make/core/proguard.flags"),
-	}
-
-	if ctx.Config().UseR8GlobalCheckNotNullFlags() {
-		flagFiles = append(flagFiles, android.PathForSource(ctx,
-			"build/make/core/proguard/checknotnull.flags"))
+		android.PathForSource(ctx, "build/make/core/proguard/checknotnull.flags"),
 	}
 
 	if ctx.Config().OmitR8GlobalEnumKeeps() {
