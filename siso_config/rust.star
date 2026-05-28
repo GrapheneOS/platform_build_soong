@@ -17,27 +17,6 @@ def __step_config(ctx, vars, step_config):
         ])
         return step_config
 
-    step_config["rules"].extend([
-        {
-            "name": "g.rust.rustc",
-            "action": "g.rust.rustc",
-            "remote": True,
-            "timeout": "20m",
-            # "debug": True,
-        },
-        {
-            "name": "g.rust.clippy",
-            "action": "g.rust.clippy",
-            "remote": True,
-            "timeout": "20m",
-        },
-        {
-            "name": "g.rust.clippyJson",
-            "action": "g.rust.clippyJson",
-            "remote": True,
-            "timeout": "20m",
-        },
-    ])
     return step_config
 
 rust = module(

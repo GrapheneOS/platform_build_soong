@@ -55,6 +55,7 @@ var (
 			Command:         "$relPwd ${config.CcWrapper}$ccCmd -c $cFlags -MD -MF ${out}.d -o $out $in$postCmd",
 			CommandDeps:     []string{"$ccCmd"},
 			SandboxDisabled: true,
+			Remote:          true,
 		},
 		"ccCmd", "cFlags", "postCmd")
 
@@ -77,7 +78,10 @@ var (
 			Rspfile:        "${out}.rsp",
 			RspfileContent: "${in} ${libFlags}",
 			// clang -Wl,--out-implib doesn't update its output file if it hasn't changed.
-			Restat: true,
+			Restat:         true,
+			Remote:         true,
+			RemotePlatform: blueprint.RemotePlatformJava16,
+			RemoteTimeout:  30,
 		},
 		&remoteexec.REParams{
 			Labels:          map[string]string{"type": "link", "tool": "clang"},
