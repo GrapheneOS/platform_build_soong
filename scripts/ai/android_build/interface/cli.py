@@ -141,8 +141,10 @@ def main() -> None:
             msg = {"mcp_type": "progress", "current": current}
             if total is not None:
                 msg["total"] = total
+            assert sys.__stderr__ is not None
             sys.__stderr__.write(json.dumps(msg) + "\n")
             sys.__stderr__.flush()
+
 
         try:
             with contextlib.redirect_stdout(f_out), contextlib.redirect_stderr(f_err):
