@@ -487,7 +487,7 @@ func (p *PythonLibraryModule) lint(ctx android.ModuleContext) {
 	}
 	cmd.Inputs(pySrcs)
 
-	rule.Command().Text("touch").Output(stampFile)
+	rule.Command().BuiltTool("touch").Output(stampFile)
 
 	rule.Build("mypy", "mypy lint")
 
