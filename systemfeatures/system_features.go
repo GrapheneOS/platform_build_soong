@@ -85,10 +85,8 @@ func (m *javaSystemFeaturesSrcs) GenerateAndroidBuildActions(ctx android.ModuleC
 		FlagForEachArg("--feature=", features).
 		Flag("--readonly=true")
 
-	if ctx.Config().ReleaseUseSystemFeatureXmlForUnavailableFeatures() {
-		if featureXmlFiles := uniquePossibleFeatureXmlPaths(ctx); len(featureXmlFiles) > 0 {
-			ruleCmd.FlagWithInputList("--unavailable-feature-xml-files=", featureXmlFiles, ",")
-		}
+	if featureXmlFiles := uniquePossibleFeatureXmlPaths(ctx); len(featureXmlFiles) > 0 {
+		ruleCmd.FlagWithInputList("--unavailable-feature-xml-files=", featureXmlFiles, ",")
 	}
 
 	ruleCmd.FlagWithOutput("--output=", outputSrcFile)
