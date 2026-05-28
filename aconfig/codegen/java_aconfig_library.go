@@ -124,16 +124,14 @@ func (callbacks *JavaAconfigDeclarationsLibraryCallbacks) GenerateSourceJarBuild
 		},
 	})
 
-	if ctx.Config().ReleaseJarjarFlagsInFramework() || declarations.Exportable {
-		// Mark our generated code as possibly needing jarjar repackaging
-		// The repackaging only happens when the corresponding aconfig_declaration
-		// has property exportable true
-		module.AddJarJarRenameRule(declarations.Package+".Flags", "")
-		module.AddJarJarRenameRule(declarations.Package+".FeatureFlags", "")
-		module.AddJarJarRenameRule(declarations.Package+".FeatureFlagsImpl", "")
-		module.AddJarJarRenameRule(declarations.Package+".CustomFeatureFlags", "")
-		module.AddJarJarRenameRule(declarations.Package+".FakeFeatureFlagsImpl", "")
-	}
+	// Mark our generated code as possibly needing jarjar repackaging
+	// The repackaging only happens when the corresponding aconfig_declaration
+	// has property exportable true
+	module.AddJarJarRenameRule(declarations.Package+".Flags", "")
+	module.AddJarJarRenameRule(declarations.Package+".FeatureFlags", "")
+	module.AddJarJarRenameRule(declarations.Package+".FeatureFlagsImpl", "")
+	module.AddJarJarRenameRule(declarations.Package+".CustomFeatureFlags", "")
+	module.AddJarJarRenameRule(declarations.Package+".FakeFeatureFlagsImpl", "")
 
 	android.SetProvider(ctx, android.CodegenInfoProvider, android.CodegenInfo{
 		AconfigDeclarations:          []string{declarationsModule.Name()},

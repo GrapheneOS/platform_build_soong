@@ -328,11 +328,6 @@ func (c Config) ReleaseAconfigStorageVersion() string {
 	}
 }
 
-// TODO: b/414412266 Remove this flag after feature released.
-func (c Config) ReleaseJarjarFlagsInFramework() bool {
-	return c.GetBuildFlagBool("RELEASE_JARJAR_FLAGS_IN_FRAMEWORK")
-}
-
 func (c Config) ReleaseMainlineBetaNamespaceConfig() string {
 	if val, exists := c.GetBuildFlag("RELEASE_MAINLINE_BETA_NAMESPACE_CONFIG"); exists {
 		return val
