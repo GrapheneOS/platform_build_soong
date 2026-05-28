@@ -927,9 +927,7 @@ func (d *dexer) r8Flags(ctx android.ModuleContext, dexParams *compileDexParams, 
 		}
 	}
 
-	if ctx.Config().UseR8StoreStoreFenceConstructorInlining() {
-		r8Flags = append(r8Flags, "--store-store-fence-constructor-inlining")
-	}
+	r8Flags = append(r8Flags, "--store-store-fence-constructor-inlining")
 
 	if opt.Exclude != nil {
 		excludeFile := android.PathForModuleSrc(ctx, *opt.Exclude)

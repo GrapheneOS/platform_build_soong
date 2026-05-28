@@ -2649,10 +2649,6 @@ func (c *config) EnableAppOptimizationByDefault() bool {
 	return c.productVariables.GetBuildFlagBool("RELEASE_R8_OPTIMIZE_BY_DEFAULT")
 }
 
-func (c *config) UseR8StoreStoreFenceConstructorInlining() bool {
-	return c.productVariables.GetBuildFlagBool("RELEASE_R8_STORE_STORE_FENCE_CONSTRUCTOR_INLINING")
-}
-
 func (c *config) UseR8MinimizedSyntheticNames() bool {
 	return c.productVariables.GetBuildFlagBool("RELEASE_R8_MINIMIZE_SYNTHETIC_NAMES")
 }
