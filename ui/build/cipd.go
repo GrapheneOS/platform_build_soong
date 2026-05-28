@@ -189,6 +189,7 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 				log.Fatalf("unexpected unix socket returned by cipd proxy: %s, expected unix://%s", proxyUrl, unixsock.Name)
 			}
 			config.environ.Set(cipdProxyUrlKey, proxyUrl)
+			config.environ.Set("SOONG_USE_CIPD_PROXY", "true")
 			ctx.Verbosef("Started CIPD proxy listening on %s", proxyUrl)
 			break
 		}

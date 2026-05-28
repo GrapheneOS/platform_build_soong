@@ -205,7 +205,7 @@ func (p *cipdPackageModule) GenerateAndroidBuildActions(ctx android.ModuleContex
 	exportImplicits := []android.Path{resolvedVersionsFileDst}
 
 	var disableNetwork, readOnlyCacheDirArg string
-	if ctx.Config().Getenv("CIPD_PROXY_URL") == "" {
+	if ctx.Config().Getenv("SOONG_USE_CIPD_PROXY") != "true" {
 		disableNetwork = "1"
 		readOnlyCacheDirArg = "-read-only-cache-dir cipd_cache"
 		cipdCachePhony := ctx.CreateNinjaPhonyOnce("cipd_cache",
