@@ -69,6 +69,16 @@ var (
 		// This is a lint that only applies to edition 2024, so we need to enable it
 		// after switching to edition 2024.
 		"-A clippy::collapsible_if",
+		// TODO(b/513688143): Enable these lints after fixes have been merged.
+		"-A clippy::unnecessary_cast",
+		"-A clippy::while_let_loop",
+		"-A clippy::useless_conversion",
+		"-A clippy::unnecessary_fold",
+		"-A clippy::unnecessary_min_or_max",
+		"-A clippy::unnecessary_sort_by",
+		"-A clippy::collapsible_match",
+		"-A clippy::explicit_counter_loop",
+		"-A clippy::manual_checked_ops",
 	}
 
 	extraDesktopClippyLints = []string{
