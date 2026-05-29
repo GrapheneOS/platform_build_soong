@@ -154,7 +154,7 @@ def main() -> None:
         # Tracking state for multi-line console overwrites
         is_first_render = True
 
-        def render_progress_bar(finished: int, total: int, est_time_ms: float, start_time: float, width: int = 30) -> None:
+        def render_progress_bar(finished: int, total: int, est_time_ms: float, running_targets: list[str], start_time: float, width: int = 30) -> None:
             nonlocal is_first_render
             if not total:
                 return
@@ -185,11 +185,30 @@ def main() -> None:
             if len(line1) > term_columns:
                 line1 = line1[:term_columns]
 
-            if not is_first_render:
-                sys.stdout.write(f"\r{CURSOR_UP_ONE}{CLEAR_LINE}")
+            action_lines = []
+            for i in range(3):
+                val = ""
+                if i < len(running_targets):
+                    desc = running_targets[i].strip()
+                    if desc:
+                        val = f"{COLOR_CYAN}{desc}{STYLE_RESET}"
+                # Prevent Line-Wrap corruption by truncating to console column size
+                if len(val) > term_columns:
+                    val = val[:term_columns]
+                action_lines.append(val)
 
-            # Write both lines cleanly
-            sys.stdout.write(f"\r{line1}\n{CLEAR_LINE}")
+            if not is_first_render:
+                # Always move up exactly 4 lines to clear and rewrite the full TUI block
+                sys.stdout.write(f"\r{CURSOR_UP_ONE}{CLEAR_LINE}"
+                                 f"{CURSOR_UP_ONE}{CLEAR_LINE}"
+                                 f"{CURSOR_UP_ONE}{CLEAR_LINE}"
+                                 f"{CURSOR_UP_ONE}{CLEAR_LINE}")
+
+            # Write all 4 lines cleanly
+            sys.stdout.write(f"\r{line1}\n"
+                             f"{CLEAR_LINE}{action_lines[0]}\n"
+                             f"{CLEAR_LINE}{action_lines[1]}\n"
+                             f"{CLEAR_LINE}{action_lines[2]}\n")
             sys.stdout.flush()
             is_first_render = False
 
@@ -206,9 +225,10 @@ def main() -> None:
                 finished = int(progress.finished_actions or 0) # type: ignore[attr-defined]
                 total = int(progress.total_actions or 0) # type: ignore[attr-defined]
                 est_ms = float(progress.estimated_completion_time_unix_ms or 0) # type: ignore[attr-defined]
+                running_targets = list(progress.running_action_descriptions or []) # type: ignore[attr-defined]
 
                 if args.watch:
-                    render_progress_bar(finished, total, est_ms, cli_start_time)
+                    render_progress_bar(finished, total, est_ms, running_targets, cli_start_time)
                     if total > 0 and finished >= total:
                         sys.stdout.write("\nBuild complete.\n")
                         break
@@ -218,6 +238,7 @@ def main() -> None:
                         "finished_actions": finished,
                         "total_actions": total,
                         "estimated_completion_time_ms": est_ms,
+                        "running_action_descriptions": running_targets,
                     }))
                     break
                 time.sleep(0.5)
