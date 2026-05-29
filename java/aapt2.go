@@ -83,7 +83,7 @@ var aapt2CompileRule = pctx.AndroidStaticRule("aapt2Compile",
 	blueprint.RuleParams{
 		Command:     `${config.Aapt2Cmd} compile -o $outDir $cFlags $in`,
 		CommandDeps: []string{"${config.Aapt2Cmd}"},
-		Remote:      true,
+		Remote:      blueprint.RemoteEnabled,
 	},
 	"outDir", "cFlags")
 
@@ -167,7 +167,7 @@ var aapt2CompileZipRule = pctx.AndroidStaticRule("aapt2CompileZip",
 		CommandDeps: []string{
 			"${config.Aapt2Cmd}",
 		},
-		Remote: true,
+		Remote: blueprint.RemoteEnabled,
 	}, "cFlags", "resZipDir", "zipSyncFlags")
 
 // Unzips the given compressed file and compiles the resource source files in it. The zipPrefix
@@ -204,7 +204,7 @@ var aapt2LinkRule = pctx.AndroidStaticRule("aapt2Link",
 			"${config.Aapt2Cmd}",
 		},
 		Restat: true,
-		Remote: true,
+		Remote: blueprint.RemoteEnabled,
 	},
 	"flags", "inFlags", "proguardOptions", "rTxt")
 
@@ -222,7 +222,7 @@ var aapt2LinkAndGenRule = pctx.AndroidStaticRule("aapt2LinkAndGen",
 			"${config.Aapt2Cmd}",
 		},
 		Restat: true,
-		Remote: true,
+		Remote: blueprint.RemoteEnabled,
 	},
 	"flags", "inFlags", "proguardOptions", "rTxt", "aapt2GenJar", "aapt2GenDir")
 
@@ -377,7 +377,7 @@ var aapt2ConvertRule = pctx.AndroidStaticRule("aapt2Convert",
 		Command: `${config.Aapt2Cmd} convert $flags ` +
 			`--output-format $format $in -o $out`,
 		CommandDeps: []string{"${config.Aapt2Cmd}"},
-		Remote:      true,
+		Remote:      blueprint.RemoteEnabled,
 	}, "format", "flags",
 )
 
