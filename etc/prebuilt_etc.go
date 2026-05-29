@@ -207,6 +207,11 @@ type PrebuiltRootProperties struct {
 	Install_in_root *bool
 }
 
+type PrebuiltZipProperties struct {
+	// Source zip of this prebuilt.
+	Src_zip proptools.Configurable[string] `android:"path,arch_variant,replace_instead_of_append"`
+}
+
 type PrebuiltEtcModule interface {
 	android.Module
 
@@ -230,6 +235,9 @@ type PrebuiltEtc struct {
 	rootProperties PrebuiltRootProperties
 
 	subdirProperties prebuiltSubdirProperties
+
+	// Only added for certain module types
+	zipProperties PrebuiltZipProperties
 
 	sourceFilePaths android.Paths
 	outputFilePaths android.WritablePaths
@@ -427,6 +435,11 @@ func (p *PrebuiltEtc) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		ctx.PropertyErrorf("dsts", "dsts is set. Must use srcs")
 	}
 
+	srcZipProperty := p.zipProperties.Src_zip.Get(ctx)
+	if srcZipProperty.IsPresent() && len(srcsProperty) > 0 {
+		ctx.PropertyErrorf("src_zip", "Cannot set src_zip when srcs is set")
+	}
+
 	// Check that `sub_dir` and `relative_install_path` are not set at the same time.
 	if p.subdirProperties.Sub_dir != nil && p.subdirProperties.Relative_install_path != nil {
 		ctx.PropertyErrorf("sub_dir", "relative_install_path is set. Cannot set sub_dir")
@@ -469,12 +482,18 @@ func (p *PrebuiltEtc) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		}
 		p.outputFilePaths = android.WritablePaths{android.PathForModuleOut(ctx, filename)}
 
+		var extraZip android.Path
+		if srcZipProperty.IsPresent() {
+			extraZip = android.PathForModuleSrc(ctx, srcZipProperty.Get())
+		}
+
 		ip := installProperties{
 			filename:       filename,
 			sourceFilePath: p.sourceFilePaths[0],
 			outputFilePath: p.outputFilePaths[0],
 			installDirPath: baseInstallDirPath,
 			symlinks:       p.properties.Symlinks,
+			extraZip:       extraZip,
 		}
 		installs = append(installs, ip)
 		p.installDirPaths = append(p.installDirPaths, baseInstallDirPath)
@@ -609,6 +628,7 @@ type installProperties struct {
 	outputFilePath android.WritablePath
 	installDirPath android.InstallPath
 	symlinks       []string
+	extraZip       android.Path
 }
 
 // utility function to add install rules to the build graph.
@@ -624,7 +644,12 @@ func (ip *installProperties) addInstallRules(ctx android.ModuleContext, validati
 		Validations: validations,
 	})
 
-	installPath := ctx.InstallFile(ip.installDirPath, ip.filename, ip.outputFilePath)
+	var installPath android.InstallPath
+	if ip.extraZip != nil {
+		installPath = ctx.InstallFileWithExtraFilesZip(ip.installDirPath, ip.filename, ip.outputFilePath, ip.extraZip)
+	} else {
+		installPath = ctx.InstallFile(ip.installDirPath, ip.filename, ip.outputFilePath)
+	}
 	for _, sl := range ip.symlinks {
 		ctx.InstallSymlink(ip.installDirPath, sl, installPath)
 	}
@@ -909,6 +934,7 @@ func PrebuiltFirmwareFactory() android.Module {
 	module := &PrebuiltEtc{}
 	module.socInstallDirBase = "firmware"
 	InitPrebuiltEtcModule(module, "etc/firmware")
+	module.AddProperties(&module.zipProperties)
 	// This module is device-only
 	android.InitAndroidArchModule(module, android.DeviceSupported, android.MultilibFirst)
 	android.InitDefaultableModule(module)
