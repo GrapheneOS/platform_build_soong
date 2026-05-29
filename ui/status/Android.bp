@@ -21,6 +21,7 @@ bootstrap_go_package {
     pkgPath: "android/soong/ui/status",
     deps: [
         "golang-protobuf-proto",
+        "soong-android",
         "soong-ui-logger",
         "soong-ui-status-ninja_frontend",
         "soong-ui-status-build_error_proto",
