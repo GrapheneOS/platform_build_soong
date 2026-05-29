@@ -73,12 +73,16 @@ func (r PythonLibraryInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) er
 	if err = r.BundleSharedLibs.EncodeInterface(ctx, buf); err != nil {
 		return err
 	}
+
+	if err = r.PyiStubsZip.EncodeInterface(ctx, buf); err != nil {
+		return err
+	}
 	return err
 }
 
 func (r PythonLibraryInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":python.PythonLibraryInfo")
-	hasher.WriteInt(6)
+	hasher.WriteInt(7)
 	val2 := func(hasher *proptools.Hasher, val1 pathMapping) error {
 		if err := val1.CustomHash(hasher); err != nil {
 			return err
@@ -186,6 +190,35 @@ func (r PythonLibraryInfo) CustomHash(hasher *proptools.Hasher) error {
 	if err := r.BundleSharedLibs.Hash(hasher, "android.Path", val19); err != nil {
 		return err
 	}
+	val24 := func(hasher *proptools.Hasher, val20 android.Path) error {
+		hasher.WriteString(":python.android.Path")
+		val21 := val20 == nil
+		if val21 {
+			hasher.WriteByte(0)
+		} else {
+			if v := reflect.ValueOf(val20); v.Kind() == reflect.Ptr {
+				if v.IsNil() {
+					panic(fmt.Errorf("nil pointer is not supported in interface"))
+				} else {
+					val22 := val20 == nil
+					if val22 {
+						hasher.WriteByte(0)
+					} else {
+						val23 := func(hasher *proptools.Hasher) error { return val20.(proptools.CustomHash).CustomHash(hasher) }
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val23); err != nil {
+							return err
+						}
+					}
+				}
+			} else {
+				val20.(proptools.CustomHash).CustomHash(hasher)
+			}
+		}
+		return nil
+	}
+	if err := r.PyiStubsZip.Hash(hasher, "android.Path", val24); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -214,6 +247,10 @@ func (r *PythonLibraryInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) e
 	}
 
 	if err = r.BundleSharedLibs.DecodeInterface(ctx, buf); err != nil {
+		return err
+	}
+
+	if err = r.PyiStubsZip.DecodeInterface(ctx, buf); err != nil {
 		return err
 	}
 

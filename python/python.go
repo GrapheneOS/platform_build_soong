@@ -42,6 +42,7 @@ type PythonLibraryInfo struct {
 	PrecompiledSrcsZip depset.DepSet[android.Path]
 	PkgPath            string
 	BundleSharedLibs   depset.DepSet[android.Path]
+	PyiStubsZip        depset.DepSet[android.Path]
 }
 
 var PythonLibraryInfoProvider = blueprint.NewProvider[PythonLibraryInfo]()
@@ -145,6 +146,8 @@ type PythonLibraryModule struct {
 	bundleSharedLibs android.Paths
 
 	mypyStamp android.Path
+
+	pyiStubsZip android.Path
 
 	libraryInfo PythonLibraryInfo
 }
@@ -395,6 +398,13 @@ func (p *PythonLibraryModule) GenerateAndroidBuildActions(ctx android.ModuleCont
 	srcsZipDepSetBuilder := depset.NewBuilder[android.Path](depset.PREORDER).Direct(p.srcsZip)
 	precompiledSrcsZipDepSetBuilder := depset.NewBuilder[android.Path](depset.PREORDER).Direct(p.precompiledSrcsZip)
 	bundledSharedLibsDepSetBuilder := depset.NewBuilder[android.Path](depset.PREORDER).Direct(p.bundleSharedLibs...)
+	pyiStubsZipDepSetBuilder := depset.NewBuilder[android.Path](depset.PREORDER)
+
+	// Retrieve stubs from this module if generated
+	if p.pyiStubsZip != nil {
+		pyiStubsZipDepSetBuilder.Direct(p.pyiStubsZip)
+	}
+
 	ctx.VisitDirectDepsProxyWithTag(pythonLibTag, func(dep android.ModuleProxy) {
 		library, isLibrary := android.OtherModuleProvider(ctx, dep, PythonLibraryInfoProvider)
 		_, isBinary := android.OtherModuleProvider(ctx, dep, PythonBinaryInfoProvider)
@@ -408,6 +418,13 @@ func (p *PythonLibraryModule) GenerateAndroidBuildActions(ctx android.ModuleCont
 		srcsZipDepSetBuilder.Transitive(library.SrcsZip)
 		precompiledSrcsZipDepSetBuilder.Transitive(library.PrecompiledSrcsZip)
 		bundledSharedLibsDepSetBuilder.Transitive(library.BundleSharedLibs)
+
+		// libprotobuf-python provides the core protobuf python runtime and its typeshed
+		// stubs are already bundled inside mypy's built-in typeshed library.
+		// Skipping propagation allows mypy to use its own built-in stubs.
+		if ctx.OtherModuleName(dep) != "libprotobuf-python" {
+			pyiStubsZipDepSetBuilder.Transitive(library.PyiStubsZip)
+		}
 	})
 
 	p.libraryInfo = PythonLibraryInfo{
@@ -417,6 +434,7 @@ func (p *PythonLibraryModule) GenerateAndroidBuildActions(ctx android.ModuleCont
 		PkgPath:            String(p.properties.Pkg_path),
 		PrecompiledSrcsZip: precompiledSrcsZipDepSetBuilder.Build(),
 		BundleSharedLibs:   bundledSharedLibsDepSetBuilder.Build(),
+		PyiStubsZip:        pyiStubsZipDepSetBuilder.Build(),
 	}
 	android.SetProvider(ctx, PythonLibraryInfoProvider, p.libraryInfo)
 }
@@ -426,11 +444,12 @@ func (p *PythonLibraryModule) lint(ctx android.ModuleContext) {
 		return
 	}
 
-	// Collect dependency srcsZip files for MYPYPATH import resolution
+	// Collect dependency srcsZip and PyiStubsZip files for MYPYPATH import resolution
 	var depZips android.Paths
 	ctx.VisitDirectDepsProxyWithTag(pythonLibTag, func(dep android.ModuleProxy) {
 		if info, ok := android.OtherModuleProvider(ctx, dep, PythonLibraryInfoProvider); ok {
 			depZips = append(depZips, info.SrcsZip.ToList()...)
+			depZips = append(depZips, info.PyiStubsZip.ToList()...)
 		}
 	})
 	depZips = android.SortedUniquePaths(depZips)
@@ -604,9 +623,24 @@ func (p *PythonLibraryModule) createSrcsZip(ctx android.ModuleContext, pkgPath s
 		// Srcs are compiled independently, and may depend on each other.
 		protoFlags.Deps = append(protoFlags.Deps, protoSrcs...)
 
+		var pyiStubsZips android.Paths
 		for _, srcFile := range protoSrcs {
 			zip := genProto(ctx, srcFile, protoFlags)
 			zips = append(zips, zip)
+
+			stubsZip := genProtoStubs(ctx, srcFile, protoFlags)
+			pyiStubsZips = append(pyiStubsZips, stubsZip)
+		}
+
+		if len(pyiStubsZips) > 0 {
+			combinedPyiStubsZip := android.PathForModuleOut(ctx, ctx.ModuleName()+".pyistubszip")
+			ctx.Build(pctx, android.BuildParams{
+				Rule:        combineZip,
+				Description: "combine python proto stubs archive",
+				Output:      combinedPyiStubsZip,
+				Inputs:      pyiStubsZips,
+			})
+			p.pyiStubsZip = combinedPyiStubsZip
 		}
 	}
 
