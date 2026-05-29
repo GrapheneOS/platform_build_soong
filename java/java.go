@@ -2967,7 +2967,10 @@ func (al *ApiLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	al.kSnapshotFiles = make(map[string]android.Path)
 
-	rule := android.NewRuleBuilder(pctx, ctx)
+	rule := android.NewRuleBuilder(pctx, ctx).
+		Remote(android.RuleBuilderRemoteOptions{
+			Platform: blueprint.RemotePlatformJava16,
+		})
 
 	rule.Sbox(android.PathForModuleOut(ctx, "metalava"),
 		android.PathForModuleOut(ctx, "metalava.sbox.textproto"))

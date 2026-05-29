@@ -103,25 +103,6 @@ def __step_config(ctx, vars, step_config):
         return step_config
 
     version = vars.RELEASE_BUILD_CLANG_VERSION
-    step_config["rules"].extend([
-        {
-            "name": "g.cc.cc",
-            "action": "g.cc.cc",
-            "remote": True,
-            "canonicalize_dir": True,
-            "timeout": "20m",
-            # "debug": True,
-        },
-        {
-            "name": "g.cc.ld",
-            "action": "g.cc.ld",
-            "remote": True,
-            "canonicalize_dir": True,
-            "platform_ref": "java16",
-            "timeout": "30m",
-            # "debug": True,
-        },
-    ])
     step_config["input_deps"].update({
         "prebuilts/clang/host/linux-x86/" + version + ":headers": [
             "prebuilts/clang/host/linux-x86/" + version + "/android_libc++/ndk:headers",

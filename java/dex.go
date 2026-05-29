@@ -349,6 +349,9 @@ var d8Inc, d8IncRE = pctx.MultiCommandRemoteStaticRules("d8Inc",
 			"${config.UsePartialCompileFile}",
 		},
 		SandboxDisabled: true,
+		// TODO(b/475013705): Remote but sandboxdisabled??
+		Remote:         true,
+		RemotePlatform: blueprint.RemotePlatformJava16,
 	}, map[string]*remoteexec.REParams{
 		"$d8Template": &remoteexec.REParams{
 			Labels:          map[string]string{"type": "compile", "compiler": "d8"},
@@ -469,6 +472,8 @@ var d8, d8RE = pctx.MultiCommandRemoteStaticRules("d8",
 			android.Expr,
 			config.JavaCmdTool,
 		},
+		Remote:         true,
+		RemotePlatform: blueprint.RemotePlatformJava16,
 	}, map[string]*remoteexec.REParams{
 		"$d8Template": &remoteexec.REParams{
 			Labels:          map[string]string{"type": "compile", "compiler": "d8"},
@@ -592,6 +597,8 @@ var r8, r8RE = pctx.MultiCommandRemoteStaticRules("r8",
 			android.Expr,
 			config.JavaCmdTool,
 		},
+		Remote:         true,
+		RemotePlatform: blueprint.RemotePlatformJava16,
 	}, map[string]*remoteexec.REParams{
 		"$r8Template": &remoteexec.REParams{
 			Labels:          map[string]string{"type": "compile", "compiler": "r8"},

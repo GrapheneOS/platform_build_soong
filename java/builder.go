@@ -219,6 +219,8 @@ var (
 			Restat:           true,
 			Rspfile:          "$out.rsp",
 			RspfileContent:   "$in",
+			Remote:           true,
+			RemotePlatform:   blueprint.RemotePlatformJava16,
 		}, map[string]*remoteexec.REParams{
 			"$javaTemplate": &remoteexec.REParams{
 				Labels:       map[string]string{"type": "compile", "lang": "java", "compiler": "javac"},
@@ -413,6 +415,7 @@ var (
 				android.Echo,
 				config.JavaCmdTool,
 			},
+			Remote: true,
 		},
 		"rulesFile", "total_shards", "shard_index")
 

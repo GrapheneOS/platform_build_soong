@@ -72,6 +72,10 @@ type RuleBuilder struct {
 	nsjailImplicits  Paths
 	dirDepsFile      WritablePath
 	sandboxDisabled  bool
+
+	remote         bool
+	remotePlatform blueprint.RemotePlatform
+	remoteTimeout  int
 }
 
 // NewRuleBuilder returns a newly created RuleBuilder.
@@ -537,6 +541,28 @@ func (r *RuleBuilder) SandboxDisabled() *RuleBuilder {
 	// 	panic("SandboxDisabled() may not be called for rules that call Sbox()")
 	// }
 	r.sandboxDisabled = true
+	return r
+}
+
+type RuleBuilderRemoteOptions struct {
+	// The machine type to run the action on
+	Platform blueprint.RemotePlatform
+	// Timeout in minutes
+	Timeout int
+}
+
+// Calling Remote() will cause this rule to be executed on a remote worker.
+// An options struct can optionally passed to specify the platform (what machine type it runs on)
+// and timeout.
+func (r *RuleBuilder) Remote(options ...RuleBuilderRemoteOptions) *RuleBuilder {
+	if len(options) > 1 {
+		panic("Remote() expects at most one options struct")
+	}
+	r.remote = true
+	if len(options) == 1 {
+		r.remotePlatform = options[0].Platform
+		r.remoteTimeout = options[0].Timeout
+	}
 	return r
 }
 
