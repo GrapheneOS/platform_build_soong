@@ -63,6 +63,19 @@ func TestSoongApiModuleRecordDirectSourcesAndModuleDepsSerialization(t *testing.
 			mustOmitSrcFiles:   false,
 			mustOmitModuleDeps: false,
 		},
+		{
+			name: "cc_module_with_populated_fields_serialized",
+			record: SoongApiModuleRecord{
+				Name:          "libc",
+				Type:          "cc_library",
+				SrcFiles:      []string{"bionic/libc/a.cpp", "bionic/libc/b.cpp"},
+				SrcModuleDeps: []string{"libc_sources", "libc_genrule"},
+			},
+			expectedSrcFiles:   `"src_files":["bionic/libc/a.cpp","bionic/libc/b.cpp"]`,
+			expectedModuleDeps: `"src_module_deps":["libc_sources","libc_genrule"]`,
+			mustOmitSrcFiles:   false,
+			mustOmitModuleDeps: false,
+		},
 	}
 
 	for _, tc := range tests {
