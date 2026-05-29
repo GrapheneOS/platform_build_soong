@@ -67,11 +67,7 @@ var (
 
 	MetalavaAnnotationsWarningsFlags = strings.Join(metalavaAnnotationsWarningsFlags, " ")
 
-	metalavaVmFlags = []string{
-		"-J-XX:ReservedCodeCacheSize=128m",
-	}
 
-	MetalavaVmFlags = strings.Join(metalavaVmFlags, " ")
 )
 
 const (
