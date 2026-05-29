@@ -12,6 +12,7 @@ bootstrap_go_package {
         "soong",
         "soong-android",
         "soong-java",
+        "soong-java-config",
         "soong-phony",
     ],
     srcs: [
