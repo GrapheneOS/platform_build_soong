@@ -111,3 +111,90 @@ func TestSoongApiModuleRecordDirectSourcesAndModuleDepsSerialization(t *testing.
 		})
 	}
 }
+
+func TestSoongApiModuleRecordOverrideFieldsSerialization(t *testing.T) {
+	tests := []struct {
+		name                    string
+		record                  SoongApiModuleRecord
+		expectedOverridesModule string // substring to check in serialized output for overrides_module
+		expectedOverriddenBy    string // substring to check in serialized output for overridden_by
+		mustOmitOverridesModule bool   // if true, "overrides_module" must not be present in JSON
+		mustOmitOverriddenBy    bool   // if true, "overridden_by" must not be present in JSON
+	}{
+		{
+			name: "empty_fields_omitted",
+			record: SoongApiModuleRecord{
+				Name: "my-lib",
+				Type: "java_library",
+			},
+			mustOmitOverridesModule: true,
+			mustOmitOverriddenBy:    true,
+		},
+		{
+			name: "with_populated_fields_serialized",
+			record: SoongApiModuleRecord{
+				Name:            "BrowserGoogle",
+				Type:            "override_android_app",
+				OverridesModule: "Browser2",
+			},
+			expectedOverridesModule: `"overrides_module":"Browser2"`,
+			mustOmitOverridesModule: false,
+			mustOmitOverriddenBy:    true,
+		},
+		{
+			name: "with_overridden_by_populated_fields_serialized",
+			record: SoongApiModuleRecord{
+				Name:         "Browser2",
+				Type:         "android_app",
+				OverriddenBy: "BrowserGoogle",
+			},
+			expectedOverriddenBy:    `"overridden_by":"BrowserGoogle"`,
+			mustOmitOverridesModule: true,
+			mustOmitOverriddenBy:    false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := json.Marshal(tc.record)
+			if err != nil {
+				t.Fatalf("failed to marshal record: %v", err)
+			}
+
+			jsonStr := string(data)
+
+			if tc.mustOmitOverridesModule {
+				if strings.Contains(jsonStr, "overrides_module") {
+					t.Errorf("expected 'overrides_module' to be omitted, but got: %s", jsonStr)
+				}
+			} else {
+				if !strings.Contains(jsonStr, tc.expectedOverridesModule) {
+					t.Errorf("expected JSON to contain %q, but got: %s", tc.expectedOverridesModule, jsonStr)
+				}
+			}
+
+			if tc.mustOmitOverriddenBy {
+				if strings.Contains(jsonStr, "overridden_by") {
+					t.Errorf("expected 'overridden_by' to be omitted, but got: %s", jsonStr)
+				}
+			} else {
+				if !strings.Contains(jsonStr, tc.expectedOverriddenBy) {
+					t.Errorf("expected JSON to contain %q, but got: %s", tc.expectedOverriddenBy, jsonStr)
+				}
+			}
+
+			// Test deserialization round-trip
+			var decoded SoongApiModuleRecord
+			if err := json.Unmarshal(data, &decoded); err != nil {
+				t.Fatalf("failed to unmarshal record: %v", err)
+			}
+
+			if tc.record.OverridesModule != decoded.OverridesModule {
+				t.Errorf("OverridesModule round-trip failed: expected %q, got %q", tc.record.OverridesModule, decoded.OverridesModule)
+			}
+			if tc.record.OverriddenBy != decoded.OverriddenBy {
+				t.Errorf("OverriddenBy round-trip failed: expected %q, got %q", tc.record.OverriddenBy, decoded.OverriddenBy)
+			}
+		})
+	}
+}

@@ -139,6 +139,10 @@ type SoongApiModuleRecord struct {
 
 	// Java
 	KotlinCommonSrcFiles []string `json:"kotlin_common_src_files,omitempty"`
+
+	// Relational fields for overriding & overridden modules
+	OverridesModule string `json:"overrides_module,omitempty"`
+	OverriddenBy    string `json:"overridden_by,omitempty"`
 }
 
 func soongApiSingletonFactory() android.Singleton {
@@ -177,6 +181,7 @@ func (c *soongApiSingleton) GenerateBuildActions(ctx android.SingletonContext) {
 		c.fillTestMetadata(ctx, m, &record, commonInfo)
 		c.fillLanguageMetadata(ctx, m, &record)
 		c.fillCipdMetadata(ctx, m, &record)
+		c.fillOverrideMetadata(ctx, m, &record)
 
 		// Final data deduplication and cleanup
 		c.cleanupRecord(&record)
@@ -380,6 +385,16 @@ func (c *soongApiSingleton) fillCipdMetadata(ctx android.SingletonContext, m and
 	if cipdInfo, ok := android.OtherModuleProvider(ctx, m, cipd.CipdPackageInfoProvider); ok {
 		record.CipdVersion = cipdInfo.Version
 		record.CipdPackageName = cipdInfo.FullPackageName
+	}
+}
+
+// fillOverrideMetadata extracts relationships between base modules and their overrides.
+func (c *soongApiSingleton) fillOverrideMetadata(ctx android.SingletonContext, m android.ModuleProxy, record *SoongApiModuleRecord) {
+	if overrideModInfo, ok := android.OtherModuleProvider(ctx, m, android.OverrideModuleInfoProvider); ok {
+		record.OverridesModule = overrideModInfo.OverriddenModuleName
+	}
+	if overrideInfo, ok := android.OtherModuleProvider(ctx, m, android.OverrideInfoProvider); ok {
+		record.OverriddenBy = overrideInfo.OverriddenBy
 	}
 }
 
