@@ -234,6 +234,9 @@ type DroidstubsProperties struct {
 	// The filename which Metalava extracts API levels annotations from. Defaults to android.jar.
 	Api_levels_jar_filename *string
 
+	// The source model provider for Metalava. Supports 'psi' and 'turbine'; defaults to 'psi'.
+	Source_model_provider *string
+
 	// If set to true, collect the values used by the Dev tools and
 	// write them in files packaged with the SDK. Defaults to false.
 	Write_sdk_values *bool
@@ -825,7 +828,7 @@ func metalavaUseRewrapper(ctx android.ModuleContext) bool {
 
 func metalavaCmd(ctx android.ModuleContext, rule *android.RuleBuilder, srcs android.Paths,
 	srcJarList android.Path, homeDir android.WritablePath, params stubsCommandConfigParams,
-	configFiles android.Paths, apiSurface *string) *android.RuleBuilderCommand {
+	configFiles android.Paths, apiSurface *string, sourceModelProvider *string) *android.RuleBuilderCommand {
 	rule.Command().BuiltTool("rm").Flag("-rf").Text(homeDir.String())
 	rule.Command().BuiltTool("mkdir").Flag("-p").Text(homeDir.String())
 
@@ -886,7 +889,19 @@ func metalavaCmd(ctx android.ModuleContext, rule *android.RuleBuilder, srcs andr
 
 	cmd.Flag(config.MetalavaFlags)
 
-	providerName := ctx.Config().GetenvWithDefault("SOONG_METALAVA_SOURCE_MODEL_PROVIDER", "psi")
+	// Default source model provider is psi
+	providerName := "psi"
+
+	// If SOONG_METALAVA_SOURCE_MODEL_PROVIDER environment variable is explicitly set, use it
+	if envVal := ctx.Config().Getenv("SOONG_METALAVA_SOURCE_MODEL_PROVIDER"); envVal != "" {
+		providerName = envVal
+	}
+
+	// If the target explicitly overrides the provider via blueprint property, use it
+	if sourceModelProvider != nil {
+		providerName = *sourceModelProvider
+	}
+
 	cmd.FlagWithArg("--source-model-provider ", providerName)
 
 	addMetalavaConfigFilesToCmd(cmd, configFiles)
@@ -1002,7 +1017,7 @@ func (d *Droidstubs) commonMetalavaStubCmd(ctx android.ModuleContext, rule *andr
 	configFiles := android.PathsForModuleSrc(ctx, d.properties.ConfigFiles)
 
 	cmd := metalavaCmd(ctx, rule, d.Javadoc.srcFiles, srcJarList, homeDir, params.stubConfig,
-		configFiles, d.properties.Api_surface)
+		configFiles, d.properties.Api_surface, d.properties.Source_model_provider)
 	cmd.Implicits(d.Javadoc.implicits)
 
 	d.stubsFlags(ctx, cmd, params.stubsDir, params.stubConfig.stubsType, params.stubConfig.checkApi)

@@ -563,6 +563,10 @@ type sdkLibraryProperties struct {
 	//  $(location <label>): the path to the droiddoc_option_files with name <label>
 	Droiddoc_options []string
 
+	// The source model provider for Metalava. Passed through to droidtups property of the same
+	// name.
+	Source_model_provider *string
+
 	// is set to true, Metalava will allow framework SDK to contain annotations.
 	Annotations_enabled *bool
 

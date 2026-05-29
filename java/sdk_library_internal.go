@@ -250,6 +250,7 @@ func (module *SdkLibrary) createDroidstubs(mctx android.DefaultableHookContext, 
 		Args                             *string
 		Java_version                     *string
 		Annotations_enabled              *bool
+		Source_model_provider            *string
 		Merge_annotations_dirs           []string
 		Merge_inclusion_annotations_dirs []string
 		Generate_stubs                   *bool
@@ -310,6 +311,8 @@ func (module *SdkLibrary) createDroidstubs(mctx android.DefaultableHookContext, 
 	props.Merge_annotations_dirs = module.sdkLibraryProperties.Merge_annotations_dirs
 	props.Merge_inclusion_annotations_dirs = module.sdkLibraryProperties.Merge_inclusion_annotations_dirs
 	props.Aconfig_declarations = module.sdkLibraryProperties.Aconfig_declarations
+
+	props.Source_model_provider = module.sdkLibraryProperties.Source_model_provider
 
 	droidstubsArgs := []string{}
 	if len(module.sdkLibraryProperties.Api_packages) != 0 {
