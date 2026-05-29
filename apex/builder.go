@@ -1068,17 +1068,7 @@ func (a *apexBundle) buildApex(ctx android.ModuleContext) {
 	signedOutputFile := android.PathForModuleOut(ctx, a.Name()+suffix)
 
 	pem, key := a.getCertificateAndPrivateKey(ctx)
-	rule := java.Signapk
-	args := map[string]string{
-		"certificates": pem.String() + " " + key.String(),
-		"flags":        "--disable-v1 --align-file-size",
-	}
 	implicits := android.Paths{pem, key}
-	if ctx.Config().UseREWrapper() && ctx.Config().IsEnvTrue("RBE_SIGNAPK") {
-		rule = java.SignapkRE
-		args["implicits"] = strings.Join(implicits.Strings(), ",")
-		args["outCommaList"] = signedOutputFile.String()
-	}
 	var validations android.Paths
 	validations = append(validations, runApexLinkerconfigValidation(ctx, signedOutputFile, imageZipOut))
 	if !a.skipValidation(apexSepolicyTests) && android.InList(a.payloadFsType, []fsType{ext4, erofs}) {
@@ -1092,12 +1082,15 @@ func (a *apexBundle) buildApex(ctx android.ModuleContext) {
 		validations = append(validations, runApexHostVerifier(ctx, a, signedOutputFile))
 	}
 	ctx.Build(pctx, android.BuildParams{
-		Rule:        rule,
+		Rule:        java.Signapk,
 		Description: "signapk",
 		Output:      signedOutputFile,
 		Input:       unsignedOutputFile,
 		Implicits:   implicits,
-		Args:        args,
+		Args: map[string]string{
+			"certificates": pem.String() + " " + key.String(),
+			"flags":        "--disable-v1 --align-file-size",
+		},
 		Validations: validations,
 	})
 	if suffix == imageApexSuffix {
@@ -1128,16 +1121,16 @@ func (a *apexBundle) buildApex(ctx android.ModuleContext) {
 		compressRule.Build("compressRule", "Generate unsigned compressed APEX file")
 
 		signedCompressedOutputFile := android.PathForModuleOut(ctx, a.Name()+imageCapexSuffix)
-		if ctx.Config().UseREWrapper() && ctx.Config().IsEnvTrue("RBE_SIGNAPK") {
-			args["outCommaList"] = signedCompressedOutputFile.String()
-		}
 		ctx.Build(pctx, android.BuildParams{
-			Rule:        rule,
+			Rule:        java.Signapk,
 			Description: "sign compressedApex",
 			Output:      signedCompressedOutputFile,
 			Input:       unsignedCompressedOutputFile,
 			Implicits:   implicits,
-			Args:        args,
+			Args: map[string]string{
+				"certificates": pem.String() + " " + key.String(),
+				"flags":        "--disable-v1 -a 4096 --align-file-size", //alignment
+			},
 		})
 		a.outputFile = signedCompressedOutputFile
 		installSuffix = imageCapexSuffix

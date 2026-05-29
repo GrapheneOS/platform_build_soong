@@ -2129,19 +2129,13 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 			serviceFile := file.String()
 			zipargs = append(zipargs, "-C", filepath.Dir(serviceFile), "-f", serviceFile)
 		}
-		rule := zip
-		args := map[string]string{
-			"jarArgs": "-P META-INF/services/ " + strings.Join(proptools.NinjaAndShellEscapeList(zipargs), " "),
-		}
-		if ctx.Config().UseREWrapper() && ctx.Config().IsEnvTrue("RBE_ZIP") {
-			rule = zipRE
-			args["implicits"] = strings.Join(services.Strings(), ",")
-		}
 		ctx.Build(pctx, android.BuildParams{
-			Rule:      rule,
+			Rule:      zip,
 			Output:    servicesJar,
 			Implicits: services,
-			Args:      args,
+			Args: map[string]string{
+				"jarArgs": "-P META-INF/services/ " + strings.Join(proptools.NinjaAndShellEscapeList(zipargs), " "),
+			},
 		})
 		localResourceJars = append(localResourceJars, servicesJar)
 	}

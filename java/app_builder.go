@@ -28,13 +28,12 @@ import (
 
 	"android/soong/android"
 	"android/soong/java/config"
-	"android/soong/remoteexec"
 )
 
 var (
-	Signapk, SignapkRE = pctx.RemoteStaticRules("signapk",
+	Signapk = pctx.AndroidStaticRule("signapk",
 		blueprint.RuleParams{
-			Command: `rm -f $out && $reTemplate${config.JavaCmd} ${config.JavaVmFlags} ` +
+			Command: `rm -f $out && ${config.JavaCmd} ${config.JavaVmFlags} ` +
 				`--enable-native-access=ALL-UNNAMED -Djava.library.path=$$(dirname ${config.SignapkJniLibrary}) ` +
 				`-jar ${config.SignapkCmd} $flags $certificates $in $out`,
 			CommandDeps: []string{
@@ -49,13 +48,7 @@ var (
 			Remote:         blueprint.RemoteEnabled,
 			RemotePlatform: blueprint.RemotePlatformJava16,
 		},
-		&remoteexec.REParams{Labels: map[string]string{"type": "tool", "name": "signapk"},
-			ExecStrategy:    "${config.RESignApkExecStrategy}",
-			Inputs:          []string{"${config.SignapkCmd}", "$in", "$$(dirname ${config.SignapkJniLibrary})", "$implicits"},
-			OutputFiles:     []string{"$outCommaList"},
-			ToolchainInputs: []string{"${config.JavaCmd}"},
-			Platform:        map[string]string{remoteexec.PoolKey: "${config.REJavaPool}"},
-		}, []string{"flags", "certificates"}, []string{"implicits", "outCommaList"})
+		"flags", "certificates")
 )
 
 func CreateAndSignAppPackage(ctx android.ModuleContext, outputFile android.WritablePath,
@@ -114,23 +107,16 @@ func SignAppPackage(ctx android.ModuleContext, signedApk android.WritablePath, u
 		flags = append(flags, "--disable-v1")
 	}
 
-	rule := Signapk
-	args := map[string]string{
-		"certificates": strings.Join(certificateArgs, " "),
-		"flags":        strings.Join(flags, " "),
-	}
-	if ctx.Config().UseREWrapper() && ctx.Config().IsEnvTrue("RBE_SIGNAPK") {
-		rule = SignapkRE
-		args["implicits"] = strings.Join(deps.Strings(), ",")
-		args["outCommaList"] = strings.Join(outputFiles.Strings(), ",")
-	}
 	ctx.Build(pctx, android.BuildParams{
-		Rule:        rule,
+		Rule:        Signapk,
 		Description: "signapk",
 		Outputs:     outputFiles,
 		Input:       unsignedApk,
 		Implicits:   deps,
-		Args:        args,
+		Args: map[string]string{
+			"certificates": strings.Join(certificateArgs, " "),
+			"flags":        strings.Join(flags, " "),
+		},
 	})
 }
 
@@ -263,24 +249,18 @@ func TransformJniLibsToJar(
 			"-f", j.path.String())
 	}
 
-	rule := zip
-	args := map[string]string{
-		"jarArgs": strings.Join(proptools.NinjaAndShellEscapeList(jarArgs), " "),
-	}
-	if ctx.Config().UseREWrapper() && ctx.Config().IsEnvTrue("RBE_ZIP") {
-		rule = zipRE
-		args["implicits"] = strings.Join(deps.Strings(), ",")
-	}
 	var jniJarPath android.WritablePath = android.PathForModuleOut(ctx, "jniJarOutput.zip")
 	if len(prebuiltJniPackages) == 0 {
 		jniJarPath = outputFile
 	}
 	ctx.Build(pctx, android.BuildParams{
-		Rule:        rule,
+		Rule:        zip,
 		Description: "zip jni libs",
 		Output:      jniJarPath,
 		Implicits:   deps,
-		Args:        args,
+		Args: map[string]string{
+			"jarArgs": strings.Join(proptools.NinjaAndShellEscapeList(jarArgs), " "),
+		},
 	})
 	if len(prebuiltJniPackages) > 0 {
 		var mergeJniJarPath android.WritablePath = android.PathForModuleOut(ctx, "mergeJniJarOutput.zip")
