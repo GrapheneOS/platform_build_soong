@@ -505,6 +505,61 @@ func expectModule(t *testing.T, ctx *android.TestContext, name, variant, expecte
 	android.AssertPathRelativeToTopEquals(t, "srcsZip", expectedSrcsZip, base.srcsZip)
 }
 
+func TestConfigurableLibs(t *testing.T) {
+	t.Parallel()
+	ctx := android.GroupFixturePreparers(
+		android.PrepareForTestWithDefaults,
+		android.PrepareForTestWithArchMutator,
+		android.PrepareForTestWithAllowMissingDependencies,
+		cc.PrepareForTestWithCcDefaultModules,
+		PrepareForTestWithPythonBuildComponents,
+	).RunTestWithBp(
+		t,
+		`python_library {
+			name: "py3-stdlib",
+			host_supported: true,
+		}
+
+		cc_binary {
+			name: "py3-launcher",
+			host_supported: true,
+		}
+
+		python_library_host {
+			name: "lib1",
+			srcs: ["file1.py"],
+		}
+
+		python_library_host {
+			name: "lib2",
+			srcs: ["file2.py"],
+		}
+
+		python_library_host {
+			name: "py-lib-host",
+			srcs: ["py-lib-host.py"],
+			libs: [] + select(arch(), {
+				"x86_64": ["lib1"],
+				"default": ["lib2"],
+			}),
+		}`,
+	)
+	if len(ctx.Errs) > 0 {
+		t.Errorf("Expected got: %s, want: 0 errs", ctx.Errs)
+	}
+
+	var depNames []string
+	ctx.VisitDirectDeps(ctx.ModuleForTests(t, "py-lib-host", "linux_glibc_x86_64").Module(), func(dep android.Module) {
+		if _, ok := dep.(*PythonLibraryModule); ok {
+			depNames = append(depNames, dep.Name())
+		}
+	})
+
+	if !android.InList("lib1", depNames) {
+		t.Errorf("expected dependency on 'lib1', but got %v", depNames)
+	}
+}
+
 func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
