@@ -657,12 +657,13 @@ func PrebuiltPostDepsMutator(ctx BottomUpMutatorContext) {
 
 		if p.properties.UsePrebuilt {
 			if p.properties.SourceExists {
+				// TODO(b/519241068): Revisit this to better handle the case where SourceExists doesn't reflect the reality in some cases.
 				ctx.ReplaceDependenciesIf(name, func(from blueprint.Module, tag blueprint.DependencyTag, to blueprint.Module) bool {
 					if t, ok := tag.(ReplaceSourceWithPrebuilt); ok {
 						return t.ReplaceSourceWithPrebuilt()
 					}
 					return true
-				})
+				}, true)
 			}
 		} else {
 			m.HideFromMake()

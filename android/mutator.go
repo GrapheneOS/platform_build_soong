@@ -288,7 +288,7 @@ type BottomUpMutatorContext interface {
 	// as long as the supplied predicate returns true.
 	// Replacements don't take effect until after the mutator pass is finished.  May only
 	// be called by mutators that were marked with UsesReplaceDependencies during registration.
-	ReplaceDependenciesIf(string, blueprint.ReplaceDependencyPredicate)
+	ReplaceDependenciesIf(string, blueprint.ReplaceDependencyPredicate, bool)
 
 	// Rename all variants of a module.  The new name is not visible to calls to ModuleName,
 	// AddDependency or OtherModuleName until after this mutator pass is complete.  May only be called
@@ -645,11 +645,11 @@ func (b *bottomUpMutatorContext) ReplaceDependencies(name string) {
 	b.bp.ReplaceDependencies(name)
 }
 
-func (b *bottomUpMutatorContext) ReplaceDependenciesIf(name string, predicate blueprint.ReplaceDependencyPredicate) {
+func (b *bottomUpMutatorContext) ReplaceDependenciesIf(name string, predicate blueprint.ReplaceDependencyPredicate, allowMissing bool) {
 	if b.baseModuleContext.checkedMissingDeps() {
 		panic("Adding deps not allowed after checking for missing deps")
 	}
-	b.bp.ReplaceDependenciesIf(name, predicate)
+	b.bp.ReplaceDependenciesIf(name, predicate, allowMissing)
 }
 
 func bpModulesToModules(bpModules []blueprint.Module) []Module {
