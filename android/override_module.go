@@ -291,12 +291,18 @@ type overrideTransitionMutatorInfo struct {
 	overrideModuleUsePrebuilt        bool
 	overrideModulePrebuiltPartitions []string
 	overrideModulePrebuiltNames      []string
+
+	matchesAny bool
 }
 
 var overrideTransitionMutatorEmptyVariation = overrideTransitionMutatorInfo{name: ""}
 
 func (info overrideTransitionMutatorInfo) Variation() string {
 	return info.name
+}
+
+func (o overrideTransitionMutatorInfo) MatchesAny() bool {
+	return o.matchesAny
 }
 
 func (overrideTransitionMutator) Split(ctx BaseModuleContext) []overrideTransitionMutatorInfo {
@@ -312,6 +318,10 @@ func (overrideTransitionMutator) Split(ctx BaseModuleContext) []overrideTransiti
 }
 
 func (overrideTransitionMutator) SplitOnDemand(ctx BaseModuleContext) []overrideTransitionMutatorInfo {
+	if _, ok := ctx.Module().(OverridableModule); ok {
+		return []overrideTransitionMutatorInfo{{matchesAny: true}}
+	}
+
 	return nil
 }
 

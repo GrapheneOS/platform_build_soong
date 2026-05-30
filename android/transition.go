@@ -336,6 +336,10 @@ func (v variationTransitionInfo) Variation() string {
 	return v.variation
 }
 
+func (v variationTransitionInfo) MatchesAny() bool {
+	return false
+}
+
 // genericTransitionMutatorAdapter wraps a TransitionMutator to convert it to an androidTransitionMutator
 type genericTransitionMutatorAdapter[T blueprint.TransitionInfo] struct {
 	m TransitionMutator[T]
