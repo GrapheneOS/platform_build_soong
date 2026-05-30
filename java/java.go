@@ -77,6 +77,9 @@ func registerJavaBuildComponents(ctx android.RegistrationContext) {
 		ctx.BottomUp("dexpreopt_tool_deps", dexpreoptToolDepsMutator)
 		// needs access to ApexInfoProvider which is available after variant creation
 		ctx.BottomUp("jacoco_deps", jacocoDepsMutator)
+		// Run PrebuiltPostDepsMutator one more time to support partial analysis where
+		// deps that need to be replaced can be added after the original place.
+		ctx.BottomUp("replace_deps_on_prebuilts_last", android.PrebuiltPostDepsMutator).UsesReplaceDependencies()
 	})
 
 	ctx.RegisterParallelSingletonType("kythe_java_extract", kytheExtractJavaFactory)
