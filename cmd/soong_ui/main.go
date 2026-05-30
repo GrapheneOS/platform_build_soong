@@ -717,4 +717,21 @@ func maybeCoerceEnvForABFS() {
 	os.Setenv("SOONG_NINJA", "ninjago")
 	os.Setenv("BUILD_HOSTNAME", "abfs-builder")
 	os.Setenv("BUILD_DATETIME", "1")
+
+	//TODO(b/516737232) Use non-default locale if user specifies it
+	defaultLocale := "en_US.UTF-8"
+
+	userLang := ""
+	if lcAll := os.Getenv("LC_ALL"); lcAll != "" {
+		userLang = lcAll
+	} else if lcMessages := os.Getenv("LC_MESSAGES"); lcMessages != "" {
+		userLang = lcMessages
+	} else if lang := os.Getenv("LANG"); lang != "" {
+		userLang = lang
+	}
+
+	if userLang != defaultLocale {
+		fmt.Printf("Use default locale %s for ABFS cache\n", defaultLocale)
+	}
+	os.Setenv("LC_MESSAGES", defaultLocale)
 }
