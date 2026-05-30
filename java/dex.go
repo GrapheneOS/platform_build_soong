@@ -350,7 +350,7 @@ var d8Inc, d8IncRE = pctx.MultiCommandRemoteStaticRules("d8Inc",
 		},
 		SandboxDisabled: true,
 		// TODO(b/475013705): Remote but sandboxdisabled??
-		Remote:         true,
+		Remote:         blueprint.RemoteEnabled,
 		RemotePlatform: blueprint.RemotePlatformJava16,
 	}, map[string]*remoteexec.REParams{
 		"$d8Template": &remoteexec.REParams{
@@ -472,7 +472,7 @@ var d8, d8RE = pctx.MultiCommandRemoteStaticRules("d8",
 			android.Expr,
 			config.JavaCmdTool,
 		},
-		Remote:         true,
+		Remote:         blueprint.RemoteEnabled,
 		RemotePlatform: blueprint.RemotePlatformJava16,
 	}, map[string]*remoteexec.REParams{
 		"$d8Template": &remoteexec.REParams{
@@ -597,7 +597,7 @@ var r8, r8RE = pctx.MultiCommandRemoteStaticRules("r8",
 			android.Expr,
 			config.JavaCmdTool,
 		},
-		Remote:         true,
+		Remote:         blueprint.RemoteEnabled,
 		RemotePlatform: blueprint.RemotePlatformJava16,
 	}, map[string]*remoteexec.REParams{
 		"$r8Template": &remoteexec.REParams{

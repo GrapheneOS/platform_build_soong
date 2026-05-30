@@ -219,7 +219,7 @@ var (
 			Restat:           true,
 			Rspfile:          "$out.rsp",
 			RspfileContent:   "$in",
-			Remote:           true,
+			Remote:           blueprint.RemoteEnabled,
 			RemotePlatform:   blueprint.RemotePlatformJava16,
 		}, map[string]*remoteexec.REParams{
 			"$javaTemplate": &remoteexec.REParams{
@@ -347,6 +347,7 @@ var (
 			CommandDeps:    []string{"${config.SoongZipCmd}"},
 			Rspfile:        "$out.rsp",
 			RspfileContent: "$jarArgs",
+			Remote:         blueprint.RemoteEnabled,
 		},
 		&remoteexec.REParams{
 			ExecStrategy: "${config.REJarExecStrategy}",
@@ -363,6 +364,7 @@ var (
 			),
 			Rspfile:        "$out.rsp",
 			RspfileContent: "$jarArgs",
+			Remote:         blueprint.RemoteEnabled,
 		},
 		&remoteexec.REParams{
 			ExecStrategy: "${config.REZipExecStrategy}",
@@ -375,6 +377,7 @@ var (
 	combineJar = pctx.AndroidStaticRule("combineJar",
 		blueprint.RuleParams{
 			Command2: blueprint.NewCommand(mergeZips, ` --ignore-duplicates -j $jarArgs $out $in`),
+			Remote:   blueprint.RemoteEnabled,
 		},
 		"jarArgs")
 	combineJarRsp = pctx.AndroidStaticRule("combineJarRsp",
@@ -383,6 +386,7 @@ var (
 				mergeZips, ` --ignore-duplicates -j $jarArgs $out @$out.rsp`),
 			Rspfile:        "$out.rsp",
 			RspfileContent: "$in",
+			Remote:         blueprint.RemoteEnabled,
 		},
 		"jarArgs")
 
@@ -392,6 +396,7 @@ var (
 				`PATH=${config.JavaToolchain}:$$PATH `,
 				extractR8RulesCmd, ` --rules-output $out --include-origin-comments $in`,
 			),
+			Remote: blueprint.RemoteEnabled,
 		})
 
 	jarjar = pctx.AndroidStaticRule("jarjar",
@@ -415,7 +420,7 @@ var (
 				android.Echo,
 				config.JavaCmdTool,
 			},
-			Remote: true,
+			Remote: blueprint.RemoteEnabled,
 		},
 		"rulesFile", "total_shards", "shard_index")
 
@@ -433,6 +438,7 @@ var (
 		blueprint.RuleParams{
 			Command2:    blueprint.NewCommand(config.JavaCmdTool, ` ${config.JavaVmFlags} -jar ${config.JetifierJar} -l error -o $out -i $in -t epoch`),
 			CommandDeps: []string{"${config.JetifierJar}"},
+			Remote:      blueprint.RemoteEnabled,
 		},
 	)
 
@@ -464,6 +470,7 @@ var (
 				android.Cp, ` -f $in $out; `,
 				`fi`,
 			),
+			Remote: blueprint.RemoteEnabled,
 		})
 
 	convertImplementationJarToHeaderJarRule = pctx.AndroidStaticRule("convertImplementationJarToHeaderJar",
