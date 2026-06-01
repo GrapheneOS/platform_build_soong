@@ -302,111 +302,74 @@ func hostBinToolVariableWithBuildToolsPrebuilt(name, tool string) {
 	})
 }
 
+var javaRemoteToolchainInputs = []string{
+	"lib/libjli.so",
+	"lib/jrt-fs.jar",
+	"lib/jvm.cfg",
+	"lib/server/libjvm.so",
+	"lib/libverify.so",
+	"lib/libjava.so",
+	"lib/libzip.so",
+	"lib/libjimage.so",
+	"lib/modules",
+	"lib/libnio.so",
+	"lib/libjimage.so",
+	"lib/libnet.so",
+	"lib/tzdb.dat",
+	"lib/libawt.so",
+	"lib/libawt_headless.so",
+	"lib/libjavajpeg.so",
+	"lib/liblcms.so",
+	"lib/libmanagement.so",
+	"lib/libmanagement_ext.so",
+	"conf/security/java.security",
+}
+
+var javacRemoteToolchainInputs = []string{
+	"lib/libjli.so",
+	"lib/jvm.cfg",
+	"lib/server/libjvm.so",
+	"lib/libverify.so",
+	"lib/libjava.so",
+	"lib/libzip.so",
+	"lib/libjimage.so",
+	"lib/modules",
+	"lib/libnio.so",
+	"lib/libjimage.so",
+	"lib/libnet.so",
+	"lib/tzdb.dat",
+	"conf/security/java.security",
+}
+
+var javadocRemoteToolchainInputs = []string{
+	"lib/libjli.so",
+	"lib/jvm.cfg",
+	"lib/server/libjvm.so",
+	"lib/libverify.so",
+	"lib/libjava.so",
+	"lib/libzip.so",
+	"lib/libjimage.so",
+	"lib/modules",
+	"lib/libnio.so",
+	"lib/libnet.so",
+	"lib/tzdb.dat",
+	"conf/security/java.security",
+}
+
 // The contents of the <file>_remote_toolchain_inputs files that were historically
 // used for specifying extra deps to rewrapper, folded into soong.
-var javaRemoteToolchainInputs = map[string][]string{
-	"prebuilts/jdk/jdk25/linux-x86/bin/java": {
-		"lib/libjli.so",
-		"lib/jrt-fs.jar",
-		"lib/jvm.cfg",
-		"lib/server/libjvm.so",
-		"lib/libverify.so",
-		"lib/libjava.so",
-		"lib/libzip.so",
-		"lib/libjimage.so",
-		"lib/modules",
-		"lib/libnio.so",
-		"lib/libjimage.so",
-		"lib/libnet.so",
-		"lib/tzdb.dat",
-		"lib/libawt.so",
-		"lib/libawt_headless.so",
-		"lib/libjavajpeg.so",
-		"lib/liblcms.so",
-		"lib/libmanagement.so",
-		"lib/libmanagement_ext.so",
-		"conf/security/java.security",
-	},
-	"prebuilts/jdk/jdk21/linux-x86/bin/java": {
-		"lib/libjli.so",
-		"lib/jrt-fs.jar",
-		"lib/jvm.cfg",
-		"lib/server/libjvm.so",
-		"lib/libverify.so",
-		"lib/libjava.so",
-		"lib/libzip.so",
-		"lib/libjimage.so",
-		"lib/modules",
-		"lib/libnio.so",
-		"lib/libjimage.so",
-		"lib/libnet.so",
-		"lib/tzdb.dat",
-		"lib/libawt.so",
-		"lib/libawt_headless.so",
-		"lib/libjavajpeg.so",
-		"lib/liblcms.so",
-		"lib/libmanagement.so",
-		"lib/libmanagement_ext.so",
-		"conf/security/java.security",
-	},
-	"prebuilts/jdk/jdk25/linux-x86/bin/javac": {
-		"lib/libjli.so",
-		"lib/jvm.cfg",
-		"lib/server/libjvm.so",
-		"lib/libverify.so",
-		"lib/libjava.so",
-		"lib/libzip.so",
-		"lib/libjimage.so",
-		"lib/modules",
-		"lib/libnio.so",
-		"lib/libjimage.so",
-		"lib/libnet.so",
-		"lib/tzdb.dat",
-		"conf/security/java.security",
-	},
-	"prebuilts/jdk/jdk21/linux-x86/bin/javac": {
-		"lib/libjli.so",
-		"lib/jvm.cfg",
-		"lib/server/libjvm.so",
-		"lib/libverify.so",
-		"lib/libjava.so",
-		"lib/libzip.so",
-		"lib/libjimage.so",
-		"lib/modules",
-		"lib/libnio.so",
-		"lib/libjimage.so",
-		"lib/libnet.so",
-		"lib/tzdb.dat",
-		"conf/security/java.security",
-	},
-	"prebuilts/jdk/jdk25/linux-x86/bin/javadoc": {
-		"lib/libjli.so",
-		"lib/jvm.cfg",
-		"lib/server/libjvm.so",
-		"lib/libverify.so",
-		"lib/libjava.so",
-		"lib/libzip.so",
-		"lib/libjimage.so",
-		"lib/modules",
-		"lib/libnio.so",
-		"lib/libnet.so",
-		"lib/tzdb.dat",
-		"conf/security/java.security",
-	},
-	"prebuilts/jdk/jdk21/linux-x86/bin/javadoc": {
-		"lib/libjli.so",
-		"lib/jvm.cfg",
-		"lib/server/libjvm.so",
-		"lib/libverify.so",
-		"lib/libjava.so",
-		"lib/libzip.so",
-		"lib/libjimage.so",
-		"lib/modules",
-		"lib/libnio.so",
-		"lib/libnet.so",
-		"lib/tzdb.dat",
-		"conf/security/java.security",
-	},
+var javaHostToolRemoteToolchainInputs = map[string][]string{
+	"prebuilts/jdk/jdk21/linux-x86/bin/java":    javaRemoteToolchainInputs,
+	"prebuilts/jdk/jdk21/linux-x86/bin/javac":   javacRemoteToolchainInputs,
+	"prebuilts/jdk/jdk21/linux-x86/bin/javadoc": javadocRemoteToolchainInputs,
+
+	"prebuilts/jdk/jdk25/linux-x86/bin/java":    javaRemoteToolchainInputs,
+	"prebuilts/jdk/jdk25/linux-x86/bin/javac":   javacRemoteToolchainInputs,
+	"prebuilts/jdk/jdk25/linux-x86/bin/javadoc": javadocRemoteToolchainInputs,
+
+	"prebuilts/jdk/jdk25/linux-arm64/bin/java":    javaRemoteToolchainInputs,
+	"prebuilts/jdk/jdk25/linux-arm64/bin/javac":   javacRemoteToolchainInputs,
+	"prebuilts/jdk/jdk25/linux-arm64/bin/javadoc": javadocRemoteToolchainInputs,
 }
 
 var JavaCmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.HostToolParams {
@@ -429,7 +392,7 @@ func createJavaHostTool(ctx android.PathContext, name string, jh string) bluepri
 	result := filepath.Join(jh, "bin/"+name)
 	var depsPaths []string
 	depsPaths = append(depsPaths, result)
-	deps, ok := javaRemoteToolchainInputs[result]
+	deps, ok := javaHostToolRemoteToolchainInputs[result]
 	// TODO: The darwin tools probably need to specify remote inputs too
 	if ok {
 		var expectedContents strings.Builder
