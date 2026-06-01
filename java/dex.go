@@ -349,9 +349,6 @@ var d8Inc, d8IncRE = pctx.MultiCommandRemoteStaticRules("d8Inc",
 			"${config.UsePartialCompileFile}",
 		},
 		SandboxDisabled: true,
-		// TODO(b/475013705): Remote but sandboxdisabled??
-		Remote:         blueprint.RemoteEnabled,
-		RemotePlatform: blueprint.RemotePlatformJava16,
 	}, map[string]*remoteexec.REParams{
 		"$d8Template": &remoteexec.REParams{
 			Labels:          map[string]string{"type": "compile", "compiler": "d8"},
