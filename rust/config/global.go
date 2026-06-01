@@ -142,6 +142,7 @@ func init() {
 	pctx.ImportAs("cc_config", "android/soong/cc/config")
 	pctx.StaticVariable("ClangCmd", "${cc_config.ClangBin}/clang++")
 	pctx.StaticVariable("LlvmDlltool", "${cc_config.ClangBin}/llvm-dlltool")
+	pctx.StaticVariable("LlvmAr", "${cc_config.ClangBin}/llvm-ar")
 
 	pctx.StaticVariable("DeviceGlobalLinkFlags", strings.Join(deviceGlobalLinkFlags, " "))
 
