@@ -73,7 +73,7 @@ type RuleBuilder struct {
 	dirDepsFile      WritablePath
 	sandboxDisabled  bool
 
-	remote         bool
+	remote         blueprint.RemoteEnabledStatus
 	remotePlatform blueprint.RemotePlatform
 	remoteTimeout  int
 }
@@ -563,7 +563,7 @@ func (r *RuleBuilder) Remote(options ...RuleBuilderRemoteOptions) *RuleBuilder {
 	if len(options) > 1 {
 		panic("Remote() expects at most one options struct")
 	}
-	r.remote = true
+	r.remote = blueprint.RemoteEnabled
 	if len(options) == 1 {
 		r.remotePlatform = options[0].Platform
 		r.remoteTimeout = options[0].Timeout
@@ -1014,6 +1014,9 @@ func (r *RuleBuilder) Build(name string, desc string) {
 			Pool:            pool,
 			SandboxDisabled: r.sandboxDisabled,
 			Source:          fmt.Sprintf("%s:%d", file, line),
+			Remote:          r.remote,
+			RemotePlatform:  r.remotePlatform,
+			RemoteTimeout:   r.remoteTimeout,
 		}, args_vars...),
 		Inputs:          rspFileInputs,
 		Implicits:       inputs,
