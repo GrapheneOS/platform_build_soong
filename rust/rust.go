@@ -56,6 +56,7 @@ type CompilerInfo struct {
 	LibraryInfo            *LibraryInfo
 	BuildTarget            android.Path
 	CheckTarget            android.OptionalPath
+	Srcs                   android.Paths
 }
 
 // @auto-generate: gob
@@ -1461,6 +1462,7 @@ func (mod *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 			StdLinkageForNonDevice: mod.compiler.stdLinkage(false),
 			BuildTarget:            mod.compiler.unstrippedOutputFilePath(),
 			CheckTarget:            mod.compiler.checkJsonFilePath(),
+			Srcs:                   mod.compiler.crateSources(ctx),
 		}
 		if lib, ok := mod.compiler.(libraryInterface); ok {
 			rustInfo.CompilerInfo.LibraryInfo = &LibraryInfo{
