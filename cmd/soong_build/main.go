@@ -359,7 +359,7 @@ func main() {
 	}
 	ctx.SetIncrementalAnalysis(incremental)
 	ctx.SetPartialAnalysisTargets(cmdlineArgs.PartialAnalysisTargets)
-	ctx.SetMandatoryAnalysisTargets(android.FirstUniqueStrings(android.MandatoryTargets))
+	ctx.SetMandatoryAnalysisTargets(android.FirstUniqueStrings(android.MandatoryTargets()))
 	ctx.SetIncrementalDebugFile(cmdlineArgs.IncrementalDebugFile)
 
 	if configuration.Getenv("SOONG_SPLIT_ALL_VARIANTS") == "true" ||

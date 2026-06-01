@@ -22,6 +22,10 @@ import (
 	"github.com/google/blueprint/proptools"
 )
 
+func init() {
+	AddMandatoryTargets("dep_fixer", "aprotoc")
+}
+
 const (
 	canonicalPathFromRootDefault = true
 )

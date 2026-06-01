@@ -526,6 +526,8 @@ func init() {
 
 	pctx.HostBinToolVariable("apimapper", "apimapper")
 	pctx.HostBinToolVariable("aconfig-to-metalava-flags", "aconfig-to-metalava-flags")
+
+	android.AddMandatoryTargets("turbine", "jarjar")
 }
 
 type javaBuilderFlags struct {

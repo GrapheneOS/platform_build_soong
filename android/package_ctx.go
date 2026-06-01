@@ -32,7 +32,26 @@ type PackageContext struct {
 	blueprint.PackageContext
 }
 
-var MandatoryTargets = []string{"soong_build"}
+// aosp_selinux_flags is a singleton type module that imports build time flags
+// for sepolicy, we need add it by default here since it is not declared as
+// a soong dependency.
+var mandatoryTargets = []string{"soong_build", "aosp_selinux_flags"}
+
+var mandatoryTargetsFinalized = false
+
+// AddMandatoryTargets adds a target name to the list of targets that are
+// always created during partial analysis.
+func AddMandatoryTargets(targets ...string) {
+	if mandatoryTargetsFinalized {
+		panic("AddMandatoryTargets called after finalization")
+	}
+	mandatoryTargets = append(mandatoryTargets, targets...)
+}
+
+func MandatoryTargets() []string {
+	mandatoryTargetsFinalized = true
+	return mandatoryTargets
+}
 
 func NewPackageContext(pkgPath string) PackageContext {
 	return PackageContext{blueprint.NewPackageContext(pkgPath)}
@@ -189,6 +208,7 @@ func (p PackageContext) SourcePathVariableWithEnvOverride(name, path, env string
 // package's initialization - either from the init() function or as part of a
 // package-scoped variable's initialization.
 func (p PackageContext) HostBinToolVariable(name, path string) blueprint.Variable {
+	AddMandatoryTargets(path)
 	return p.VariableFunc(name, func(ctx PackageVarContext) string {
 		return proptools.NinjaAndShellEscape(ctx.Config().HostToolPath(ctx, path).String())
 	})
@@ -334,7 +354,7 @@ func (p PackageContext) hostToolParams(name string) func(ctx PathContext) bluepr
 }
 
 func (p PackageContext) HostTool(name string) blueprint.HostTool {
-	MandatoryTargets = append(MandatoryTargets, name)
+	AddMandatoryTargets(name)
 	return p.HostToolFunc(p.hostToolParams(name))
 }
 

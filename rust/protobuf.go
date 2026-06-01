@@ -36,6 +36,8 @@ type PluginType int
 func init() {
 	android.RegisterModuleType("rust_protobuf", RustProtobufFactory)
 	android.RegisterModuleType("rust_protobuf_host", RustProtobufHostFactory)
+
+	android.AddMandatoryTargets("protoc-gen-rs", "grpc_rust_plugin")
 }
 
 var _ SourceProvider = (*protobufDecorator)(nil)
