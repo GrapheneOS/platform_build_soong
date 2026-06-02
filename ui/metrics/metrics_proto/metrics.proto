@@ -590,6 +590,8 @@ message SandboxAction {
   optional string name = 1;
   // True if the rule is sandboxed
   optional bool sandboxed = 2;
+  // True if the rule is RBE-enabled
+  optional bool remote = 3;
 }
 
 message BuildActionMetrics {

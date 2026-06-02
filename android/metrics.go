@@ -168,6 +168,7 @@ func collectMetrics(ctx *Context, config Config, eventHandler *metrics.EventHand
 			metrics.SandboxMetrics.Actions = append(metrics.SandboxMetrics.Actions, &soong_metrics_proto.SandboxAction{
 				Name:      &rule.Name,
 				Sandboxed: &rule.Sandboxed,
+				Remote:    &rule.Remote,
 			})
 		}
 	}
