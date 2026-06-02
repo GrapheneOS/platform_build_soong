@@ -42,6 +42,7 @@ var (
 	x86_64ArchVariantCflags = map[string][]string{
 		"": []string{
 			"-march=x86-64",
+			"-msse3",
 		},
 
 		"alderlake": []string{
