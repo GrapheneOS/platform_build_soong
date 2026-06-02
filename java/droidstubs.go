@@ -33,10 +33,11 @@ import (
 
 // @auto-generate: gob
 type StubsInfo struct {
-	ApiVersionsXml android.Path
-	AnnotationsZip android.Path
-	ApiFile        android.Path
-	RemovedApiFile android.Path
+	ApiVersionsXml    android.Path
+	AnnotationsZip    android.Path
+	ApiFile           android.Path
+	RemovedApiFile    android.Path
+	ProguardFlagsFile android.Path
 }
 
 // @auto-generate: gob
@@ -137,6 +138,7 @@ type stubsArtifacts struct {
 	apiVersionsXml          android.WritablePath
 	metadataZip             android.WritablePath
 	metadataDir             android.WritablePath
+	proguardFile            android.WritablePath
 }
 
 // Droidstubs
@@ -252,6 +254,9 @@ type DroidstubsProperties struct {
 	// A list of aconfig_declarations module names that the stubs generated in this module
 	// depend on.
 	Aconfig_declarations []string
+
+	// If true, generate Proguard rules for the associated stubs. Defaults to false.
+	Generate_proguard_flags *bool
 
 	// List of hard coded filegroups containing Metalava config files that are passed to every
 	// Metalava invocation that this module performs. See addMetalavaConfigFilesToCmd.
@@ -410,6 +415,21 @@ func (d *Droidstubs) MetadataZip(stubsType StubsType) (ret android.Path, err err
 	return ret, err
 }
 
+func (d *Droidstubs) ProguardFilePath(stubsType StubsType) (ret android.Path, err error) {
+	switch stubsType {
+	case Everything:
+		ret, err = d.everythingArtifacts.proguardFile, nil
+	case Exportable:
+		ret, err = d.exportableArtifacts.proguardFile, nil
+	default:
+		ret, err = nil, fmt.Errorf("proguard file path not supported for the stub type %s", stubsType.String())
+	}
+	if ret == nil && err == nil {
+		err = fmt.Errorf("proguard file is null for the stub type %s", stubsType.String())
+	}
+	return ret, err
+}
+
 func (d *Droidstubs) RemovedApiFilePath(stubsType StubsType) (ret android.Path, err error) {
 	switch stubsType {
 	case Everything:
@@ -523,6 +543,16 @@ func (d *Droidstubs) stubsFlags(ctx android.ModuleContext, cmd *android.RuleBuil
 			d.removedApiFile = android.PathForModuleSrc(ctx, sourceRemovedApiFile)
 		} else if stubsType == Exportable {
 			d.exportableRemovedApiFile = uncheckedRemovedFile
+		}
+	}
+
+	if Bool(d.properties.Generate_proguard_flags) {
+		proguardFile := android.PathForModuleOut(ctx, stubsType.String(), "proguard.flags")
+		cmd.FlagWithOutput("--proguard ", proguardFile)
+		if stubsType == Everything {
+			d.everythingArtifacts.proguardFile = proguardFile
+		} else if stubsType == Exportable {
+			d.exportableArtifacts.proguardFile = proguardFile
 		}
 	}
 
@@ -1612,11 +1642,13 @@ func setDroidInfo(ctx android.ModuleContext, d *Droidstubs, info *StubsInfo, typ
 		info.RemovedApiFile = d.removedApiFile
 		info.AnnotationsZip = d.everythingArtifacts.annotationsZip
 		info.ApiVersionsXml = d.everythingArtifacts.apiVersionsXml
+		info.ProguardFlagsFile = d.everythingArtifacts.proguardFile
 	} else if typ == Exportable {
 		info.ApiFile = d.exportableApiFile
 		info.RemovedApiFile = d.exportableRemovedApiFile
 		info.AnnotationsZip = d.exportableArtifacts.annotationsZip
 		info.ApiVersionsXml = d.exportableArtifacts.apiVersionsXml
+		info.ProguardFlagsFile = d.exportableArtifacts.proguardFile
 	} else {
 		ctx.ModuleErrorf("failed to set ApiVersionsXml, stubs type not supported: %d", typ)
 	}
@@ -1655,6 +1687,7 @@ func (d *Droidstubs) setOutputFiles(ctx android.ModuleContext) {
 	addOutputFiles(".annotations.zip", d.AnnotationsZip)
 	addOutputFiles(".api_versions.xml", d.ApiVersionsXmlFilePath)
 	addOutputFiles(".metadata.zip", d.MetadataZip)
+	addOutputFiles(".proguard.flags", d.ProguardFilePath)
 }
 
 func (d *Droidstubs) createApiContribution(ctx android.DefaultableHookContext) {
