@@ -69,6 +69,10 @@ type singleton struct {
 	// True if this singleton supports partial analysis.
 	supportsPartial bool
 
+	// TODO: decide which one to keep between supportsPartial and skipPartial.
+	// True if this singleton should be skipped during partial analysis.
+	skipPartial bool
+
 	// Tool modules this singleton depends on.
 	toolDeps []string
 
@@ -90,6 +94,9 @@ func (s *singleton) register(ctx *Context) {
 	if s.supportsPartial {
 		handle.SupportsPartial()
 	}
+	if s.skipPartial {
+		handle.SkipPartial()
+	}
 	if len(s.toolDeps) > 0 {
 		handle.AddToolDeps(s.toolDeps...)
 	}
@@ -97,11 +104,17 @@ func (s *singleton) register(ctx *Context) {
 
 type SingletonHandle interface {
 	SupportsPartial() SingletonHandle
+	SkipPartial() SingletonHandle
 	AddToolDeps(tools ...string) SingletonHandle
 }
 
 func (s *singleton) SupportsPartial() SingletonHandle {
 	s.supportsPartial = true
+	return s
+}
+
+func (s *singleton) SkipPartial() SingletonHandle {
+	s.skipPartial = true
 	return s
 }
 
