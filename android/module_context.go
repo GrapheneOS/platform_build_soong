@@ -763,9 +763,9 @@ func (m *moduleContext) installFile(installPath InstallPath, name string, srcPat
 			extraFiles:    extraZip,
 		})
 		if !m.Config().KatiEnabled() {
-			rule := CpWithBash
+			rule := CpRule
 			if executable {
-				rule = CpExecutableWithBash
+				rule = CpExecutable
 			}
 
 			extraCmds := ""
@@ -842,7 +842,7 @@ func (m *moduleContext) InstallSymlink(installPath InstallPath, name string, src
 			// the mtime of the symlink must be updated when the binary is modified, so use a
 			// normal dependency here instead of an order-only dependency.
 			m.Build(pctx, BuildParams{
-				Rule:        SymlinkWithBash,
+				Rule:        Symlink,
 				Description: "install symlink " + fullInstallPath.Base(),
 				Output:      fullInstallPath,
 				Input:       srcPath,
@@ -896,7 +896,7 @@ func (m *moduleContext) InstallAbsoluteSymlink(installPath InstallPath, name str
 		})
 		if !m.Config().KatiEnabled() {
 			m.Build(pctx, BuildParams{
-				Rule:        SymlinkWithBash,
+				Rule:        Symlink,
 				Description: "install symlink " + fullInstallPath.Base() + " -> " + absPath,
 				Output:      fullInstallPath,
 				Args: map[string]string{
