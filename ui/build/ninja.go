@@ -95,9 +95,13 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 			"--frontend_file", fifo,
 			"--local_jobs", strconv.Itoa(config.Parallel()),
 			"--log_dir", config.LogsDir(),
-			// Disable Siso's tracing activity for now.
-			"--trace_json=",
-			"--build_pprof=",
+		}
+		if !config.TraceSiso() {
+			args = append(args,
+				// Disable Siso's tracing activity for now.
+				"--trace_json=",
+				"--build_pprof=",
+			)
 		}
 		if value := config.SisoConfigDir(); value != "" {
 			value = createSisoConfigDir(ctx, config, value)

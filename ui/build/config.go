@@ -1202,6 +1202,10 @@ func (c *configImpl) FallbackOnExecError() bool {
 	return !c.Environment().IsFalse("SOONG_SISO_FALLBACK_ON_ERROR")
 }
 
+func (c *configImpl) TraceSiso() bool {
+	return c.Environment().IsEnvTrue("SOONG_SISO_TRACE")
+}
+
 // These environmennt variables must be set in the environment, not as command line arguments.
 // They are used prior to `parseArgs` being called.
 var envOnlyVars = map[string]bool{
