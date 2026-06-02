@@ -165,6 +165,10 @@ type AndroidAppImportProperties struct {
 	// Optional name for the installed app. If unspecified, it is derived from the module name.
 	Filename *string
 
+	// Package name of the imported app. If specified, the package name will be overridden
+	// or used to propagate package name metadata for APEX configurations.
+	Package_name proptools.Configurable[string] `android:"replace_instead_of_append"`
+
 	// If set, create package-export.apk, which other packages can
 	// use to get PRODUCT-agnostic resource data like IDs and type definitions.
 	Export_package_resources *bool
@@ -380,8 +384,19 @@ func (a *AndroidAppImport) GenerateAndroidBuildActions(ctx android.ModuleContext
 	moduleInfoJSON.Class = []string{"APPS"}
 	moduleInfoJSON.SystemSharedLibs = []string{"none"}
 
+	var overriddenManifestPackageName *string
+	manifestPackageName, overridden := ctx.DeviceConfig().OverrideManifestPackageNameFor(ctx.ModuleName())
+	packageNameProp := a.properties.Package_name.Get(ctx)
+	if overridden || packageNameProp.IsPresent() {
+		if !overridden {
+			manifestPackageName = packageNameProp.Get()
+		}
+		overriddenManifestPackageName = &manifestPackageName
+	}
+
 	appInfo := &AppInfo{
-		Prebuilt: true,
+		Prebuilt:                      true,
+		OverriddenManifestPackageName: overriddenManifestPackageName,
 	}
 	setCommonAppInfo(appInfo, a)
 	android.SetProvider(ctx, AppInfoProvider, appInfo)
@@ -599,6 +614,9 @@ func (a *AndroidAppImport) validatePresignedApk(ctx android.ModuleContext, srcAp
 	}
 	if a.properties.Preprocessed.GetOrDefault(ctx, false) {
 		extraArgs = append(extraArgs, "--preprocessed")
+	}
+	if packageNameProp := a.properties.Package_name.Get(ctx); packageNameProp.IsPresent() {
+		extraArgs = append(extraArgs, "--expected-package-name", packageNameProp.Get())
 	}
 
 	ctx.Build(pctx, android.BuildParams{
