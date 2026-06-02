@@ -301,7 +301,10 @@ func (c *soongApiSingleton) fillLanguageMetadata(ctx android.SingletonContext, m
 		record.SrcFiles = pathsToStrings(javaInfo.DirectSrcFiles)
 		record.KotlinCommonSrcFiles = pathsToStrings(javaInfo.KotlinCommonSrcFiles)
 	}
-	_, isCc := android.OtherModuleProvider(ctx, m, cc.CcInfoProvider)
+	ccInfo, isCc := android.OtherModuleProvider(ctx, m, cc.CcInfoProvider)
+	if isCc && ccInfo.CompilerInfo != nil {
+		record.SrcFiles = pathsToStrings(ccInfo.CompilerInfo.Srcs)
+	}
 	_, isRust := android.OtherModuleProvider(ctx, m, rust.RustInfoProvider)
 
 	// If CC, enhance BuiltFiles with precise output path
