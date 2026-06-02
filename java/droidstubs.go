@@ -234,7 +234,7 @@ type DroidstubsProperties struct {
 	// The filename which Metalava extracts API levels annotations from. Defaults to android.jar.
 	Api_levels_jar_filename *string
 
-	// The source model provider for Metalava. Supports 'psi' and 'turbine'; defaults to 'psi'.
+	// The source model provider for Metalava. Supports 'psi' and 'turbine'; defaults to 'turbine'.
 	Source_model_provider *string
 
 	// If set to true, collect the values used by the Dev tools and
@@ -889,8 +889,8 @@ func metalavaCmd(ctx android.ModuleContext, rule *android.RuleBuilder, srcs andr
 
 	cmd.Flag(config.MetalavaFlags)
 
-	// Default source model provider is psi
-	providerName := "psi"
+	// Default source model provider is turbine (header-only compiler)
+	providerName := "turbine"
 
 	// If SOONG_METALAVA_SOURCE_MODEL_PROVIDER environment variable is explicitly set, use it
 	if envVal := ctx.Config().Getenv("SOONG_METALAVA_SOURCE_MODEL_PROVIDER"); envVal != "" {
