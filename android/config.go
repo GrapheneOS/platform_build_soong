@@ -304,18 +304,6 @@ func (c Config) ReleaseCreateAconfigStorageFile() bool {
 	return c.config.productVariables.GetBuildFlagBool("RELEASE_CREATE_ACONFIG_STORAGE_FILE")
 }
 
-func (c Config) ReleaseUseSystemFeatureBuildFlags() bool {
-	return c.config.productVariables.GetBuildFlagBool("RELEASE_USE_SYSTEM_FEATURE_BUILD_FLAGS")
-}
-
-func (c Config) ReleaseUseSystemFeatureXmlForUnavailableFeatures() bool {
-	return c.config.productVariables.GetBuildFlagBool("RELEASE_USE_SYSTEM_FEATURE_XML_FOR_UNAVAILABLE_FEATURES")
-}
-
-func (c Config) ReleaseUseSparseEncoding() bool {
-	return c.config.productVariables.GetBuildFlagBool("RELEASE_SOONG_SPARSE_ENCODING")
-}
-
 func (c Config) ReleaseUseUncompressedFonts() bool {
 	return c.config.productVariables.GetBuildFlagBool("RELEASE_SOONG_UNCOMPRESSED_FONTS")
 }
@@ -331,11 +319,6 @@ func (c Config) ReleaseAconfigStorageVersion() string {
 		// Default value is 2.
 		return "2"
 	}
-}
-
-// TODO: b/414412266 Remove this flag after feature released.
-func (c Config) ReleaseJarjarFlagsInFramework() bool {
-	return c.GetBuildFlagBool("RELEASE_JARJAR_FLAGS_IN_FRAMEWORK")
 }
 
 func (c Config) ReleaseMainlineBetaNamespaceConfig() string {
@@ -2638,18 +2621,6 @@ func (c *config) ReleaseR8ShrinkResourcesByDefault() bool {
 
 func (c *config) EnableAppOptimizationByDefault() bool {
 	return c.productVariables.GetBuildFlagBool("RELEASE_R8_OPTIMIZE_BY_DEFAULT")
-}
-
-func (c *config) UseR8OnlyRuntimeVisibleAnnotations() bool {
-	return c.productVariables.GetBuildFlagBool("RELEASE_R8_ONLY_RUNTIME_VISIBLE_ANNOTATIONS")
-}
-
-func (c *config) UseR8StoreStoreFenceConstructorInlining() bool {
-	return c.productVariables.GetBuildFlagBool("RELEASE_R8_STORE_STORE_FENCE_CONSTRUCTOR_INLINING")
-}
-
-func (c *config) UseR8GlobalCheckNotNullFlags() bool {
-	return c.productVariables.GetBuildFlagBool("RELEASE_R8_GLOBAL_CHECK_NOT_NULL_FLAGS")
 }
 
 func (c *config) UseR8MinimizedSyntheticNames() bool {

@@ -282,10 +282,7 @@ func (a *aapt) aapt2Flags(ctx android.ModuleContext, sdkContext android.SdkConte
 	// Flags specified in Android.bp
 	linkFlags = append(linkFlags, a.aaptProperties.Aaptflags...)
 
-	linkFlags = append(linkFlags, "--enable-compact-entries")
-	if ctx.Config().ReleaseUseSparseEncoding() {
-		linkFlags = append(linkFlags, "--enable-sparse-encoding")
-	}
+	linkFlags = append(linkFlags, "--enable-compact-entries", "--enable-sparse-encoding")
 
 	if ctx.Config().ReleaseUseUncompressedFonts() {
 		linkFlags = append(linkFlags, "--no-compress-fonts")

@@ -84,14 +84,8 @@ type DexProperties struct {
 		// Whether to continue building even if warnings are emitted.  Defaults to true.
 		Ignore_warnings *bool
 
-		// Whether runtime invisible annotations should be kept by R8. Defaults to false.
-		// This is equivalent to:
-		//   -keepattributes RuntimeInvisibleAnnotations,
-		//                   RuntimeInvisibleParameterAnnotations,
-		//                   RuntimeInvisibleTypeAnnotations
-		// This is only applicable when RELEASE_R8_ONLY_RUNTIME_VISIBLE_ANNOTATIONS is
-		// enabled and will be used to migrate away from keeping runtime invisible
-		// annotations (b/387958004).
+		// Deprecated: Ignored. Runtime-invisible annotations are always stripped.
+		// See b/b/387958004.
 		Keep_runtime_invisible_annotations *bool
 
 		// If true, runs R8 in Proguard compatibility mode, otherwise runs R8 in full mode.
@@ -815,11 +809,7 @@ func (d *dexer) r8Flags(ctx android.ModuleContext, dexParams *compileDexParams, 
 	// that defaults to a filegroup populated based on build flags.
 	flagFiles := android.Paths{
 		android.PathForSource(ctx, "build/make/core/proguard.flags"),
-	}
-
-	if ctx.Config().UseR8GlobalCheckNotNullFlags() {
-		flagFiles = append(flagFiles, android.PathForSource(ctx,
-			"build/make/core/proguard/checknotnull.flags"))
+		android.PathForSource(ctx, "build/make/core/proguard/checknotnull.flags"),
 	}
 
 	if ctx.Config().OmitR8GlobalEnumKeeps() {
@@ -873,10 +863,6 @@ func (d *dexer) r8Flags(ctx android.ModuleContext, dexParams *compileDexParams, 
 
 	if BoolDefault(opt.Ignore_library_extends_program, false) {
 		r8Flags = append(r8Flags, "--ignore-library-extends-program")
-	}
-
-	if !ctx.Config().UseR8OnlyRuntimeVisibleAnnotations() && BoolDefault(opt.Keep_runtime_invisible_annotations, false) {
-		r8Flags = append(r8Flags, "--keep-runtime-invisible-annotations")
 	}
 
 	if opt.Proguard_compatibility.GetOrDefault(ctx, false) {
@@ -945,9 +931,7 @@ func (d *dexer) r8Flags(ctx android.ModuleContext, dexParams *compileDexParams, 
 		}
 	}
 
-	if ctx.Config().UseR8StoreStoreFenceConstructorInlining() {
-		r8Flags = append(r8Flags, "--store-store-fence-constructor-inlining")
-	}
+	r8Flags = append(r8Flags, "--store-store-fence-constructor-inlining")
 
 	if opt.Exclude != nil {
 		excludeFile := android.PathForModuleSrc(ctx, *opt.Exclude)
