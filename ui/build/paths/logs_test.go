@@ -176,7 +176,9 @@ func TestSocketAddrFactory(t *testing.T) {
 		if addr.OriginalName != f {
 			t.Errorf("Expected OriginalName %q, got %q", f, addr.OriginalName)
 		}
-		if addr.Name != f {
+		// If the test is being run in a directory whose path is too
+		// long, we will always shorten it.
+		if addr.Name != f && len(f) <= len(syscall.RawSockaddrUnix{}.Path) {
 			t.Errorf("Expected Name %q, got %q", f, addr.Name)
 		}
 	})
