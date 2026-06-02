@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"android/soong/android"
@@ -356,6 +357,8 @@ var javadocRemoteToolchainInputs = []string{
 	"conf/security/java.security",
 }
 
+var javaHostToolMuslLib = []string{"lib/libc_musl.so"}
+
 // The contents of the <file>_remote_toolchain_inputs files that were historically
 // used for specifying extra deps to rewrapper, folded into soong.
 var javaHostToolRemoteToolchainInputs = map[string][]string{
@@ -367,9 +370,9 @@ var javaHostToolRemoteToolchainInputs = map[string][]string{
 	"prebuilts/jdk/jdk25/linux-x86/bin/javac":   javacRemoteToolchainInputs,
 	"prebuilts/jdk/jdk25/linux-x86/bin/javadoc": javadocRemoteToolchainInputs,
 
-	"prebuilts/jdk/jdk25/linux-arm64/bin/java":    javaRemoteToolchainInputs,
-	"prebuilts/jdk/jdk25/linux-arm64/bin/javac":   javacRemoteToolchainInputs,
-	"prebuilts/jdk/jdk25/linux-arm64/bin/javadoc": javadocRemoteToolchainInputs,
+	"prebuilts/jdk/jdk25/linux-arm64/bin/java":    slices.Concat(javaRemoteToolchainInputs, javaHostToolMuslLib),
+	"prebuilts/jdk/jdk25/linux-arm64/bin/javac":   slices.Concat(javacRemoteToolchainInputs, javaHostToolMuslLib),
+	"prebuilts/jdk/jdk25/linux-arm64/bin/javadoc": slices.Concat(javadocRemoteToolchainInputs, javaHostToolMuslLib),
 }
 
 var JavaCmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.HostToolParams {
