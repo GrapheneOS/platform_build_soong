@@ -258,6 +258,8 @@ func (target *hostPrebuiltTargetProps) addPrebuiltToTarget(ctx android.LoadHookC
 		if rlib != "" {
 			target.Rlib.Srcs = []string{rlib}
 			target.Suffix = proptools.StringPtr(suffix)
+		} else {
+			target.Enabled = proptools.BoolPtr(false)
 		}
 	}
 	if solib {
@@ -273,6 +275,8 @@ func (target *hostPrebuiltTargetProps) addPrebuiltToTarget(ctx android.LoadHookC
 		if dylib != "" {
 			target.Dylib.Srcs = []string{dylib}
 			target.Suffix = proptools.StringPtr(suffix)
+		} else {
+			target.Enabled = proptools.BoolPtr(false)
 		}
 	}
 }
