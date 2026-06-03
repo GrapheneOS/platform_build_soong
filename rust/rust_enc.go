@@ -142,12 +142,27 @@ func (r CompilerInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 	if err = r.CheckTarget.Encode(ctx, buf); err != nil {
 		return err
 	}
+
+	if r.Srcs == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.Srcs)); err != nil {
+			return err
+		}
+		for val3 := 0; val3 < len(r.Srcs); val3++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.Srcs[val3]); err != nil {
+				return err
+			}
+		}
+	}
 	return err
 }
 
 func (r CompilerInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":rust.CompilerInfo")
-	hasher.WriteInt(11)
+	hasher.WriteInt(12)
 	hasher.WriteString(":rust.StdLinkage")
 	hasher.WriteString(":.int")
 	hasher.WriteUint64(uint64(int(r.StdLinkageForDevice)))
@@ -237,6 +252,34 @@ func (r CompilerInfo) CustomHash(hasher *proptools.Hasher) error {
 	if err := r.CheckTarget.CustomHash(hasher); err != nil {
 		return err
 	}
+	hasher.WriteString(":rust.android.Paths")
+	hasher.WriteString(":.[]Path")
+	hasher.WriteInt(len(r.Srcs))
+	for val10 := 0; val10 < len(r.Srcs); val10++ {
+		hasher.WriteString("android/soong/android:android.Path")
+		val11 := r.Srcs[val10] == nil
+		if val11 {
+			hasher.WriteByte(0)
+		} else {
+			if v := reflect.ValueOf(r.Srcs[val10]); v.Kind() == reflect.Ptr {
+				if v.IsNil() {
+					panic(fmt.Errorf("nil pointer is not supported in interface"))
+				} else {
+					val12 := r.Srcs[val10] == nil
+					if val12 {
+						hasher.WriteByte(0)
+					} else {
+						val13 := func(hasher *proptools.Hasher) error { return r.Srcs[val10].(proptools.CustomHash).CustomHash(hasher) }
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val13); err != nil {
+							return err
+						}
+					}
+				}
+			} else {
+				r.Srcs[val10].(proptools.CustomHash).CustomHash(hasher)
+			}
+		}
+	}
 	return nil
 }
 
@@ -321,6 +364,24 @@ func (r *CompilerInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error 
 
 	if err = r.CheckTarget.Decode(ctx, buf); err != nil {
 		return err
+	}
+
+	var val25 int
+	err = gobtools.DecodeInt(buf, &val25)
+	if err != nil {
+		return err
+	}
+	if val25 != -1 {
+		r.Srcs = make([]android.Path, val25)
+		for val26 := 0; val26 < int(val25); val26++ {
+			if val28, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+				return err
+			} else if val28 == nil {
+				r.Srcs[val26] = nil
+			} else {
+				r.Srcs[val26] = val28.(android.Path)
+			}
+		}
 	}
 
 	return err
