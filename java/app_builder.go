@@ -46,6 +46,7 @@ var (
 				android.Dirname,
 				config.JavaCmdTool,
 			},
+			Remote: blueprint.RemoteEnabled,
 		},
 		&remoteexec.REParams{Labels: map[string]string{"type": "tool", "name": "signapk"},
 			ExecStrategy:    "${config.RESignApkExecStrategy}",
@@ -55,13 +56,6 @@ var (
 			Platform:        map[string]string{remoteexec.PoolKey: "${config.REJavaPool}"},
 		}, []string{"flags", "certificates"}, []string{"implicits", "outCommaList"})
 )
-
-var combineApk = pctx.AndroidStaticRule("combineApk",
-	blueprint.RuleParams{
-		Command2: blueprint.NewCommand(
-			android.MergeZips, ` $out $in`,
-		),
-	})
 
 func CreateAndSignAppPackage(ctx android.ModuleContext, outputFile android.WritablePath,
 	packageFile, jniJarFile, dexJarFile android.Path, certificates []Certificate, deps android.Paths,
@@ -80,7 +74,7 @@ func CreateAndSignAppPackage(ctx android.ModuleContext, outputFile android.Writa
 		inputs = append(inputs, jniJarFile)
 	}
 	ctx.Build(pctx, android.BuildParams{
-		Rule:      combineApk,
+		Rule:      android.MergeZipsRule,
 		Inputs:    inputs,
 		Output:    unsignedApk,
 		Implicits: deps,
