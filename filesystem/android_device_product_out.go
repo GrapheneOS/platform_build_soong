@@ -62,7 +62,7 @@ func (a *androidDevice) copyFilesToProductOutForSoongOnly(ctx android.ModuleCont
 					// if that's the case.
 					if fip.SymlinkTarget == "" {
 						ctx.Build(pctx, android.BuildParams{
-							Rule:   android.CpWithBash,
+							Rule:   android.CpRule,
 							Input:  fip.SourcePath,
 							Output: fip.FullInstallPath,
 							Args: map[string]string{
@@ -74,7 +74,7 @@ func (a *androidDevice) copyFilesToProductOutForSoongOnly(ctx android.ModuleCont
 						})
 					} else {
 						ctx.Build(pctx, android.BuildParams{
-							Rule:   android.SymlinkWithBash,
+							Rule:   android.Symlink,
 							Output: fip.FullInstallPath,
 							Args: map[string]string{
 								"fromPath": fip.SymlinkTarget,

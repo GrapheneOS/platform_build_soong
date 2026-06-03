@@ -60,16 +60,6 @@ var (
 		},
 		"cpFlags", "extraCmds")
 
-	// A copy rule wrapped with bash.
-	CpWithBash = pctx.AndroidStaticRule("CpWithBash",
-		blueprint.RuleParams{
-			Command2: blueprint.NewCommand(
-				"/bin/bash -c \"rm -f $out && cp $cpFlags $cpPreserveSymlinks $in $out$extraCmds\""),
-			Description:     "cp $out",
-			SandboxDisabled: true,
-		},
-		"cpFlags", "extraCmds")
-
 	// A copy rule that doesn't preserve symlinks.
 	CpNoPreserveSymlink = pctx.AndroidStaticRule("CpNoPreserveSymlink",
 		blueprint.RuleParams{
@@ -96,15 +86,6 @@ var (
 		},
 		"cpFlags", "extraCmds")
 
-	// A copy executable rule wrapped with bash
-	CpExecutableWithBash = pctx.AndroidStaticRule("CpExecutableWithBash",
-		blueprint.RuleParams{
-			Command2: blueprint.NewCommand(
-				"/bin/bash -c \"(", Rm, " -f $out && ", Cp, " $cpFlags $cpPreserveSymlinks $in $out ) && (", Chmod, " +x $out$extraCmds )\""),
-			Description: "cp $out",
-		},
-		"cpFlags", "extraCmds")
-
 	// A timestamp touch rule.
 	TouchRule = pctx.AndroidStaticRule("TouchRule",
 		blueprint.RuleParams{
@@ -118,16 +99,6 @@ var (
 			Command2: blueprint.NewCommand(
 				Rm, " -f $out && ", Ln, " -f -s $fromPath $out"),
 			Description: "symlink $out",
-		},
-		"fromPath")
-
-	// A symlink rule wrapped with bash
-	SymlinkWithBash = pctx.AndroidStaticRule("SymlinkWithBash",
-		blueprint.RuleParams{
-			Command2: blueprint.NewCommand(
-				"/bin/bash -c \"", Rm, " -f $out && ", Ln, " -sfn $fromPath $out\""),
-			Description:     "symlink $out",
-			SandboxDisabled: true,
 		},
 		"fromPath")
 

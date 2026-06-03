@@ -76,7 +76,7 @@ func (t *prebuiltBuildTool) GenerateAndroidBuildActions(ctx ModuleContext) {
 	deps := PathsForModuleSrc(ctx, t.properties.Deps)
 
 	ctx.Build(pctx, BuildParams{
-		Rule:      CpExecutableWithBash,
+		Rule:      CpExecutable,
 		Output:    installedPath,
 		Input:     sourcePath,
 		Implicits: deps,
