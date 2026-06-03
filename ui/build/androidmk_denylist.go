@@ -110,6 +110,7 @@ var ignore_androidmks []string = []string{
 	"external/libvpx/",
 	"external/libwebm/",
 	"external/libwebsockets/",
+	"external/libyuv/",
 	"external/vulkan-validation-layers/",
 	"external/walt/",
 	"external/webp/",
