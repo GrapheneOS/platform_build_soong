@@ -46,7 +46,6 @@ var (
 				android.Dirname,
 				config.JavaCmdTool,
 			},
-			Remote: blueprint.RemoteEnabled,
 		},
 		&remoteexec.REParams{Labels: map[string]string{"type": "tool", "name": "signapk"},
 			ExecStrategy:    "${config.RESignApkExecStrategy}",
