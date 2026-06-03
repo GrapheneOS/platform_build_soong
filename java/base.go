@@ -1724,15 +1724,8 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 				kspResJar := android.PathForModuleOut(ctx, "ksp", "ksp-res.jar")
 				kspClassJar := android.PathForModuleOut(ctx, "ksp", "ksp-classes.jar")
 
-				kspStub := android.PathForModuleOut(ctx, "ksp", jarName)
-				kspCompileData := KotlinCompileData{
-					diffFile:         kspStub.ReplaceExtension(ctx, "source_diff"),
-					pcStateFileNew:   kspStub.ReplaceExtension(ctx, "pc_state.new"),
-					pcStateFilePrior: kspStub.ReplaceExtension(ctx, "pc_state"),
-				}
-
 				j.kotlinKsp(ctx, kspJavaSrcJar, kspKotlinSrcJar, kspResJar, kspClassJar, j.properties.Annotation_processor_flags,
-					uniqueSrcFiles, kotlinCommonSrcFiles, srcJars, kspCompileData, flags)
+					uniqueSrcFiles, kotlinCommonSrcFiles, srcJars, flags)
 				srcJars = append(srcJars, kspJavaSrcJar)
 				kotlinSrcJars = append(srcJars, kspKotlinSrcJar)
 				localImplementationJars = append(localImplementationJars, kspResJar, kspClassJar)

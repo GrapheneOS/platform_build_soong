@@ -512,9 +512,7 @@ var kspIncrementalClean = pctx.AndroidStaticRule("ksp-partialcompileclean",
 
 var kspProcessingRule = pctx.AndroidRemoteStaticRule("ksp", android.RemoteRuleSupports{},
 	blueprint.RuleParams{
-		Command2: blueprint.NewCommand(concat(`mkdir -p "$kspDir/out/java" "$kspDir/out/caches" "$kspDir/out/classes" "$kspDir/out/kotlin" "$kspDir/out/resources" && `+
-			` . ${config.UsePartialCompileFile} && `+
-			inputDeltaCmd+` && `,
+		Command2: blueprint.NewCommand(concat(`mkdir -p "$kspDir/out/java" "$kspDir/out/caches" "$kspDir/out/classes" "$kspDir/out/kotlin" "$kspDir/out/resources" && `,
 			kotlinZipSyncCmd, ` && `+
 				`PATH=${config.JavaToolchain}:$$PATH `+
 				`${config.KotlinKspClientBinary} `+
@@ -532,8 +530,6 @@ var kspProcessingRule = pctx.AndroidRemoteStaticRule("ksp", android.RemoteRuleSu
 				` -class-output-dir=$kspDir/out/classes `+
 				` -kotlin-output-dir=$kspDir/out/kotlin `+
 				` -resource-output-dir=$kspDir/out/resources `+
-				` -source-delta-file=$sourceDeltaFile `+
-				` -incremental=$$([ "$$SOONG_USE_PARTIAL_COMPILE" = "true" ] && echo "true" || echo "false") `+
 				` -language-version=2.2 `+
 				` -api-version=2.2 `+
 				` -processor-options=$processorOptions `+
@@ -542,14 +538,9 @@ var kspProcessingRule = pctx.AndroidRemoteStaticRule("ksp", android.RemoteRuleSu
 				`${config.SoongZipCmd} -jar -write_if_changed -o $out -C $kspDir/out/java -D $kspDir/out/java && `+
 				`${config.SoongZipCmd} -jar -write_if_changed -o $kotlinSrcJarOutputFile -C $kspDir/out/kotlin -D $kspDir/out/kotlin && `+
 				`${config.SoongZipCmd} -jar -write_if_changed -o $resJarOutputFile -C $kspDir/out/resources -D $kspDir/out/resources && `+
-				`${config.SoongZipCmd} -jar -write_if_changed -o $classJarOutputFile -C $kspDir/out/classes -D $kspDir/out/classes && `+
-				`if [ "$$SOONG_USE_PARTIAL_COMPILE" != "true" ]; then `+
-				`  rm -rf "$kspDir/out/*"; `+
-				`fi  && `,
-			moveDeltaStateFile,
+				`${config.SoongZipCmd} -jar -write_if_changed -o $classJarOutputFile -C $kspDir/out/classes -D $kspDir/out/classes`,
 		)...),
 		CommandDeps: []string{
-			"${config.FindInputDeltaCmd}",
 			"${config.GenKotlinBuildFileCmd}",
 			"${config.KotlincCmd}",
 			"${config.KotlinCompilerJar}",
@@ -566,7 +557,6 @@ var kspProcessingRule = pctx.AndroidRemoteStaticRule("ksp", android.RemoteRuleSu
 			"${config.KotlinStdlibJdk7Jar}",
 			"${config.KotlinStdlibJdk8Jar}",
 			"${config.SoongZipCmd}",
-			"${config.UsePartialCompileFile}",
 			"${config.ZipSyncCmd}",
 		},
 		CommandDepsTools: []blueprint.HostTool{
@@ -585,8 +575,7 @@ var kspProcessingRule = pctx.AndroidRemoteStaticRule("ksp", android.RemoteRuleSu
 	"kotlincFlags", "kspProcessorPath", "kotlinJvmTarget",
 	"classpath", "fcp", "srcJars", "commonSrcFilesArg", "srcJarDir", "kspDir",
 	"kotlinBuildFile", "name", "friendPathsArg", "friendArg", "processorOptions",
-	"commonSrcRootArg", "kotlinSrcJarOutputFile", "resJarOutputFile", "classJarOutputFile",
-	"newStateFile", "priorStateFile", "sourceDeltaFile")
+	"commonSrcRootArg", "kotlinSrcJarOutputFile", "resJarOutputFile", "classJarOutputFile")
 
 var kaptStubs = pctx.AndroidRemoteStaticRule("kaptStubs", android.RemoteRuleSupports{},
 	blueprint.RuleParams{
@@ -654,7 +643,7 @@ var kaptStubs = pctx.AndroidRemoteStaticRule("kaptStubs", android.RemoteRuleSupp
 
 func (j *Module) kotlinKsp(ctx android.ModuleContext, javaSrcJarOutputFile, kotlinSrcJarOutputFile,
 	resJarOutputFile, classJarOutputFile android.WritablePath, processorFlags []string,
-	srcFiles, commonSrcFiles, srcJars android.Paths, compileData KotlinCompileData,
+	srcFiles, commonSrcFiles, srcJars android.Paths,
 	flags javaBuilderFlags) {
 
 	srcFiles = append(android.Paths(nil), srcFiles...)
@@ -713,9 +702,6 @@ func (j *Module) kotlinKsp(ctx android.ModuleContext, javaSrcJarOutputFile, kotl
 			"kotlinSrcJarOutputFile": kotlinSrcJarOutputFile.String(),
 			"resJarOutputFile":       resJarOutputFile.String(),
 			"classJarOutputFile":     classJarOutputFile.String(),
-			"newStateFile":           compileData.pcStateFileNew.String(),
-			"priorStateFile":         compileData.pcStateFilePrior.String(),
-			"sourceDeltaFile":        compileData.diffFile.String(),
 		},
 	})
 
