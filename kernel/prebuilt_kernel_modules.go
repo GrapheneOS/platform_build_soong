@@ -221,6 +221,10 @@ func (pkm *prebuiltKernelModules) GenerateAndroidBuildActions(ctx android.Module
 	llvmStrip := config.ClangPath(ctx, "bin/llvm-strip")
 	// llvm-strip is a symlink to llvm-objcopy
 	llvmObjcopy := config.ClangPath(ctx, "bin/llvm-objcopy")
+	var llvmDeps android.Paths
+	if ctx.Config().PrebuiltOSIsMusl() {
+		llvmDeps = android.Paths{config.ClangPath(ctx, "lib/libc_musl.so")}
+	}
 
 	cmd := builder.Command()
 
@@ -232,7 +236,7 @@ func (pkm *prebuiltKernelModules) GenerateAndroidBuildActions(ctx android.Module
 		Flag("--zipsync").BuiltTool("zipsync").
 		Flag("--merge_zips").BuiltTool("merge_zips").
 		Flag("--depmod").BuiltTool("depmod").
-		Flag("--llvm-strip").Input(llvmStrip).Implicit(llvmObjcopy).
+		Flag("--llvm-strip").Input(llvmStrip).Implicit(llvmObjcopy).Implicits(llvmDeps).
 		// depmod needs libc++
 		// TODO: Get this from the depmod dep automatically
 		ImplicitTool(ctx.Config().HostCcSharedLibPath(ctx, "libc++")).
