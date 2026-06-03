@@ -62,12 +62,15 @@ var (
 
 	libbpfProgStripRule = pctx.AndroidStaticRule("libbpfProgStripRule",
 		blueprint.RuleParams{
-			Command: `$stripCmd --strip-unneeded --remove-section=.rel.BTF ` +
+			Command: `${config.ClangBin}/llvm-strip --strip-unneeded --remove-section=.rel.BTF ` +
 				`--remove-section=.rel.BTF.ext $in -o $out`,
-			CommandDeps:     []string{"$stripCmd"},
-			SandboxDisabled: true,
+			CommandDeps: []string{
+				"${config.ClangBin}/llvm-strip",
+				// llvm-strip is a symlink to llvm-objcopy
+				"${config.ClangBin}/llvm-objcopy",
+			},
 		},
-		"stripCmd")
+	)
 
 	libbpfProgDepTag = libbpfProgDepType{}
 )
@@ -278,9 +281,6 @@ func (libbpf *libbpfProg) GenerateAndroidBuildActions(ctx android.ModuleContext)
 			Rule:   libbpfProgStripRule,
 			Input:  obj,
 			Output: objStripped,
-			Args: map[string]string{
-				"stripCmd": "${config.ClangBin}/llvm-strip",
-			},
 		})
 		libbpf.objs = append(libbpf.objs, objStripped.WithoutRel())
 	}
