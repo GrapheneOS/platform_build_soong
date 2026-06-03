@@ -255,8 +255,10 @@ func (target *hostPrebuiltTargetProps) addPrebuiltToTarget(ctx android.LoadHookC
 	target.Force_use_prebuilt = proptools.BoolPtr(true)
 	if rlib {
 		rlib, suffix := getPrebuilt(ctx, dir, libName, ".rlib")
-		target.Rlib.Srcs = []string{rlib}
-		target.Suffix = proptools.StringPtr(suffix)
+		if rlib != "" {
+			target.Rlib.Srcs = []string{rlib}
+			target.Suffix = proptools.StringPtr(suffix)
+		}
 	}
 	if solib {
 		// The suffixes are the same between the dylib and the rlib,
@@ -268,8 +270,10 @@ func (target *hostPrebuiltTargetProps) addPrebuiltToTarget(ctx android.LoadHookC
 			soSuffix = ".so"
 		}
 		dylib, suffix := getPrebuilt(ctx, dir, libName, soSuffix)
-		target.Dylib.Srcs = []string{dylib}
-		target.Suffix = proptools.StringPtr(suffix)
+		if dylib != "" {
+			target.Dylib.Srcs = []string{dylib}
+			target.Suffix = proptools.StringPtr(suffix)
+		}
 	}
 }
 
@@ -334,8 +338,13 @@ func getPrebuilt(ctx android.LoadHookContext, dir, lib, extension string) (strin
 	globPath := path.Join(ctx.ModuleDir(), dir, lib) + "-*" + extension
 	libMatches := ctx.Glob(globPath, nil)
 
-	if len(libMatches) != 1 {
+	if len(libMatches) > 1 {
 		ctx.ModuleErrorf("Unexpected number of matches for prebuilt libraries at path %q, found %d matches", globPath, len(libMatches))
+		return "", ""
+	} else if len(libMatches) == 0 {
+		// On the main-plus-rust branch when testing prerelease rust toolchains only the linux-x86
+		// toolchain exists at the version specified by RUST_PREBUILTS_VERSION, so don't treat missing
+		// prebuilts as an error.
 		return "", ""
 	}
 
