@@ -180,7 +180,7 @@ func getSdkSnapshotBuildInfo(t *testing.T, result *android.TestResult, sdk *sdk)
 			// is processed.
 			info.outputZip = android.NormalizePathForTesting(bp.Output)
 
-		case mergeZips.String():
+		case android.MergeZipsRule.String():
 			// Copy the current outputZip to the intermediateZip.
 			info.intermediateZip = info.outputZip
 			mergeInput := android.NormalizePathForTesting(bp.Input)
