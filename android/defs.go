@@ -145,7 +145,6 @@ var (
 	MergeZipsRule = pctx.AndroidStaticRule("MergeZips",
 		blueprint.RuleParams{
 			Command2: blueprint.NewCommand(MergeZips, " -s $out $in"),
-			Remote:   blueprint.RemoteEnabled,
 		})
 
 	AssembleVintfRule = pctx.StaticRule("AssembleVintfRule", blueprint.RuleParams{
