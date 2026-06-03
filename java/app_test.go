@@ -854,7 +854,7 @@ func TestAppJavaResources(t *testing.T) {
 	fooResources := foo.Output("res/foo.jar")
 	fooDexJar := foo.Output("dex-withres/foo.jar")
 	fooDexJarAligned := foo.Output("dex-withres-aligned/foo.jar")
-	fooApk := foo.Rule("combineApk")
+	fooApk := foo.Output("foo-unsigned.apk")
 
 	if g, w := fooDexJar.Inputs.Strings(), fooResources.Output.String(); !android.InList(w, g) {
 		t.Errorf("expected resource jar %q in foo dex jar inputs %q", w, g)
@@ -870,7 +870,7 @@ func TestAppJavaResources(t *testing.T) {
 
 	bar := ctx.ModuleForTests(t, "bar", "android_common")
 	barResources := bar.Output("res/bar.jar")
-	barApk := bar.Rule("combineApk")
+	barApk := bar.Output("bar-unsigned.apk")
 
 	if g, w := barApk.Inputs.Strings(), barResources.Output.String(); !android.InList(w, g) {
 		t.Errorf("expected resources jar %q in bar apk inputs %q", w, g)
