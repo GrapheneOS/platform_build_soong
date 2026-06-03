@@ -216,6 +216,7 @@ func (p *prebuiltCommon) initApexFilesForAndroidMk(ctx android.ModuleContext) {
 
 func (p *prebuiltCommon) DepsMutator(ctx android.BottomUpMutatorContext) {
 	p.Dexpreopter.DepsMutator(ctx)
+	ctx.AddHostToolDependencies("deapexer", "debugfs", "fsck.erofs")
 }
 
 // If this prebuilt has system server jar, create the rules to dexpreopt it and install it alongside the prebuilt apex
