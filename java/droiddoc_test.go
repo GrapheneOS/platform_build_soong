@@ -29,7 +29,7 @@ func TestDroiddoc(t *testing.T) {
 	var outDir string
 	result := android.GroupFixturePreparers(
 		prepareForJavaTest,
-		android.PrepareForTestWithHostTools("dokka"),
+		android.PrepareForTestWithHostTools("aidl", "dokka"),
 		android.FixtureModifyConfig(func(config android.Config) {
 			outDir = config.OutDir()
 		}),
@@ -106,7 +106,7 @@ func TestDroiddoc(t *testing.T) {
 		t.Errorf("implicits of bar-doc must contain %q, but was %q.", w, g)
 	}
 
-	if g, w := aidl.Implicits.Strings(), []string{"bar-doc/IBar.aidl", "bar-doc/IFoo.aidl"}; !reflect.DeepEqual(w, g) {
+	if g, w := aidl.Implicits.Strings(), []string{"bar-doc/IBar.aidl", "bar-doc/IFoo.aidl", "genAidl_.", "genAidl_bar-doc", "genAidl_default-java-framework-aidl"}; !reflect.DeepEqual(w, g) {
 		t.Errorf("aidl inputs must be %q, but was %q", w, g)
 	}
 }

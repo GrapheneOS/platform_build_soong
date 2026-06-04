@@ -290,19 +290,26 @@ func (j *Javadoc) addDeps(ctx android.BottomUpMutatorContext, sdkContext SdkVers
 
 	ctx.AddVariationDependencies(nil, libTag, j.properties.Libs.GetOrDefault(ctx, nil)...)
 
-	ctx.AddHostToolDependencies("zipsync", "metalava", "soong_zip", "sbox")
+	ctx.AddHostToolDependencies(
+		"aidl",
+		"dep_fixer",
+		"metalava",
+		"sbox",
+		"soong_zip",
+		"zipsync",
+	)
 }
 
-func (j *Javadoc) collectAidlFlags(ctx android.ModuleContext, deps deps) droiddocBuilderFlags {
+func (j *Javadoc) collectAidlFlags(ctx android.ModuleContext, deps deps, srcFiles android.Paths) droiddocBuilderFlags {
 	var flags droiddocBuilderFlags
 
-	flags.aidlFlags, flags.aidlDeps = j.aidlFlags(ctx, deps.aidlPreprocess, deps.aidlIncludeDirs)
+	flags.aidlFlags, flags.aidlDeps = j.aidlFlags(ctx, deps.aidlPreprocess, deps.aidlIncludeDirs, srcFiles)
 
 	return flags
 }
 
 func (j *Javadoc) aidlFlags(ctx android.ModuleContext, aidlPreprocess android.OptionalPath,
-	aidlIncludeDirs android.Paths) (string, android.Paths) {
+	aidlIncludeDirs android.Paths, srcFiles android.Paths) (string, android.Paths) {
 
 	aidlIncludes := android.PathsForModuleSrc(ctx, j.properties.Aidl.Local_include_dirs)
 	aidlIncludes = append(aidlIncludes, android.PathsForSource(ctx, j.properties.Aidl.Include_dirs)...)
@@ -323,10 +330,16 @@ func (j *Javadoc) aidlFlags(ctx android.ModuleContext, aidlPreprocess android.Op
 		flags = append(flags, "-I"+src.String())
 	}
 
+	aidlIncludeFlags := genAidlIncludeFlags(ctx, srcFiles, android.Paths{})
+	flags = append(flags, aidlIncludeFlags)
+
 	minSdkVersion := j.MinSdkVersion(ctx).FinalOrFutureInt()
 	flags = append(flags, fmt.Sprintf("--min_sdk_version=%v", minSdkVersion))
 
-	return strings.Join(flags, " "), deps
+	aidlGlobalFlags := strings.Join(flags, " ")
+	deps = append(deps, getAidlIncludesAsPhonies(ctx, aidlGlobalFlags)...)
+
+	return aidlGlobalFlags, deps
 }
 
 // TODO: remove the duplication between this and the one in gen.go
@@ -335,8 +348,6 @@ func (j *Javadoc) genSources(ctx android.ModuleContext, srcFiles android.Paths,
 
 	outSrcFiles := make(android.Paths, 0, len(srcFiles))
 	var aidlSrcs android.Paths
-
-	aidlIncludeFlags := genAidlIncludeFlags(ctx, srcFiles, android.Paths{})
 
 	for _, srcFile := range srcFiles {
 		switch srcFile.Ext() {
@@ -352,7 +363,7 @@ func (j *Javadoc) genSources(ctx android.ModuleContext, srcFiles android.Paths,
 
 	// Process all aidl files together to support sharding them into one or more rules that produce srcjars.
 	if len(aidlSrcs) > 0 {
-		srcJarFiles := genAidl(ctx, aidlSrcs, flags.aidlFlags+aidlIncludeFlags, nil, flags.aidlDeps)
+		srcJarFiles := genAidl(ctx, aidlSrcs, flags.aidlFlags, nil, flags.aidlDeps)
 		outSrcFiles = append(outSrcFiles, srcJarFiles...)
 	}
 
@@ -477,7 +488,7 @@ func (j *Javadoc) collectDeps(ctx android.ModuleContext) deps {
 	}
 	srcFiles = filterByPackage(srcFiles, j.properties.Filter_packages)
 
-	aidlFlags := j.collectAidlFlags(ctx, deps)
+	aidlFlags := j.collectAidlFlags(ctx, deps, srcFiles)
 	srcFiles = j.genSources(ctx, srcFiles, aidlFlags)
 
 	// srcs may depend on some genrule output.

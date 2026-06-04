@@ -49,7 +49,9 @@ var PrepareForTestWithJavaBuildComponents = android.GroupFixturePreparers(
 	android.FixtureRegisterWithContext(registerJavaPluginBuildComponents),
 	android.PrepareForTestWithHostTools(
 		"aconfig",
+		"aidl",
 		"cp_if_changed",
+		"dep_fixer",
 		"grep",
 		"lint_project_xml",
 		"lint_strict_updatability_checks",
