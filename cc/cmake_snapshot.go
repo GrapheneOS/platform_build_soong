@@ -304,6 +304,7 @@ func (m *CmakeSnapshot) DepsMutator(ctx android.BottomUpMutatorContext) {
 		prebuilts := append(m.Properties.Prebuilts, "libc++")
 		ctx.AddVariationDependencies(hostVariations, cmakeSnapshotPrebuiltTag, prebuilts...)
 	}
+	ctx.AddHostToolDependencies("soong_zip")
 }
 
 func (m *CmakeSnapshot) GenerateAndroidBuildActions(ctx android.ModuleContext) {
@@ -462,7 +463,7 @@ func (m *CmakeSnapshot) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	android.WriteFileRuleVerbatim(ctx, extPath, cmakeExtAddAidlLibrary)
 
 	// Generating the final zip file
-	zipRule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	zipRule := android.NewRuleBuilder(pctx, ctx)
 	zipCmd := zipRule.Command().
 		BuiltTool("soong_zip").
 		FlagWithOutput("-o ", m.zipPath)
