@@ -1451,6 +1451,7 @@ func (mod *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 		rustInfo.DocPartsDir = android.OptionalPathForPath(android.PathForModuleOut(ctx, "doc.parts"))
 	}
 	if mod.compiler != nil {
+		compilerProps := mod.compiler.baseCompilerProps()
 		rustInfo.CompilerInfo = &CompilerInfo{
 			NoStdlibs:              mod.compiler.noStdlibs(),
 			CrateName:              mod.compiler.crateName(),
@@ -1462,7 +1463,7 @@ func (mod *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 			StdLinkageForNonDevice: mod.compiler.stdLinkage(false),
 			BuildTarget:            mod.compiler.unstrippedOutputFilePath(),
 			CheckTarget:            mod.compiler.checkJsonFilePath(),
-			Srcs:                   mod.compiler.crateSources(ctx),
+			Srcs:                   android.PathsForModuleSrc(ctx, compilerProps.Srcs.GetOrDefault(ctx, nil)),
 		}
 		if lib, ok := mod.compiler.(libraryInterface); ok {
 			rustInfo.CompilerInfo.LibraryInfo = &LibraryInfo{
