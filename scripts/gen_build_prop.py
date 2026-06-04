@@ -290,7 +290,7 @@ def append_additional_system_props(args):
   config = args.config
 
   # Add the product-defined properties to the build properties.
-  if not config["PropertySplitEnabled"] or not config["VendorImageFileSystemType"]:
+  if not config["VendorImageFileSystemType"]:
     if "PRODUCT_PROPERTY_OVERRIDES" in config:
       props += config["PRODUCT_PROPERTY_OVERRIDES"]
 
@@ -521,12 +521,6 @@ def build_system_prop(args):
     "PRODUCT_SYSTEM_DEFAULT_PROPERTIES",
   ]
 
-  if not config["PropertySplitEnabled"]:
-    variables += [
-      "ADDITIONAL_VENDOR_PROPERTIES",
-      "PRODUCT_VENDOR_PROPERTIES",
-    ]
-
   build_prop(args, gen_build_info=True, gen_common_build_props=True, variables=variables)
 
 def build_system_ext_prop(args):
@@ -543,15 +537,13 @@ def build_vendor_prop(args):
 
   # Order matters here. When there are duplicates, the last one wins.
   # TODO(b/117892318): don't allow duplicates so that the ordering doesn't matter
-  variables = []
-  if config["PropertySplitEnabled"]:
-    variables += [
-      "ADDITIONAL_VENDOR_PROPERTIES",
-      "PRODUCT_VENDOR_PROPERTIES",
-      # TODO(b/117892318): deprecate this
-      "PRODUCT_DEFAULT_PROPERTY_OVERRIDES",
-      "PRODUCT_PROPERTY_OVERRIDES",
-    ]
+  variables = [
+    "ADDITIONAL_VENDOR_PROPERTIES",
+    "PRODUCT_VENDOR_PROPERTIES",
+    # TODO(b/117892318): deprecate this
+    "PRODUCT_DEFAULT_PROPERTY_OVERRIDES",
+    "PRODUCT_PROPERTY_OVERRIDES",
+  ]
 
   build_prop(args, gen_build_info=False, gen_common_build_props=True, variables=variables)
 
