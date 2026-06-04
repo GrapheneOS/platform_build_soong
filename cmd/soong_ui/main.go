@@ -714,9 +714,11 @@ func maybeCoerceEnvForABFS() {
 		return
 	}
 
-	os.Setenv("SOONG_NINJA", "ninjago")
-	os.Setenv("BUILD_HOSTNAME", "abfs-builder")
-	os.Setenv("BUILD_DATETIME", "1")
+	os.Setenv("SOONG_NINJA", "ninjago")         // Use ninjago for ABFS
+	os.Setenv("BUILD_HOSTNAME", "abfs-builder") // Static hostname for cache hit
+	os.Setenv("BUILD_DATETIME", "1")            // Static datetime for cache hit
+	os.Setenv("BUILD_USERNAME", "abfs-builder") // Static username for cache hit
+	os.Setenv("TZ", "UTC")                      // Static timezone for cache hit
 
 	//TODO(b/516737232) Use non-default locale if user specifies it
 	defaultLocale := "en_US.UTF-8"
