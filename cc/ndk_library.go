@@ -31,9 +31,12 @@ import (
 
 func init() {
 	pctx.HostBinToolVariable("ndkStubGenerator", "ndkstubgen")
-	pctx.HostBinToolVariable("stg", "stg")
-	pctx.HostBinToolVariable("stgdiff", "stgdiff")
 }
+
+var (
+	stgTool     = pctx.HostTool("stg")
+	stgdiffTool = pctx.HostTool("stgdiff")
+)
 
 var (
 	genStubSrc = pctx.AndroidStaticRule("genStubSrc",
@@ -51,9 +54,7 @@ var (
 	// so there is no need to add them to dependencies.
 	stg = pctx.AndroidStaticRule("stg",
 		blueprint.RuleParams{
-			Command:         "$stg -S :$symbolList --file-filter :$headersList --elf $in -o $out",
-			CommandDeps:     []string{"$stg"},
-			SandboxDisabled: true,
+			Command2: blueprint.NewCommand(stgTool, " -S :$symbolList --file-filter :$headersList --elf $in -o $out"),
 		}, "symbolList", "headersList")
 
 	stgdiff = pctx.AndroidStaticRule("stgdiff",
@@ -62,9 +63,7 @@ var (
 			// because we don't want to spam the build output with "nothing
 			// changed" messages, so redirect output message to $out, and if
 			// changes were detected print the output and fail.
-			Command:         "$stgdiff $args --stg $in -o $out || (cat $out && echo 'Run $$ANDROID_BUILD_TOP/development/tools/ndk/update_ndk_abi.sh to update the ABI dumps.' && false)",
-			CommandDeps:     []string{"$stgdiff"},
-			SandboxDisabled: true,
+			Command2: blueprint.NewCommand(stgdiffTool, " $args --stg $in -o $out || (", android.Cat, " $out && ", android.Echo, " 'Run $$ANDROID_BUILD_TOP/development/tools/ndk/update_ndk_abi.sh to update the ABI dumps.' && false)"),
 		}, "args")
 
 	ndkLibrarySuffix = ".ndk"
