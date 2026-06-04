@@ -23,6 +23,10 @@ import (
 
 const (
 	protoTypeDefault = "lite"
+
+	protoGenPluginStream = "protoc-gen-javastream"
+	protoGenPluginMicro  = "protoc-gen-javamicro"
+	protoGenPluginNano   = "protoc-gen-javanano"
 )
 
 func genProto(ctx android.ModuleContext, protoFiles android.Paths, flags android.ProtoFlags) android.Paths {
@@ -81,10 +85,13 @@ func protoDeps(ctx android.BottomUpMutatorContext, p *android.ProtoProperties) {
 	if String(p.Proto.Plugin) == "" {
 		switch String(p.Proto.Type) {
 		case "stream": // does not require additional dependencies
+			ctx.AddHostToolDependencies(protoGenPluginStream)
 		case "micro":
 			ctx.AddVariationDependencies(nil, staticLibTag, "libprotobuf-java-micro")
+			ctx.AddHostToolDependencies(protoGenPluginMicro)
 		case "nano":
 			ctx.AddVariationDependencies(nil, staticLibTag, "libprotobuf-java-nano")
+			ctx.AddHostToolDependencies(protoGenPluginNano)
 		case "lite", unspecifiedProtobufPluginType:
 			ctx.AddVariationDependencies(nil, staticLibTag, "libprotobuf-java-lite")
 		case "full":
@@ -118,13 +125,13 @@ func protoFlags(ctx android.ModuleContext, j *CommonProperties, p *android.Proto
 		switch String(p.Proto.Type) {
 		case "stream":
 			flags.proto.OutTypeFlag = "--javastream_out"
-			typeToPlugin = "javastream"
+			typeToPlugin = protoGenPluginStream
 		case "micro":
 			flags.proto.OutTypeFlag = "--javamicro_out"
-			typeToPlugin = "javamicro"
+			typeToPlugin = protoGenPluginMicro
 		case "nano":
 			flags.proto.OutTypeFlag = "--javanano_out"
-			typeToPlugin = "javanano"
+			typeToPlugin = protoGenPluginNano
 		case "lite", "":
 			flags.proto.OutTypeFlag = "--java_out"
 			flags.proto.OutParams = append(flags.proto.OutParams, "lite")
@@ -144,9 +151,9 @@ func protoFlags(ctx android.ModuleContext, j *CommonProperties, p *android.Proto
 		}
 
 		if typeToPlugin != "" {
-			hostTool := ctx.Config().HostToolPath(ctx, "protoc-gen-"+typeToPlugin)
+			hostTool := ctx.Config().HostToolPath(ctx, typeToPlugin)
 			flags.proto.Deps = append(flags.proto.Deps, hostTool)
-			flags.proto.Flags = append(flags.proto.Flags, "--plugin=protoc-gen-"+typeToPlugin+"="+hostTool.String())
+			flags.proto.Flags = append(flags.proto.Flags, "--plugin="+typeToPlugin+"="+hostTool.String())
 		}
 	}
 
