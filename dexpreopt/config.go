@@ -757,9 +757,9 @@ func buildUffdGcFlag(ctx android.BuilderContext, global *GlobalConfig) {
 		kernelVersionFile := android.PathForOutput(ctx, "dexpreopt/kernel_version_for_uffd_gc.txt")
 
 		// Determine the UFFD GC flag by the kernel version file.
-		rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		rule := android.NewRuleBuilder(pctx, ctx)
 		rule.Command().
-			Tool(ctx.Config().HostToolPath(ctx, "construct_uffd_gc_flag")).
+			BuiltTool("construct_uffd_gc_flag").
 			Input(kernelVersionFile).
 			Output(uffdGcFlag)
 		rule.Restat().Build("dexpreopt_uffd_gc_flag", "dexpreopt_uffd_gc_flag")
@@ -773,14 +773,14 @@ func buildAssumedValues(ctx android.BuilderContext, global *GlobalConfig, global
 
 	if global.PlatformSdkVersion != "" {
 		maybeAssumedValues := fmt.Sprintf(`'--assume-value=Landroid/os/Build$VERSION;->SDK_INT:%s'`, global.PlatformSdkVersion)
-		rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		rule := android.NewRuleBuilder(pctx, ctx)
 		cmd := rule.Command()
 		// First check dex2oat to see if it supports `--assume-value=` arguments.
 		// If it does, stash the assumed value args in a reusable output file for compilation.
 		// Otherwise, just create an empty placeholder file that becomes a no-op.
 		// TODO(b/204924812): Remove the args check after prebuilt ART modules are updated from source.
-		cmd.Text("if (").Tool(globalSoong.Dex2oat).Text("--help 2>&1 | grep -q -- --assume-value)").
-			Text("; then echo -n").Text(maybeAssumedValues).Text(">").Output(assumeValueFlags).
+		cmd.Text("if (").Tool(globalSoong.Dex2oat).Text("--help 2>&1 | ").BuiltTool("grep").Text(" -q -- --assume-value)").
+			Text("; then ").BuiltTool("echo").Text("-n").Text(maybeAssumedValues).Text(">").Output(assumeValueFlags).
 			Text("; else >").Output(assumeValueFlags).
 			Text("; fi")
 		rule.Restat().Build("dexpreopt_assume_value_flags", "dexpreopt_assume_value_flags")

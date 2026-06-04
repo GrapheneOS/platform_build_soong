@@ -406,6 +406,7 @@ func TestUffdGcFlagDefault(t *testing.T) {
 	preparers := android.GroupFixturePreparers(
 		PrepareForTestWithFakeDex2oatd,
 		PrepareForTestWithDexpreoptConfig,
+		android.PrepareForTestWithHostTools("construct_uffd_gc_flag"),
 		android.FixtureModifyConfig(android.SetKatiEnabledForTests),
 		FixtureSetEnableUffdGc("default"),
 	)
