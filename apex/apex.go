@@ -3160,7 +3160,7 @@ func (a *apexBundle) setSymbolInfosProvider(ctx android.ModuleContext) {
 			}
 		}
 
-		cc.CopySymbolsAndSetSymbolsInfoProvider(ctx, infos)
+		cc.CopySymbolsAndAppendSymbolicOutputInfo(ctx, infos)
 	}
 }
 

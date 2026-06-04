@@ -286,7 +286,7 @@ type ModuleContext interface {
 
 	SetTestModuleInfo(info *TestModuleInformation)
 
-	SetSymbolicOutputInfo(info *SymbolicOutputInfos)
+	AppendSymbolicOutputInfo(info SymbolicOutputInfos)
 
 	SetMakeNamesInfo(info *MakeNamesInfo)
 
@@ -366,7 +366,6 @@ type moduleContext struct {
 	testModuleInfo            *TestModuleInformation
 	testModuleInfoSet         bool
 	symbolicOutput            *SymbolicOutputInfos
-	symbolicOutputSet         bool
 	makeNames                 *MakeNamesInfo
 	makeNamesSet              bool
 	baseJarJarProviderData    *BaseJarJarProviderData
@@ -1123,12 +1122,11 @@ func (c *moduleContext) SetTestModuleInfo(info *TestModuleInformation) {
 	c.testModuleInfoSet = true
 }
 
-func (c *moduleContext) SetSymbolicOutputInfo(info *SymbolicOutputInfos) {
-	if c.symbolicOutputSet {
-		panic("Cannot call SetSymbolicOutputInfo twice")
+func (c *moduleContext) AppendSymbolicOutputInfo(info SymbolicOutputInfos) {
+	if c.symbolicOutput == nil {
+		c.symbolicOutput = &SymbolicOutputInfos{}
 	}
-	c.symbolicOutput = info
-	c.symbolicOutputSet = true
+	*c.symbolicOutput = append(*c.symbolicOutput, info...)
 }
 
 func (c *moduleContext) SetMakeNamesInfo(info *MakeNamesInfo) {

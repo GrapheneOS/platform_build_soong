@@ -515,11 +515,12 @@ func (d *dexpreopter) dexpreopt(ctx android.ModuleContext, libName string, dexJa
 	productPackagesRule.Restat().Build("product_packages."+dexJarStem, "dexpreopt product_packages")
 
 	var dexpreoptRule *android.RuleBuilder
+	var symbolsInstalls android.RuleBuilderInstalls
 	var err error
 	if d.isApp && ctx.Config().UseBuildTimeDexopt() {
 		dexpreoptRule, _, err = dexpreopt.GenerateProfileRule(ctx, globalSoong, global, dexpreoptConfig)
 	} else {
-		dexpreoptRule, err = dexpreopt.GenerateDexpreoptRule(
+		dexpreoptRule, symbolsInstalls, err = dexpreopt.GenerateDexpreoptRule(
 			ctx, globalSoong, global, dexpreoptConfig, appProductPackages)
 	}
 
@@ -583,6 +584,25 @@ func (d *dexpreopter) dexpreopt(ctx android.ModuleContext, libName string, dexJa
 			// Install without adding to checkbuild to match behavior of previous Make-based checkbuild rules
 			ctx.InstallFileWithoutCheckbuild(installPath, installBase, install.From)
 		}
+	}
+
+	// Handle symbols separately to avoid risk of leaking to device, and to use AppendSymbolicOutputInfo
+	var symbolicOutputs android.SymbolicOutputInfos
+	for _, install := range symbolsInstalls {
+		installDir := strings.TrimPrefix(filepath.Dir(install.To), "/")
+		installBase := filepath.Base(install.To)
+		installPath := android.PathForModuleInPartitionInstall(ctx, "", installDir)
+
+		if !d.preventInstall {
+			ctx.InstallFileWithoutCheckbuild(installPath, installBase, install.From)
+			symbolicOutputs = append(symbolicOutputs, &android.SymbolicOutputInfo{
+				UnstrippedOutputFile: install.From,
+				SymbolicOutputPath:   installPath.Join(ctx, installBase),
+			})
+		}
+	}
+	if len(symbolicOutputs) > 0 {
+		ctx.AppendSymbolicOutputInfo(symbolicOutputs)
 	}
 
 	if isApexSystemServerJar {

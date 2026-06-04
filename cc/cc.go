@@ -2482,7 +2482,7 @@ func elfSymbolMappingDir(ctx android.ModuleContext) android.InstallPath {
 }
 
 // Generates the information to copy the symbols file to $PRODUCT_OUT/symbols directory based on
-// the symbols info. The actual copying is done in [CopySymbolsAndSetSymbolsInfoProvider].
+// the symbols info. The actual copying is done in [CopySymbolsAndAppendSymbolicOutputInfo].
 func getSymbolicOutputInfos(ctx android.ModuleContext, info *SymbolInfo) *android.SymbolicOutputInfo {
 
 	if info.Uninstallable || info.UnstrippedBinaryPath == nil {
@@ -2510,7 +2510,7 @@ func getSymbolicOutputInfos(ctx android.ModuleContext, info *SymbolInfo) *androi
 	}
 }
 
-func CopySymbolsAndSetSymbolsInfoProvider(ctx android.ModuleContext, symbolInfos *SymbolInfos) {
+func CopySymbolsAndAppendSymbolicOutputInfo(ctx android.ModuleContext, symbolInfos *SymbolInfos) {
 	if android.ShouldSkipAndroidMkProcessing(ctx, ctx.Module()) {
 		return
 	}
@@ -2550,7 +2550,7 @@ func CopySymbolsAndSetSymbolsInfoProvider(ctx android.ModuleContext, symbolInfos
 		})
 	}
 
-	ctx.SetSymbolicOutputInfo(&symbolicOutputInfos)
+	ctx.AppendSymbolicOutputInfo(symbolicOutputInfos)
 
 	ctx.ModulePhonyFiles(symbolicOutputInfos.SortedUniqueSymbolicOutputPaths()...)
 	ctx.ModulePhonyFiles(symbolicOutputInfos.SortedUniqueElfMappingProtoPaths()...)
@@ -2569,7 +2569,7 @@ func (c *Module) collectSymbolsInfo(ctx android.ModuleContext) {
 		}
 		infos.AppendSymbols(c.getSymbolInfo(ctx, c.installer, c.baseSymbolInfo(ctx)))
 
-		CopySymbolsAndSetSymbolsInfoProvider(ctx, infos)
+		CopySymbolsAndAppendSymbolicOutputInfo(ctx, infos)
 	}
 }
 

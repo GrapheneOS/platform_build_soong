@@ -689,7 +689,7 @@ func (d *dexpreoptBootJars) GenerateAndroidBuildActions(ctx android.ModuleContex
 			}
 		}
 	}
-	ctx.SetSymbolicOutputInfo(&symbolicOutputInfos)
+	ctx.AppendSymbolicOutputInfo(symbolicOutputInfos)
 	if len(profileInstalls) > 0 {
 		android.SetProvider(ctx, profileInstallInfoProvider, profileInstallInfo{
 			profileInstalls:            profileInstalls,

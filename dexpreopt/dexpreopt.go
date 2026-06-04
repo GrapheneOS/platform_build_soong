@@ -90,11 +90,11 @@ func GenerateProfileRule(ctx android.BuilderContext, globalSoong *GlobalSoongCon
 // ModuleConfig.  The produced files and their install locations will be available through rule.Installs().
 func GenerateDexpreoptRule(ctx android.BuilderContext, globalSoong *GlobalSoongConfig,
 	global *GlobalConfig, module *ModuleConfig, productPackages android.Path) (
-	rule *android.RuleBuilder, err error) {
+	rule *android.RuleBuilder, symbols android.RuleBuilderInstalls, err error) {
 
 	rule, profile, err := GenerateProfileRule(ctx, globalSoong, global, module)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	if !dexpreoptDisabled(ctx, global, module) {
@@ -108,14 +108,17 @@ func GenerateDexpreoptRule(ctx android.BuilderContext, globalSoong *GlobalSoongC
 
 			generateDM := shouldGenerateDM(module, global)
 
+			var symbolsInstalls android.RuleBuilderInstalls
 			for archIdx, _ := range module.Archs {
-				dexpreoptCommand(ctx, globalSoong, global, module, rule, archIdx, profile, appImage,
+				archSymbols := dexpreoptCommand(ctx, globalSoong, global, module, rule, archIdx, profile, appImage,
 					generateDM, productPackages)
+				symbolsInstalls = append(symbolsInstalls, archSymbols...)
 			}
+			return rule, symbolsInstalls, nil
 		}
 	}
 
-	return rule, nil
+	return rule, nil, nil
 }
 
 // If dexpreopt is applicable to the module, returns whether dexpreopt is disabled. Otherwise, the
@@ -261,7 +264,7 @@ func ToOdexPath(path string, arch android.ArchType, partition string) string {
 
 func dexpreoptCommand(ctx android.BuilderContext, globalSoong *GlobalSoongConfig,
 	global *GlobalConfig, module *ModuleConfig, rule *android.RuleBuilder, archIdx int,
-	profile android.WritablePath, appImage bool, generateDM bool, productPackages android.Path) {
+	profile android.WritablePath, appImage bool, generateDM bool, productPackages android.Path) (symbols android.RuleBuilderInstalls) {
 
 	arch := module.Archs[archIdx]
 
@@ -524,6 +527,13 @@ func dexpreoptCommand(ctx android.BuilderContext, globalSoong *GlobalSoongConfig
 
 	rule.Install(odexPath, odexInstallPath)
 	rule.Install(vdexPath, vdexInstallPath)
+	symbolsInstallPath := pathtools.ReplaceExtension(odexInstallPath, "symbols.odex")
+	return android.RuleBuilderInstalls{
+		{
+			From: odexSymbolsPath,
+			To:   filepath.Join("/symbols", symbolsInstallPath),
+		},
+	}
 }
 
 func shouldGenerateDM(module *ModuleConfig, global *GlobalConfig) bool {
