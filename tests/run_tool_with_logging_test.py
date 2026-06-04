@@ -195,7 +195,7 @@ class RunToolWithLoggingTest(unittest.TestCase):
     self._run_script_and_wait(f"""
       export TMPDIR="{self.working_dir.name}"
       export ANDROID_TOOL_LOGGER="{logger_path}"
-      export ANDROID_TOOL_LOGGER_EXTRA_ARGS="--dry_run"
+      export ANDROID_TOOL_LOGGER_EXTRA_ARGS="--dry_run --debug"
       {self.logging_script_path} "FAKE_TOOL" {test_tool.executable} arg1 arg2
     """)
 
@@ -208,7 +208,7 @@ class RunToolWithLoggingTest(unittest.TestCase):
     self._run_script_and_wait(f"""
       export TMPDIR="{self.working_dir.name}"
       export ANDROID_TOOL_LOGGER="{logger_path}"
-      export ANDROID_TOOL_LOGGER_EXTRA_ARGS="--dry_run"
+      export ANDROID_TOOL_LOGGER_EXTRA_ARGS="--dry_run --debug"
       {self.logging_script_path} "FAKE_TOOL" {test_tool.executable} --tool-arg1
     """)
 
