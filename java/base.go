@@ -2267,8 +2267,13 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 	var implementationAndResourcesJarsToCombine android.Paths
 	combinedResourceJars := completeStaticLibsResourceJars.ToList()
 	if len(combinedResourceJars) > 0 {
-		implementationAndResourcesJarsToCombine = slices.Concat(combinedResourceJars,
-			completeStaticLibsImplementationJarsToCombine.ToList(), j.extraDepCombinedJars)
+		if localImplementationJarsContainsDependencies {
+			implementationAndResourcesJarsToCombine = slices.Concat(combinedResourceJars,
+				completeStaticLibsImplementationJarsToCombine.ToList())
+		} else {
+			implementationAndResourcesJarsToCombine = slices.Concat(combinedResourceJars,
+				completeStaticLibsImplementationJarsToCombine.ToList(), j.extraDepCombinedJars)
+		}
 	}
 
 	if len(implementationAndResourcesJarsToCombine) > 0 {
