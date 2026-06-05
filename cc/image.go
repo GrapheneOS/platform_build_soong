@@ -450,6 +450,10 @@ func (c *Module) VendorRamdiskVariantNeeded(ctx android.ImageInterfaceContext) b
 	return c.Properties.VendorRamdiskVariantNeeded
 }
 
+func (c *Module) OtaRecoveryRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
+	return false
+}
+
 func (c *Module) DebugRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
 	return false
 }

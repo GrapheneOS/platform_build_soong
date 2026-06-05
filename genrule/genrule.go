@@ -834,6 +834,10 @@ func (x noopImageInterface) DebugRamdiskVariantNeeded(android.ImageInterfaceCont
 	return false
 }
 func (x noopImageInterface) RecoveryVariantNeeded(android.ImageInterfaceContext) bool { return false }
+func (x noopImageInterface) OtaRecoveryRamdiskVariantNeeded(android.ImageInterfaceContext) bool {
+	return false
+}
+
 func (x noopImageInterface) ExtraImageVariations(ctx android.ImageInterfaceContext) []string {
 	return nil
 }
