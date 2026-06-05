@@ -354,3 +354,23 @@ python_binary_host {
         "text_file_processor.py",
     ],
 }
+
+python_binary_host {
+    name: "merge_sysconfig",
+    main: "merge_sysconfig.py",
+    srcs: [
+        "merge_sysconfig.py",
+    ],
+}
+
+python_test_host {
+    name: "merge_sysconfig_test",
+    main: "merge_sysconfig_test.py",
+    srcs: [
+        "merge_sysconfig_test.py",
+        "merge_sysconfig.py",
+    ],
+    test_options: {
+        unit_test: true,
+    },
+}

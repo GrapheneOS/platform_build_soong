@@ -1155,3 +1155,73 @@ func TestTargetFilesExtras_InvalidDest(t *testing.T) {
 		}
 	`)
 }
+
+func TestFileSystemSysconfigMerge(t *testing.T) {
+	t.Parallel()
+	result := fixture.RunTestWithBp(t, `
+		android_system_image {
+			name: "myfilesystem",
+			base_dir: "system",
+			deps: [
+				"preinstalled-packages-foo",
+				"preinstalled-packages-bar",
+				"unrelated-sysconfig",
+			],
+		}
+
+		prebuilt_etc {
+			name: "preinstalled-packages-foo",
+			src: "preinstalled-packages-foo.xml",
+			filename: "preinstalled-packages-foo.xml",
+			sub_dir: "sysconfig",
+		}
+
+		prebuilt_etc {
+			name: "preinstalled-packages-bar",
+			src: "preinstalled-packages-bar.xml",
+			filename: "preinstalled-packages-bar.xml",
+			sub_dir: "sysconfig",
+		}
+
+		prebuilt_etc {
+			name: "unrelated-sysconfig",
+			src: "unrelated.xml",
+			filename: "unrelated.xml",
+			sub_dir: "sysconfig",
+		}
+	`)
+
+	fs := result.ModuleForTests(t, "myfilesystem", "android_common").Module().(*systemImage)
+
+	// Shards must be excluded from the filesystem entries
+	android.AssertStringListDoesNotContain(t, "shard foo should not be present", fs.entries, "etc/sysconfig/preinstalled-packages-foo.xml")
+	android.AssertStringListDoesNotContain(t, "shard bar should not be present", fs.entries, "etc/sysconfig/preinstalled-packages-bar.xml")
+
+	// Merged output file must be present
+	android.AssertStringListContains(t, "merged file should be present", fs.entries, "etc/sysconfig/preinstalled-packages-merged-system.xml")
+
+	// Other unrelated sysconfig files must still be present as-is
+	android.AssertStringListContains(t, "unrelated sysconfig should be present", fs.entries, "etc/sysconfig/unrelated.xml")
+}
+
+func TestFileSystemSysconfigCollision(t *testing.T) {
+	t.Parallel()
+	fixture.ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(
+		"Naming collision detected! The module 'preinstalled-packages-merged-system' is attempting to install a file with the exact name of our merged output: etc/sysconfig/preinstalled-packages-merged-system.xml")).
+		RunTestWithBp(t, `
+			android_system_image {
+				name: "myfilesystem",
+				base_dir: "system",
+				deps: [
+					"preinstalled-packages-merged-system",
+				],
+			}
+
+			prebuilt_etc {
+				name: "preinstalled-packages-merged-system",
+				src: "preinstalled-packages-merged-system.xml",
+				filename: "preinstalled-packages-merged-system.xml",
+				sub_dir: "sysconfig",
+			}
+		`)
+}

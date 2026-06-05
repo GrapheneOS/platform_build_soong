@@ -833,6 +833,23 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	f.gatherOverriddenModulesPackagingSpecs(ctx)
 	specs := f.gatherFilteredPackagingSpecs(ctx)
 
+	var sysconfigInputs android.Paths
+	// We currently restrict the merging feature to preinstalled-packages-*.xml allowlist
+	// files rather than all sysconfig XML files.
+	mergedFilename := "preinstalled-packages-merged-" + f.PartitionType() + ".xml"
+	for _, specRel := range android.SortedKeys(specs) {
+		spec := specs[specRel]
+		relPath := spec.RelPathInPackage()
+		if relPath == "etc/sysconfig/"+mergedFilename {
+			ctx.ModuleErrorf("Naming collision detected! The module '%s' is attempting to install a file with the exact name of our merged output: %s. Please choose a different name.", spec.Owner(), relPath)
+			return
+		}
+		if strings.HasPrefix(relPath, "etc/sysconfig/preinstalled-packages-") && strings.HasSuffix(relPath, ".xml") {
+			sysconfigInputs = append(sysconfigInputs, spec.SrcPath())
+			delete(specs, specRel)
+		}
+	}
+
 	var fullInstallPaths []FullInstallPathInfo
 	for _, specRel := range android.SortedKeys(specs) {
 		spec := specs[specRel]
@@ -850,6 +867,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	f.buildNonDepsFiles(ctx, builder, rootDir, rebasedDir, &fullInstallPaths, &platformGeneratedFiles)
 	f.buildFsverityMetadataFiles(ctx, builder, specs, rootDir, rebasedDir, &fullInstallPaths, &platformGeneratedFiles)
 	f.buildEventLogtagsFile(ctx, builder, rebasedDir, &fullInstallPaths, &platformGeneratedFiles)
+	f.buildSysconfigFiles(ctx, builder, rebasedDir, sysconfigInputs, &fullInstallPaths, &platformGeneratedFiles)
 	f.buildAconfigFlagsFiles(ctx, builder, specs, rebasedDir, &fullInstallPaths, &platformGeneratedFiles)
 
 	if f.shouldUseBuildTimeDexopt(ctx) {
@@ -2112,6 +2130,40 @@ func (f *filesystem) buildEventLogtagsFile(
 	})
 
 	f.appendToEntry(ctx, eventLogtagsPath)
+	*platformGeneratedFiles = append(*platformGeneratedFiles, installPath.String())
+}
+func (f *filesystem) buildSysconfigFiles(
+	ctx android.ModuleContext,
+	builder *android.RuleBuilder,
+	rebasedDir android.OutputPath,
+	sysconfigInputs android.Paths,
+	fullInstallPaths *[]FullInstallPathInfo,
+	platformGeneratedFiles *[]string,
+) {
+	if len(sysconfigInputs) == 0 {
+		return
+	}
+
+	etcSysconfigPath := rebasedDir.Join(ctx, "etc", "sysconfig")
+	builder.Command().Text("mkdir").Flag("-p").Text(etcSysconfigPath.String())
+
+	// We currently restrict the merging feature to preinstalled-packages-*.xml allowlist
+	// files rather than all sysconfig XML files.
+	filename := "preinstalled-packages-merged-" + f.PartitionType() + ".xml"
+	outputPath := etcSysconfigPath.Join(ctx, filename)
+
+	builder.Command().
+		BuiltTool("merge_sysconfig").
+		Output(outputPath).
+		Inputs(sysconfigInputs)
+
+	installPath := android.PathForModuleInPartitionInstall(ctx, f.PartitionType(), "etc", "sysconfig", filename)
+	*fullInstallPaths = append(*fullInstallPaths, FullInstallPathInfo{
+		FullInstallPath: installPath,
+		SourcePath:      outputPath,
+	})
+
+	f.appendToEntry(ctx, outputPath)
 	*platformGeneratedFiles = append(*platformGeneratedFiles, installPath.String())
 }
 
