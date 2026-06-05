@@ -1348,6 +1348,7 @@ func (c *RuleBuilderCommand) getToolModule(tool string) ModuleProxy {
 	}
 
 	var ctxInfo ctxInfoStruct
+	addToolMethod := "AddHostToolDependencies"
 	switch ctxType := ctx.(type) {
 	case ModuleContext:
 		ctxInfo = ctxInfoStruct{
@@ -1364,6 +1365,7 @@ func (c *RuleBuilderCommand) getToolModule(tool string) ModuleProxy {
 		if toolModule.IsNil() {
 			toolModule = ctxType.GetModuleProxy(tool, ctxType.Config().BuildOSCommonTarget.Variations())
 		}
+		addToolMethod = "AddToolDeps"
 	case builderContextForTests:
 		ctxInfo = ctxInfoStruct{
 			allowlisted: true,
@@ -1381,7 +1383,7 @@ func (c *RuleBuilderCommand) getToolModule(tool string) ModuleProxy {
 		if ctx.Config().AllowMissingDependencies() {
 			c.rule.MissingDeps([]string{tool})
 		} else {
-			ctxInfo.errorFunc("Host tool %s not found in deps. Please add a dependency to the tool using AddHostToolDependencies", tool)
+			ctxInfo.errorFunc("Host tool %s not found in deps. Please add a dependency to the tool using %s", tool, addToolMethod)
 		}
 	}
 	return toolModule
