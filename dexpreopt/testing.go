@@ -62,7 +62,7 @@ var PrepareForTestWithDexpreoptConfig = android.GroupFixturePreparers(
 	android.FixtureModifyContext(func(ctx *android.TestContext) {
 		ctx.RegisterParallelSingletonType("dexpreopt-soong-config", func() android.Singleton {
 			return &globalSoongConfigSingleton{}
-		})
+		}).AddToolDeps("construct_uffd_gc_flag")
 	}),
 )
 

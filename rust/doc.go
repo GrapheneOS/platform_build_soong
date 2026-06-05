@@ -23,7 +23,7 @@ import (
 )
 
 func init() {
-	android.RegisterParallelSingletonType("rustdoc", RustdocSingleton)
+	android.RegisterParallelSingletonType("rustdoc", RustdocSingleton).AddToolDeps("soong_zip")
 }
 
 func RustdocSingleton() android.Singleton {

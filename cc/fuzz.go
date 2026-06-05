@@ -32,8 +32,8 @@ import (
 
 func init() {
 	android.RegisterModuleType("cc_fuzz", LibFuzzFactory)
-	android.RegisterParallelSingletonType("cc_fuzz_packaging", fuzzPackagingFactory)
-	android.RegisterParallelSingletonType("cc_fuzz_presubmit_packaging", fuzzPackagingFactoryPresubmit)
+	android.RegisterParallelSingletonType("cc_fuzz_packaging", fuzzPackagingFactory).AddToolDeps("soong_zip")
+	android.RegisterParallelSingletonType("cc_fuzz_presubmit_packaging", fuzzPackagingFactoryPresubmit).AddToolDeps("soong_zip")
 }
 
 type FuzzProperties struct {

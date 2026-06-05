@@ -47,7 +47,15 @@ var (
 )
 
 func init() {
-	android.RegisterParallelSingletonType("testsuites", testSuiteFilesFactory)
+	android.RegisterParallelSingletonType("testsuites", testSuiteFilesFactory).AddToolDeps(
+		"cts-api-map",
+		"file_metadata_generation",
+		"generate_gts_shared_report",
+		"merge_zips",
+		"sbox",
+		"soong_zip",
+		"textnotice",
+	)
 	android.RegisterModuleType("compatibility_test_suite_package", compatibilityTestSuitePackageFactory)
 	android.RegisterModuleType("test_suite_package", testSuitePackageFactory)
 	pctx.Import("android/soong/android")

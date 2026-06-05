@@ -25,7 +25,7 @@ func TestBuildTestList(t *testing.T) {
 		prepareForFakeTestSuite,
 		android.PrepareForTestWithHostTools("soong_zip"),
 		android.FixtureRegisterWithContext(func(ctx android.RegistrationContext) {
-			ctx.RegisterParallelSingletonType("testsuites", testSuiteFilesFactory)
+			ctx.RegisterParallelSingletonType("testsuites", testSuiteFilesFactory).AddToolDeps("soong_zip")
 		}),
 	).RunTestWithBp(t, `
 		fake_module {

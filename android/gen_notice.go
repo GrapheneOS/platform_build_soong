@@ -31,7 +31,9 @@ func init() {
 
 // Register the gen_notice module type.
 func RegisterGenNoticeBuildComponents(ctx RegistrationContext) {
-	ctx.RegisterParallelSingletonType("gen_notice_build_rules", GenNoticeBuildRulesFactory).SkipPartial()
+	ctx.RegisterParallelSingletonType("gen_notice_build_rules", GenNoticeBuildRulesFactory).
+		SkipPartial().
+		AddToolDeps("textnotice", "htmlnotice", "xmlnotice")
 	ctx.RegisterModuleType("gen_notice", GenNoticeFactory)
 }
 

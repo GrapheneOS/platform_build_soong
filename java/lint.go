@@ -761,7 +761,8 @@ func init() {
 		AddToolDeps("api_versions_module_lib").
 		AddToolDeps("sdk-annotations-module-lib.zip").
 		AddToolDeps("api_versions_system_server").
-		AddToolDeps("sdk-annotations-system-server.zip")
+		AddToolDeps("sdk-annotations-system-server.zip").
+		AddToolDeps("soong_zip")
 }
 
 func lintZip(ctx android.BuilderContext, paths android.Paths, outputPath android.WritablePath, validations android.Paths) {
