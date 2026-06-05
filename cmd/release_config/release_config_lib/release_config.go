@@ -429,7 +429,6 @@ func (config *ReleaseConfig) GenerateReleaseConfig(configs *ReleaseConfigs) erro
 
 	// Now build the per-partition artifacts
 	config.PartitionBuildFlags = make(map[string]*rc_proto.FlagArtifacts)
-	redactDeclOnly := config.GetFlag("RELEASE_REDACT_FLAGS_WITHOUT_OVERRIDE") != ""
 	for _, v := range config.FlagArtifacts {
 		artifact, err := v.MarshalWithoutTraces()
 		if err != nil {
@@ -439,9 +438,9 @@ func (config *ReleaseConfig) GenerateReleaseConfig(configs *ReleaseConfigs) erro
 		if artifact == nil {
 			continue
 		}
-		// If there are no flag overrides, we may redact the flag from the partition
-		// artifacts.
-		if redactDeclOnly && len(v.Traces) == 1 && config.GetFlag(*v.FlagDeclaration.Name) == "" {
+		// If there are no flag overrides and the value renders as the empty string,
+		// we may redact the flag from the partition artifacts.
+		if len(v.Traces) == 1 && config.GetFlag(*v.FlagDeclaration.Name) == "" {
 			continue
 		}
 		for _, container := range v.FlagDeclaration.Containers {
