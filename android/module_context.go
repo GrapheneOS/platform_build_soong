@@ -182,6 +182,8 @@ type ModuleContext interface {
 	InstallInSanitizerDir() bool
 	InstallInRamdisk() bool
 	InstallInVendorRamdisk() bool
+	InstallInOtaRecoveryRamdisk() bool
+	InstallInOtaRecoveryDlkm() bool
 	InstallPathSkipFirstStageRamdisk() bool
 	InstallInVendorKernelRamdisk() bool
 	InstallInDebugRamdisk() bool
@@ -546,6 +548,14 @@ func (m *moduleContext) InstallInRamdisk() bool {
 
 func (m *moduleContext) InstallInVendorRamdisk() bool {
 	return m.module.InstallInVendorRamdisk()
+}
+
+func (m *moduleContext) InstallInOtaRecoveryRamdisk() bool {
+	return m.module.InstallInOtaRecoveryRamdisk()
+}
+
+func (m *moduleContext) InstallInOtaRecoveryDlkm() bool {
+	return m.module.InstallInOtaRecoveryDlkm()
 }
 
 func (m *moduleContext) InstallPathSkipFirstStageRamdisk() bool {

@@ -80,6 +80,7 @@ type Module interface {
 	InstallInSanitizerDir() bool
 	InstallInRamdisk() bool
 	InstallInVendorRamdisk() bool
+	InstallInOtaRecoveryRamdisk() bool
 	InstallPathSkipFirstStageRamdisk() bool
 	InstallInVendorKernelRamdisk() bool
 	InstallInDebugRamdisk() bool
@@ -93,6 +94,7 @@ type Module interface {
 	InstallInSystemDlkm() bool
 	InstallInVendorDlkm() bool
 	InstallInOdmDlkm() bool
+	InstallInOtaRecoveryDlkm() bool
 	InstallForceOS() (*OsType, *ArchType)
 	PartitionTag(DeviceConfig) string
 	HideFromMake()
@@ -418,6 +420,9 @@ type commonProperties struct {
 	// Whether this module is installed to vendor ramdisk
 	Vendor_ramdisk *bool
 
+	// Whether this module is installed to ota recovery ramdisk
+	Ota_recovery_ramdisk *bool
+
 	// Whether the install path skips first_stage_ramdisk subdirectory.
 	Install_path_skip_first_stage_ramdisk_dir *bool
 
@@ -432,6 +437,9 @@ type commonProperties struct {
 
 	// Install to partition system_dlkm when set to true.
 	System_dlkm_specific *bool
+
+	// Install to partition ota_recovery_dlkm when set to true.
+	Ota_recovery_dlkm_specific *bool
 
 	// Install to partition vendor_dlkm when set to true.
 	Vendor_dlkm_specific *bool
@@ -1509,6 +1517,10 @@ func (m *ModuleBase) PartitionTag(config DeviceConfig) string {
 		partition = "ramdisk"
 	} else if m.InstallInVendorRamdisk() {
 		partition = "vendor_ramdisk"
+	} else if m.InstallInOtaRecoveryRamdisk() {
+		partition = "ota_recovery_ramdisk"
+	} else if m.InstallInOtaRecoveryDlkm() {
+		partition = "ota_recovery_dlkm"
 	} else if m.InstallInRecovery() {
 		partition = "recovery"
 	} else if m.InstallInVendorDlkm() {
@@ -1659,6 +1671,10 @@ func (m *ModuleBase) InstallInVendorRamdisk() bool {
 	return Bool(m.commonProperties.Vendor_ramdisk)
 }
 
+func (m *ModuleBase) InstallInOtaRecoveryRamdisk() bool {
+	return Bool(m.commonProperties.Ota_recovery_ramdisk) || m.InOtaRecoveryRamdisk()
+}
+
 func (m *ModuleBase) InstallPathSkipFirstStageRamdisk() bool {
 	return Bool(m.commonProperties.Install_path_skip_first_stage_ramdisk_dir)
 }
@@ -1701,6 +1717,10 @@ func (m *ModuleBase) InstallInRoot() bool {
 
 func (m *ModuleBase) InstallInSystemDlkm() bool {
 	return Bool(m.commonProperties.System_dlkm_specific)
+}
+
+func (m *ModuleBase) InstallInOtaRecoveryDlkm() bool {
+	return Bool(m.commonProperties.Ota_recovery_dlkm_specific) || m.InOtaRecoveryDlkm()
 }
 
 func (m *ModuleBase) InstallInVendorDlkm() bool {
@@ -1754,6 +1774,16 @@ func (m *ModuleBase) InRamdisk() bool {
 
 func (m *ModuleBase) InVendorRamdisk() bool {
 	return m.base().commonProperties.ImageVariation == VendorRamdiskVariation
+}
+
+func (m *ModuleBase) InOtaRecoveryRamdisk() bool {
+	return m.base().commonProperties.ImageVariation == OtaRecoveryRamdiskVariation ||
+		strings.HasPrefix(m.base().commonProperties.ImageVariation, "android_ota_recovery_ramdisk")
+}
+
+func (m *ModuleBase) InOtaRecoveryDlkm() bool {
+	return m.base().commonProperties.ImageVariation == OtaRecoveryDlkmVariation ||
+		strings.HasPrefix(m.base().commonProperties.ImageVariation, "android_ota_recovery_dlkm")
 }
 
 func (m *ModuleBase) InDebugRamdisk() bool {
@@ -3127,7 +3157,7 @@ func (m *ModuleBase) Overrides() []string {
 
 func (m *ModuleBase) UseGenericConfig() bool {
 	// Platform module installed in the device must use generic config by default
-	defaultUseGenericConfig := m.Platform() && !m.Host() && !m.InstallInRamdisk() && !m.InstallInVendorRamdisk() && !m.InstallInRecovery()
+	defaultUseGenericConfig := m.Platform() && !m.Host() && !m.InstallInRamdisk() && !m.InstallInVendorRamdisk() && !m.InstallInOtaRecoveryRamdisk() && !m.InstallInRecovery()
 	return proptools.BoolDefault(m.commonProperties.Use_generic_config, defaultUseGenericConfig)
 }
 

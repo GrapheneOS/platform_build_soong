@@ -336,21 +336,29 @@ type ProductVariables struct {
 	HWASanIncludePaths []string `json:",omitempty"`
 	HWASanExcludePaths []string `json:",omitempty"`
 
-	VendorPath            *string `json:",omitempty"`
-	VendorDlkmPath        *string `json:",omitempty"`
-	BuildingVendorImage   *bool   `json:",omitempty"`
-	OdmPath               *string `json:",omitempty"`
-	BuildingOdmImage      *bool   `json:",omitempty"`
-	OdmDlkmPath           *string `json:",omitempty"`
-	ProductPath           *string `json:",omitempty"`
-	BuildingProductImage  *bool   `json:",omitempty"`
-	SystemExtPath         *string `json:",omitempty"`
-	SystemDlkmPath        *string `json:",omitempty"`
-	OemPath               *string `json:",omitempty"`
-	UserdataPath          *string `json:",omitempty"`
-	BuildingUserdataImage *bool   `json:",omitempty"`
-	RecoveryPath          *string `json:",omitempty"`
-	BuildingRecoveryImage *bool   `json:",omitempty"`
+	VendorPath                               *string  `json:",omitempty"`
+	VendorDlkmPath                           *string  `json:",omitempty"`
+	BuildingVendorImage                      *bool    `json:",omitempty"`
+	OdmPath                                  *string  `json:",omitempty"`
+	BuildingOdmImage                         *bool    `json:",omitempty"`
+	OdmDlkmPath                              *string  `json:",omitempty"`
+	ProductPath                              *string  `json:",omitempty"`
+	BuildingProductImage                     *bool    `json:",omitempty"`
+	SystemExtPath                            *string  `json:",omitempty"`
+	SystemDlkmPath                           *string  `json:",omitempty"`
+	OemPath                                  *string  `json:",omitempty"`
+	UserdataPath                             *string  `json:",omitempty"`
+	BuildingUserdataImage                    *bool    `json:",omitempty"`
+	RecoveryPath                             *string  `json:",omitempty"`
+	BuildingRecoveryImage                    *bool    `json:",omitempty"`
+	OtaRecoveryRamdiskPath                   *string  `json:",omitempty"`
+	OtaRecoveryDlkmPath                      *string  `json:",omitempty"`
+	BuildingOtaRecoveryImage                 *bool    `json:",omitempty"`
+	OtaRecoveryKernelModules                 []string `json:",omitempty"`
+	BoardOtaRecoveryKernelCmdline            []string `json:",omitempty"`
+	BoardOtaRecoveryFirmwareList             []string `json:",omitempty"`
+	BoardOtaRecoveryExtraFirmware            []string `json:",omitempty"`
+	BoardOtaRecoveryRamdiskKernelLoadModules []string `json:",omitempty"`
 
 	ClangTidy  *bool   `json:",omitempty"`
 	TidyChecks *string `json:",omitempty"`
@@ -853,6 +861,7 @@ type PartitionVariables struct {
 	AllDistSrcDstPairs     []string `json:",omitempty"`
 
 	AdditionalUpdatePackageFiles []string `json:",omitempty"`
+	BoardBootconfig              []string `json:",omitempty"`
 }
 
 func boolPtr(v bool) *bool {

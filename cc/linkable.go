@@ -181,6 +181,9 @@ type LinkableInterface interface {
 	InVendorRamdisk() bool
 	OnlyInVendorRamdisk() bool
 
+	InOtaRecoveryRamdisk() bool
+	OnlyInOtaRecoveryRamdisk() bool
+
 	InRecovery() bool
 	OnlyInRecovery() bool
 
@@ -338,6 +341,8 @@ func GetImageVariantType(c LinkableInterface) ImageVariantType {
 		return ramdiskImageVariant
 	} else if c.InVendorRamdisk() {
 		return vendorRamdiskImageVariant
+	} else if c.InOtaRecoveryRamdisk() {
+		return otaRecoveryRamdiskImageVariant
 	} else if c.InRecovery() {
 		return recoveryImageVariant
 	} else {

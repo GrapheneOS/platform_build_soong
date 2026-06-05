@@ -247,16 +247,18 @@ type LinkableInfo struct {
 	IsNdk             bool
 	InVendorOrProduct bool
 	// SubName returns the modules SubName, used for image and NDK/SDK variations.
-	SubName             string
-	IsHwasan            bool
-	InRamdisk           bool
-	OnlyInRamdisk       bool
-	InVendorRamdisk     bool
-	OnlyInVendorRamdisk bool
-	InRecovery          bool
-	OnlyInRecovery      bool
-	InVendor            bool
-	Installable         *bool
+	SubName                  string
+	IsHwasan                 bool
+	InRamdisk                bool
+	OnlyInRamdisk            bool
+	InVendorRamdisk          bool
+	OnlyInVendorRamdisk      bool
+	InOtaRecoveryRamdisk     bool
+	OnlyInOtaRecoveryRamdisk bool
+	InRecovery               bool
+	OnlyInRecovery           bool
+	InVendor                 bool
+	Installable              *bool
 	// RelativeInstallPath returns the relative install path for this module.
 	RelativeInstallPath string
 	// TODO(b/362509506): remove this once all apex_exclude uses are switched to stubs.
@@ -633,13 +635,17 @@ type BaseProperties struct {
 	// Make this module available when building for recovery
 	Recovery_available *bool
 
+	// Make this module available when building for recovery
+	Ota_recovery_ramdisk_available *bool
+
 	// Used by imageMutator, set by ImageMutatorBegin()
-	VendorVariantNeeded        bool `blueprint:"mutated"`
-	ProductVariantNeeded       bool `blueprint:"mutated"`
-	CoreVariantNeeded          bool `blueprint:"mutated"`
-	RamdiskVariantNeeded       bool `blueprint:"mutated"`
-	VendorRamdiskVariantNeeded bool `blueprint:"mutated"`
-	RecoveryVariantNeeded      bool `blueprint:"mutated"`
+	VendorVariantNeeded             bool `blueprint:"mutated"`
+	ProductVariantNeeded            bool `blueprint:"mutated"`
+	CoreVariantNeeded               bool `blueprint:"mutated"`
+	RamdiskVariantNeeded            bool `blueprint:"mutated"`
+	VendorRamdiskVariantNeeded      bool `blueprint:"mutated"`
+	OtaRecoveryRamdiskVariantNeeded bool `blueprint:"mutated"`
+	RecoveryVariantNeeded           bool `blueprint:"mutated"`
 
 	// A list of variations for the "image" mutator of the form
 	//<image name> '.' <version char>, for example, 'vendor.S'
@@ -675,6 +681,14 @@ type BaseProperties struct {
 		} `android:"arch_variant"`
 
 		Recovery struct {
+			// List of modules required by the recovery variant.
+			Required []string `android:"arch_variant"`
+
+			// List of modules not required by the recovery variant.
+			Exclude_required []string `android:"arch_variant"`
+		} `android:"arch_variant"`
+
+		Ota_recovery_ramdisk struct {
 			// List of modules required by the recovery variant.
 			Required []string `android:"arch_variant"`
 
@@ -785,6 +799,7 @@ type ModuleContextIntf interface {
 	inVendor() bool
 	inRamdisk() bool
 	inVendorRamdisk() bool
+	inOtaRecoveryRamdisk() bool
 	inRecovery() bool
 	InVendorOrProduct() bool
 	selectedStl() string
@@ -1283,6 +1298,16 @@ func (c *Module) RequiredModuleNames(ctx android.ConfigurableEvaluatorContext) [
 	} else if c.InRecovery() {
 		required = append(required, c.Properties.Target.Recovery.Required...)
 		required = removeListFromList(required, c.Properties.Target.Recovery.Exclude_required)
+	} else if c.InOtaRecoveryRamdisk() {
+		// Hybrid Inheritance: Fall back to recovery properties if ota_recovery ones are not defined.
+		if len(c.Properties.Target.Ota_recovery_ramdisk.Required) == 0 &&
+			len(c.Properties.Target.Ota_recovery_ramdisk.Exclude_required) == 0 {
+			required = append(required, c.Properties.Target.Recovery.Required...)
+			required = removeListFromList(required, c.Properties.Target.Recovery.Exclude_required)
+		} else {
+			required = append(required, c.Properties.Target.Ota_recovery_ramdisk.Required...)
+			required = removeListFromList(required, c.Properties.Target.Ota_recovery_ramdisk.Exclude_required)
+		}
 	}
 	return android.FirstUniqueStrings(required)
 }
@@ -1616,7 +1641,7 @@ func (c *Module) UseVndk() bool {
 
 func CanUseSdk(c LinkableInterface) bool {
 	return c.Module().Target().Os == android.Android && c.Target().NativeBridge == android.NativeBridgeDisabled &&
-		!c.InVendorOrProduct() && !c.InRamdisk() && !c.InRecovery() && !c.InVendorRamdisk()
+		!c.InVendorOrProduct() && !c.InRamdisk() && !c.InRecovery() && !c.InVendorRamdisk() && !c.InOtaRecoveryRamdisk()
 }
 
 func (c *Module) UseSdk() bool {
@@ -2360,6 +2385,8 @@ func GetSubnameProperty(actx android.ModuleContext, c LinkableInterface) string 
 		subName += RamdiskSuffix
 	} else if c.InVendorRamdisk() && !c.OnlyInVendorRamdisk() {
 		subName += VendorRamdiskSuffix
+	} else if c.ImageVariation().Variation == android.OtaRecoveryRamdiskVariation && !c.InstallInOtaRecoveryRamdisk() {
+		subName += OtaRecoveryRamdiskSuffix
 	} else if c.InRecovery() && !c.OnlyInRecovery() {
 		subName += RecoverySuffix
 	} else if c.IsSdkVariant() && (c.SdkAndPlatformVariantVisibleToMake() || c.SplitPerApiLevel()) {
@@ -3031,32 +3058,34 @@ func (c *Module) getVndkFileName() string {
 func CreateCommonLinkableInfo(ctx android.ModuleContext, mod VersionedLinkableInterface) *LinkableInfo {
 	sanitizeable := ctx.Module().(PlatformSanitizeable)
 	info := &LinkableInfo{
-		StaticExecutable:     mod.StaticExecutable(),
-		HasStubsVariants:     mod.HasStubsVariants(),
-		OutputFile:           mod.OutputFile(),
-		UnstrippedOutputFile: mod.UnstrippedOutputFile(),
-		CoverageOutputFile:   mod.CoverageOutputFile(),
-		LinkCoverage:         mod.LinkCoverage(),
-		Partition:            mod.Partition(),
-		IsStubs:              mod.IsStubs(),
-		CcLibrary:            mod.CcLibrary(),
-		CcLibraryInterface:   mod.CcLibraryInterface(),
-		RustLibraryInterface: mod.RustLibraryInterface(),
-		IsLlndk:              mod.IsLlndk(),
-		IsNdk:                mod.IsNdk(ctx.Config()),
-		HasNonSystemVariants: mod.HasNonSystemVariants(),
-		SubName:              mod.SubName(),
-		IsHwasan:             sanitizeable.IsSanitizerEnabled(Hwasan),
-		InVendorOrProduct:    mod.InVendorOrProduct(),
-		InRamdisk:            mod.InRamdisk(),
-		OnlyInRamdisk:        mod.OnlyInRamdisk(),
-		InVendorRamdisk:      mod.InVendorRamdisk(),
-		OnlyInVendorRamdisk:  mod.OnlyInVendorRamdisk(),
-		InRecovery:           mod.InRecovery(),
-		OnlyInRecovery:       mod.OnlyInRecovery(),
-		InVendor:             mod.InVendor(),
-		Installable:          mod.Installable(),
-		RelativeInstallPath:  mod.RelativeInstallPath(),
+		StaticExecutable:         mod.StaticExecutable(),
+		HasStubsVariants:         mod.HasStubsVariants(),
+		OutputFile:               mod.OutputFile(),
+		UnstrippedOutputFile:     mod.UnstrippedOutputFile(),
+		CoverageOutputFile:       mod.CoverageOutputFile(),
+		LinkCoverage:             mod.LinkCoverage(),
+		Partition:                mod.Partition(),
+		IsStubs:                  mod.IsStubs(),
+		CcLibrary:                mod.CcLibrary(),
+		CcLibraryInterface:       mod.CcLibraryInterface(),
+		RustLibraryInterface:     mod.RustLibraryInterface(),
+		IsLlndk:                  mod.IsLlndk(),
+		IsNdk:                    mod.IsNdk(ctx.Config()),
+		HasNonSystemVariants:     mod.HasNonSystemVariants(),
+		SubName:                  mod.SubName(),
+		IsHwasan:                 sanitizeable.IsSanitizerEnabled(Hwasan),
+		InVendorOrProduct:        mod.InVendorOrProduct(),
+		InRamdisk:                mod.InRamdisk(),
+		OnlyInRamdisk:            mod.OnlyInRamdisk(),
+		InVendorRamdisk:          mod.InVendorRamdisk(),
+		OnlyInVendorRamdisk:      mod.OnlyInVendorRamdisk(),
+		InOtaRecoveryRamdisk:     mod.InOtaRecoveryRamdisk(),
+		OnlyInOtaRecoveryRamdisk: mod.OnlyInOtaRecoveryRamdisk(),
+		InRecovery:               mod.InRecovery(),
+		OnlyInRecovery:           mod.OnlyInRecovery(),
+		InVendor:                 mod.InVendor(),
+		Installable:              mod.Installable(),
+		RelativeInstallPath:      mod.RelativeInstallPath(),
 		// TODO(b/362509506): remove this once all apex_exclude uses are switched to stubs.
 		RustApexExclude:                 mod.RustApexExclude(),
 		Bootstrap:                       mod.Bootstrap(),
@@ -3192,7 +3221,7 @@ func (c *Module) maybeUnhideFromMake() {
 	// 'bootstrap: true').
 	if c.HasStubsVariants() && c.NotInPlatform() && !c.InRamdisk() &&
 		!c.InRecovery() && !c.InVendorOrProduct() && !c.static() && !c.IsCoverageVariant() &&
-		c.IsStubs() && !c.InVendorRamdisk() {
+		c.IsStubs() && !c.InVendorRamdisk() && !c.InOtaRecoveryRamdisk() {
 		c.Properties.HideFromMake = false // unhide
 		// Note: this is still non-installable
 	}
@@ -3792,6 +3821,10 @@ func checkLinkType(ctx android.BaseModuleContext, from LinkableInterface, to and
 	}
 	if from.InVendorRamdisk() {
 		// Vendor ramdisk code is not NDK
+		return
+	}
+	if from.InOtaRecoveryRamdisk() {
+		// Ota Recovery ramdisk code is not NDK
 		return
 	}
 	if from.InRecovery() {
@@ -4574,6 +4607,8 @@ func MakeLibName(ccInfo *CcInfo, linkableInfo *LinkableInfo, commonInfo *android
 		return libName + RamdiskSuffix
 	} else if linkableInfo.InVendorRamdisk && !linkableInfo.OnlyInVendorRamdisk {
 		return libName + VendorRamdiskSuffix
+	} else if linkableInfo.InOtaRecoveryRamdisk && !linkableInfo.OnlyInOtaRecoveryRamdisk {
+		return libName + OtaRecoveryRamdiskSuffix
 	} else if linkableInfo.InRecovery && !linkableInfo.OnlyInRecovery {
 		return libName + RecoverySuffix
 	} else if commonInfo.Target.NativeBridge == android.NativeBridgeEnabled {
@@ -4606,6 +4641,10 @@ func (c *Module) InstallInRamdisk() bool {
 
 func (c *Module) InstallInVendorRamdisk() bool {
 	return c.InVendorRamdisk()
+}
+
+func (c *Module) InstallInOtaRecoveryRamdisk() bool {
+	return c.InOtaRecoveryRamdisk()
 }
 
 func (c *Module) InstallInRecovery() bool {
@@ -4768,6 +4807,8 @@ func GetMakeLinkType(actx android.ModuleContext, c LinkableInterface) string {
 		return "native:ramdisk"
 	} else if c.InVendorRamdisk() {
 		return "native:vendor_ramdisk"
+	} else if c.InOtaRecoveryRamdisk() {
+		return "native:ota_recovery_ramdisk"
 	} else if c.InRecovery() {
 		return "native:recovery"
 	} else if c.Target().Os == android.Android && c.SdkVersion() != "" {

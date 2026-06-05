@@ -23,13 +23,14 @@ import (
 )
 
 var (
-	NativeBridgeSuffix  = ".native_bridge"
-	ProductSuffix       = ".product"
-	VendorSuffix        = ".vendor"
-	RamdiskSuffix       = ".ramdisk"
-	VendorRamdiskSuffix = ".vendor_ramdisk"
-	RecoverySuffix      = ".recovery"
-	sdkSuffix           = ".sdk"
+	NativeBridgeSuffix       = ".native_bridge"
+	ProductSuffix            = ".product"
+	VendorSuffix             = ".vendor"
+	RamdiskSuffix            = ".ramdisk"
+	VendorRamdiskSuffix      = ".vendor_ramdisk"
+	OtaRecoveryRamdiskSuffix = ".ota_recovery_ramdisk"
+	RecoverySuffix           = ".recovery"
+	sdkSuffix                = ".sdk"
 )
 
 type AndroidMkContext interface {
@@ -44,6 +45,7 @@ type AndroidMkContext interface {
 	static() bool
 	InRamdisk() bool
 	InVendorRamdisk() bool
+	InOtaRecoveryRamdisk() bool
 	InRecovery() bool
 	NotInPlatform() bool
 	InVendorOrProduct() bool
@@ -105,6 +107,11 @@ func (c *Module) PrepareAndroidMKProviderInfo(config android.Config) *android.An
 	} else if c.InProduct() {
 		entries.SetBool("LOCAL_IN_PRODUCT", true)
 	}
+
+	if c.InOtaRecoveryRamdisk() {
+		entries.SubName += ".ota_recovery"
+	}
+
 	if c.Properties.SdkAndPlatformVariantVisibleToMake {
 		// Add the unsuffixed name to SOONG_SDK_VARIANT_MODULES so that Make can rewrite
 		// dependencies to the .sdk suffix when building a module that uses the SDK.
@@ -252,7 +259,7 @@ func (library *libraryDecorator) prepareAndroidMKProviderInfo(config android.Con
 	// they can be exceptionally used directly when APEXes are not available (e.g. during the
 	// very early stage in the boot process).
 	if len(library.Properties.Stubs.Versions) > 0 && !ctx.Host() && ctx.NotInPlatform() &&
-		!ctx.InRamdisk() && !ctx.InVendorRamdisk() && !ctx.InRecovery() && !ctx.InVendorOrProduct() && !ctx.static() {
+		!ctx.InRamdisk() && !ctx.InVendorRamdisk() && !ctx.InOtaRecoveryRamdisk() && !ctx.InRecovery() && !ctx.InVendorOrProduct() && !ctx.static() {
 		if library.BuildStubs() && library.isLatestStubVersion() {
 			entries.SubName = ""
 		}

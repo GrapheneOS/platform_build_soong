@@ -125,6 +125,10 @@ func (c Config) OutDir() string {
 	return c.outDir
 }
 
+func (c Config) DeviceConfig() DeviceConfig {
+	return DeviceConfig{c.deviceConfig}
+}
+
 func (c Config) RunGoTests() bool {
 	return c.runGoTests
 }
@@ -1966,6 +1970,20 @@ func (c *deviceConfig) RecoveryPath() string {
 	return "recovery"
 }
 
+func (c *deviceConfig) OtaRecoveryRamdiskPath() string {
+	if c.config.productVariables.OtaRecoveryRamdiskPath != nil {
+		return *c.config.productVariables.OtaRecoveryRamdiskPath
+	}
+	return "ota_recovery_ramdisk"
+}
+
+func (c *deviceConfig) OtaRecoveryDlkmPath() string {
+	if c.config.productVariables.OtaRecoveryDlkmPath != nil {
+		return *c.config.productVariables.OtaRecoveryDlkmPath
+	}
+	return "ota_recovery_dlkm"
+}
+
 func (c *deviceConfig) VendorPath() string {
 	if c.config.productVariables.VendorPath != nil {
 		return *c.config.productVariables.VendorPath
@@ -2063,6 +2081,38 @@ func (c *deviceConfig) BuildingUserdataImage() bool {
 
 func (c *deviceConfig) BuildingRecoveryImage() bool {
 	return proptools.Bool(c.config.productVariables.BuildingRecoveryImage)
+}
+
+func (c *deviceConfig) BuildingOtaRecoveryImage() bool {
+	return proptools.Bool(c.config.productVariables.BuildingOtaRecoveryImage)
+}
+
+func (c *deviceConfig) OtaRecoveryKernelModules() []string {
+	return c.config.productVariables.OtaRecoveryKernelModules
+}
+
+func (c *deviceConfig) OtaRecoveryRamdiskKernelLoadModules() []string {
+	return c.config.productVariables.BoardOtaRecoveryRamdiskKernelLoadModules
+}
+
+func (c *deviceConfig) BoardOtaRecoveryKernelCmdline() []string {
+	return c.config.productVariables.BoardOtaRecoveryKernelCmdline
+}
+
+func (c *deviceConfig) BoardOtaRecoveryFirmwareList() []string {
+	return c.config.productVariables.BoardOtaRecoveryFirmwareList
+}
+
+func (c *deviceConfig) BoardOtaRecoveryExtraFirmware() []string {
+	return c.config.productVariables.BoardOtaRecoveryExtraFirmware
+}
+
+func (c *deviceConfig) BoardUsesPvmfwImage() bool {
+	return c.config.productVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardUsesPvmfwImage
+}
+
+func (c *deviceConfig) BoardPrebuiltDtboImage() string {
+	return c.config.productVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardPrebuiltDtboImage
 }
 
 func (c *deviceConfig) BtConfigIncludeDir() string {

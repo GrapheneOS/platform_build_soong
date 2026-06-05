@@ -331,6 +331,16 @@ build_prop {
     visibility: ["//visibility:private"],
 }
 
+build_prop {
+    name: "ota_recovery-build.prop",
+    stem: "prop.default",
+    product_config: ":product_config",
+    ota_recovery_ramdisk: true,
+    visibility: [
+        "//vendor:__subpackages__",
+    ],
+}
+
 all_apex_certs {
     name: "all_apex_certs",
     visibility: [

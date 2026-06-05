@@ -65,6 +65,10 @@ func (p *buildPropModule) stem() string {
 	return proptools.StringDefault(p.properties.Stem, "build.prop")
 }
 
+func (p *buildPropModule) InstallInRoot() bool {
+	return p.InstallInOtaRecoveryRamdisk()
+}
+
 func (p *buildPropModule) propFiles(ctx ModuleContext) Paths {
 	partition := p.partition(ctx.DeviceConfig())
 	if partition == "system" {
@@ -121,6 +125,8 @@ func (p *buildPropModule) partition(config DeviceConfig) string {
 		// From this hardcoding in make:
 		// https://cs.android.com/android/platform/superproject/main/+/main:build/make/core/sysprop.mk;l=311;drc=274435657e4682e5cee3fffd11fb301ab32a828d
 		return "bootimage"
+	} else if p.InstallInOtaRecoveryRamdisk() {
+		return config.OtaRecoveryRamdiskPath()
 	}
 	return "system"
 }
@@ -190,6 +196,14 @@ func (p *buildPropModule) GenerateAndroidBuildActions(ctx ModuleContext) {
 	}
 
 	rule.appendText(outputFilePath, "# end of file")
+
+	if p.InstallInOtaRecoveryRamdisk() {
+		rule.appendText(outputFilePath, "")
+		rule.appendText(outputFilePath, "#")
+		rule.appendText(outputFilePath, "# OTA RECOVERY BUILD PROPERTIES")
+		rule.appendText(outputFilePath, "#")
+		rule.appendText(outputFilePath, "ro.ota_recovery=1")
+	}
 
 	rule.Build("generate_build_prop", "generating build.prop")
 

@@ -286,6 +286,16 @@ func createFsGenState(ctx android.LoadHookContext, generatedPrebuiltEtcModuleNam
 				"vendor_ramdisk_fragment_dlkm": {},
 				"vendor_ramdisk-test-harness":  {},
 				"vendor_kernel_ramdisk":        {},
+				"ota_recovery_ramdisk": {
+					"sepolicy.ota_recovery":               defaultDepCandidateProps(ctx.Config()),
+					"plat_file_contexts.ota_recovery":     defaultDepCandidateProps(ctx.Config()),
+					"plat_property_contexts.ota_recovery": defaultDepCandidateProps(ctx.Config()),
+					"vendor_file_contexts.ota_recovery":   defaultDepCandidateProps(ctx.Config()),
+					"ota_recovery_fstab":                  defaultDepCandidateProps(ctx.Config()),
+					"ota_recovery_init_rc":                defaultDepCandidateProps(ctx.Config()),
+					"ueventd.rc.ota_recovery":             defaultDepCandidateProps(ctx.Config()),
+				},
+				"ota_recovery_dlkm": {},
 				"recovery": {
 					"sepolicy.recovery":                     defaultDepCandidateProps(ctx.Config()),
 					"plat_file_contexts.recovery":           defaultDepCandidateProps(ctx.Config()),
@@ -495,6 +505,8 @@ func collectDepsMutator(mctx android.BottomUpMutatorContext) {
 			android.RamdiskVariation,
 			android.VendorRamdiskVariation,
 			android.RecoveryVariation,
+			android.OtaRecoveryRamdiskVariation,
+			android.OtaRecoveryDlkmVariation,
 		})
 		if isEligibleForFsDeps(mctx) && !systemPartitionFalsePositive {
 			appendDepIfAppropriate(mctx, fsGenState.fsDeps[installPartition], installPartition, android.NativeBridgeDisabled, mctx.ModuleName())

@@ -70,7 +70,7 @@ def parse_args():
   args.config = json.load(args.product_config)
   config = args.config
 
-  if args.partition == "system":
+  if args.partition == "system" or args.partition == "ota_recovery_ramdisk":
     config['ProductBrand'] = config['SystemBrand']
     config['DeviceName'] = config['SystemDevice']
     config['ProductManufacturer'] = config['SystemManufacturer']
@@ -212,6 +212,7 @@ def generate_build_info(args):
   print(f"ro.build.version.release={config['Platform_version_last_stable']}")
   print(f"ro.build.version.release_or_codename={config['Platform_version_name']}")
   print(f"ro.build.version.release_or_preview_display={config['Platform_display_version_name']}")
+
   print(f"ro.build.version.security_patch={config['Platform_security_patch']}")
   print(f"ro.build.version.base_os={config['Platform_base_os']}")
   print(f"ro.build.version.min_supported_target_sdk={build_flags['RELEASE_PLATFORM_MIN_SUPPORTED_TARGET_SDK_VERSION']}")
@@ -617,6 +618,8 @@ def main():
         build_product_prop(args)
       case "vendor":
         build_vendor_prop(args)
+      case "ota_recovery_ramdisk":
+        build_prop(args, gen_build_info=True, gen_common_build_props=True, variables=[])
       case "system_dlkm" | "vendor_dlkm" | "odm_dlkm" | "bootimage":
         build_prop(args, gen_build_info=False, gen_common_build_props=True, variables=[])
       case _:
