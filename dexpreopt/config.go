@@ -219,7 +219,7 @@ func init() {
 	pctx.Import("android/soong/android")
 	android.RegisterParallelSingletonType("dexpreopt-soong-config", func() android.Singleton {
 		return &globalSoongConfigSingleton{}
-	})
+	}).AddToolDeps("construct_uffd_gc_flag")
 }
 
 func constructPath(ctx android.PathContext, path string) android.Path {
