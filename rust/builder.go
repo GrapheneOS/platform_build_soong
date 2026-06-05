@@ -41,7 +41,7 @@ var (
 				"-C link-args=@${out}.clang.rsp " +
 				"--emit ${emitType} -o $out --emit dep-info=$out.d.raw $in ${libFlags} $rustcFlags" +
 				" && ${DepfileVerifier} --check-suffix-only $out.d ${soongSrcsFile}",
-			CommandDeps:    []string{"$rustcCmd", "${RustcLinkerCmd}", "${config.ClangCmd}", "${DepfileVerifier}", "${RustcWrapper}", "${SoongEnvCmd}"},
+			CommandDeps:    []string{"$rustcCmd", "${RustcLinkerCmd}", "${config.ClangCmd}", "${config.LlvmDlltool}", "${config.LlvmAr}", "${DepfileVerifier}", "${RustcWrapper}", "${SoongEnvCmd}"},
 			Rspfile:        "${out}.clang.rsp",
 			RspfileContent: "${crtBegin} ${earlyLinkFlags} ${linkFlags} ${crtEnd}",
 			Remote:         blueprint.RemoteEnabled,
@@ -59,6 +59,7 @@ var (
 				"${RustcLinkerCmd}",
 				"${config.ClangCmd}",
 				"${config.LlvmDlltool}",
+				"${config.LlvmAr}",
 				"${DepfileVerifier}",
 				"${RustcWrapper}",
 				"${SoongEnvCmd}",
