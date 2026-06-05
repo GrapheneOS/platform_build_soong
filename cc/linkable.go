@@ -456,10 +456,19 @@ type StaticLibraryInfo struct {
 	// WholeStaticLibsFromPrebuilts.
 	WholeStaticLibsFromPrebuilts android.Paths
 
+	// True if this static variant should only be used for bundling.
+	PrivateToBundle bool
+
 	// This isn't the actual transitive DepSet, shared library dependencies have been
 	// converted into static library analogues.  It is only used to order the static
 	// library dependencies that were specified for the current module.
 	TransitiveStaticLibrariesForOrdering depset.DepSet[android.Path]
+
+	// Transitive whole static libraries (.a) merged into this library or its dependencies.
+	TransitiveWholeStaticLibs depset.DepSet[android.Path]
+
+	// Transitive actual static libraries (.a) linked by this library or its dependencies.
+	TransitiveStaticLibs depset.DepSet[android.Path]
 }
 
 var StaticLibraryInfoProvider = blueprint.NewProvider[StaticLibraryInfo]()

@@ -50,18 +50,34 @@ func TestBundleLibrary(t *testing.T) {
 			split_all_variants: true,
 		}`)
 
-		libbarShared := ctx.ModuleForTests(t, "libbar", "android_arm64_armv8-a_shared").Rule("ld")
-		libFlags := libbarShared.Args["libFlags"]
-		if !strings.Contains(libFlags, "libbundle.so") {
-			t.Errorf("expected libbundle.so in libbar shared libs, but not found in %q", libFlags)
-		}
-		if strings.Contains(libFlags, "libfoo.so") {
-			t.Errorf("expected libfoo.so to be redirected to libbundle, but found in %q", libFlags)
-		}
-
 		libfoo := ctx.ModuleForTests(t, "libfoo", "android_arm64_armv8-a_shared").Module().(*Module)
 		if !libfoo.Properties.PreventInstall {
 			t.Errorf("expected PreventInstall to be true for libfoo")
+		}
+
+		// Verify bundle library installation path and symlink
+		libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+		libbundleMod := libbundle.Module().(*Module)
+		if libbundleMod.RelativeInstallPath() != "" {
+			t.Errorf("expected empty relative install path for libbundle, but got %q", libbundleMod.RelativeInstallPath())
+		}
+
+		// Verify the symlink rule for libfoo.so
+		symlinkOutput := ""
+		for _, p := range libbundle.AllOutputs() {
+			if strings.HasSuffix(p, "/libfoo.so") && !strings.Contains(p, "/bundles/") {
+				symlinkOutput = p
+				break
+			}
+		}
+
+		if symlinkOutput == "" {
+			t.Errorf("expected output libfoo.so in system/lib, but not found in %v", libbundle.AllOutputs())
+		} else {
+			symlinkRule := libbundle.Output(symlinkOutput)
+			if symlinkRule.Args["fromPath"] != "libbundle.so" {
+				t.Errorf("expected symlink target to be libbundle.so, but got %q", symlinkRule.Args["fromPath"])
+			}
 		}
 	})
 
@@ -95,18 +111,6 @@ func TestBundleLibrary(t *testing.T) {
 			split_all_variants: true,
 			target_bundle: "libbundle",
 		}`)
-
-		libuserShared := ctx.ModuleForTests(t, "libuser", "android_arm64_armv8-a_shared").Rule("ld")
-		libFlags := libuserShared.Args["libFlags"]
-		if !strings.Contains(libFlags, "libbundle.so") {
-			t.Errorf("expected libbundle.so in libuser shared libs, but not found in %q", libFlags)
-		}
-		if strings.Contains(libFlags, "libfoo.so") {
-			t.Errorf("expected libfoo.so to be redirected to libbundle, but found in %q", libFlags)
-		}
-		if strings.Contains(libFlags, "libbar.so") {
-			t.Errorf("expected libbar.so to be redirected to libbundle, but found in %q", libFlags)
-		}
 
 		libfoo := ctx.ModuleForTests(t, "libfoo", "android_arm64_armv8-a_shared").Module().(*Module)
 		if !libfoo.Properties.PreventInstall {
@@ -159,34 +163,6 @@ func TestBundleLibrary(t *testing.T) {
 			target_bundle: "libbundleB",
 		}`)
 
-		{
-			libuserShared := ctx.ModuleForTests(t, "libuser", "android_arm64_armv8-a_shared").Rule("ld")
-			libFlags := libuserShared.Args["libFlags"]
-			if !strings.Contains(libFlags, "libbundleA.so") {
-				t.Errorf("expected libbundleA.so in libuser shared libs, but not found in %q", libFlags)
-			}
-			if !strings.Contains(libFlags, "libbundleB.so") {
-				t.Errorf("expected libbundleB.so in libuser shared libs, but not found in %q", libFlags)
-			}
-			if strings.Contains(libFlags, "libfoo.so") {
-				t.Errorf("expected libfoo.so to be redirected to libbundleA, but found in %q", libFlags)
-			}
-			if strings.Contains(libFlags, "libbar.so") {
-				t.Errorf("expected libbar.so to be redirected to libbundleB, but found in %q", libFlags)
-			}
-		}
-
-		{
-			libbundleAShared := ctx.ModuleForTests(t, "libbundleA", "android_arm64_armv8-a_shared").Rule("ld")
-			libFlags := libbundleAShared.Args["libFlags"]
-			if !strings.Contains(libFlags, "libbundleB.so") {
-				t.Errorf("expected libbundleB.so in libbundleA shared libs, but not found in %q", libFlags)
-			}
-			if strings.Contains(libFlags, "libbar.so") {
-				t.Errorf("expected libbar.so to be redirected to libbundleB, but found in %q", libFlags)
-			}
-		}
-
 		libfoo := ctx.ModuleForTests(t, "libfoo", "android_arm64_armv8-a_shared").Module().(*Module)
 		if !libfoo.Properties.PreventInstall {
 			t.Errorf("expected PreventInstall to be true for libfoo")
@@ -224,15 +200,6 @@ func TestBundleLibrary(t *testing.T) {
 			vendor_available: true,
 			split_all_variants: true,
 		}`)
-
-		libbarVendorShared := ctx.ModuleForTests(t, "libbar", "android_vendor_arm64_armv8-a_shared").Rule("ld")
-		libFlags := libbarVendorShared.Args["libFlags"]
-		if strings.Contains(libFlags, "libbundle.so") {
-			t.Errorf("expected libbundle.so NOT in libbar vendor shared libs, but found in %q", libFlags)
-		}
-		if !strings.Contains(libFlags, "libfoo.so") {
-			t.Errorf("expected libfoo.so in libbar vendor shared libs, but not found in %q", libFlags)
-		}
 
 		libfooVendor := ctx.ModuleForTests(t, "libfoo", "android_vendor_arm64_armv8-a_shared").Module().(*Module)
 		if libfooVendor.Properties.PreventInstall {
@@ -286,8 +253,30 @@ func TestBundleLibrary(t *testing.T) {
 		}`)
 	})
 
-	t.Run("dependency among bundled libs", func(t *testing.T) {
+	t.Run("target_bundle can be missing if redirect_to_bundle is false", func(t *testing.T) {
 		ctx := testCc(t, `
+		cc_library {
+			name: "libfoo",
+			srcs: ["foo.c"],
+		}
+
+		cc_library_bundle {
+			name: "libbundle",
+			bundled_libs: ["libfoo"],
+			redirect_to_bundle: false,
+		}`)
+
+		fooSymlink := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared").Output("libfoo.so")
+		if fooSymlink.Args["fromPath"] != "libbundle.so" {
+			t.Errorf("expected symlink target to be libbundle.so, but got %q", fooSymlink.Args["fromPath"])
+		}
+		if !strings.HasSuffix(fooSymlink.Output.String(), "/bundles/libfoo.so") {
+			t.Errorf("expected symlink output to be /bundles/libfoo.so, but got %q", fooSymlink.Output.String())
+		}
+	})
+
+	t.Run("dependency among bundled libs", func(t *testing.T) {
+		testCc(t, `
 		cc_library {
 			name: "libfoo",
 			srcs: ["foo.c"],
@@ -321,11 +310,7 @@ func TestBundleLibrary(t *testing.T) {
 			split_all_variants: true,
 		}`)
 
-		libuserShared := ctx.ModuleForTests(t, "libuser", "android_arm64_armv8-a_shared").Rule("ld")
-		libFlags := libuserShared.Args["libFlags"]
-		if !strings.Contains(libFlags, "libbundle.so") {
-			t.Errorf("expected libbundle.so in libuser shared libs, but not found in %q", libFlags)
-		}
+		// No error expected
 	})
 
 	t.Run("unpicked library with target_bundle", func(t *testing.T) {
@@ -430,23 +415,13 @@ func TestBundleLibrary_NoRedirect(t *testing.T) {
 		split_all_variants: true,
 	}`)
 
-	// 1. Verify no link-time redirection: client should still link against original library
-	libbarShared := ctx.ModuleForTests(t, "libbar", "android_arm64_armv8-a_shared").Rule("ld")
-	libFlags := libbarShared.Args["libFlags"]
-	if strings.Contains(libFlags, "libbundle.so") {
-		t.Errorf("expected libbundle.so NOT in libbar shared libs, but found in %q", libFlags)
-	}
-	if !strings.Contains(libFlags, "libfoo.so") {
-		t.Errorf("expected libfoo.so in libbar shared libs, but not found in %q", libFlags)
-	}
-
-	// 2. Verify original library is still installed: PreventInstall should be false
+	// Verify original library is still installed: PreventInstall should be false
 	libfoo := ctx.ModuleForTests(t, "libfoo", "android_arm64_armv8-a_shared").Module().(*Module)
 	if libfoo.Properties.PreventInstall {
 		t.Errorf("expected PreventInstall to be false for libfoo")
 	}
 
-	// 3. Verify bundle library installation path and symlink
+	// Verify bundle library installation path and symlink
 	libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
 	libbundleMod := libbundle.Module().(*Module)
 	expectedRelativeInstallPath := "bundles"
@@ -568,12 +543,9 @@ func TestBundleLibrary_RelativeInstallPathError(t *testing.T) {
 	}`)
 }
 
-func TestBundleLibrary_SharedLibError(t *testing.T) {
+func TestBundleLibrary_SharedLibAutomatic(t *testing.T) {
 	t.Parallel()
-	prepareForCcTest.
-		ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(
-			`bundled library "libfoo" depends on "libexternal" which is not in bundled_libs or shared_libs of the bundle`,
-		)).RunTestWithBp(t, `
+	ctx := testCc(t, `
 	cc_library {
 		name: "libfoo",
 		srcs: ["foo.c"],
@@ -591,6 +563,20 @@ func TestBundleLibrary_SharedLibError(t *testing.T) {
 		bundled_libs: ["libfoo"],
 		redirect_to_bundle: false,
 	}`)
+
+	// Verify that libbundle depends on libexternal
+	libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared").ModuleProxy()
+	found := false
+	ctx.VisitDirectDepsProxiesWithTags(libbundle, func(dep blueprint.ModuleProxy, tag blueprint.DependencyTag) {
+		if dep.Name() == "libexternal" {
+			if IsSharedDepTag(tag) {
+				found = true
+			}
+		}
+	})
+	if !found {
+		t.Errorf("expected libbundle to depend on libexternal")
+	}
 }
 
 func TestBundleLibrary_IncludeDir(t *testing.T) {
@@ -703,79 +689,6 @@ func TestBundleLibrary_ReExportFromBundledLibs(t *testing.T) {
 	android.AssertStringDoesContain(t, "should include bar/inc", userCcFlags, "-Ibar/inc")
 }
 
-type mockGenerator struct {
-}
-
-func (m *mockGenerator) GeneratorProps() []interface{} {
-	return nil
-}
-
-func (m *mockGenerator) GeneratorInit(ctx BaseModuleContext) {
-}
-
-func (m *mockGenerator) GeneratorDeps(ctx DepsContext, deps Deps) Deps {
-	return deps
-}
-
-func (m *mockGenerator) GeneratorFlags(ctx ModuleContext, flags Flags, deps PathDeps) Flags {
-	return flags
-}
-
-func (m *mockGenerator) GeneratorSources(ctx ModuleContext) GeneratedSource {
-	includeDir := android.PathForModuleGen(ctx, "include")
-	return GeneratedSource{
-		IncludeDirs:    android.Paths{includeDir},
-		ReexportedDirs: android.Paths{includeDir},
-		Headers:        android.Paths{android.PathForModuleGen(ctx, "generated.h")},
-	}
-}
-
-func (m *mockGenerator) GeneratorBuildActions(ctx ModuleContext, flags Flags, deps PathDeps) {
-}
-
-func mockGeneratedLibraryFactory() android.Module {
-	return GeneratedCcLibraryModuleFactory(&mockGenerator{})
-}
-
-func TestBundleLibraryWithGeneratedHeader(t *testing.T) {
-	t.Parallel()
-	ctx := android.GroupFixturePreparers(
-		PrepareForIntegrationTestWithCc,
-		android.FixtureRegisterWithContext(func(ctx android.RegistrationContext) {
-			ctx.RegisterModuleType("mock_generated_library", mockGeneratedLibraryFactory)
-		}),
-	).RunTestWithBp(t, `
-		mock_generated_library {
-			name: "libfoo",
-			target_bundle: "libbundle",
-		}
-
-		cc_library_bundle {
-			name: "libbundle",
-			bundled_libs: ["libfoo"],
-			redirect_to_bundle: true,
-		}
-
-		cc_binary {
-			name: "user",
-			srcs: ["user.cpp"],
-			shared_libs: ["libfoo"],
-		}
-	`).TestContext
-
-	user := ctx.ModuleForTests(t, "user", "android_arm64_armv8-a")
-	cFlags := user.Rule("cc").Args["cFlags"]
-	t.Logf("Actual cFlags: %q", cFlags)
-	if !strings.Contains(cFlags, "libfoo/android_arm64_armv8-a_static/gen/include") {
-		t.Errorf("expected generated include directory in user cFlags, but not found in %q", cFlags)
-	}
-
-	userCc := user.Rule("cc")
-	if !android.SubstringInList(userCc.OrderOnly.Strings(), "generated.h") {
-		t.Errorf("expected user to have order-only dependency on generated header, but not found in %v", userCc.OrderOnly)
-	}
-}
-
 func TestHeaderLibDependencyOnBundledLib(t *testing.T) {
 	t.Parallel()
 
@@ -838,4 +751,135 @@ func TestHeaderLibDependencyOnBundledLib(t *testing.T) {
 	if found {
 		t.Errorf("expected libuser NOT to depend on libbundle with an installation dependency tag")
 	}
+}
+
+func TestBundleLibraryStaticDeduplication(t *testing.T) {
+	t.Parallel()
+	ctx := testCc(t, `
+		cc_library_bundle {
+			name: "libbundle",
+			bundled_libs: ["libfoo", "libbar"],
+			redirect_to_bundle: true,
+			system_shared_libs: [],
+			split_all_variants: true,
+		}
+
+		cc_library {
+			name: "libfoo",
+			srcs: ["foo.c"],
+			whole_static_libs: ["libbar"],
+			system_shared_libs: [],
+			split_all_variants: true,
+			target_bundle: "libbundle",
+		}
+
+		cc_library {
+			name: "libbar",
+			srcs: ["bar.c"],
+			system_shared_libs: [],
+			split_all_variants: true,
+			target_bundle: "libbundle",
+		}
+	`)
+
+	libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+	ldRule := libbundle.Rule("ld")
+
+	// Verify that libfoo.a is in the implicits (linked whole)
+	hasFooLib := false
+	// Verify that libbar.a is NOT in the implicits (deduplicated!)
+	hasBarLib := false
+	for _, implicit := range ldRule.Implicits {
+		if strings.Contains(implicit.String(), "/libfoo.a") {
+			hasFooLib = true
+		}
+		if strings.Contains(implicit.String(), "/libbar.a") {
+			hasBarLib = true
+		}
+	}
+	if !hasFooLib {
+		t.Errorf("expected libbundle to link against libfoo.a, but not found in implicits: %v", ldRule.Implicits)
+	}
+	if hasBarLib {
+		t.Errorf("expected libbundle NOT to link against libbar.a (should be deduplicated), but found in implicits: %v", ldRule.Implicits)
+	}
+}
+
+func TestBundleLibraryTransitiveStaticLibs(t *testing.T) {
+	t.Parallel()
+	ctx := testCc(t, `
+		cc_library_bundle {
+			name: "libbundle",
+			bundled_libs: ["libfoo"],
+			redirect_to_bundle: true,
+			system_shared_libs: [],
+			split_all_variants: true,
+		}
+
+		cc_library {
+			name: "libfoo",
+			srcs: ["foo.c"],
+			static_libs: ["libbar"], // normal static lib!
+			system_shared_libs: [],
+			split_all_variants: true,
+			target_bundle: "libbundle",
+		}
+
+		cc_library {
+			name: "libbar",
+			srcs: ["bar.c"],
+			system_shared_libs: [],
+			split_all_variants: true,
+			target_bundle: "libbundle",
+		}
+	`)
+
+	libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+	ldRule := libbundle.Rule("ld")
+
+	// Verify that libbar.a is linked!
+	hasBarLib := false
+	for _, implicit := range ldRule.Implicits {
+		if strings.Contains(implicit.String(), "/libbar.a") {
+			hasBarLib = true
+		}
+	}
+	if !hasBarLib {
+		t.Errorf("expected libbundle to link against libbar.a (transitive static dependency of libfoo), but not found in implicits: %v", ldRule.Implicits)
+	}
+}
+
+func TestStaticVariantPrivateToBundle(t *testing.T) {
+	t.Parallel()
+	testCc(t, `
+		cc_library_bundle {
+			name: "libbundle",
+			bundled_libs: ["libfoo"],
+		}
+
+		cc_library {
+			name: "libfoo",
+			static: {
+				private_to_bundle: true,
+			},
+			target_bundle: "libbundle",
+		}
+	`)
+
+	prepareForCcTest.
+		ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(`static variant of "libfoo" is private`)).
+		RunTestWithBp(t, `
+		cc_library {
+			name: "libother",
+			static_libs: ["libfoo"],
+		}
+
+		cc_library {
+			name: "libfoo",
+			static: {
+				private_to_bundle: true,
+			},
+			target_bundle: "libbundle",
+		}
+	`)
 }

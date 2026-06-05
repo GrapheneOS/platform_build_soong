@@ -183,6 +183,9 @@ type StaticOrSharedProperties struct {
 
 	Apex_available []string `android:"arch_variant"`
 
+	// True if this static variant should only be used for bundling.
+	Private_to_bundle *bool `android:"arch_variant"`
+
 	Installable *bool `android:"arch_variant"`
 }
 
@@ -344,40 +347,95 @@ func (bundle *bundleLibraryDecorator) linkerInit(ctx BaseModuleContext) {
 // whole_static_libs to include all their symbols in the final bundle shared library.
 func (bundle *bundleLibraryDecorator) linkerDeps(ctx DepsContext, deps Deps) Deps {
 	deps.WholeStaticLibs = append(deps.WholeStaticLibs, bundle.BundleProperties.Bundled_libs...)
+
+	// Collect shared_libs of bundled libraries
+	var collectedSharedLibs []string
+	ctx.VisitDirectDepsProxyWithTag(bundleDepTag, func(m android.ModuleProxy) {
+		if info, ok := android.OtherModuleProvider(ctx, m, DepsInfoProvider); ok {
+			collectedSharedLibs = append(collectedSharedLibs, info.SharedLibs...)
+		}
+	})
+
+	// Filter out bundled_libs
+	filteredSharedLibs, _ := android.FilterList(collectedSharedLibs, bundle.BundleProperties.Bundled_libs)
+	deps.SharedLibs = append(deps.SharedLibs, filteredSharedLibs...)
+
 	return bundle.libraryDecorator.linkerDeps(ctx, deps)
 }
 
 func (bundle *bundleLibraryDecorator) link(ctx ModuleContext,
 	flags Flags, deps PathDeps, objs Objects) android.Path {
 
-	// Validate that all shared_libs of bundled libraries are either in bundled_libs or in shared_libs of the bundle.
-	bundleBundledLibs := bundle.BundleProperties.Bundled_libs
-	bundleSharedLibs := bundle.baseLinker.Properties.Shared_libs.GetOrDefault(ctx, nil)
-	ctx.VisitDirectDepsProxyWithTag(bundleDepTag, func(m android.ModuleProxy) {
-		if ccInfo, ok := android.OtherModuleProvider(ctx, m, CcInfoProvider); ok && ccInfo.LinkerInfo != nil {
-			for _, s := range ccInfo.LinkerInfo.SharedLibs {
-				if !android.InList(s, bundleBundledLibs) && !android.InList(s, bundleSharedLibs) {
-					ctx.ModuleErrorf("bundled library %q depends on %q which is not in bundled_libs or shared_libs of the bundle", ctx.OtherModuleName(m), s)
-				}
+	ctx.VisitDirectDepsProxyWithTag(bundleDepTag, func(dep android.ModuleProxy) {
+		if info, ok := android.OtherModuleProvider(ctx, dep, LinkableInfoProvider); ok {
+			if info.RelativeInstallPath != "" {
+				ctx.OtherModulePropertyErrorf(dep,
+					"relative_install_path",
+					"bundled library %q cannot have relative_install_path",
+					ctx.OtherModuleName(dep))
 			}
 		}
 	})
 
+	// 1. Collect Transitive Whole Paths from bundled static libs.
+	// We need to find all static libraries (.a) that are ALREADY transitively
+	// whole-archived (merged) inside other bundled libraries.
+	transitiveWholeLibs := collectTransitiveWholeStaticLibs(ctx)
+	transitiveWholePaths := depset.New(depset.POSTORDER, nil, transitiveWholeLibs).ToList()
+
+	// 2. Filter and Omit (Deduplication)
+	// If 'libfoo' and 'libbar' are both in 'bundled_libs', and 'libfoo' already
+	// whole-archives 'libbar' (libfoo.a contains libbar.a's objects), then linking
+	// both libfoo.a and libbar.a with --whole-archive will cause duplicate symbol
+	// errors in the linker.
+	//
+	// By filtering out 'transitiveWholePaths' (which contains libbar.a since it is
+	// transitively whole-archived by libfoo.a) from the bundle's direct 'deps.WholeStaticLibs'
+	// (which has [libfoo.a, libbar.a]), we safely omit libbar.a. The linker will
+	// still get libbar's symbols because they are already physically inside libfoo.a.
+	originalWholeLibs := deps.WholeStaticLibs
+	filteredWholeLibs, _ := android.FilterPathList(deps.WholeStaticLibs, transitiveWholePaths)
+	deps.WholeStaticLibs = filteredWholeLibs
+
+	// 3. Collect and Link Transitive Static Libraries (Promoting them to normal StaticLibs)
+	// If a bundled library 'libfoo' depends on a normal static library 'libbar' (static_libs),
+	// 'libfoo.a' does NOT contain 'libbar.a''s objects. To prevent undefined reference errors,
+	// the bundle must link 'libbar.a' dynamically/normally.
+	//
+	// We collect all transitive static libraries from direct whole static dependencies,
+	// exclude the ones that are already whole-archived (directly or transitively via originalWholeLibs),
+	// and append the remainder to deps.StaticLibs.
+	transitiveStaticLibs := collectTransitiveStaticLibs(ctx)
+	allTransitiveStaticLibs := depset.New(depset.TOPOLOGICAL, nil, transitiveStaticLibs).ToList()
+	// Omit the ones that are already whole-archived in the bundle (either directly or transitively)
+	remainingStaticLibs, _ := android.FilterPathList(allTransitiveStaticLibs, originalWholeLibs)
+
+	// CRITICAL SAFETY: We must NEVER statically link low-level runtime/STL libraries
+	// (like libc++_static, libunwind, libgcc) into the bundle. Doing so would cause
+	// duplicate runtime symbols (ODR violations) in processes that load both the bundle
+	// and the system shared libc++.so dynamically, leading to std::bad_cast boot crashes.
+	var cleanRemainingStaticLibs android.Paths
+	for _, lib := range remainingStaticLibs {
+		name := lib.Base()
+		if name == "libc++_static.a" || name == "libunwind.a" || name == "libgcc.a" || name == "libgcc_stripped.a" {
+			continue
+		}
+		cleanRemainingStaticLibs = append(cleanRemainingStaticLibs, lib)
+	}
+	deps.StaticLibs = append(deps.StaticLibs, android.FirstUniquePaths(cleanRemainingStaticLibs)...)
+
 	return bundle.libraryDecorator.link(ctx, flags, deps, objs)
 }
 
-// install for bundleLibraryDecorator handles installing symlinks to bundled libraries
-// when Redirect_to_bundle is false (default).
+// Installs the bundle along with the symlinks to the bundled libraries.
+// They are installed in subdir("bundles") when redirect_to_bundle:false.
 func (bundle *bundleLibraryDecorator) install(ctx ModuleContext, file android.Path) {
-	if !proptools.Bool(bundle.BundleProperties.Redirect_to_bundle) {
-		ctx.VisitDirectDepsProxyWithTag(bundleDepTag, func(m android.ModuleProxy) {
-			if info, ok := android.OtherModuleProvider(ctx, m, SharedLibraryInfoProvider); ok {
-				symlinkName := info.SharedLibrary.Base()
-				// Symlink points to <bundle_libName>.so because both are in bundles/ subdir
-				ctx.InstallAbsoluteSymlink(bundle.baseInstaller.installDir(ctx), symlinkName, file.Base())
-			}
-		})
-	}
+	ctx.VisitDirectDepsProxyWithTag(bundleDepTag, func(m android.ModuleProxy) {
+		if info, ok := android.OtherModuleProvider(ctx, m, SharedLibraryInfoProvider); ok {
+			symlinkName := info.SharedLibrary.Base()
+			ctx.InstallAbsoluteSymlink(bundle.baseInstaller.installDir(ctx), symlinkName, file.Base())
+		}
+	})
 
 	bundle.baseInstaller.install(ctx, file)
 }
@@ -418,19 +476,6 @@ func bundleLibraryFactory() android.Module {
 	return module.Init()
 }
 
-func getBundleReplacement(ctx android.BaseModuleContext, dep android.ModuleProxy) (string, bool) {
-	// Header libs don't need bundle replacement.
-	if l, ok := ctx.Module().(LinkableInterface); ok && l.Header() {
-		return "", false
-	}
-
-	info, isBundled := android.OtherModuleProvider(ctx, dep, TargetBundleProvider)
-	if isBundled && !android.InList(ctx.ModuleName(), info.BundledLibs) {
-		return info.BundleName, info.RedirectToBundle
-	}
-	return "", false
-}
-
 // Created per cc_library_bundle to break the cycle between a bundle module
 // and bundled modules. Bundled modules will depend on this to get the bundle
 // information.
@@ -469,30 +514,28 @@ func (t bundleInstallDependencyTag) ExcludeFromApexContents() {}
 // to the bundle, but the bundle still needs to be installed.
 var bundleInstallDepTag = bundleInstallDependencyTag{}
 
-func addBundleDependencyIfBundled(ctx android.BottomUpMutatorContext, variations []blueprint.Variation, depTag blueprint.DependencyTag, dep android.ModuleProxy, far bool) {
-	bundleName, redirect := getBundleReplacement(ctx, dep)
-	if bundleName == "" {
+func addBundleDependencyIfBundled(ctx android.BottomUpMutatorContext, dep android.ModuleProxy) {
+	info, isBundled := android.OtherModuleProvider(ctx, dep, TargetBundleProvider)
+	if !isBundled {
+		return
+	}
+	// Skip if the source module is bundled to avoid cyclic dependency.
+	if android.InList(ctx.ModuleName(), info.BundledLibs) {
 		return
 	}
 
-	if redirect {
-		if tag, ok := depTag.(libraryDependencyTag); ok {
-			tag.excludeInApex = true
-			depTag = tag
-		} else {
-			panic(fmt.Errorf("Unexpected dependency tag: %T", depTag))
-		}
-	} else {
-		// Even if not redirected, the module using the bundled library still
-		// needs to depend on the bundle for installation.
-		depTag = bundleInstallDepTag
+	// Install the bundle only if an installable module (shared/binary) depends on it.
+	linkable, ok := ctx.Module().(LinkableInterface)
+	if !ok {
+		return
+	}
+	if !linkable.Binary() && !(linkable.CcLibrary() && linkable.Shared()) {
+		return
 	}
 
-	if far {
-		ctx.AddFarVariationDependencies(variations, depTag, bundleName)
-	} else {
-		ctx.AddVariationDependencies(variations, depTag, bundleName)
-	}
+	ctx.AddVariationDependencies([]blueprint.Variation{
+		{Mutator: "link", Variation: "shared"},
+	}, bundleInstallDepTag, info.BundleName)
 }
 
 // bundleMutator is a BottomUp mutator that adds the dependency
@@ -547,9 +590,6 @@ func bundleMarkMutator(ctx android.BottomUpMutatorContext) {
 				if !android.InList(ctx.ModuleName(), info.BundledLibs) {
 					return
 				}
-				if c.RelativeInstallPath() != "" {
-					ctx.ModuleErrorf("bundled library %q cannot have relative_install_path", c.BaseModuleName())
-				}
 				// Bundled library is replaced with a bundle
 				if info.RedirectToBundle {
 					c.SetPreventInstall()
@@ -561,14 +601,16 @@ func bundleMarkMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	if c, ok := ctx.Module().(*Module); ok {
-		if _, ok := c.linker.(*bundleLibraryDecorator); ok {
+		if bundle, ok := c.linker.(*bundleLibraryDecorator); ok {
 			if c.Shared() && c.ImageVariation().Variation == android.CoreVariation {
 				ctx.VisitDirectDepsProxyWithTag(bundleDepTag, func(m android.ModuleProxy) {
 					info, isBundledIn := android.OtherModuleProvider(ctx, m, TargetBundleProvider)
-					// Check if a bundled library sets target_bundle correctly.
-					if !isBundledIn {
+					// Bundled libs must set if redirect_to_bundle:true.
+					if proptools.Bool(bundle.BundleProperties.Redirect_to_bundle) && !isBundledIn {
 						ctx.OtherModuleErrorf(m, "`target_bundle: %q` is missing", ctx.ModuleName())
-					} else if info.BundleName != ctx.ModuleName() {
+					}
+					// Check if a bundled library sets target_bundle correctly.
+					if isBundledIn && info.BundleName != ctx.ModuleName() {
 						ctx.PropertyErrorf("bundled_libs", "bundling a module(%q) that's bundled in a different module: %q", ctx.OtherModuleName(m), info.BundleName)
 					}
 
@@ -1454,15 +1496,35 @@ func (library *libraryDecorator) linkStatic(ctx ModuleContext,
 	ctx.CheckbuildFile(outputFile)
 
 	if library.static() {
+		// Note on the difference between WholeStaticLibsFromPrebuilts and TransitiveWholeStaticLibs:
+		//
+		// 1. WholeStaticLibsFromPrebuilts: This is an OPERATIONAL list of prebuilt .a files.
+		//    Since prebuilt libraries don't have .o files, we cannot merge them using objects.
+		//    Instead, the archiver rule (llvm-ar) uses this list to physically extract and merge
+		//    their prebuilt .a contents into this module's output .a file at build time.
+		//
+		// 2. TransitiveWholeStaticLibs: This is a METADATA map (depset) of all direct and transitive
+		//    whole static libraries (both source and prebuilt). It is not used for physical merging
+		//    by this module itself, but is propagated up to allow downstream consumers (like cc_library_bundle)
+		//    to perform clean deduplication and avoid double whole-archiving.
 		android.SetProvider(ctx, StaticLibraryInfoProvider, StaticLibraryInfo{
 			StaticLibrary:                outputFile,
 			ReuseObjects:                 library.reuseObjects,
 			Objects:                      library.objects,
 			WholeStaticLibsFromPrebuilts: library.wholeStaticLibsFromPrebuilts,
+			PrivateToBundle:              proptools.Bool(library.StaticProperties.Static.Private_to_bundle),
 
 			TransitiveStaticLibrariesForOrdering: depset.NewBuilder[android.Path](depset.TOPOLOGICAL).
 				Direct(outputFile).
 				Transitive(deps.TranstiveStaticLibrariesForOrdering).
+				Build(),
+			TransitiveWholeStaticLibs: depset.NewBuilder[android.Path](depset.POSTORDER).
+				Direct(deps.WholeStaticLibs...).
+				Transitive(collectTransitiveWholeStaticLibs(ctx)...).
+				Build(),
+			TransitiveStaticLibs: depset.NewBuilder[android.Path](depset.TOPOLOGICAL).
+				Direct(deps.StaticLibs...).
+				Transitive(collectTransitiveStaticLibs(ctx)...).
 				Build(),
 		})
 	}
@@ -1472,6 +1534,32 @@ func (library *libraryDecorator) linkStatic(ctx ModuleContext,
 	}
 
 	return outputFile
+}
+
+func collectTransitiveWholeStaticLibs(ctx ModuleContext) []depset.DepSet[android.Path] {
+	var transitiveWholeLibs []depset.DepSet[android.Path]
+	ctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
+		tag := ctx.OtherModuleDependencyTag(dep)
+		if IsWholeStaticDepTag(tag) {
+			if info, ok := android.OtherModuleProvider(ctx, dep, StaticLibraryInfoProvider); ok {
+				transitiveWholeLibs = append(transitiveWholeLibs, info.TransitiveWholeStaticLibs)
+			}
+		}
+	})
+	return transitiveWholeLibs
+}
+
+func collectTransitiveStaticLibs(ctx ModuleContext) []depset.DepSet[android.Path] {
+	var transitiveLibs []depset.DepSet[android.Path]
+	ctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
+		tag := ctx.OtherModuleDependencyTag(dep)
+		if IsStaticDepTag(tag) || IsWholeStaticDepTag(tag) {
+			if info, ok := android.OtherModuleProvider(ctx, dep, StaticLibraryInfoProvider); ok {
+				transitiveLibs = append(transitiveLibs, info.TransitiveStaticLibs)
+			}
+		}
+	})
+	return transitiveLibs
 }
 
 func ndkSharedLibDeps(ctx ModuleContext) android.Paths {

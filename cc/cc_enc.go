@@ -550,6 +550,7 @@ func init() {
 	SanitizeInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(SanitizeInfo) })
 	StlInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(StlInfo) })
 	CcInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(CcInfo) })
+	DepsInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(DepsInfo) })
 	LinkableInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(LinkableInfo) })
 	InstallPairGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(InstallPair) })
 	RustRlibDepGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(RustRlibDep) })
@@ -3315,6 +3316,65 @@ func (r CcInfo) GetTypeId() int16 {
 	return CcInfoGobRegId
 }
 
+func (r DepsInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
+	var err error
+
+	if r.SharedLibs == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.SharedLibs)); err != nil {
+			return err
+		}
+		for val1 := 0; val1 < len(r.SharedLibs); val1++ {
+			if err = gobtools.EncodeString(buf, r.SharedLibs[val1]); err != nil {
+				return err
+			}
+		}
+	}
+	return err
+}
+
+func (r DepsInfo) CustomHash(hasher *proptools.Hasher) error {
+	hasher.WriteString(":cc.DepsInfo")
+	hasher.WriteInt(1)
+	hasher.WriteString(":.[]string")
+	hasher.WriteInt(len(r.SharedLibs))
+	for val1 := 0; val1 < len(r.SharedLibs); val1++ {
+		hasher.WriteString(":.string")
+		hasher.WriteString(r.SharedLibs[val1])
+	}
+	return nil
+}
+
+func (r *DepsInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
+	var err error
+
+	var val2 int
+	err = gobtools.DecodeInt(buf, &val2)
+	if err != nil {
+		return err
+	}
+	if val2 != -1 {
+		r.SharedLibs = make([]string, val2)
+		for val3 := 0; val3 < int(val2); val3++ {
+			err = gobtools.DecodeString(buf, &r.SharedLibs[val3])
+			if err != nil {
+				return err
+			}
+		}
+	}
+
+	return err
+}
+
+var DepsInfoGobRegId int16
+
+func (r DepsInfo) GetTypeId() int16 {
+	return DepsInfoGobRegId
+}
+
 func (r LinkableInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 	var err error
 
@@ -5633,7 +5693,19 @@ func (r StaticLibraryInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) er
 		}
 	}
 
+	if err = gobtools.EncodeBool(buf, r.PrivateToBundle); err != nil {
+		return err
+	}
+
 	if err = r.TransitiveStaticLibrariesForOrdering.EncodeInterface(ctx, buf); err != nil {
+		return err
+	}
+
+	if err = r.TransitiveWholeStaticLibs.EncodeInterface(ctx, buf); err != nil {
+		return err
+	}
+
+	if err = r.TransitiveStaticLibs.EncodeInterface(ctx, buf); err != nil {
 		return err
 	}
 	return err
@@ -5641,7 +5713,7 @@ func (r StaticLibraryInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) er
 
 func (r StaticLibraryInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":cc.StaticLibraryInfo")
-	hasher.WriteInt(5)
+	hasher.WriteInt(8)
 	hasher.WriteString(":cc.android.Path")
 	val1 := r.StaticLibrary == nil
 	if val1 {
@@ -5701,6 +5773,12 @@ func (r StaticLibraryInfo) CustomHash(hasher *proptools.Hasher) error {
 			}
 		}
 	}
+	hasher.WriteString(":.bool")
+	if r.PrivateToBundle {
+		hasher.WriteByte(1)
+	} else {
+		hasher.WriteByte(0)
+	}
 	val12 := func(hasher *proptools.Hasher, val8 android.Path) error {
 		hasher.WriteString(":cc.android.Path")
 		val9 := val8 == nil
@@ -5728,6 +5806,64 @@ func (r StaticLibraryInfo) CustomHash(hasher *proptools.Hasher) error {
 		return nil
 	}
 	if err := r.TransitiveStaticLibrariesForOrdering.Hash(hasher, "android.Path", val12); err != nil {
+		return err
+	}
+	val17 := func(hasher *proptools.Hasher, val13 android.Path) error {
+		hasher.WriteString(":cc.android.Path")
+		val14 := val13 == nil
+		if val14 {
+			hasher.WriteByte(0)
+		} else {
+			if v := reflect.ValueOf(val13); v.Kind() == reflect.Ptr {
+				if v.IsNil() {
+					panic(fmt.Errorf("nil pointer is not supported in interface"))
+				} else {
+					val15 := val13 == nil
+					if val15 {
+						hasher.WriteByte(0)
+					} else {
+						val16 := func(hasher *proptools.Hasher) error { return val13.(proptools.CustomHash).CustomHash(hasher) }
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val16); err != nil {
+							return err
+						}
+					}
+				}
+			} else {
+				val13.(proptools.CustomHash).CustomHash(hasher)
+			}
+		}
+		return nil
+	}
+	if err := r.TransitiveWholeStaticLibs.Hash(hasher, "android.Path", val17); err != nil {
+		return err
+	}
+	val22 := func(hasher *proptools.Hasher, val18 android.Path) error {
+		hasher.WriteString(":cc.android.Path")
+		val19 := val18 == nil
+		if val19 {
+			hasher.WriteByte(0)
+		} else {
+			if v := reflect.ValueOf(val18); v.Kind() == reflect.Ptr {
+				if v.IsNil() {
+					panic(fmt.Errorf("nil pointer is not supported in interface"))
+				} else {
+					val20 := val18 == nil
+					if val20 {
+						hasher.WriteByte(0)
+					} else {
+						val21 := func(hasher *proptools.Hasher) error { return val18.(proptools.CustomHash).CustomHash(hasher) }
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val21); err != nil {
+							return err
+						}
+					}
+				}
+			} else {
+				val18.(proptools.CustomHash).CustomHash(hasher)
+			}
+		}
+		return nil
+	}
+	if err := r.TransitiveStaticLibs.Hash(hasher, "android.Path", val22); err != nil {
 		return err
 	}
 	return nil
@@ -5770,7 +5906,20 @@ func (r *StaticLibraryInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) e
 		}
 	}
 
+	err = gobtools.DecodeBool(buf, &r.PrivateToBundle)
+	if err != nil {
+		return err
+	}
+
 	if err = r.TransitiveStaticLibrariesForOrdering.DecodeInterface(ctx, buf); err != nil {
+		return err
+	}
+
+	if err = r.TransitiveWholeStaticLibs.DecodeInterface(ctx, buf); err != nil {
+		return err
+	}
+
+	if err = r.TransitiveStaticLibs.DecodeInterface(ctx, buf); err != nil {
 		return err
 	}
 
