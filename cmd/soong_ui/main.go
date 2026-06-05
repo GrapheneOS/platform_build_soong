@@ -733,7 +733,7 @@ func maybeCoerceEnvForABFS() {
 	}
 
 	if userLang != defaultLocale {
-		fmt.Printf("Use default locale %s for ABFS cache\n", defaultLocale)
+		fmt.Fprintf(os.Stderr, "Use default locale %s for ABFS cache\n", defaultLocale)
 	}
 	os.Setenv("LC_MESSAGES", defaultLocale)
 }
