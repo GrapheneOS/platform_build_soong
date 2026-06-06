@@ -42,9 +42,11 @@ var fixture = android.GroupFixturePreparers(
 	java.PrepareForTestWithJavaDefaultModules,
 	phony.PrepareForTestWithPhony,
 	PrepareForTestWithFilesystemBuildComponents,
+	PrepareForTestWithAndroidDeviceComponents,
 )
 
 func TestFileSystemDeps(t *testing.T) {
+	t.Parallel()
 	result := fixture.RunTestWithBp(t, `
 		android_filesystem {
 			name: "myfilesystem",
@@ -136,7 +138,71 @@ func TestFileSystemDeps(t *testing.T) {
 	}
 }
 
+func TestMicrodroidVendorRootDigest(t *testing.T) {
+	t.Parallel()
+	result := fixture.RunTestWithBp(t, `
+		android_filesystem {
+			name: "vendor",
+			partition_name: "vendor",
+			use_avb: true,
+			microdroid_vendor_root_digest: "my-microdroid-vendor-image",
+		}
+
+		android_filesystem {
+			name: "my-microdroid-vendor-image",
+			partition_name: "microdroid-vendor",
+			use_avb: true,
+		}
+	`)
+
+	vendor := result.ModuleForTests(t, "vendor", "android_common")
+	prop := vendor.Output("prop_pre_processing")
+	content := android.ContentFromFileRuleForTests(t, result.TestContext, prop)
+	android.AssertStringDoesContain(t, "avb_add_hashtree_footer_args", content, "--prop_from_file com.android.build.microdroid-vendor.root_digest:")
+	android.AssertStringDoesContain(t, "avb_add_hashtree_footer_args", content, "my-microdroid-vendor-image")
+}
+
+func TestMicrodroidVendorRootDigestMissing(t *testing.T) {
+	t.Parallel()
+	result := fixture.RunTestWithBp(t, `
+		android_filesystem {
+			name: "vendor",
+			partition_name: "vendor",
+			use_avb: true,
+		}
+	`)
+
+	vendor := result.ModuleForTests(t, "vendor", "android_common")
+	prop := vendor.Output("prop_pre_processing")
+	content := android.ContentFromFileRuleForTests(t, result.TestContext, prop)
+	android.AssertStringDoesNotContain(t, "avb_add_hashtree_footer_args", content, "--prop_from_file com.android.build.microdroid-vendor.root_digest:")
+}
+
+func TestMicrodroidVendorRootDigestNoAvb(t *testing.T) {
+	t.Parallel()
+	result := fixture.RunTestWithBp(t, `
+		android_filesystem {
+			name: "vendor",
+			partition_name: "vendor",
+			use_avb: false,
+			microdroid_vendor_root_digest: "my-microdroid-vendor-image",
+		}
+
+		android_filesystem {
+			name: "my-microdroid-vendor-image",
+			partition_name: "microdroid-vendor",
+			use_avb: true,
+		}
+	`)
+
+	vendor := result.ModuleForTests(t, "vendor", "android_common")
+	prop := vendor.Output("prop_pre_processing")
+	content := android.ContentFromFileRuleForTests(t, result.TestContext, prop)
+	android.AssertStringDoesNotContain(t, "avb_add_hashtree_footer_args", content, "--prop_from_file com.android.build.microdroid-vendor.root_digest:")
+}
+
 func TestFileSystemFillsLinkerConfigWithStubLibs(t *testing.T) {
+	t.Parallel()
 	result := fixture.RunTestWithBp(t, `
 		android_system_image {
 			name: "myfilesystem",
@@ -204,6 +270,7 @@ func (c *component) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 }
 
 func TestFileSystemGathersItemsOnlyInSystemPartition(t *testing.T) {
+	t.Parallel()
 	f := android.GroupFixturePreparers(fixture, android.FixtureRegisterWithContext(registerComponent))
 	result := f.RunTestWithBp(t, `
 		android_system_image {
@@ -229,6 +296,7 @@ func TestFileSystemGathersItemsOnlyInSystemPartition(t *testing.T) {
 }
 
 func TestAvbGenVbmetaImage(t *testing.T) {
+	t.Parallel()
 	result := fixture.RunTestWithBp(t, `
 		avb_gen_vbmeta_image {
 			name: "input_hashdesc",
@@ -248,6 +316,7 @@ func TestAvbGenVbmetaImage(t *testing.T) {
 }
 
 func TestAvbAddHashFooter(t *testing.T) {
+	t.Parallel()
 	result := fixture.RunTestWithBp(t, `
 		avb_gen_vbmeta_image {
 			name: "input_hashdesc",
@@ -292,6 +361,7 @@ func TestAvbAddHashFooter(t *testing.T) {
 }
 
 func TestFileSystemWithCoverageVariants(t *testing.T) {
+	t.Parallel()
 	context := android.GroupFixturePreparers(
 		fixture,
 		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
@@ -348,6 +418,7 @@ func TestFileSystemWithCoverageVariants(t *testing.T) {
 }
 
 func TestSystemImageDefaults(t *testing.T) {
+	t.Parallel()
 	result := fixture.RunTestWithBp(t, `
 		android_filesystem_defaults {
 			name: "defaults",
@@ -417,6 +488,7 @@ func TestSystemImageDefaults(t *testing.T) {
 }
 
 func TestInconsistentPartitionTypesInDefaults(t *testing.T) {
+	t.Parallel()
 	fixture.ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(
 		"doesn't match with the partition type")).
 		RunTestWithBp(t, `
@@ -439,6 +511,7 @@ func TestInconsistentPartitionTypesInDefaults(t *testing.T) {
 }
 
 func TestPreventDuplicatedEntries(t *testing.T) {
+	t.Parallel()
 	fixture.ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(
 		"packaging conflict at")).
 		RunTestWithBp(t, `
@@ -462,6 +535,7 @@ func TestPreventDuplicatedEntries(t *testing.T) {
 }
 
 func TestTrackPhonyAsRequiredDep(t *testing.T) {
+	t.Parallel()
 	result := fixture.RunTestWithBp(t, `
 		android_filesystem {
 			name: "fs",
@@ -494,6 +568,7 @@ func TestTrackPhonyAsRequiredDep(t *testing.T) {
 }
 
 func TestFilterOutUnsupportedArches(t *testing.T) {
+	t.Parallel()
 	result := fixture.RunTestWithBp(t, `
 		android_filesystem {
 			name: "fs_64_only",
@@ -557,6 +632,7 @@ func TestFilterOutUnsupportedArches(t *testing.T) {
 }
 
 func TestErofsPartition(t *testing.T) {
+	t.Parallel()
 	result := fixture.RunTestWithBp(t, `
 		android_filesystem {
 			name: "erofs_partition",
@@ -582,6 +658,7 @@ func TestErofsPartition(t *testing.T) {
 }
 
 func TestF2fsPartition(t *testing.T) {
+	t.Parallel()
 	result := fixture.RunTestWithBp(t, `
 		android_filesystem {
 			name: "f2fs_partition",
@@ -596,6 +673,7 @@ func TestF2fsPartition(t *testing.T) {
 }
 
 func TestFsTypesPropertyError(t *testing.T) {
+	t.Parallel()
 	fixture.ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(
 		"erofs: erofs is non-empty, but FS type is f2fs\n. Please delete erofs properties if this partition should use f2fs\n")).
 		RunTestWithBp(t, `
@@ -613,6 +691,7 @@ func TestFsTypesPropertyError(t *testing.T) {
 // If a system_ext/ module depends on system/ module, the dependency should *not*
 // be installed in system_ext/
 func TestDoNotPackageCrossPartitionDependencies(t *testing.T) {
+	t.Parallel()
 	t.Skip() // TODO (spandandas): Re-enable this
 	result := fixture.RunTestWithBp(t, `
 		android_filesystem {
@@ -639,6 +718,7 @@ func TestDoNotPackageCrossPartitionDependencies(t *testing.T) {
 // If a cc_library is listed in `deps`, and it has a shared and static variant, then the shared variant
 // should be installed.
 func TestUseSharedVariationOfNativeLib(t *testing.T) {
+	t.Parallel()
 	result := fixture.RunTestWithBp(t, `
 		android_filesystem {
 			name: "myfilesystem",
@@ -659,6 +739,7 @@ func TestUseSharedVariationOfNativeLib(t *testing.T) {
 
 // binfoo1 overrides binbar. transitive deps of binbar should not be installed.
 func TestDoNotInstallTransitiveDepOfOverriddenModule(t *testing.T) {
+	t.Parallel()
 	result := fixture.RunTestWithBp(t, `
 android_filesystem {
     name: "myfilesystem",
@@ -695,6 +776,7 @@ cc_library {
 }
 
 func TestInstallLinkerConfigFile(t *testing.T) {
+	t.Parallel()
 	result := fixture.RunTestWithBp(t, `
 android_filesystem {
     name: "myfilesystem",
@@ -725,6 +807,7 @@ cc_library {
 // If both of these are listed in `deps`, the base module should not be installed.
 // Also, required deps should be updated too.
 func TestOverrideModulesInDeps(t *testing.T) {
+	t.Parallel()
 	result := fixture.RunTestWithBp(t, `
 		cc_library_shared {
 			name: "libfoo",
@@ -780,6 +863,7 @@ func TestOverrideModulesInDeps(t *testing.T) {
 }
 
 func TestRamdiskPartitionSetsDevNodes(t *testing.T) {
+	t.Parallel()
 	result := android.GroupFixturePreparers(
 		fixture,
 		android.FixtureMergeMockFs(android.MockFS{
@@ -805,6 +889,7 @@ func TestRamdiskPartitionSetsDevNodes(t *testing.T) {
 }
 
 func TestFileSystemWithNativeBridgeDeps(t *testing.T) {
+	t.Parallel()
 	result := android.GroupFixturePreparers(
 		fixture,
 		android.PrepareForNativeBridgeEnabled,
@@ -867,6 +952,7 @@ func TestFileSystemWithNativeBridgeDeps(t *testing.T) {
 }
 
 func TestCrossPartitionVintfInstalls(t *testing.T) {
+	t.Parallel()
 	result := fixture.RunTestWithBp(t, `
 		android_filesystem {
 			name: "myfilesystem",
@@ -907,13 +993,235 @@ func TestCrossPartitionVintfInstalls(t *testing.T) {
 			"binfoo_manifest.xml",
 		)
 	}
-	includeVintfFilesystem := result.ModuleForTests(t, "myfilesystem_include_vintf", "android_common")
-	inputs = includeVintfFilesystem.Output("staging_dir.timestamp").Implicits
-	found := false
-	for _, input := range inputs {
-		if input.Base() == "binfoo_manifest.xml" {
-			found = true
+}
+
+func TestRamdiskFragmentInBootImg(t *testing.T) {
+	t.Parallel()
+	result := fixture.RunTestWithBp(t, `
+android_filesystem {
+	name: "vendor_ramdisk",
+	type: "compressed_cpio",
+}
+android_filesystem {
+	name: "vendor_ramdisk_fragment",
+	type: "compressed_cpio",
+	ramdisk_fragment_name: "dlkm",
+}
+bootimg {
+	name: "vendor_boot",
+	boot_image_type: "vendor_boot",
+	header_version: "4",
+	ramdisk_module: "vendor_ramdisk",
+	ramdisk_fragment_modules: ["vendor_ramdisk_fragment"],
+}`)
+
+	vendorBootImg := result.ModuleForTests(t, "vendor_boot", "android_arm64_armv8-a")
+	mkBootimgCmd := vendorBootImg.Rule("build_bootimg").RuleParams.Command
+	android.AssertStringDoesContain(t, "Did not find vendor_ramdisk_fragment when building bootimg", mkBootimgCmd, "--ramdisk_name dlkm --vendor_ramdisk_fragment out/soong/.intermediates/vendor_ramdisk_fragment/android_common/vendor_ramdisk_fragment.img")
+	android.AssertStringDoesContain(t, "Did not find --ramdisk_type DLKM when building bootimg", mkBootimgCmd, "--ramdisk_type DLKM")
+}
+
+func TestRamdiskFragmentInTargetFiles(t *testing.T) {
+	t.Parallel()
+	result := fixture.RunTestWithBp(t, `
+android_filesystem {
+	name: "vendor_ramdisk",
+	type: "compressed_cpio",
+}
+android_filesystem {
+	name: "vendor_ramdisk_fragment",
+	type: "compressed_cpio",
+	ramdisk_fragment_name: "dlkm",
+}
+bootimg {
+	name: "vendor_boot",
+	boot_image_type: "vendor_boot",
+	header_version: "4",
+	ramdisk_module: "vendor_ramdisk",
+	ramdisk_fragment_modules: ["vendor_ramdisk_fragment"],
+}
+android_device {
+	name: "test_device",
+	vendor_boot_partition_name: "vendor_boot",
+}
+`)
+
+	vendorBootImg := result.ModuleForTests(t, "test_device", "android_arm64_armv8-a")
+	mkBootimgCmd := vendorBootImg.Rule("target_files_dir").RuleParams.Command
+	android.AssertStringDoesContain(t, "Did not find dlkm in vendor_ramdisk_fragments file used for target_files.zip creation", mkBootimgCmd, "echo dlkm > out/soong/.intermediates/test_device/android_arm64_armv8-a/target_files_dir/VENDOR_BOOT/vendor_ramdisk_fragments")
+}
+
+func TestDexpreoptExcludeText(t *testing.T) {
+	t.Parallel()
+
+	context := android.GroupFixturePreparers(
+		fixture,
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.UseBuildTimeDexopt = proptools.BoolPtr(true)
+		}),
+	)
+
+	result := context.RunTestWithBp(t, `
+		cc_library_shared {
+			name: "libfoo",
+			stl: "none",
+			system_shared_libs: [],
 		}
+		android_app {
+			name: "myapp",
+			platform_apis: true,
+			required: ["libfoo"],
+		}
+		android_filesystem {
+			name: "myfilesystem",
+			partition_name: "system",
+			deps: ["myapp"],
+		}
+		android_filesystem {
+			name: "myfilesystem_vendor",
+			partition_name: "vendor",
+			deps: ["myapp"],
+		}
+		android_filesystem {
+			name: "myfilesystem_without_partition_name",
+			deps: ["myapp"],
+		}
+		android_filesystem {
+			name: "myfilesystem_recovery",
+			partition_name: "recovery",
+			deps: ["myapp"],
+		}
+	`)
+
+	for _, moduleName := range []string{"myfilesystem", "myfilesystem_vendor"} {
+		partition := result.ModuleForTests(t, moduleName, "android_common")
+		fileList := android.ContentFromFileRuleForTests(t, result.TestContext, partition.Output("fileList"))
+		android.AssertStringEquals(t, "filesystem with dexpreopt", "app/myapp/myapp.apk\netc/dexpreopt_config.json\nlib64/libfoo.so\n", fileList)
 	}
-	android.AssertBoolEquals(t, "Could not find vintf manifest", true, found)
+
+	for _, moduleName := range []string{"myfilesystem_without_partition_name", "myfilesystem_recovery"} {
+		partition := result.ModuleForTests(t, moduleName, "android_common")
+		fileList := android.ContentFromFileRuleForTests(t, result.TestContext, partition.Output("fileList"))
+		android.AssertStringEquals(t, "filesystem without dexpreopt", "app/myapp/myapp.apk\nlib64/libfoo.so\n", fileList)
+	}
+}
+
+func TestTargetFilesExtras(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		fixture,
+		android.FixtureMergeMockFs(android.MockFS{
+			"bootloader.img": nil,
+		}),
+	).RunTestWithBp(t, `
+		android_device {
+			name: "test_device",
+			target_files_extras: [
+				{
+					src: "bootloader.img",
+					dst: "SIGNED_PREBUILTS/bootloader.img",
+				},
+			],
+		}
+	`)
+
+	device := result.ModuleForTests(t, "test_device", "android_arm64_armv8-a")
+	cmd := device.Rule("target_files_dir").RuleParams.Command
+	android.AssertStringDoesContain(t, "Did not find copy command for target_files_extras", cmd, "cp bootloader.img out/soong/.intermediates/test_device/android_arm64_armv8-a/target_files_dir/SIGNED_PREBUILTS/bootloader.img")
+}
+
+func TestTargetFilesExtras_InvalidDest(t *testing.T) {
+	t.Parallel()
+	android.GroupFixturePreparers(
+		fixture,
+		android.FixtureMergeMockFs(android.MockFS{
+			"some_file": nil,
+		}),
+	).ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(
+		"Cannot specify a destination in SYSTEM partition")).
+		RunTestWithBp(t, `
+		android_device {
+			name: "test_device",
+			target_files_extras: [
+				{
+					src: "some_file",
+					dst: "SYSTEM/foo",
+				},
+			],
+			system_partition_name: "system",
+		}
+		android_filesystem {
+			name: "system",
+		}
+	`)
+}
+
+func TestFileSystemSysconfigMerge(t *testing.T) {
+	t.Parallel()
+	result := fixture.RunTestWithBp(t, `
+		android_system_image {
+			name: "myfilesystem",
+			base_dir: "system",
+			deps: [
+				"preinstalled-packages-foo",
+				"preinstalled-packages-bar",
+				"unrelated-sysconfig",
+			],
+		}
+
+		prebuilt_etc {
+			name: "preinstalled-packages-foo",
+			src: "preinstalled-packages-foo.xml",
+			filename: "preinstalled-packages-foo.xml",
+			sub_dir: "sysconfig",
+		}
+
+		prebuilt_etc {
+			name: "preinstalled-packages-bar",
+			src: "preinstalled-packages-bar.xml",
+			filename: "preinstalled-packages-bar.xml",
+			sub_dir: "sysconfig",
+		}
+
+		prebuilt_etc {
+			name: "unrelated-sysconfig",
+			src: "unrelated.xml",
+			filename: "unrelated.xml",
+			sub_dir: "sysconfig",
+		}
+	`)
+
+	fs := result.ModuleForTests(t, "myfilesystem", "android_common").Module().(*systemImage)
+
+	// Shards must be excluded from the filesystem entries
+	android.AssertStringListDoesNotContain(t, "shard foo should not be present", fs.entries, "etc/sysconfig/preinstalled-packages-foo.xml")
+	android.AssertStringListDoesNotContain(t, "shard bar should not be present", fs.entries, "etc/sysconfig/preinstalled-packages-bar.xml")
+
+	// Merged output file must be present
+	android.AssertStringListContains(t, "merged file should be present", fs.entries, "etc/sysconfig/preinstalled-packages-merged-system.xml")
+
+	// Other unrelated sysconfig files must still be present as-is
+	android.AssertStringListContains(t, "unrelated sysconfig should be present", fs.entries, "etc/sysconfig/unrelated.xml")
+}
+
+func TestFileSystemSysconfigCollision(t *testing.T) {
+	t.Parallel()
+	fixture.ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(
+		"Naming collision detected! The module 'preinstalled-packages-merged-system' is attempting to install a file with the exact name of our merged output: etc/sysconfig/preinstalled-packages-merged-system.xml")).
+		RunTestWithBp(t, `
+			android_system_image {
+				name: "myfilesystem",
+				base_dir: "system",
+				deps: [
+					"preinstalled-packages-merged-system",
+				],
+			}
+
+			prebuilt_etc {
+				name: "preinstalled-packages-merged-system",
+				src: "preinstalled-packages-merged-system.xml",
+				filename: "preinstalled-packages-merged-system.xml",
+				sub_dir: "sysconfig",
+			}
+		`)
 }

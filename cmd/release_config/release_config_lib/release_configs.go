@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -57,7 +58,20 @@ type ReleaseConfigMap struct {
 	DirIndex int
 }
 
+func (m *ReleaseConfigMap) GetDefaultContainers() []string {
+	return m.proto.GetDefaultContainers()
+}
+
 type ReleaseConfigDirMap map[string]int
+
+// An alias for a release config.
+type Alias struct {
+	// The target release config.
+	Target *string
+
+	// The path to the release_config_map file where this alias was declared.
+	Source *string
+}
 
 // The generated release configs.
 type ReleaseConfigs struct {
@@ -65,10 +79,15 @@ type ReleaseConfigs struct {
 	ReleaseConfigMaps []*ReleaseConfigMap
 
 	// Aliases
-	Aliases map[string]*string
+	Aliases map[string]*Alias
 
 	// Dictionary of flag_name:FlagDeclaration, with no overrides applied.
 	FlagArtifacts FlagArtifacts
+
+	// Flags with no declaration that have value overrides.
+	// This is used by `build-flag` to indicate that there are flag
+	// values, but they are being ignored.
+	IgnoredFlags map[string]bool
 
 	// Containers used by build flags.
 	BuildFlagContainers []string
@@ -100,6 +119,16 @@ type ReleaseConfigs struct {
 
 	// Hash of all the paths used and their contents.
 	FilesUsedHash []byte
+
+	// Any duplicate declarations that we found (and allowed).
+	// Key is flag name, value is a list of flag_declarations files.
+	DuplicateFlags map[string][]*string
+
+	// The list of duplicate_allowlist.txt files that we read, and their contents.
+	DuplicateAllowlists map[string]map[string]bool
+
+	// Generated DuplicateFlagsArtifact
+	DuplicateFlagsArtifact *rc_proto.DuplicateFlagsArtifact
 }
 
 func (configs *ReleaseConfigs) WriteInheritanceGraph(outFile string) error {
@@ -125,10 +154,10 @@ func (configs *ReleaseConfigs) WriteInheritanceGraph(outFile string) error {
 			if name, found := configs.Aliases[inherit]; found {
 				if !usedAliases[inherit] {
 					usedAliases[inherit] = true
-					data = append(data, fmt.Sprintf(`"%s" -> "%s"`, inherit, *name))
+					data = append(data, fmt.Sprintf(`"%s" -> "%s"`, inherit, *name.Target))
 					data = append(data,
 						fmt.Sprintf(`"%s" [ label="%s\ncurrently: %s" shape=oval ]`,
-							inherit, inherit, *name))
+							inherit, inherit, *name.Target))
 				}
 			}
 		}
@@ -195,20 +224,40 @@ func (configs *ReleaseConfigs) WriteArtifact(outDir, product, format string) err
 		configs.Artifact)
 }
 
+func (configs *ReleaseConfigs) WriteDuplicateFlags(outDir, product, format string) error {
+	if err := configs.GenerateDuplicateFlagsArtifact(); err != nil {
+		return err
+	}
+	return WriteMessage(
+		configs.DuplicateFlagsPath(outDir, product, format),
+		configs.DuplicateFlagsArtifact)
+}
+
 func (configs *ReleaseConfigs) AllReleaseConfigsPath(outDir, product, format string) string {
-	return filepath.Join(outDir, fmt.Sprintf("all_release_configs-%s.%s", product, format))
+	return configs.artifactPath(outDir, "all_release_configs", product, format)
+}
+
+func (configs *ReleaseConfigs) DuplicateFlagsPath(outDir, product, format string) string {
+	return configs.artifactPath(outDir, "duplicate_flags", product, format)
+}
+
+func (configs *ReleaseConfigs) artifactPath(outDir, base, product, format string) string {
+	return filepath.Join(outDir, fmt.Sprintf("%s-%s.%s", base, product, format))
 }
 
 func ReleaseConfigsFactory(allowMissing bool, targetBuildVariant string) (c *ReleaseConfigs) {
 	configs := ReleaseConfigs{
-		Aliases:              make(map[string]*string),
+		Aliases:              make(map[string]*Alias),
 		FlagArtifacts:        make(map[string]*FlagArtifact),
+		IgnoredFlags:         make(map[string]bool),
 		ReleaseConfigs:       make(map[string]*ReleaseConfig),
 		releaseConfigMapsMap: make(map[string]*ReleaseConfigMap),
 		configDirs:           []string{},
 		configDirIndexes:     make(ReleaseConfigDirMap),
 		allowMissing:         allowMissing,
 		targetBuildVariant:   targetBuildVariant,
+		DuplicateFlags:       make(map[string][]*string),
+		DuplicateAllowlists:  make(map[string]map[string]bool),
 	}
 	workflowManual := rc_proto.Workflow(rc_proto.Workflow_MANUAL)
 	releaseAconfigValueSets := FlagArtifact{
@@ -237,7 +286,7 @@ func (configs *ReleaseConfigs) GetSortedReleaseConfigs() (ret []*ReleaseConfig) 
 	return ret
 }
 
-func ReleaseConfigMapFactory(protoPath string, idx int) (m *ReleaseConfigMap, err error) {
+func ReleaseConfigMapFactory(fUsage *FileUsageContext, protoPath string, idx int) (m *ReleaseConfigMap, err error) {
 	m = &ReleaseConfigMap{
 		path:                       protoPath,
 		ReleaseConfigContributions: make(map[string]*ReleaseConfigContribution),
@@ -248,7 +297,9 @@ func ReleaseConfigMapFactory(protoPath string, idx int) (m *ReleaseConfigMap, er
 	if protoPath == "" {
 		return m, nil
 	}
-	LoadMessage(protoPath, &m.proto)
+	if err = LoadMessage(fUsage, protoPath, &m.proto); err != nil {
+		return nil, err
+	}
 	if m.proto.DefaultContainers == nil {
 		return nil, fmt.Errorf("Release config map %s lacks default_containers", protoPath)
 	}
@@ -336,6 +387,30 @@ type fileInfo struct {
 	value   *valueInfo
 }
 
+type fileHash struct {
+	Path string
+	Hash []byte
+}
+
+type FileUsageContext struct {
+	// File tracking
+	filesUsedChan chan *fileHash
+	filesWg       sync.WaitGroup
+	fileHashes    []*fileHash
+}
+
+func FileUsageFactory() *FileUsageContext {
+	fUsage := &FileUsageContext{}
+	fUsage.fileHashes = nil
+	fUsage.filesUsedChan = make(chan *fileHash, 40)
+	fUsage.filesWg.Go(func() {
+		for u := range fUsage.filesUsedChan {
+			fUsage.fileHashes = append(fUsage.fileHashes, u)
+		}
+	})
+	return fUsage
+}
+
 type loadContext struct {
 	declarationsOnly bool
 	errorsChan       chan error
@@ -344,29 +419,31 @@ type loadContext struct {
 	// WaitGroup for threads processing a directory.
 	dirReaderWg sync.WaitGroup
 
-	// Requests to read a flag_declarations/ file and send it to declHandlerChan.
+	// Requests to read a flag_declarations/ file and send it to infoHandlerChan.
 	declReaderChan chan *declReq
 	declReaderWg   sync.WaitGroup
-	//declHandlerChan chan *declInfo
 
-	// Requests to read a release_configs/ file and send it to contribHandlerChan
+	// Requests to read a release_configs/ file and send it to infoHandlerChan
 	contribReaderChan chan *contribReq
 	contribReaderWg   sync.WaitGroup
-	//contribHandlerChan chan *contribInfo
 
-	// Requests to read flag_values/ file and send it to valueHandlerChan
+	// Requests to read flag_values/ file and send it to infoHandlerChan
 	valueReaderChan chan *valueReq
 	valueReaderWg   sync.WaitGroup
-	//valueHandlerChan chan *valueInfo
 
-	// Reads and processes data from declHandlerChan, contribHandlerChan, and
-	// valueHandlerChan.
+	// Reads and processes data from infoHandlerChan.
 	infoHandlerWg   sync.WaitGroup
 	infoHandlerChan chan *fileInfo
+
+	fUsage *FileUsageContext
+
+	// Allowlist: these flags may have duplicate (identical) declarations
+	// without generating an error.  This will be removed once all such
+	// declarations have been fixed.
+	AllowedDupDeclMap map[string]bool
 }
 
 func createLoadContext(configs *ReleaseConfigs, declarationsOnly bool) (ctx *loadContext) {
-	startFileRecord()
 	numCPU := runtime.NumCPU()
 	ctx = &loadContext{
 		declarationsOnly:  declarationsOnly,
@@ -375,21 +452,20 @@ func createLoadContext(configs *ReleaseConfigs, declarationsOnly bool) (ctx *loa
 		contribReaderChan: make(chan *contribReq, 20),
 		valueReaderChan:   make(chan *valueReq, 20),
 		infoHandlerChan:   make(chan *fileInfo),
+		AllowedDupDeclMap: make(map[string]bool),
+		fUsage:            FileUsageFactory(),
 	}
+
 	// dirReader funcs are added as we read directories.
 	// Create several threads to read flag_declarations, release_configs,
 	// and flag_values files.
 	for i := 0; i < numCPU; i++ {
-		ctx.declReaderWg.Add(1)
-		go ctx.declReader()
-		ctx.valueReaderWg.Add(1)
-		go ctx.valueReader()
-		ctx.contribReaderWg.Add(1)
-		go ctx.contribReader()
+		ctx.declReaderWg.Go(ctx.declReader)
+		ctx.valueReaderWg.Go(ctx.valueReader)
+		ctx.contribReaderWg.Go(ctx.contribReader)
 	}
 	// Only one thread to process all of the info as it arrives.
-	ctx.infoHandlerWg.Add(1)
-	go ctx.infoHandler()
+	ctx.infoHandlerWg.Go(ctx.infoHandler)
 	// After we finish collecting all of the textproto files, Finalize() will
 	// do validation and set final values based on all the textproto files that
 	// were read.
@@ -397,20 +473,10 @@ func createLoadContext(configs *ReleaseConfigs, declarationsOnly bool) (ctx *loa
 }
 
 func (ctx *loadContext) declReader() {
-	defer ctx.declReaderWg.Done()
 	for req := range ctx.declReaderChan {
-		fa, err := FlagArtifactFactory(*req.Path, req.Map.DirIndex)
+		fa, err := FlagArtifactFactory(ctx.fUsage, *req.Path, req.Map.DirIndex, req.Map.proto.DefaultContainers)
 		if err != nil {
 			ctx.errorsChan <- err
-			continue
-		}
-		// If not given, set Containers to the default for this directory.
-		if fa.FlagDeclaration.Containers == nil {
-			fa.FlagDeclaration.Containers = req.Map.proto.DefaultContainers
-		}
-		name := *fa.FlagDeclaration.Name
-		if fa.Redacted {
-			ctx.errorsChan <- fmt.Errorf("%s may not be redacted by default.", name)
 			continue
 		}
 		ctx.infoHandlerChan <- &fileInfo{decl: &declInfo{Req: req, Artifact: fa}}
@@ -418,7 +484,6 @@ func (ctx *loadContext) declReader() {
 }
 
 func (ctx *loadContext) infoHandler() {
-	defer ctx.infoHandlerWg.Done()
 	for info := range ctx.infoHandlerChan {
 		if info.decl != nil {
 			m := info.decl.Req.Map
@@ -442,7 +507,7 @@ func (ctx *loadContext) infoHandler() {
 			var err error
 			rcc, ok := m.ReleaseConfigContributions[*info.value.Req.ConfigName]
 			if !ok {
-				rcc, err = ReleaseConfigContributionFactory("", m.DirIndex)
+				rcc, err = ReleaseConfigContributionFactory(ctx.fUsage, "", m.DirIndex)
 				if err != nil {
 					ctx.errorsChan <- err
 					continue
@@ -452,14 +517,14 @@ func (ctx *loadContext) infoHandler() {
 			rcc.FlagValues[*info.value.Value.proto.Name] = info.value.Value
 		} else {
 			ctx.errorsChan <- fmt.Errorf("Unparsable read result: %v", *info)
+			continue
 		}
 	}
 }
 
 func (ctx *loadContext) contribReader() {
-	defer ctx.contribReaderWg.Done()
 	for req := range ctx.contribReaderChan {
-		rcc, err := ReleaseConfigContributionFactory(*req.Path, req.Map.DirIndex)
+		rcc, err := ReleaseConfigContributionFactory(ctx.fUsage, *req.Path, req.Map.DirIndex)
 		if err != nil {
 			ctx.errorsChan <- err
 			continue
@@ -469,9 +534,8 @@ func (ctx *loadContext) contribReader() {
 }
 
 func (ctx *loadContext) valueReader() {
-	defer ctx.valueReaderWg.Done()
 	for req := range ctx.valueReaderChan {
-		value, err := FlagValueFactory(*req.Path)
+		value, err := FlagValueFactory(ctx.fUsage, *req.Path)
 		if err != nil {
 			ctx.errorsChan <- err
 			continue
@@ -484,7 +548,7 @@ func (configs *ReleaseConfigs) LoadReleaseConfigMap(ctx *loadContext, path strin
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("%s does not exist\n", path)
 	}
-	m, err := ReleaseConfigMapFactory(path, ConfigDirIndex)
+	m, err := ReleaseConfigMapFactory(ctx.fUsage, path, ConfigDirIndex)
 	if err != nil {
 		return nil, err
 	}
@@ -492,33 +556,43 @@ func (configs *ReleaseConfigs) LoadReleaseConfigMap(ctx *loadContext, path strin
 	// Record any aliases, checking for duplicates.
 	for _, alias := range m.proto.Aliases {
 		name := *alias.Name
-		oldTarget, ok := configs.Aliases[name]
-		if ok {
-			if *oldTarget != *alias.Target {
-				ctx.errorsChan <- fmt.Errorf("Conflicting alias declarations: %s vs %s",
-					*oldTarget, *alias.Target)
+		if alias.Target == nil {
+			ctx.errorsChan <- fmt.Errorf("Alias %s does not specify a target in %s", name, path)
+			continue
+		}
+		if oldAlias, ok := configs.Aliases[name]; ok {
+			if *oldAlias.Target != *alias.Target {
+				ctx.errorsChan <- fmt.Errorf("Conflicting alias declarations for %s:\n  %s (in %s)\n  %s (in %s)",
+					name, *oldAlias.Target, *oldAlias.Source, *alias.Target, path)
 				continue
 			}
 		}
-		configs.Aliases[name] = alias.Target
+		configs.Aliases[name] = &Alias{Target: alias.Target, Source: &path}
 	}
 
 	// Temporarily allowlist duplicate flag declaration files to prevent
 	// more from entering the tree while we work to clean up the duplicates
 	// that already exist.
-	dupFlagFile := filepath.Join(dir, "duplicate_allowlist.txt")
-	data, err := ReadTrackedFile(dupFlagFile)
-	if err == nil {
+	dupFlagFile := filepath.Join(filepath.Dir(m.path), "duplicate_allowlist.txt")
+	data, err := ReadTrackedFile(ctx.fUsage, dupFlagFile)
+	switch {
+	case err == nil:
+		configs.DuplicateAllowlists[dupFlagFile] = make(map[string]bool)
 		for _, flag := range strings.Split(string(data), "\n") {
 			flag = strings.TrimSpace(flag)
-			if strings.HasPrefix(flag, "//") || strings.HasPrefix(flag, "#") {
+			if flag == "" || strings.HasPrefix(flag, "//") || strings.HasPrefix(flag, "#") {
 				continue
 			}
-			DuplicateDeclarationAllowlist[flag] = true
+			configs.DuplicateAllowlists[dupFlagFile][flag] = true
+			ctx.AllowedDupDeclMap[flag] = true
 		}
+	case os.IsNotExist(err):
+		// No action needed here.
+	default:
+		ctx.errorsChan <- fmt.Errorf("Failed to read %q: %v", dupFlagFile, err)
 	}
 
-	err = WalkTextprotoFiles(dir, "flag_declarations", func(path string, d fs.DirEntry, err error) error {
+	err = WalkTextprotoFilesCheckName(dir, "flag_declarations", func(path string, d fs.DirEntry, err error) error {
 		// Gather up all errors found in flag declarations and report them together, so that it is easier to
 		// find all of the duplicate declarations, for example.
 		ctx.declReaderChan <- &declReq{
@@ -561,7 +635,7 @@ func (configs *ReleaseConfigs) LoadReleaseConfigMap(ctx *loadContext, path strin
 
 	if !declarationsOnly {
 		for _, rcName := range m.FlagValueDirs["flag_values"] {
-			err := WalkTextprotoFiles(dir, filepath.Join("flag_values", rcName), func(path string, d fs.DirEntry, err error) error {
+			err := WalkTextprotoFilesCheckName(dir, filepath.Join("flag_values", rcName), func(path string, d fs.DirEntry, err error) error {
 				ctx.valueReaderChan <- &valueReq{
 					Map:        m,
 					ConfigName: &rcName,
@@ -590,13 +664,16 @@ func (configs *ReleaseConfigs) GetReleaseConfigStrict(name string) (*ReleaseConf
 func (configs *ReleaseConfigs) getReleaseConfig(name string, allow_missing bool, generate bool) (*ReleaseConfig, error) {
 	trace := []string{name}
 	for target, ok := configs.Aliases[name]; ok; target, ok = configs.Aliases[name] {
-		name = *target
+		name = *target.Target
 		trace = append(trace, name)
 	}
 	if config, ok := configs.ReleaseConfigs[name]; ok {
 		var err error
 		if generate {
 			err = config.GenerateReleaseConfig(configs)
+			if err == nil {
+				maps.Copy(configs.IgnoredFlags, config.IgnoredFlags)
+			}
 		}
 		return config, err
 	}
@@ -636,6 +713,7 @@ func (configs *ReleaseConfigs) GenerateAllReleaseConfigs(targetRelease string) e
 		if err != nil {
 			return err
 		}
+		maps.Copy(configs.IgnoredFlags, c.IgnoredFlags)
 		if c.Name != releaseConfig.Name {
 			orc = append(orc, c.ReleaseConfigArtifact)
 		}
@@ -648,6 +726,47 @@ func (configs *ReleaseConfigs) GenerateAllReleaseConfigs(targetRelease string) e
 			ret := make(map[string]*rc_proto.ReleaseConfigMap)
 			for k, v := range configs.releaseConfigMapsMap {
 				ret[k] = &v.proto
+			}
+			return ret
+		}(),
+	}
+	return nil
+}
+func (configs *ReleaseConfigs) GenerateDuplicateFlagsArtifact() error {
+	if configs.Artifact == nil {
+		return fmt.Errorf("all_release_configs artifact has not been generated yet")
+	}
+
+	flagArtifactMap := make(map[string]*rc_proto.FlagArtifact)
+	for k, fa := range configs.FlagArtifacts {
+		var err error
+		flagArtifactMap[k], err = fa.Marshal()
+		if err != nil {
+			return fmt.Errorf("%s: Failed to marshal flag artifact: %v", *fa.FlagDeclaration.Name, err)
+		}
+	}
+
+	configs.DuplicateFlagsArtifact = &rc_proto.DuplicateFlagsArtifact{
+		FlagArtifactMap: flagArtifactMap,
+		DuplicateAllowlists: func() []*rc_proto.DuplicateAllowlist {
+			ret := []*rc_proto.DuplicateAllowlist{}
+			paths := []string{}
+			for p := range configs.DuplicateAllowlists {
+				paths = append(paths, p)
+			}
+			slices.Sort(paths)
+			for _, p := range paths {
+				ret = append(ret, &rc_proto.DuplicateAllowlist{
+					Path: proto.String(p),
+					Allowed: func() []string {
+						ret := []string{}
+						for k := range configs.DuplicateAllowlists[p] {
+							ret = append(ret, k)
+						}
+						slices.Sort(ret)
+						return ret
+					}(),
+				})
 			}
 			return ret
 		}(),
@@ -680,17 +799,22 @@ func ReadReleaseConfigMaps(releaseConfigMapPaths StringList, targetRelease, vari
 	ctx := createLoadContext(configs, declarationsOnly)
 
 	var loadErrors []error
-	ctx.errorsWg.Add(1)
-	go func() {
-		defer ctx.errorsWg.Done()
+	ctx.errorsWg.Go(func() {
 		for err := range ctx.errorsChan {
 			loadErrors = append(loadErrors, err)
 		}
-	}()
+	})
 
 	mapsRead := make(map[string]bool)
 	var idx int
 	for _, releaseConfigMapPath := range releaseConfigMapPaths {
+		// Soong needs to be able to find **ALL** of the contributions for some artifacts.
+		// Finder looks for `release_config_map.textproto` for those artifacts.
+		if filepath.Base(releaseConfigMapPath) != "release_config_map.textproto" {
+			ctx.errorsChan <- fmt.Errorf(
+				"%q: release config maps must be named `release_config_map.textproto`",
+				releaseConfigMapPath)
+		}
 		// Maintain an ordered list of release config directories.
 		configDir := filepath.Dir(releaseConfigMapPath)
 		if mapsRead[configDir] {
@@ -699,11 +823,10 @@ func ReadReleaseConfigMaps(releaseConfigMapPaths StringList, targetRelease, vari
 		mapsRead[configDir] = true
 		configs.configDirIndexes[configDir] = idx
 		configs.configDirs = append(configs.configDirs, configDir)
-		// Force the path to be the textproto path, so that both the scl and textproto formats can coexist.
-		releaseConfigMapPath = filepath.Join(configDir, "release_config_map.textproto")
 		m, err := configs.LoadReleaseConfigMap(ctx, releaseConfigMapPath, idx, declarationsOnly)
 		if err != nil {
 			ctx.errorsChan <- err
+			continue
 		}
 		configs.ReleaseConfigMaps = append(configs.ReleaseConfigMaps, m)
 		configs.releaseConfigMapsMap[configDir] = m
@@ -727,7 +850,7 @@ func ReadReleaseConfigMaps(releaseConfigMapPaths StringList, targetRelease, vari
 	configs.Finalize(ctx, targetRelease)
 	close(ctx.errorsChan)
 	ctx.errorsWg.Wait()
-	configs.FilesUsedHash = finishFileRecord()
+	configs.FilesUsedHash = ctx.fUsage.Finish()
 	if len(loadErrors) > 0 {
 		return nil, errors.Join(loadErrors...)
 	}
@@ -746,16 +869,38 @@ func (configs *ReleaseConfigs) Finalize(ctx *loadContext, targetRelease string) 
 			path := *fa.DeclarationPath
 			if def, ok := configs.FlagArtifacts[name]; !ok {
 				configs.FlagArtifacts[name] = fa
-			} else if !proto.Equal(def.FlagDeclaration, fa.FlagDeclaration) || !DuplicateDeclarationAllowlist[name] {
+			} else if !proto.Equal(def.FlagDeclaration, fa.FlagDeclaration) || !ctx.AllowedDupDeclMap[name] {
 				ctx.errorsChan <- fmt.Errorf("Duplicate definition of %s in %s and %s", name, path,
 					*configs.FlagArtifacts[name].DeclarationPath)
 				continue
 			} else {
-				// Note the second definition in the trace.
+				// Note the additional declaration.
 				configs.FlagArtifacts[name].Traces = append(configs.FlagArtifacts[name].Traces, fa.Traces...)
+				configs.FlagArtifacts[name].Duplicate = true
+				if configs.DuplicateFlags[name] == nil {
+					configs.DuplicateFlags[name] = []*string{configs.FlagArtifacts[name].Traces[0].Source}
+				}
+				configs.DuplicateFlags[name] = append(configs.DuplicateFlags[name], fa.Traces[0].Source)
 			}
 			for container := range m.BuildFlagContainersMap {
 				buildFlagContainersMap[container] = true
+			}
+		}
+
+		// Look for flag values for release configs that are not declared in `release_configs/`.
+		for k, names := range m.FlagValueDirs {
+			for _, rcName := range names {
+				// Legacy directory.  We can remove this once the directory has been deleted.
+				if strings.HasSuffix(rcName, "_ro_snapshot") {
+					continue
+				}
+				rcc, ok := m.ReleaseConfigContributions[rcName]
+				if !ok || rcc.path == "" {
+					rcPath := filepath.Join(dirName, "release_configs", fmt.Sprintf("%s.textproto", rcName))
+					ctx.errorsChan <- fmt.Errorf("%q exists but %q does not contribute to %q (create %q)",
+						filepath.Join(dirName, k, rcName), dirName, rcName, rcPath)
+					continue
+				}
 			}
 		}
 
@@ -765,8 +910,13 @@ func (configs *ReleaseConfigs) Finalize(ctx *loadContext, targetRelease string) 
 				configs.ReleaseConfigs[name].ReleaseConfigType = rcc.proto.GetReleaseConfigType()
 			}
 			config := configs.ReleaseConfigs[name]
-			if config.ReleaseConfigType != *rcc.proto.ReleaseConfigType {
-				ctx.errorsChan <- fmt.Errorf("%s mismatching ReleaseConfigType value %s", rcc.path, *rcc.proto.ReleaseConfigType)
+			if rcc.path == "" {
+				// There is no `release_configs/{name}.textproto`, but we have flag value overrides.
+				// That error message was generated when we iterated over m.FlagValueDirs above.
+				continue
+			}
+			if config.ReleaseConfigType != rcc.proto.GetReleaseConfigType() {
+				ctx.errorsChan <- fmt.Errorf("%s mismatching ReleaseConfigType value %s", rcc.path, rcc.proto.GetReleaseConfigType())
 				continue
 			}
 
@@ -780,19 +930,6 @@ func (configs *ReleaseConfigs) Finalize(ctx *loadContext, targetRelease string) 
 			config.DisallowLunchUse = config.DisallowLunchUse || rcc.proto.GetDisallowLunchUse()
 			config.Contributions = append(config.Contributions, rcc)
 		}
-		// Look for flag values for release configs that are not declared in `release_configs/`.
-		for k, names := range m.FlagValueDirs {
-			for _, rcName := range names {
-				if strings.HasSuffix(rcName, "_ro_snapshot") {
-					continue
-				}
-				rcPath := filepath.Join(dirName, "release_configs", fmt.Sprintf("%s.textproto", rcName))
-				if _, err := os.Stat(rcPath); err != nil {
-					ctx.errorsChan <- fmt.Errorf("%s exists but %s does not contribute to %s",
-						filepath.Join(dirName, k, rcName), dirName, rcName)
-				}
-			}
-		}
 	}
 	for k := range buildFlagContainersMap {
 		configs.BuildFlagContainers = append(configs.BuildFlagContainers, k)
@@ -804,15 +941,18 @@ func (configs *ReleaseConfigs) Finalize(ctx *loadContext, targetRelease string) 
 	for aliasName, aliasTarget := range configs.Aliases {
 		if _, ok := configs.ReleaseConfigs[aliasName]; ok {
 			ctx.errorsChan <- fmt.Errorf("Alias %s is a declared release config", aliasName)
+			continue
 		}
-		if _, ok := configs.ReleaseConfigs[*aliasTarget]; !ok {
-			if _, ok2 := configs.Aliases[*aliasTarget]; !ok2 {
-				ctx.errorsChan <- fmt.Errorf("Alias %s points to non-existing config %s", aliasName, *aliasTarget)
+		if _, ok := configs.ReleaseConfigs[*aliasTarget.Target]; !ok {
+			if _, ok2 := configs.Aliases[*aliasTarget.Target]; !ok2 {
+				ctx.errorsChan <- fmt.Errorf("Alias %s points to non-existing config %s", aliasName, *aliasTarget.Target)
+				continue
 			}
 		}
-		otherNames[*aliasTarget] = append(otherNames[*aliasTarget], aliasName)
+		otherNames[*aliasTarget.Target] = append(otherNames[*aliasTarget.Target], aliasName)
 	}
 	for name, aliases := range otherNames {
+		slices.Sort(aliases)
 		configs.ReleaseConfigs[name].OtherNames = aliases
 	}
 

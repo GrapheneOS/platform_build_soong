@@ -16,6 +16,7 @@ package cc
 
 import (
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -28,7 +29,7 @@ import (
 	"android/soong/etc"
 )
 
-//go:generate go run ../../blueprint/gobtools/codegen/gob_gen.go
+//go:generate go run ../../blueprint/gobtools/codegen
 
 var (
 	// Any C flags added by sanitizer which libTooling tools may not
@@ -63,6 +64,7 @@ var (
 	sanitizeIgnorelistPrefix = "-fsanitize-ignorelist="
 
 	cfiBlocklistPath     = "external/compiler-rt/lib/cfi"
+	cfiIgnorelistPath    = "lib/clang/*/share/cfi_ignorelist.txt" // relative to the clang root
 	cfiBlocklistFilename = "cfi_blocklist.txt"
 	cfiEnableFlag        = "-fsanitize=cfi"
 	cfiCrossDsoFlag      = "-fsanitize-cfi-cross-dso"
@@ -178,7 +180,6 @@ func (t SanitizerType) registerMutators(ctx android.RegisterMutatorsContext) {
 	switch t {
 	case cfi, Hwasan, Asan, tsan, Fuzzer, scs, Memtag_stack:
 		sanitizer := &sanitizerSplitMutator{t}
-		ctx.BottomUp(t.variationName()+"_markapexes", sanitizer.markSanitizableApexesMutator)
 		ctx.Transition(t.variationName(), sanitizer)
 	case Memtag_heap, Memtag_globals, intOverflow:
 		// do nothing
@@ -397,7 +398,6 @@ type SanitizeProperties struct {
 	SanitizerEnabled bool `blueprint:"mutated"`
 
 	MinimalRuntimeDep bool     `blueprint:"mutated"`
-	BuiltinsDep       bool     `blueprint:"mutated"`
 	UbsanRuntimeDep   bool     `blueprint:"mutated"`
 	InSanitizerDir    bool     `blueprint:"mutated"`
 	Sanitizers        []string `blueprint:"mutated"`
@@ -682,8 +682,8 @@ func (sanitize *sanitize) begin(ctx BaseModuleContext) {
 		s.Diag.Cfi = nil
 	}
 
-	// TODO(b/280478629): runtimes don't exist for musl arm64 yet.
-	if ctx.toolchain().Musl() && ctx.Arch().ArchType == android.Arm64 {
+	// TODO(b/280478629): runtimes don't exist for musl arm64 or LFI yet.
+	if (ctx.toolchain().Musl() && ctx.Arch().ArchType == android.Arm64) || ctx.Target().LFI {
 		s.Address = nil
 		s.Hwaddress = nil
 		s.Thread = nil
@@ -695,6 +695,13 @@ func (sanitize *sanitize) begin(ctx BaseModuleContext) {
 		s.Undefined = nil
 		s.All_undefined = nil
 		s.Integer_overflow = nil
+	}
+
+	// LFI doesn't support MTE
+	if ctx.Target().LFI {
+		s.Memtag_globals = nil
+		s.Memtag_heap = nil
+		s.Memtag_stack = nil
 	}
 
 	if ctx.inRamdisk() || ctx.inVendorRamdisk() || ctx.inRecovery() {
@@ -780,6 +787,28 @@ func toDisableUnsignedShiftBaseChange(flags []string) bool {
 	return false
 }
 
+func toDisableFunctionAndKcfiSanitizer(ctx ModuleContext, flags []string) bool {
+	// Function and kcfi sanitizers are not compatible with execute-only mode.
+	// If either of them are enabled explicitly together with XOM, then throw an error.
+	// If none of them is enabled explicitly they still need to be disabled if
+	// execute-only is on, as they still can be enabled implicitly via undefined sanitizer.
+
+	// XomEnabledForModule may return true even if a static dependency disables XOM in this module.
+	// In those cases we should still error out since it makes more sense for the module definition
+	// to be explicit with regard to XOM and this sanitizer mixing. Otherwise, changing static
+	// dependencies may result in this error appearing and disappearing in a non-obvious manner.
+	if XomEnabledForModule(ctx) {
+		for _, f := range flags {
+			if strings.HasPrefix(f, "-fsanitize") &&
+				(strings.Contains(f, "function") || strings.Contains(f, "kcfi")) {
+				ctx.ModuleErrorf("\nFunction and kcfi sanitizers are not supported with XOMenabled")
+			}
+		}
+		return true
+	}
+	return false
+}
+
 func (s *sanitize) flags(ctx ModuleContext, flags Flags) Flags {
 	if s.Properties.ForceDisable {
 		return flags
@@ -810,7 +839,14 @@ func (s *sanitize) flags(ctx ModuleContext, flags Flags) Flags {
 			}
 		} else {
 			flags.Local.CFlags = append(flags.Local.CFlags, "-mllvm", "-asan-globals=0")
-			if ctx.bootstrap() {
+
+			// Check if this module needs to use the bootstrap linker
+			useBootstrap := ctx.bootstrap()
+			if ctx.Config().GetBuildFlagBool("RELEASE_DEPRECATE_RUNTIME_APEX") {
+				useBootstrap = false
+			}
+
+			if useBootstrap {
 				flags.DynamicLinker = "/system/bin/bootstrap/linker_asan"
 			} else {
 				flags.DynamicLinker = "/system/bin/linker_asan"
@@ -835,7 +871,14 @@ func (s *sanitize) flags(ctx ModuleContext, flags Flags) Flags {
 			flags.Local.CFlags = append(flags.Local.CFlags, "-mllvm", "-hwasan-instrument-reads=0")
 		}
 		if !ctx.staticBinary() && !ctx.Host() {
-			if ctx.bootstrap() {
+
+			// Check if this module needs to use the bootstrap linker
+			useBootstrap := ctx.bootstrap()
+			if ctx.Config().GetBuildFlagBool("RELEASE_DEPRECATE_RUNTIME_APEX") {
+				useBootstrap = false
+			}
+
+			if useBootstrap {
 				flags.DynamicLinker = "/system/bin/bootstrap/linker_hwasan64"
 			} else {
 				flags.DynamicLinker = "/system/bin/linker_hwasan64"
@@ -891,6 +934,15 @@ func (s *sanitize) flags(ctx ModuleContext, flags Flags) Flags {
 			flags.Local.CFlags = append(flags.Local.CFlags, "-fvisibility=default")
 		}
 		flags.Local.LdFlags = append(flags.Local.LdFlags, cfiLdflags...)
+
+		// Add cfi_ignorelist.txt to the deps because it's implicitly used by clang.
+		// Allow it to not exist for unit tests.
+		ignoreListGlob := filepath.Join(config.ClangPathString(ctx), cfiIgnorelistPath)
+		ignoreListPath := ctx.GlobFilesOutsideModuleDir(ignoreListGlob, nil)
+		if len(ignoreListPath) > 1 {
+			ctx.ModuleErrorf("Expected at most 1 file to match %s, got: %s\n", ignoreListGlob, ignoreListPath.Strings())
+		}
+		flags.LdFlagsDeps = append(flags.LdFlagsDeps, ignoreListPath...)
 
 		if ctx.staticBinary() {
 			_, flags.Local.CFlags = removeFromList("-fsanitize-cfi-cross-dso", flags.Local.CFlags)
@@ -968,6 +1020,10 @@ func (s *sanitize) flags(ctx ModuleContext, flags Flags) Flags {
 		// http://b/171275751, Android doesn't build with this sanitizer yet.
 		if toDisableUnsignedShiftBaseChange(flags.Local.CFlags) {
 			flags.Local.CFlags = append(flags.Local.CFlags, "-fno-sanitize=unsigned-shift-base")
+		}
+
+		if toDisableFunctionAndKcfiSanitizer(ctx, flags.Local.CFlags) {
+			flags.Local.CFlags = append(flags.Local.CFlags, "-fno-sanitize=function", "-fno-sanitize=kcfi")
 		}
 	}
 
@@ -1149,29 +1205,60 @@ func (m *Module) SanitizableDepTagChecker() SantizableDependencyTagChecker {
 	return IsSanitizableDependencyTag
 }
 
-type sanitizerSplitMutator struct {
-	sanitizer SanitizerType
+// @auto-generate: gob
+type PlatformSanitizeableInfo struct {
+	// IsSanitizerEnabled is a list of enabled flags for each sanitizer in the same order as Sanitizers.
+	// If it is non-nil it will be the same length as Sanitizers.
+	IsSanitizerEnabled []bool
 }
+
+var PlatformSanitizeableInfoProvider = blueprint.NewMutatorProvider[PlatformSanitizeableInfo]("sanitize_markapexes")
 
 // If an APEX is sanitized or not depends on whether it contains at least one
 // sanitized module. Transition mutators cannot propagate information up the
 // dependency graph this way, so we need an auxiliary mutator to do so.
-func (s *sanitizerSplitMutator) markSanitizableApexesMutator(ctx android.BottomUpMutatorContext) {
+func markSanitizableApexesMutator(ctx android.BottomUpMutatorContext) {
 	if sanitizeable, ok := ctx.Module().(Sanitizeable); ok {
-		enabled := sanitizeable.IsSanitizerEnabled(ctx.Config(), s.sanitizer.name())
-		ctx.VisitDirectDeps(func(dep android.Module) {
-			if c, ok := dep.(PlatformSanitizeable); ok && c.IsSanitizerEnabled(s.sanitizer) {
-				enabled = true
+		enabled := make([]bool, len(Sanitizers))
+		for i, sanitizer := range Sanitizers {
+			enabled[i] = sanitizeable.IsSanitizerEnabled(ctx.Config(), sanitizer.name())
+		}
+
+		ctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
+			if info, ok := android.OtherModuleProvider(ctx, dep, PlatformSanitizeableInfoProvider); ok &&
+				len(info.IsSanitizerEnabled) > 0 {
+				for i := range Sanitizers {
+					enabled[i] = enabled[i] || info.IsSanitizerEnabled[i]
+				}
 			}
 		})
 
-		if enabled {
-			sanitizeable.EnableSanitizer(s.sanitizer.name())
+		for i, sanitizer := range Sanitizers {
+			if enabled[i] {
+				sanitizeable.EnableSanitizer(sanitizer.name())
+			}
 		}
+	} else if sanitizeable, ok := ctx.Module().(PlatformSanitizeable); ok {
+		var isSanitizerEnabled []bool
+		for i, sanitizer := range Sanitizers {
+			if sanitizeable.IsSanitizerEnabled(sanitizer) {
+				if isSanitizerEnabled == nil {
+					isSanitizerEnabled = make([]bool, len(Sanitizers))
+				}
+				isSanitizerEnabled[i] = true
+			}
+		}
+		android.SetProvider(ctx, PlatformSanitizeableInfoProvider, PlatformSanitizeableInfo{
+			IsSanitizerEnabled: isSanitizerEnabled,
+		})
 	}
 }
 
-func (s *sanitizerSplitMutator) Split(ctx android.BaseModuleContext) []string {
+type sanitizerSplitMutator struct {
+	sanitizer SanitizerType
+}
+
+func (s *sanitizerSplitMutator) split(ctx android.BaseModuleContext) []string {
 	if c, ok := ctx.Module().(PlatformSanitizeable); ok && c.SanitizePropDefined() {
 		// If the given sanitizer is not requested in the .bp file for a module, it
 		// won't automatically build the sanitized variation.
@@ -1211,6 +1298,24 @@ func (s *sanitizerSplitMutator) Split(ctx android.BaseModuleContext) []string {
 	}
 
 	return []string{""}
+}
+
+func (s *sanitizerSplitMutator) Split(ctx android.BaseModuleContext) []string {
+	allSplits := s.split(ctx)
+	if ctx.Config().GetBuildFlagBool("RELEASE_SOONG_SANITIZER_VARIANT_ON_DEMAND") {
+		return allSplits[0:1]
+	} else {
+		return allSplits
+	}
+}
+
+func (s *sanitizerSplitMutator) SplitOnDemand(ctx android.BaseModuleContext) []string {
+	allSplits := s.split(ctx)
+	if len(allSplits) <= 1 || !ctx.Config().GetBuildFlagBool("RELEASE_SOONG_SANITIZER_VARIANT_ON_DEMAND") {
+		return nil
+	} else {
+		return allSplits[1:]
+	}
 }
 
 func (s *sanitizerSplitMutator) OutgoingTransition(ctx android.OutgoingTransitionContext, sourceVariation string) string {
@@ -1357,6 +1462,15 @@ func (c *Module) IsSanitizerExplicitlyDisabled(t SanitizerType) bool {
 	return c.sanitize.isSanitizerExplicitlyDisabled(t)
 }
 
+// SanitizerRuntimeDepInfo is exported from static libraries that have sanitizers enabled that require a runtime.
+// @auto-generate: gob
+type SanitizerRuntimeDepInfo struct {
+	MinimalRuntimeNeeded bool
+	UbsanRuntimeNeeded   bool
+}
+
+var SanitizerRuntimeDepInfoProvider = blueprint.NewMutatorProvider[SanitizerRuntimeDepInfo]("sanitize_runtime_deps")
+
 // Propagate the ubsan minimal runtime dependency when there are integer overflow sanitized static dependencies.
 func sanitizerRuntimeDepsMutator(mctx android.BottomUpMutatorContext) {
 	// Change this to PlatformSanitizable when/if non-cc modules support ubsan sanitizers.
@@ -1364,42 +1478,39 @@ func sanitizerRuntimeDepsMutator(mctx android.BottomUpMutatorContext) {
 		if c.sanitize.Properties.ForceDisable {
 			return
 		}
+
+		var info SanitizerRuntimeDepInfo
+		info.MinimalRuntimeNeeded = enableMinimalRuntime(c.sanitize)
+		info.UbsanRuntimeNeeded = enableUbsanRuntime(c.sanitize)
+
+		// Visit dependencies to determine if any require the runtime to be linked in.
 		isSanitizableDependencyTag := c.SanitizableDepTagChecker()
-		mctx.WalkDeps(func(child, parent android.Module) bool {
-			if !isSanitizableDependencyTag(mctx.OtherModuleDependencyTag(child)) {
-				return false
+		mctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
+			if !isSanitizableDependencyTag(mctx.OtherModuleDependencyTag(dep)) {
+				return
 			}
 
-			d, ok := child.(*Module)
-			if !ok || !d.static() {
-				return false
+			if depInfo, ok := android.OtherModuleProvider(mctx, dep, SanitizerRuntimeDepInfoProvider); ok {
+				info.MinimalRuntimeNeeded = info.MinimalRuntimeNeeded || depInfo.MinimalRuntimeNeeded
+				info.UbsanRuntimeNeeded = info.UbsanRuntimeNeeded || depInfo.UbsanRuntimeNeeded
 			}
-			if d.sanitize != nil && !d.sanitize.Properties.ForceDisable {
-				if enableMinimalRuntime(d.sanitize) {
-					// If a static dependency is built with the minimal runtime,
-					// make sure we include the ubsan minimal runtime.
-					c.sanitize.Properties.MinimalRuntimeDep = true
-				} else if enableUbsanRuntime(d.sanitize) {
-					// If a static dependency runs with full ubsan diagnostics,
-					// make sure we include the ubsan runtime.
-					c.sanitize.Properties.UbsanRuntimeDep = true
-				}
-
-				if c.sanitize.Properties.MinimalRuntimeDep &&
-					c.sanitize.Properties.UbsanRuntimeDep {
-					// both flags that this mutator might set are true, so don't bother recursing
-					return false
-				}
-
-				if c.Os() == android.Linux {
-					c.sanitize.Properties.BuiltinsDep = true
-				}
-
-				return true
-			}
-
-			return false
 		})
+
+		if info.MinimalRuntimeNeeded {
+			// If a static dependency is built with the minimal runtime,
+			// make sure we include the ubsan minimal runtime.
+			c.sanitize.Properties.MinimalRuntimeDep = true
+		}
+		if info.UbsanRuntimeNeeded {
+			// If a static dependency runs with full ubsan diagnostics,
+			// make sure we include the ubsan runtime.
+			c.sanitize.Properties.UbsanRuntimeDep = true
+		}
+
+		// If this is a static library with a runtime requirement then re-export the requirement.
+		if c.static() && (info != SanitizerRuntimeDepInfo{}) {
+			android.SetProvider(mctx, SanitizerRuntimeDepInfoProvider, info)
+		}
 	}
 }
 
@@ -1580,9 +1691,6 @@ func sanitizerRuntimeMutator(mctx android.BottomUpMutatorContext) {
 
 		if enableMinimalRuntime(c.sanitize) || c.sanitize.Properties.MinimalRuntimeDep {
 			addStaticDeps(config.UndefinedBehaviorSanitizerMinimalRuntimeLibrary(), true)
-		}
-		if c.sanitize.Properties.BuiltinsDep {
-			addStaticDeps(config.BuiltinsRuntimeLibrary(), true)
 		}
 
 		if runtimeSharedLibrary != "" && (toolchain.Bionic() || toolchain.Musl()) {

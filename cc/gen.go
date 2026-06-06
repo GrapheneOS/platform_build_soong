@@ -16,10 +16,13 @@ package cc
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"android/soong/aidl_library"
+
 	"github.com/google/blueprint"
+	"github.com/google/blueprint/proptools"
 
 	"android/soong/android"
 )
@@ -39,11 +42,13 @@ var (
 			CommandDeps: []string{"$lexCmd", "$m4Cmd"},
 		}, "flags")
 
-	sysprop = pctx.AndroidStaticRule("sysprop",
+	syspropCmd = pctx.HostTool("sysprop_cpp")
+	sysprop    = pctx.AndroidStaticRule("sysprop",
 		blueprint.RuleParams{
-			Command: "$syspropCmd --header-dir=$headerOutDir --public-header-dir=$publicOutDir " +
+			Command2: blueprint.NewCommand(
+				syspropCmd, " --header-dir=$headerOutDir --public-header-dir=$publicOutDir ",
 				"--source-dir=$srcOutDir --include-name=$includeName $in",
-			CommandDeps: []string{"$syspropCmd"},
+			),
 		},
 		"headerOutDir", "publicOutDir", "srcOutDir", "includeName")
 )
@@ -72,9 +77,9 @@ func genYacc(ctx android.ModuleContext, rule *android.RuleBuilder, yaccFile andr
 	// android.sboxPathForOutput(outDir, outDir) returns the sbox placeholder for the out
 	// directory itself, without any filename appended.
 	sboxOutDir := cmd.PathForOutput(outDir)
-	sedCmd := "sed -i.bak 's#" + sboxOutDir + "#" + outDir.String() + "#'"
-	rule.Command().Text(sedCmd).Input(outFile)
-	rule.Command().Text(sedCmd).Input(headerFile)
+	sedCmd := "-i.bak 's#" + sboxOutDir + "#" + outDir.String() + "#'"
+	rule.Command().BuiltTool("sed").Text(sedCmd).Input(outFile)
+	rule.Command().BuiltTool("sed").Text(sedCmd).Input(headerFile)
 
 	var flags []string
 	if props != nil {
@@ -84,23 +89,25 @@ func genYacc(ctx android.ModuleContext, rule *android.RuleBuilder, yaccFile andr
 			locationHeader := outFile.InSameDir(ctx, "location.hh")
 			ret = append(ret, locationHeader)
 			cmd.ImplicitOutput(locationHeader)
-			rule.Command().Text(sedCmd).Input(locationHeader)
+			rule.Command().BuiltTool("sed").Text(sedCmd).Input(locationHeader)
 		}
 		if Bool(props.Gen_position_hh) {
 			positionHeader := outFile.InSameDir(ctx, "position.hh")
 			ret = append(ret, positionHeader)
 			cmd.ImplicitOutput(positionHeader)
-			rule.Command().Text(sedCmd).Input(positionHeader)
+			rule.Command().BuiltTool("sed").Text(sedCmd).Input(positionHeader)
 		}
 	}
 
 	cmd.Text("BISON_PKGDATADIR=prebuilts/build-tools/common/bison").
 		FlagWithInput("M4=", ctx.Config().PrebuiltBuildTool(ctx, "m4")).
+		Implicits(ctx.Config().PrebuiltBuildToolLibs(ctx)).
 		PrebuiltBuildTool(ctx, "bison").
 		Flag("-d").
 		Flags(flags).
 		FlagWithOutput("--defines=", headerFile).
-		Flag("-o").Output(outFile).Input(yaccFile)
+		Flag("-o").Output(outFile).Input(yaccFile).
+		Implicits(ctx.GlobFilesOutsideModuleDir("prebuilts/build-tools/common/bison/**/*", nil))
 
 	return ret
 }
@@ -126,7 +133,6 @@ func genAidl(
 
 	outDir := android.PathForModuleGen(ctx, outDirBase)
 	cppFile = outDir.Join(ctx, aidlPackage, baseName+".cpp")
-	depFile := outDir.Join(ctx, aidlPackage, baseName+".cpp.d")
 	headerI := outDir.Join(ctx, aidlPackage, baseName+".h")
 	headerBn := outDir.Join(ctx, aidlPackage, "Bn"+shortName+".h")
 	headerBp := outDir.Join(ctx, aidlPackage, "Bp"+shortName+".h")
@@ -135,7 +141,6 @@ func genAidl(
 	cmd.BuiltTool("aidl-cpp").
 		// libc++ is default stl for aidl-cpp (a cc_binary_host module)
 		ImplicitTool(ctx.Config().HostCcSharedLibPath(ctx, "libc++")).
-		FlagWithDepFile("-d", depFile).
 		Flag("--ninja").
 		Flag(aidlFlags).
 		Input(aidlFile).
@@ -241,7 +246,6 @@ func genSources(
 	var info generatedSourceInfo
 
 	var deps android.Paths
-	var rsFiles android.Paths
 
 	// aidlRule supports compiling aidl files from srcs prop while aidlLibraryRule supports
 	// compiling aidl files from aidl_library modules specified in aidl.libs prop.
@@ -252,8 +256,10 @@ func genSources(
 	var yaccRule_ *android.RuleBuilder
 	yaccRule := func() *android.RuleBuilder {
 		if yaccRule_ == nil {
-			yaccRule_ = android.NewRuleBuilder(pctx, ctx).Sbox(android.PathForModuleGen(ctx, "yacc"),
-				android.PathForModuleGen(ctx, "yacc.sbox.textproto"))
+			yaccRule_ = android.NewRuleBuilder(pctx, ctx).
+				Sbox(
+					android.PathForModuleGen(ctx, "yacc"),
+					android.PathForModuleGen(ctx, "yacc.sbox.textproto"))
 		}
 		return yaccRule_
 	}
@@ -290,17 +296,26 @@ func genSources(
 			info.protoOrderOnlyDeps = append(info.protoOrderOnlyDeps, headerFile)
 			generatedSources = append(generatedSources, ccFile)
 		case ".aidl":
+			if c, ok := ctx.Module().(*Module); ok && proptools.Bool(c.Properties.Has_no_aidl_srcs) {
+				ctx.ModuleErrorf("Cannot use has_no_aidl_srcs:true since this library contains %s", srcFile)
+			}
 			if aidlRule == nil {
-				aidlRule = android.NewRuleBuilder(pctx, ctx).Sbox(android.PathForModuleGen(ctx, "aidl"),
-					android.PathForModuleGen(ctx, "aidl.sbox.textproto"))
+				aidlRule = android.NewRuleBuilder(pctx, ctx).
+					Sbox(
+						android.PathForModuleGen(ctx, "aidl"),
+						android.PathForModuleGen(ctx, "aidl.sbox.textproto"))
 			}
 			baseDir := strings.TrimSuffix(srcFile.String(), srcFile.Rel())
+			flagDeps := slices.Concat(
+				buildFlags.aidlFlagsDeps,
+				ctx.GlobFilesOutsideModuleDir(filepath.Join(baseDir, "**/*.aidl"), nil),
+			)
 			cppFile, aidlHeaders := genAidl(
 				ctx,
 				aidlRule,
 				"aidl",
 				srcFile,
-				nil,
+				flagDeps,
 				buildFlags.aidlFlags+" -I"+baseDir,
 			)
 			srcFiles[i] = cppFile
@@ -312,10 +327,7 @@ func genSources(
 			info.aidlOrderOnlyDeps = append(info.aidlOrderOnlyDeps, aidlHeaders...)
 			generatedSources = append(generatedSources, cppFile)
 		case ".rscript", ".fs":
-			cppFile := rsGeneratedCppFile(ctx, srcFile)
-			rsFiles = append(rsFiles, srcFiles[i])
-			srcFiles[i] = cppFile
-			generatedSources = append(generatedSources, cppFile)
+			ctx.ModuleErrorf("%s: Renderscript is deprecated and build support has been removed from soong", srcFile)
 		case ".sysprop":
 			cppFile, headerFiles := genSysprop(ctx, srcFile)
 			srcFiles[i] = cppFile
@@ -331,10 +343,10 @@ func genSources(
 
 	for _, aidlLibraryInfo := range aidlLibraryInfos {
 		if aidlLibraryRule == nil {
-			aidlLibraryRule = android.NewRuleBuilder(pctx, ctx).Sbox(
+			aidlLibraryRule = android.NewRuleBuilder(pctx, ctx).SandboxDisabled().Sbox(
 				android.PathForModuleGen(ctx, "aidl_library"),
 				android.PathForModuleGen(ctx, "aidl_library.sbox.textproto"),
-			).SandboxInputs()
+			)
 		}
 		for _, aidlSrc := range aidlLibraryInfo.Srcs {
 			cppFile, aidlHeaders := genAidl(
@@ -370,10 +382,6 @@ func genSources(
 	deps = append(deps, info.protoOrderOnlyDeps...)
 	deps = append(deps, info.aidlOrderOnlyDeps...)
 	deps = append(deps, info.syspropOrderOnlyDeps...)
-
-	if len(rsFiles) > 0 {
-		deps = append(deps, rsGenerateCpp(ctx, rsFiles, buildFlags.rsFlags)...)
-	}
 
 	return srcFiles, deps, info
 }

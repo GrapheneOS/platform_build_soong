@@ -21,9 +21,13 @@ import (
 )
 
 var (
+	class2NonSdkList = pctx.HostTool("class2nonsdklist")
+
 	hiddenAPIGenerateCSVRule = pctx.AndroidStaticRule("hiddenAPIGenerateCSV", blueprint.RuleParams{
-		Command:     "${config.Class2NonSdkList} --stub-api-flags ${stubAPIFlags} $in $outFlag $out",
-		CommandDeps: []string{"${config.Class2NonSdkList}"},
+		Command2: blueprint.NewCommand(
+			`PATH=${config.JavaToolchain}:$$PATH `,
+			class2NonSdkList, ` --stub-api-flags ${stubAPIFlags} $in $outFlag $out`,
+		),
 	}, "outFlag", "stubAPIFlags")
 
 	hiddenAPIGenerateIndexRule = pctx.AndroidStaticRule("hiddenAPIGenerateIndex", blueprint.RuleParams{
@@ -73,7 +77,7 @@ type hiddenAPIModule interface {
 	android.Module
 	hiddenAPIIntf
 
-	MinSdkVersion(ctx android.EarlyModuleContext) android.ApiLevel
+	MinSdkVersion(ctx android.MinSdkVersionFromValueContext) android.ApiLevel
 }
 
 type hiddenAPIIntf interface {
@@ -232,19 +236,39 @@ func buildRuleToGenerateIndex(ctx android.ModuleContext, desc string, classesJar
 	})
 }
 
+// buildRuleToGenerateFlaggedApis builds a ninja rule to generate the flagged-apis.csv file from
+// the classes jars and stub-flags.csv files.
+//
+// The flagged-apis.csv file contains mappings from Java signature to the flag name specified on
+// FlaggedApi annotations in the source.
+func buildRuleToGenerateFlaggedApis(ctx android.ModuleContext, desc string, classesJars android.Paths, stubFlagsCSV android.Path, flaggedApisCSV android.WritablePath) {
+	ctx.Build(pctx, android.BuildParams{
+		Rule:        hiddenAPIGenerateCSVRule,
+		Description: desc,
+		Inputs:      classesJars,
+		Output:      flaggedApisCSV,
+		Implicit:    stubFlagsCSV,
+		Args: map[string]string{
+			"outFlag":      "--write-flagged-apis-csv",
+			"stubAPIFlags": stubFlagsCSV.String(),
+		},
+	})
+}
+
 var hiddenAPIEncodeDexRule = pctx.AndroidStaticRule("hiddenAPIEncodeDex", blueprint.RuleParams{
-	Command: `rm -rf $tmpDir && mkdir -p $tmpDir && mkdir $tmpDir/dex-input && mkdir $tmpDir/dex-output &&
-		unzip -qoDD $in 'classes*.dex' -d $tmpDir/dex-input &&
-		for INPUT_DEX in $$(find $tmpDir/dex-input -maxdepth 1 -name 'classes*.dex' | sort); do
-		  echo "--input-dex=$${INPUT_DEX}";
-		  echo "--output-dex=$tmpDir/dex-output/$$(basename $${INPUT_DEX})";
-		done | xargs ${config.HiddenAPI} encode --api-flags=$flagsCsv $hiddenapiFlags &&
-		${config.SoongZipCmd} $soongZipFlags -o $tmpDir/dex.jar -C $tmpDir/dex-output -f "$tmpDir/dex-output/classes*.dex" &&
-		${config.MergeZipsCmd} -j -D -zipToNotStrip $tmpDir/dex.jar -stripFile "classes*.dex" -stripFile "**/*.uau" $out $tmpDir/dex.jar $in`,
+	Command2: blueprint.NewCommand(
+		android.Rm, ` -rf $tmpDir && `,
+		android.Mkdir, ` -p $tmpDir/dex-output && `,
+		android.ZipSync, ` -d $tmpDir/dex-input -f "classes*.dex" $in && `,
+		`for INPUT_DEX in $$( `, android.Find, ` $tmpDir/dex-input -maxdepth 1 -name 'classes*.dex' | `, android.Sort, ` ); do `,
+		`  `, android.Echo, ` "--input-dex=$${INPUT_DEX}"; `,
+		`  `, android.Echo, ` "--output-dex=$tmpDir/dex-output/$$( `, android.Basename, ` $${INPUT_DEX})"; `,
+		`done | `, android.Xargs, ` ${config.HiddenAPI} encode --api-flags=$flagsCsv $hiddenapiFlags && `,
+		android.SoongZip, ` $soongZipFlags -o $tmpDir/dex.jar -C $tmpDir/dex-output -f "$tmpDir/dex-output/classes*.dex" && `,
+		android.MergeZips, ` -j -D -zipToNotStrip $tmpDir/dex.jar -stripFile "classes*.dex" -stripFile "**/*.uau" $out $tmpDir/dex.jar $in`,
+	),
 	CommandDeps: []string{
 		"${config.HiddenAPI}",
-		"${config.SoongZipCmd}",
-		"${config.MergeZipsCmd}",
 	},
 }, "flagsCsv", "hiddenapiFlags", "tmpDir", "soongZipFlags")
 

@@ -22,6 +22,8 @@ import (
 	"github.com/google/blueprint"
 )
 
+//go:generate go run ../../blueprint/gobtools/codegen
+
 var (
 	pctx = android.NewPackageContext("android/soong/provenance")
 	rule = pctx.HostBinToolVariable("gen_provenance_metadata", "gen_provenance_metadata")
@@ -32,6 +34,9 @@ var (
 				`${gen_provenance_metadata} --module_name=${module_name} ` +
 				`--artifact_path=$in --install_path=${install_path} --metadata_path=$out`,
 			CommandDeps: []string{"${gen_provenance_metadata}"},
+			CommandDepsTools: []blueprint.HostTool{
+				android.Rm,
+			},
 		}, "module_name", "install_path")
 
 	mergeProvenanceMetaData = pctx.AndroidStaticRule("mergeProvenanceMetaData",
@@ -42,9 +47,17 @@ var (
 				`cat $out.rsp | tr ' ' '\n' | while read -r file || [ -n "$$file" ]; do echo '' >> $out; echo 'metadata {' | cat - $$file | grep -Ev "^#.*|^$$" >> $out; echo '}' >> $out; done`,
 			Rspfile:        `$out.rsp`,
 			RspfileContent: `$in`,
+			CommandDepsTools: []blueprint.HostTool{
+				android.Rm,
+				android.Echo,
+				android.Cat,
+				android.Tr,
+				android.Grep,
+			},
 		})
 )
 
+// @auto-generate: gob
 type ProvenanceMetadataInfo struct {
 	ProvenanceMetaDataFile android.Path
 }

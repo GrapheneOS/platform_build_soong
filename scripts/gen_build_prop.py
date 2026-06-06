@@ -51,6 +51,8 @@ def parse_args():
   parser.add_argument("--build-fingerprint-file", required=True, type=argparse.FileType("r"))
   parser.add_argument("--build-hostname-file", required=True, type=argparse.FileType("r"))
   parser.add_argument("--build-number-file", required=True, type=argparse.FileType("r"))
+  parser.add_argument("--build-uuid-file", required=True, type=argparse.FileType("r"))
+  parser.add_argument("--build-system-fingerprint-file", required=True, type=argparse.FileType("r"))
   parser.add_argument("--build-thumbprint-file", type=argparse.FileType("r"))
   parser.add_argument("--build-username", required=True)
   parser.add_argument("--date-file", required=True, type=argparse.FileType("r"))
@@ -68,7 +70,7 @@ def parse_args():
   args.config = json.load(args.product_config)
   config = args.config
 
-  if args.partition == "system":
+  if args.partition == "system" or args.partition == "ota_recovery_ramdisk":
     config['ProductBrand'] = config['SystemBrand']
     config['DeviceName'] = config['SystemDevice']
     config['ProductManufacturer'] = config['SystemManufacturer']
@@ -80,8 +82,10 @@ def parse_args():
   config["BuildVariant"] = get_build_variant(config)
 
   config["BuildFingerprint"] = args.build_fingerprint_file.read().strip()
+  config["BuildSystemFingerprint"] = args.build_system_fingerprint_file.read().strip()
   config["BuildHostname"] = args.build_hostname_file.read().strip()
   config["BuildNumber"] = args.build_number_file.read().strip()
+  config["BuildUUID"] = args.build_uuid_file.read().strip()
   config["BuildUsername"] = args.build_username
 
   build_version_tags_list = config["BuildVersionTags"]
@@ -157,8 +161,12 @@ def generate_common_build_props(args):
   # Allow optional assignments for ARC forward-declarations (b/249168657)
   # TODO: Remove any tag-related inconsistencies once the goals from
   # go/arc-android-sigprop-changes have been achieved.
-  print(f"ro.{partition}.build.fingerprint?={config['BuildFingerprint']}")
+  if partition == "system":
+    print(f"ro.{partition}.build.fingerprint?={config['BuildSystemFingerprint']}")
+  else:
+    print(f"ro.{partition}.build.fingerprint?={config['BuildFingerprint']}")
   print(f"ro.{partition}.build.id?={config['BuildId']}")
+  print(f"ro.{partition}.build.uuid?={config['BuildUUID']}")
   print(f"ro.{partition}.build.tags?={config['BuildVersionTags']}")
   print(f"ro.{partition}.build.type={config['BuildVariant']}")
   print(f"ro.{partition}.build.version.incremental={config['BuildNumber']}")
@@ -178,6 +186,7 @@ def generate_build_info(args):
   build_flags = config["BuildFlags"]
 
   print(f"ro.build.id?={config['BuildId']}")
+  print(f"ro.build.uuid?={config['BuildUUID']}")
 
   # ro.build.display.id is shown under Settings -> About Phone
   if config["BuildVariant"] == "user":
@@ -203,6 +212,7 @@ def generate_build_info(args):
   print(f"ro.build.version.release={config['Platform_version_last_stable']}")
   print(f"ro.build.version.release_or_codename={config['Platform_version_name']}")
   print(f"ro.build.version.release_or_preview_display={config['Platform_display_version_name']}")
+
   print(f"ro.build.version.security_patch={config['Platform_security_patch']}")
   print(f"ro.build.version.base_os={config['Platform_base_os']}")
   print(f"ro.build.version.min_supported_target_sdk={build_flags['RELEASE_PLATFORM_MIN_SUPPORTED_TARGET_SDK_VERSION']}")
@@ -281,11 +291,14 @@ def append_additional_system_props(args):
   config = args.config
 
   # Add the product-defined properties to the build properties.
-  if not config["PropertySplitEnabled"] or not config["VendorImageFileSystemType"]:
+  if not config["VendorImageFileSystemType"]:
     if "PRODUCT_PROPERTY_OVERRIDES" in config:
       props += config["PRODUCT_PROPERTY_OVERRIDES"]
 
-  props.append(f"ro.treble.enabled={'true' if config['FullTreble'] else 'false'}")
+  # We may be able to remove this property now and update all clients to assume
+  # that treble is enabled.
+  props.append(f"ro.treble.enabled=true")
+
   # Set ro.llndk.api_level to show the maximum vendor API level that the LLNDK
   # in the system partition supports.
   if config["VendorApiLevel"]:
@@ -391,7 +404,6 @@ def append_additional_vendor_props(args):
   props.append(f"ro.bionic.2nd_arch={config['DeviceSecondaryArch']}")
   props.append(f"ro.bionic.2nd_cpu_variant={config['DeviceSecondaryCpuVariantRuntime']}")
 
-  props.append(f"persist.sys.dalvik.vm.lib.2=libart.so")
   props.append(f"dalvik.vm.isa.{config['DeviceArch']}.variant={config['Dex2oatTargetCpuVariantRuntime']}")
   if config["Dex2oatTargetInstructionSetFeatures"]:
     props.append(f"dalvik.vm.isa.{config['DeviceArch']}.features={config['Dex2oatTargetInstructionSetFeatures']}")
@@ -411,6 +423,9 @@ def append_additional_vendor_props(args):
 
   if config["RecoveryPixelFormat"]:
     props.append(f"ro.minui.pixel_format={config['RecoveryPixelFormat']}")
+
+  if "RecoveryNoInitialModsetFlush" in config:
+    props.append(f"ro.minui.no_initial_modset_flush={'true' if config['RecoveryNoInitialModsetFlush'] else 'false'}")
 
   if "UseDynamicPartitions" in config:
     props.append(f"ro.boot.dynamic_partitions={'true' if config['UseDynamicPartitions'] else 'false'}")
@@ -462,6 +477,9 @@ def append_additional_vendor_props(args):
 
   config["ADDITIONAL_VENDOR_PROPERTIES"] = props
 
+  # Add the 16K developer args if it is defined for the product.
+  config["ADDITIONAL_VENDOR_PROPERTIES"].append(f"ro.product.build.16k_page.enabled={'true' if config['Product16KDeveloperOption'] else 'false'}")
+
 def append_additional_product_props(args):
   props = []
 
@@ -470,9 +488,6 @@ def append_additional_product_props(args):
   # Add the system server compiler filter if they are specified for the product.
   if config["SystemServerCompilerFilter"]:
     props.append(f"dalvik.vm.systemservercompilerfilter={config['SystemServerCompilerFilter']}")
-
-  # Add the 16K developer args if it is defined for the product.
-  props.append(f"ro.product.build.16k_page.enabled={'true' if config['Product16KDeveloperOption'] else 'false'}")
 
   props.append(f"ro.product.page_size={16384 if config['TargetBoots16K'] else 4096}")
 
@@ -507,12 +522,6 @@ def build_system_prop(args):
     "PRODUCT_SYSTEM_DEFAULT_PROPERTIES",
   ]
 
-  if not config["PropertySplitEnabled"]:
-    variables += [
-      "ADDITIONAL_VENDOR_PROPERTIES",
-      "PRODUCT_VENDOR_PROPERTIES",
-    ]
-
   build_prop(args, gen_build_info=True, gen_common_build_props=True, variables=variables)
 
 def build_system_ext_prop(args):
@@ -529,15 +538,13 @@ def build_vendor_prop(args):
 
   # Order matters here. When there are duplicates, the last one wins.
   # TODO(b/117892318): don't allow duplicates so that the ordering doesn't matter
-  variables = []
-  if config["PropertySplitEnabled"]:
-    variables += [
-      "ADDITIONAL_VENDOR_PROPERTIES",
-      "PRODUCT_VENDOR_PROPERTIES",
-      # TODO(b/117892318): deprecate this
-      "PRODUCT_DEFAULT_PROPERTY_OVERRIDES",
-      "PRODUCT_PROPERTY_OVERRIDES",
-    ]
+  variables = [
+    "ADDITIONAL_VENDOR_PROPERTIES",
+    "PRODUCT_VENDOR_PROPERTIES",
+    # TODO(b/117892318): deprecate this
+    "PRODUCT_DEFAULT_PROPERTY_OVERRIDES",
+    "PRODUCT_PROPERTY_OVERRIDES",
+  ]
 
   build_prop(args, gen_build_info=False, gen_common_build_props=True, variables=variables)
 
@@ -611,6 +618,8 @@ def main():
         build_product_prop(args)
       case "vendor":
         build_vendor_prop(args)
+      case "ota_recovery_ramdisk":
+        build_prop(args, gen_build_info=True, gen_common_build_props=True, variables=[])
       case "system_dlkm" | "vendor_dlkm" | "odm_dlkm" | "bootimage":
         build_prop(args, gen_build_info=False, gen_common_build_props=True, variables=[])
       case _:

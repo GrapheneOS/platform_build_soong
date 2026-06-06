@@ -1,2 +1,1 @@
-per-file vndk.go = smoreland@google.com, victoryang@google.com
-per-file clang.go,global.go,tidy.go = appujee@google.com, pirama@google.com, srhines@google.com, yabinc@google.com, yikong@google.com, rprichard@google.com, sharjeelkhan@google.com
+per-file clang.go,global.go,tidy.go =pirama@google.com, yabinc@google.com, yikong@google.com, sharjeelkhan@google.com, venk@google.com, ndesaulniers@google.com

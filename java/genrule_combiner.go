@@ -15,9 +15,6 @@
 package java
 
 import (
-	"fmt"
-	"io"
-
 	"android/soong/android"
 	"android/soong/dexpreopt"
 
@@ -90,6 +87,7 @@ func (j *GenruleCombiner) GenerateAndroidBuildActions(ctx android.ModuleContext)
 	var transitiveImplementationJars []depset.DepSet[android.Path]
 	var transitiveResourceJars []depset.DepSet[android.Path]
 	var sdkVersion android.SdkSpec
+	kSnapshotFiles := make(map[string]android.Path)
 	var stubsLinkType StubsLinkType
 	moduleWithSdkDepInfo := &ModuleWithSdkDepInfo{}
 
@@ -107,6 +105,9 @@ func (j *GenruleCombiner) GenerateAndroidBuildActions(ctx android.ModuleContext)
 			*moduleWithSdkDepInfo = *dep.ModuleWithSdkDepInfo
 
 			transitiveHeaderJars = append(transitiveHeaderJars, dep.TransitiveStaticLibsHeaderJars)
+			for k, v := range dep.KSnapshotFiles {
+				kSnapshotFiles[k] = v
+			}
 		} else if dep, ok := android.OtherModuleProvider(ctx, m, android.CodegenInfoProvider); ok {
 			j.aconfigProtoFiles = append(j.aconfigProtoFiles, dep.IntermediateCacheOutputPaths...)
 		} else {
@@ -122,7 +123,10 @@ func (j *GenruleCombiner) GenerateAndroidBuildActions(ctx android.ModuleContext)
 			transitiveImplementationJars = append(transitiveImplementationJars, dep.TransitiveStaticLibsImplementationJars)
 			transitiveResourceJars = append(transitiveResourceJars, dep.TransitiveStaticLibsResourceJars)
 			j.aconfigProtoFiles = append(j.aconfigProtoFiles, dep.AconfigIntermediateCacheOutputPaths...)
-		} else if dep, ok := android.OtherModuleProvider(ctx, m, android.OutputFilesProvider); ok {
+			for k, v := range dep.KSnapshotFiles {
+				kSnapshotFiles[k] = v
+			}
+		} else if dep := android.GetOutputFiles(ctx, m); dep != nil {
 			// This is provided by `java_genrule` modules.
 			j.implementationJars = append(j.implementationJars, dep.DefaultOutputFiles...)
 			j.implementationAndResourceJars = append(j.implementationAndResourceJars, dep.DefaultOutputFiles...)
@@ -169,7 +173,8 @@ func (j *GenruleCombiner) GenerateAndroidBuildActions(ctx android.ModuleContext)
 		SrcJarArgs:                             j.srcJarArgs,
 		SrcJarDeps:                             j.srcJarDeps,
 		StubsLinkType:                          stubsLinkType,
-		AconfigIntermediateCacheOutputPaths:    j.aconfigProtoFiles,
+		AconfigIntermediateCacheOutputPaths:    android.FirstUniquePaths(j.aconfigProtoFiles),
+		KSnapshotFiles:                         kSnapshotFiles,
 	}
 	setExtraJavaInfo(ctx, j, javaInfo)
 	ctx.SetOutputFiles(android.Paths{javaInfo.OutputFile}, "")
@@ -184,6 +189,11 @@ func (j *GenruleCombiner) GenerateAndroidBuildActions(ctx android.ModuleContext)
 		moduleInfoJSON.ClassesJar = []string{j.combinedImplementationJar.String()}
 	}
 	moduleInfoJSON.SystemSharedLibs = []string{"none"}
+
+	if ctx.Os() == android.Windows {
+		// Make does not support Windows Java modules
+		j.HideFromMake()
+	}
 }
 
 func (j *GenruleCombiner) GeneratedSourceFiles() android.Paths {
@@ -226,21 +236,18 @@ func (j *GenruleCombiner) ClassLoaderContexts() dexpreopt.ClassLoaderContextMap 
 	return nil
 }
 
-func (j *GenruleCombiner) AndroidMk() android.AndroidMkData {
-	return android.AndroidMkData{
+func (j *GenruleCombiner) PrepareAndroidMKProviderInfo(config android.Config) *android.AndroidMkProviderInfo {
+	info := &android.AndroidMkProviderInfo{}
+	info.PrimaryInfo = android.AndroidMkInfo{
 		Class:      "JAVA_LIBRARIES",
 		OutputFile: android.OptionalPathForPath(j.combinedImplementationJar),
-		// Make does not support Windows Java modules
-		Disabled: j.Os() == android.Windows,
-		Include:  "$(BUILD_SYSTEM)/soong_java_prebuilt.mk",
-		Extra: []android.AndroidMkExtraFunc{
-			func(w io.Writer, outputFile android.Path) {
-				fmt.Fprintln(w, "LOCAL_UNINSTALLABLE_MODULE := true")
-				fmt.Fprintln(w, "LOCAL_SOONG_HEADER_JAR :=", j.combinedHeaderJar.String())
-				fmt.Fprintln(w, "LOCAL_SOONG_CLASSES_JAR :=", j.combinedImplementationJar.String())
-			},
-		},
+		Include:    "$(BUILD_SYSTEM)/soong_java_prebuilt.mk",
 	}
+	info.PrimaryInfo.SetBool("LOCAL_UNINSTALLABLE_MODULE", true)
+	info.PrimaryInfo.SetPath("LOCAL_SOONG_HEADER_JAR", j.combinedHeaderJar)
+	info.PrimaryInfo.SetPath("LOCAL_SOONG_CLASSES_JAR", j.combinedImplementationJar)
+
+	return info
 }
 
 // implement the following interface for IDE completion.

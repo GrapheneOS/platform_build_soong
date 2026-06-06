@@ -40,7 +40,7 @@ func (a *androidDevice) checkPartitionSizes(ctx android.ModuleContext) {
 	outputFile := android.PathForModuleOut(ctx, "check_all_partition_sizes.log")
 
 	rule := android.NewRuleBuilder(pctx, ctx)
-	rule.Command().Text("cp -f").Input(a.miscInfo).Output(miscInfo)
+	rule.Command().BuiltTool("cp").Flag("-f").Input(a.miscInfo).Output(miscInfo)
 	for _, partition := range android.SortedKeys(partitionsToCheck) {
 		fsInfo := partitionsToCheck[partition]
 		rule.Command().Textf("echo %s_image=%s >> %s", partition, fsInfo.Output, miscInfo).

@@ -25,15 +25,14 @@ import (
 	"android/soong/android"
 )
 
-func init() {
-	pctx.HostBinToolVariable("logtagsCmd", "java-event-log-tags")
-}
-
 var (
+	logtagCmd = pctx.HostTool("java-event-log-tags")
+
 	logtags = pctx.AndroidStaticRule("logtags",
 		blueprint.RuleParams{
-			Command:     "$logtagsCmd -o $out $in",
-			CommandDeps: []string{"$logtagsCmd"},
+			Command2: blueprint.NewCommand(
+				logtagCmd, ` -o $out $in`,
+			),
 		})
 )
 
@@ -52,17 +51,15 @@ func genAidl(ctx android.ModuleContext, aidlFiles android.Paths, aidlGlobalFlags
 
 		rule := android.NewRuleBuilder(pctx, ctx)
 
-		rule.Command().Text("rm -rf").Flag(outDir.String())
-		rule.Command().Text("mkdir -p").Flag(outDir.String())
+		rule.Command().BuiltTool("rm").Text("-rf").Flag(outDir.String())
+		rule.Command().BuiltTool("mkdir").Text("-p").Flag(outDir.String())
 		rule.Command().Text("FLAGS=' " + aidlGlobalFlags + "'")
 
 		for _, aidlFile := range shard {
 			localFlag := aidlIndividualFlags[aidlFile.String()]
-			depFile := srcJarFile.InSameDir(ctx, aidlFile.String()+".d")
 			javaFile := outDir.Join(ctx, pathtools.ReplaceExtension(aidlFile.String(), "java"))
 			rule.Command().
-				Tool(ctx.Config().HostToolPath(ctx, "aidl")).
-				FlagWithDepFile("-d", depFile).
+				BuiltTool("aidl").
 				Flag("$FLAGS").
 				Flag(localFlag).
 				Input(aidlFile).
@@ -72,14 +69,14 @@ func genAidl(ctx android.ModuleContext, aidlFiles android.Paths, aidlGlobalFlags
 		}
 
 		rule.Command().
-			Tool(ctx.Config().HostToolPath(ctx, "soong_zip")).
+			BuiltTool("soong_zip").
 			Flag("-srcjar").
 			Flag("-write_if_changed").
 			FlagWithOutput("-o ", srcJarFile).
 			FlagWithArg("-C ", outDir.String()).
 			FlagWithArg("-D ", outDir.String())
 
-		rule.Command().Text("rm -rf").Flag(outDir.String())
+		rule.Command().BuiltTool("rm").Text("-rf").Flag(outDir.String())
 
 		rule.Restat()
 
@@ -94,6 +91,31 @@ func genAidl(ctx android.ModuleContext, aidlFiles android.Paths, aidlGlobalFlags
 	}
 
 	return srcJarFiles
+}
+
+// Extract all -Idirectories from aidlGlobalFlags and create phonies for the aidl files inside.
+func getAidlIncludesAsPhonies(ctx android.ModuleContext, aidlGlobalFlags string) android.Paths {
+	var phonies android.Paths
+	flags := strings.Fields(aidlGlobalFlags)
+
+	for _, flag := range flags {
+		if strings.HasPrefix(flag, "-I") {
+			includeDir := strings.TrimPrefix(flag, "-I")
+			includeDir = strings.TrimSpace(includeDir)
+
+			if includeDir == "" {
+				continue
+			}
+
+			phonyName := "genAidl_" + strings.ReplaceAll(includeDir, "/", "-")
+			phonyPath := ctx.CreateNinjaPhonyOnce(phonyName, []string{
+				filepath.Join(includeDir, "**/*.aidl"),
+			})
+			phonies = append(phonies, phonyPath)
+		}
+	}
+
+	return phonies
 }
 
 func genLogtags(ctx android.ModuleContext, logtagsFile android.Path) android.Path {
@@ -170,7 +192,7 @@ func (j *Module) genSources(ctx android.ModuleContext, srcFiles android.Paths,
 		outSrcFiles = append(outSrcFiles, srcJarFiles...)
 	}
 
-	android.SetProvider(ctx, android.LogtagsProviderKey, &android.LogtagsInfo{
+	ctx.SetLogtagsInfo(&android.LogtagsInfo{
 		Logtags: j.logtagsSrcs,
 	})
 

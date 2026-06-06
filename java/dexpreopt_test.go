@@ -435,11 +435,112 @@ func TestAssumeValueFlags(t *testing.T) {
 			if platformSdkVersion != "" {
 				rule := ctx.SingletonForTests(t, "dexpreopt-soong-config").Rule("dexpreopt_assume_value_flags")
 				android.AssertStringDoesContain(t, "", rule.RuleParams.Command,
-					"echo '--assume-value=Landroid/os/Build$$VERSION;->SDK_INT:"+platformSdkVersion+"'")
+					"echo -n '--assume-value=Landroid/os/Build$$VERSION;->SDK_INT:"+platformSdkVersion+"'")
 				android.AssertStringPathsRelativeToTopEquals(t, "", ctx.Config(), []string{
 					"out/soong/dexpreopt/assume_value_flags.txt",
 				}, rule.AllOutputs())
 			}
 		})
 	}
+}
+
+func TestSystemServerJarViolatingPartitions(t *testing.T) {
+	t.Parallel()
+	bp := `
+		java_library {
+			name: "bar",
+			srcs: ["b.java"],
+			sdk_version: "current",
+			product_specific: true,
+			installable: true,
+		}
+
+		dexpreopt_systemserver_check {
+			name: "dexpreopt_systemserver_check",
+		}
+	`
+	errorHandler := android.FixtureExpectsAtLeastOneErrorMatchingPattern(`System server jar "bar" cannot be in non-system partition "product"`)
+	android.GroupFixturePreparers(
+		prepareForJavaTest,
+		android.FixtureRegisterWithContext(RegisterDexpreoptCheckBuildComponents),
+		dexpreopt.FixtureSetSystemServerJars("platform:bar"),
+	).ExtendWithErrorHandler(errorHandler).RunTestWithBp(t, bp)
+}
+
+func TestSystemServerAndroidLibraryDependencyViolatingPartitions_Transitive(t *testing.T) {
+	t.Parallel()
+	bp := `
+		android_library {
+			name: "foo",
+			srcs: ["a.java"],
+			sdk_version: "current",
+			libs: ["bar"],
+			installable: true,
+		}
+
+		java_library {
+			name: "bar",
+			srcs: ["b.java"],
+			sdk_version: "current",
+			libs: ["baz"],
+			installable: true,
+		}
+
+		java_library {
+			name: "baz",
+			srcs: ["c.java"],
+			sdk_version: "current",
+			product_specific: true,
+			installable: true,
+		}
+
+		dexpreopt_systemserver_check {
+			name: "dexpreopt_systemserver_check",
+		}
+	`
+	errorHandler := android.FixtureExpectsAtLeastOneErrorMatchingPattern(`System server jar "foo" cannot depend on library "baz" in non-system partition "product"`)
+	android.GroupFixturePreparers(
+		prepareForJavaTest,
+		android.FixtureRegisterWithContext(RegisterDexpreoptCheckBuildComponents),
+		dexpreopt.FixtureSetSystemServerJars("platform:foo"),
+	).ExtendWithErrorHandler(errorHandler).RunTestWithBp(t, bp)
+}
+
+func TestSystemServerJavaLibraryDependencyViolatingPartitions_Transitive(t *testing.T) {
+	t.Parallel()
+	bp := `
+		java_library {
+			name: "foo",
+			srcs: ["a.java"],
+			sdk_version: "current",
+			libs: ["bar"],
+			installable: true,
+		}
+
+		java_library {
+			name: "bar",
+			srcs: ["b.java"],
+			sdk_version: "current",
+			libs: ["baz"],
+			installable: true,
+		}
+
+		java_library {
+			name: "baz",
+			srcs: ["c.java"],
+			sdk_version: "current",
+			product_specific: true,
+			installable: true,
+		}
+
+		dexpreopt_systemserver_check {
+			name: "dexpreopt_systemserver_check",
+		}
+	`
+	errorHandler := android.FixtureExpectsAtLeastOneErrorMatchingPattern(`System server jar "foo" cannot depend on library "baz" in non-system partition "product"`)
+	android.GroupFixturePreparers(
+		prepareForJavaTest,
+		android.FixtureRegisterWithContext(RegisterDexpreoptCheckBuildComponents),
+		dexpreopt.FixtureSetSystemServerJars("platform:foo"),
+	).ExtendWithErrorHandler(errorHandler).RunTestWithBp(t, bp)
 }

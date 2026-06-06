@@ -276,6 +276,9 @@ func TestPlatformBootclasspathDependencies(t *testing.T) {
 		bootclasspath_fragment {
 			name: "art-bootclasspath-fragment",
 			image_name: "art",
+			dex_preopt: {
+				profile: "art/build/boot/boot-image-profile.txt",
+			},
 			apex_available: [
 				"com.android.art",
 			],
@@ -414,6 +417,21 @@ func TestPlatformBootclasspathDependencies(t *testing.T) {
 
 		// Impl lib of sdk_library for transitive srcjar generation
 		`platform:foo.impl`,
+
+		// The boot jars package check rule.
+		"platform:check_boot_jars",
+
+		// The rule that generates the lists of hidden API flags.
+		"platform:generate_hiddenapi_lists",
+
+		// The tool that encodes hidden API flags into dex files.
+		"platform:hiddenapi",
+
+		// The tool that merges multiple CSV files for hidden API processing.
+		"platform:merge_csv",
+
+		// The classpaths protobuf conversion tool.
+		"platform:conv_classpaths_proto",
 	})
 }
 
@@ -568,6 +586,21 @@ func TestPlatformBootclasspath_AlwaysUsePrebuiltSdks(t *testing.T) {
 
 		// Impl lib of sdk_library for transitive srcjar generation
 		"platform:foo.impl",
+
+		// The boot jars package check rule.
+		"platform:check_boot_jars",
+
+		// The rule that generates the lists of hidden API flags.
+		"platform:generate_hiddenapi_lists",
+
+		// The tool that encodes hidden API flags into dex files.
+		"platform:hiddenapi",
+
+		// The tool that merges multiple CSV files for hidden API processing.
+		"platform:merge_csv",
+
+		// The classpaths protobuf conversion tool.
+		"platform:conv_classpaths_proto",
 	})
 }
 

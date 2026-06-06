@@ -38,16 +38,14 @@ func (l *llvmCoverageToolsZipSingleton) GenerateBuildActions(ctx android.Singlet
 	clangBase := config.ClangPath(ctx, "")
 	llvmProfdata := config.ClangPath(ctx, "bin/llvm-profdata")
 	llvmCov := config.ClangPath(ctx, "bin/llvm-cov")
-	libCxx := config.ClangPath(ctx, "lib/x86_64-unknown-linux-gnu/libc++.so")
 	llvmCoverageToolsZip := android.PathForOutput(ctx, "llvm-profdata.zip")
 
-	builder := android.NewRuleBuilder(pctx, ctx)
+	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
 	builder.Command().BuiltTool("soong_zip").
 		Flag("-d").
 		FlagWithOutput("-o ", llvmCoverageToolsZip).
 		FlagWithArg("-C ", clangBase.String()).
 		FlagWithInput("-f ", llvmProfdata).
-		FlagWithInput("-f ", libCxx).
 		FlagWithInput("-f ", llvmCov)
 	builder.Build("llvm_coverage_tools_zip", "llvm coverage tools zip")
 

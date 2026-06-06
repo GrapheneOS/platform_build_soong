@@ -31,14 +31,18 @@ import (
 
 	"android/soong/android"
 	"android/soong/bpf"
+	"android/soong/bpf/libbpf"
 	"android/soong/cc"
 	"android/soong/dexpreopt"
 	prebuilt_etc "android/soong/etc"
 	"android/soong/filesystem"
+	"android/soong/fsverity"
 	"android/soong/java"
 	"android/soong/rust"
 	"android/soong/sh"
 )
+
+var sdvApexPattern = regexp.MustCompile(`^com\.(?:\w+\.)?sdv\.`)
 
 func init() {
 	registerApexBuildComponents(android.InitRegistrationContext)
@@ -109,13 +113,10 @@ type apexBundleProperties struct {
 	Java_libs []string
 
 	// List of sh binaries that are embedded inside this APEX bundle.
-	Sh_binaries []string
+	Sh_binaries proptools.Configurable[[]string]
 
 	// List of platform_compat_config files that are embedded inside this APEX bundle.
-	Compat_configs []string
-
-	// List of filesystem images that are embedded inside this APEX bundle.
-	Filesystems []string
+	Compat_configs proptools.Configurable[[]string]
 
 	// List of module names which we don't want to add as transitive deps. This can be used as
 	// a workaround when the current implementation collects more than necessary. For example,
@@ -145,6 +146,22 @@ type apexBundleProperties struct {
 
 	// The type of filesystem to use. Either 'ext4', 'f2fs' or 'erofs'. Default 'ext4'.
 	Payload_fs_type *string
+
+	// Override default settings (PRODUCT_DEFAULT_APEX_PAYLOAD_EROFS_*) for EROFS APEX
+	Erofs struct {
+		// Compressor and Compression level passed to mkfs.erofs. e.g. (lz4hc,9)
+		// Please see external/erofs-utils/README for complete documentation.
+		// Use "none" for uncompressed EROFS image.
+		// Default: (defined in apexer)
+		Compressor *string
+
+		// Used as --compress-hints for mkfs.erofs
+		Compress_hints *string `android:"path"`
+
+		// Specify the size of compress physical cluster in bytes
+		// Default: (defined in apexer)
+		Pcluster_size *int64
+	}
 
 	// For telling the APEX to ignore special handling for system libraries such as bionic.
 	// Default is false.
@@ -183,6 +200,9 @@ type apexBundleProperties struct {
 
 	// Variant version of the mainline module. Must be an integer between 0-9
 	Variant_version *string
+
+	// List of files for fsverity metadata generation.
+	Fsverity fsverity.FsverityProperties
 }
 
 type ApexNativeDependencies struct {
@@ -198,6 +218,9 @@ type ApexNativeDependencies struct {
 	// List of native executables that are embedded inside this APEX.
 	Binaries proptools.Configurable[[]string]
 
+	// List of libbpf programs that are embedded inside this APEX.
+	Libbpf_progs proptools.Configurable[[]string]
+
 	// List of native tests that are embedded inside this APEX.
 	Tests []string
 
@@ -206,6 +229,9 @@ type ApexNativeDependencies struct {
 
 	// List of prebuilt_etcs that are embedded inside this APEX bundle.
 	Prebuilts proptools.Configurable[[]string]
+
+	// List of prebuilt_kernel_modules that are embedded inside this APEX bundle.
+	Kernel_modules []string
 
 	// List of native libraries to exclude from this APEX.
 	Exclude_native_shared_libs []string
@@ -219,6 +245,9 @@ type ApexNativeDependencies struct {
 	// List of native executables to exclude from this APEX.
 	Exclude_binaries []string
 
+	// List of libbpf programs to exclude from this APEX.
+	Exclude_libbpf_progs []string
+
 	// List of native tests to exclude from this APEX.
 	Exclude_tests []string
 
@@ -227,6 +256,9 @@ type ApexNativeDependencies struct {
 
 	// List of prebuilt_etcs to exclude from this APEX bundle.
 	Exclude_prebuilts []string
+
+	// List of prebuilt_kernel_modules to exclude from this APEX bundle.
+	Exclude_kernel_modules []string
 }
 
 type ResolvedApexNativeDependencies struct {
@@ -242,6 +274,9 @@ type ResolvedApexNativeDependencies struct {
 	// List of native executables that are embedded inside this APEX.
 	Binaries []string
 
+	// List of libbpf programs that are embedded inside this APEX.
+	Libbpf_progs []string
+
 	// List of native tests that are embedded inside this APEX.
 	Tests []string
 
@@ -250,6 +285,9 @@ type ResolvedApexNativeDependencies struct {
 
 	// List of prebuilt_etcs that are embedded inside this APEX bundle.
 	Prebuilts []string
+
+	// List of prebuilt_kernel_modules that are embedded inside this APEX bundle.
+	Kernel_modules []string
 
 	// List of native libraries to exclude from this APEX.
 	Exclude_native_shared_libs []string
@@ -263,6 +301,9 @@ type ResolvedApexNativeDependencies struct {
 	// List of native executables to exclude from this APEX.
 	Exclude_binaries []string
 
+	// List of libbpf programs to exclude from this APEX.
+	Exclude_libbpf_progs []string
+
 	// List of native tests to exclude from this APEX.
 	Exclude_tests []string
 
@@ -271,6 +312,9 @@ type ResolvedApexNativeDependencies struct {
 
 	// List of prebuilt_etcs to exclude from this APEX bundle.
 	Exclude_prebuilts []string
+
+	// List of prebuilt_kernel_modules to exclude from this APEX bundle.
+	Exclude_kernel_modules []string
 }
 
 // Merge combines another ApexNativeDependencies into this one
@@ -279,9 +323,11 @@ func (a *ResolvedApexNativeDependencies) Merge(ctx android.BaseModuleContext, b 
 	a.Jni_libs = append(a.Jni_libs, b.Jni_libs.GetOrDefault(ctx, nil)...)
 	a.Rust_dyn_libs = append(a.Rust_dyn_libs, b.Rust_dyn_libs...)
 	a.Binaries = append(a.Binaries, b.Binaries.GetOrDefault(ctx, nil)...)
+	a.Libbpf_progs = append(a.Libbpf_progs, b.Libbpf_progs.GetOrDefault(ctx, nil)...)
 	a.Tests = append(a.Tests, b.Tests...)
 	a.Filesystems = append(a.Filesystems, b.Filesystems...)
 	a.Prebuilts = append(a.Prebuilts, b.Prebuilts.GetOrDefault(ctx, nil)...)
+	a.Kernel_modules = append(a.Kernel_modules, b.Kernel_modules...)
 
 	a.Exclude_native_shared_libs = append(a.Exclude_native_shared_libs, b.Exclude_native_shared_libs...)
 	a.Exclude_jni_libs = append(a.Exclude_jni_libs, b.Exclude_jni_libs...)
@@ -290,6 +336,7 @@ func (a *ResolvedApexNativeDependencies) Merge(ctx android.BaseModuleContext, b 
 	a.Exclude_tests = append(a.Exclude_tests, b.Exclude_tests...)
 	a.Exclude_filesystems = append(a.Exclude_filesystems, b.Exclude_filesystems...)
 	a.Exclude_prebuilts = append(a.Exclude_prebuilts, b.Exclude_prebuilts...)
+	a.Exclude_kernel_modules = append(a.Exclude_kernel_modules, b.Exclude_kernel_modules...)
 }
 
 type apexMultilibProperties struct {
@@ -404,7 +451,15 @@ type overridableProperties struct {
 
 	// The minimum SDK version that this APEX must support at minimum. This is usually set to
 	// the SDK version that the APEX was first introduced.
-	Min_sdk_version *string
+	Min_sdk_version proptools.Configurable[string] `android:"replace_instead_of_append"`
+
+	// Mainline beta namespace. Each mainline module would have a dedicated server side
+	// namespace to support flag based A/B feature testing on mainline beta population.
+	Beta_namespace *string
+
+	// Mark the apex as non-production. Google Play Store will prevent it from being
+	// distributed to production channels.
+	Non_production *bool
 }
 
 // installPair stores a path to a built object and its install location.  It is used for holding
@@ -436,6 +491,7 @@ type apexBundle struct {
 	android.ModuleBase
 	android.DefaultableModuleBase
 	android.OverridableModuleBase
+	blueprint.ModuleUsesIncrementalWalkDeps
 
 	// Properties
 	properties            apexBundleProperties
@@ -570,7 +626,8 @@ type apexFile struct {
 	installDir string
 	partition  string
 	customStem string
-	symlinks   []string // additional symlinks
+	symlinks   []string             // additional symlinks
+	extraZip   android.OptionalPath // addition zip files to be unzipped into installDir
 
 	checkbuildTarget android.Path
 
@@ -623,7 +680,7 @@ func newApexFile(ctx android.BaseModuleContext, builtFile android.Path, androidM
 		module:              module,
 	}
 	if !module.IsNil() {
-		if buildTargetsInfo, ok := android.OtherModuleProvider(ctx, module, android.ModuleBuildTargetsProvider); ok {
+		if buildTargetsInfo := android.GetModuleBuildTargets(ctx, module); buildTargetsInfo != nil {
 			ret.checkbuildTarget = buildTargetsInfo.CheckbuildTarget
 		}
 		ret.moduleDir = ctx.OtherModuleDir(module)
@@ -737,6 +794,12 @@ type dependencyTag struct {
 	installable bool
 }
 
+type excludeFromVisibilityEnforcementDependencyTag struct {
+	dependencyTag
+}
+
+func (e excludeFromVisibilityEnforcementDependencyTag) ExcludeFromVisibilityEnforcement() {}
+
 func (d *dependencyTag) SdkMemberType(_ android.ModuleContext, _ android.ModuleProxy) android.SdkMemberType {
 	return d.memberType
 }
@@ -765,6 +828,7 @@ var (
 	bpfTag         = &dependencyTag{name: "bpf", payload: true}
 	certificateTag = &dependencyTag{name: "certificate"}
 	executableTag  = &dependencyTag{name: "executable", payload: true}
+	libbpfProgTag  = &dependencyTag{name: "libbpf_prog", payload: true}
 	fsTag          = &dependencyTag{name: "filesystem", payload: true}
 	bcpfTag        = &dependencyTag{name: "bootclasspathFragment", payload: true, sourceOnly: true, memberType: java.BootclasspathFragmentSdkMemberType}
 	// The dexpreopt artifacts of apex system server jars are installed onto system image.
@@ -772,12 +836,14 @@ var (
 	compatConfigTag = &dependencyTag{name: "compatConfig", payload: true, sourceOnly: true, memberType: java.CompatConfigSdkMemberType}
 	javaLibTag      = &dependencyTag{name: "javaLib", payload: true}
 	jniLibTag       = &dependencyTag{name: "jniLib", payload: true}
-	keyTag          = &dependencyTag{name: "key"}
-	prebuiltTag     = &dependencyTag{name: "prebuilt", payload: true}
-	rroTag          = &dependencyTag{name: "rro", payload: true}
-	sharedLibTag    = &dependencyTag{name: "sharedLib", payload: true}
-	testTag         = &dependencyTag{name: "test", payload: true}
-	shBinaryTag     = &dependencyTag{name: "shBinary", payload: true}
+	//TODO(b/465840743): Enable the visibility enforcement for keyTag dependency.
+	keyTag           = &excludeFromVisibilityEnforcementDependencyTag{dependencyTag{name: "key"}}
+	prebuiltTag      = &dependencyTag{name: "prebuilt", payload: true}
+	rroTag           = &dependencyTag{name: "rro", payload: true}
+	sharedLibTag     = &dependencyTag{name: "sharedLib", payload: true}
+	testTag          = &dependencyTag{name: "test", payload: true}
+	shBinaryTag      = &dependencyTag{name: "shBinary", payload: true}
+	kernelModulesTag = &dependencyTag{name: "kernelModule", payload: true}
 )
 
 type fragmentInApexDepTag struct {
@@ -811,11 +877,13 @@ func addDependenciesForNativeModules(ctx android.BottomUpMutatorContext, nativeM
 	// 'arm' or 'arm64' for native shared libs.
 	ctx.AddFarVariationDependencies(binVariations, executableTag,
 		android.RemoveListFromList(nativeModules.Binaries, nativeModules.Exclude_binaries)...)
+	ctx.AddFarVariationDependencies(binVariations, libbpfProgTag,
+		android.RemoveListFromList(nativeModules.Libbpf_progs, nativeModules.Exclude_libbpf_progs)...)
 	ctx.AddFarVariationDependencies(binVariations, testTag,
 		android.RemoveListFromList(nativeModules.Tests, nativeModules.Exclude_tests)...)
 	ctx.AddFarVariationDependencies(libVariations, jniLibTag,
 		android.RemoveListFromList(nativeModules.Jni_libs, nativeModules.Exclude_jni_libs)...)
-	ctx.AddFarVariationDependencies(libVariations, sharedLibTag,
+	ctx.AddVariationDependencies(libVariations, sharedLibTag,
 		android.RemoveListFromList(nativeModules.Native_shared_libs, nativeModules.Exclude_native_shared_libs)...)
 	ctx.AddFarVariationDependencies(rustLibVariations, sharedLibTag,
 		android.RemoveListFromList(nativeModules.Rust_dyn_libs, nativeModules.Exclude_rust_dyn_libs)...)
@@ -823,6 +891,8 @@ func addDependenciesForNativeModules(ctx android.BottomUpMutatorContext, nativeM
 		android.RemoveListFromList(nativeModules.Filesystems, nativeModules.Exclude_filesystems)...)
 	ctx.AddFarVariationDependencies(target.Variations(), prebuiltTag,
 		android.RemoveListFromList(nativeModules.Prebuilts, nativeModules.Exclude_prebuilts)...)
+	ctx.AddFarVariationDependencies(target.Variations(), kernelModulesTag,
+		android.RemoveListFromList(nativeModules.Kernel_modules, nativeModules.Exclude_kernel_modules)...)
 }
 
 func (a *apexBundle) combineProperties(ctx android.BottomUpMutatorContext) {
@@ -883,6 +953,7 @@ func (a *apexBundle) DepsMutator(ctx android.BottomUpMutatorContext) {
 			Rust_dyn_libs:      a.properties.Rust_dyn_libs,
 			Tests:              a.properties.Tests,
 			Jni_libs:           a.properties.Jni_libs,
+			Kernel_modules:     a.properties.Kernel_modules,
 		})
 
 		// Add native modules targeting the first ABI When multilib.* is omitted for
@@ -895,6 +966,7 @@ func (a *apexBundle) DepsMutator(ctx android.BottomUpMutatorContext) {
 				Tests:              nil,
 				Jni_libs:           proptools.NewConfigurable[[]string](nil, nil),
 				Binaries:           a.properties.Binaries,
+				Libbpf_progs:       a.properties.Libbpf_progs,
 			})
 		}
 
@@ -931,7 +1003,7 @@ func (a *apexBundle) DepsMutator(ctx android.BottomUpMutatorContext) {
 			ctx.AddFarVariationDependencies([]blueprint.Variation{
 				{Mutator: "os", Variation: target.OsVariation()},
 				{Mutator: "arch", Variation: target.ArchVariation()},
-			}, shBinaryTag, a.properties.Sh_binaries...)
+			}, shBinaryTag, a.properties.Sh_binaries.GetOrDefault(ctx, nil)...)
 		}
 	}
 
@@ -943,7 +1015,7 @@ func (a *apexBundle) DepsMutator(ctx android.BottomUpMutatorContext) {
 	ctx.AddFarVariationDependencies(commonVariation, sscpfTag, a.properties.Systemserverclasspath_fragments.GetOrDefault(ctx, nil)...)
 	ctx.AddFarVariationDependencies(commonVariation, javaLibTag, a.properties.Java_libs...)
 	ctx.AddFarVariationDependencies(commonVariation, fsTag, a.properties.Filesystems...)
-	ctx.AddFarVariationDependencies(commonVariation, compatConfigTag, a.properties.Compat_configs...)
+	ctx.AddFarVariationDependencies(commonVariation, compatConfigTag, a.properties.Compat_configs.GetOrDefault(ctx, nil)...)
 
 	// Add a reverse dependency to all_apex_certs singleton module.
 	// all_apex_certs will use this dependency to collect the certificate of this apex.
@@ -954,6 +1026,8 @@ func (a *apexBundle) DepsMutator(ctx android.BottomUpMutatorContext) {
 	if ctx.OtherModuleExists("all_apex_contributions") {
 		ctx.AddDependency(ctx.Module(), android.AcDepTag, "all_apex_contributions")
 	}
+
+	ctx.AddHostToolDependencies("zipsync", "apex_compression_tool", "gen_apex_symbols", "dexdeps", "soong_zip", "lint_strict_updatability_checks")
 }
 
 type allApexCertsDependencyTag struct {
@@ -1101,12 +1175,14 @@ var (
 		"com.android.ipsec",
 		"com.android.media",
 		"com.android.mediaprovider",
+		"com.android.nfcservices",
 		"com.android.ondevicepersonalization",
 		"com.android.os.statsd",
 		"com.android.permission",
 		"com.android.profiling",
 		"com.android.rkpd",
 		"com.android.scheduling",
+		"com.android.telephonycore",
 		"com.android.tethering",
 		"com.android.uwb",
 		"com.android.wifi",
@@ -1206,6 +1282,10 @@ func (a *apexTransitionMutator) Split(ctx android.BaseModuleContext) []android.A
 	return []android.ApexInfo{{}}
 }
 
+func (a *apexTransitionMutator) SplitOnDemand(ctx android.BaseModuleContext) []android.ApexInfo {
+	return nil
+}
+
 func (a *apexTransitionMutator) OutgoingTransition(ctx android.OutgoingTransitionContext, sourceInfo android.ApexInfo) android.ApexInfo {
 	if ai, ok := ctx.Module().(ApexTransitionMutator); ok {
 		return ai.ApexTransitionMutatorOutgoing(ctx, sourceInfo)
@@ -1226,8 +1306,8 @@ func (a *apexTransitionMutator) Mutate(ctx android.BottomUpMutatorContext, info 
 	}
 }
 
-func (a *apexTransitionMutator) TransitionInfoFromVariation(variation string) android.ApexInfo {
-	panic(fmt.Errorf("adding dependencies on explicit apex variations is not supported"))
+func (a *apexTransitionMutator) TransitionInfoFromVariation(variation string) (android.ApexInfo, error) {
+	return android.ApexInfo{}, fmt.Errorf("adding dependencies on explicit apex variations is not supported: [%s]", variation)
 }
 
 const (
@@ -1273,6 +1353,16 @@ var _ android.ApexBundleDepsInfoIntf = (*apexBundle)(nil)
 // Implements android.ApexBundleDepsInfoIntf
 func (a *apexBundle) Updatable() bool {
 	return proptools.BoolDefault(a.properties.Updatable, true)
+}
+
+func (a *apexBundle) isNonUpdatable(ctx android.BaseModuleContext) bool {
+	if a.properties.Updatable != nil {
+		return !*a.properties.Updatable
+	}
+	if a.SocSpecific() || a.DeviceSpecific() || (a.ProductSpecific() && ctx.Config().EnforceProductPartitionInterface()) {
+		return true
+	}
+	return false
 }
 
 func (a *apexBundle) FutureUpdatable() bool {
@@ -1337,6 +1427,10 @@ func (a *apexBundle) dynamic_common_lib_apex() bool {
 	return proptools.BoolDefault(a.properties.Dynamic_common_lib_apex, false)
 }
 
+func (a *apexBundle) nonProduction() bool {
+	return proptools.Bool(a.overridableProperties.Non_production)
+}
+
 // These functions are interfacing with cc/sanitizer.go. The entire APEX (along with all of its
 // members) can be sanitized, either forcibly, or by the global configuration. For some of the
 // sanitizers, extra dependencies can be forcibly added as well.
@@ -1362,6 +1456,9 @@ func (a *apexBundle) IsSanitizerEnabled(config android.Config, sanitizerName str
 }
 
 func (a *apexBundle) AddSanitizerDependencies(ctx android.BottomUpMutatorContext, sanitizerName string) {
+	if ctx.Config().GetBuildFlagBool("RELEASE_DEPRECATE_RUNTIME_APEX") {
+		return
+	}
 	// TODO(jiyong): move this info (the sanitizer name, the lib name, etc.) to cc/sanitize.go
 	// Keep only the mechanism here.
 	if sanitizerName == "hwaddress" && strings.HasPrefix(a.Name(), "com.android.runtime") {
@@ -1579,6 +1676,12 @@ func apexFilesForAndroidApp(ctx android.BaseModuleContext, module android.Module
 		apexFiles = append(apexFiles, privAppAllowlist)
 	}
 
+	if preinstall := aapp.PreinstallAllowlist; preinstall.Valid() {
+		dirInApex := filepath.Join("etc", "sysconfig")
+		preinstallAllowlist := newApexFile(ctx, preinstall.Path(), commonInfo.BaseModuleName+"_preinstall", dirInApex, etc, module)
+		apexFiles = append(apexFiles, preinstallAllowlist)
+	}
+
 	apexFiles = append(apexFiles, af)
 
 	return apexFiles
@@ -1697,7 +1800,14 @@ func (a *apexBundle) setSystemLibLink(ctx android.ModuleContext) {
 
 func (a *apexBundle) setPayloadFsType(ctx android.ModuleContext) {
 	defaultFsType := ctx.Config().DefaultApexPayloadType()
-	switch proptools.StringDefault(a.properties.Payload_fs_type, defaultFsType) {
+	fsTypeStr := proptools.StringDefault(a.properties.Payload_fs_type, defaultFsType)
+	// ForceApexPayloadType allows overriding the payload type of all APEX modules.
+	// This is useful for products that don't support certain filesystem types.
+	if forceFsType := ctx.Config().ForceApexPayloadType(); forceFsType != "" {
+		fsTypeStr = forceFsType
+	}
+
+	switch fsTypeStr {
 	case ext4FsType:
 		a.payloadFsType = ext4
 	case f2fsFsType:
@@ -1705,7 +1815,7 @@ func (a *apexBundle) setPayloadFsType(ctx android.ModuleContext) {
 	case erofsFsType:
 		a.payloadFsType = erofs
 	default:
-		ctx.PropertyErrorf("payload_fs_type", "%q is not a valid filesystem for apex [ext4, f2fs, erofs]", *a.properties.Payload_fs_type)
+		ctx.PropertyErrorf("payload_fs_type", "%q is not a valid filesystem for apex [ext4, f2fs, erofs]", fsTypeStr)
 	}
 }
 
@@ -1928,6 +2038,7 @@ func (a *apexBundle) depVisitor(vctx *visitorContext, ctx android.ModuleContext,
 					appDirName := filepath.Join(appDir, commonInfo.BaseModuleName+"@"+sanitizedBuildIdForPath(ctx))
 					af := newApexFile(ctx, appInfo.OutputFile, commonInfo.BaseModuleName, appDirName, appSet, child)
 					af.certificate = java.PresignedCertificate
+					af.extraZip = android.OptionalPathForPath(appInfo.PackedAdditionalOutputs)
 					vctx.filesInfo = append(vctx.filesInfo, af)
 				} else {
 					vctx.filesInfo = append(vctx.filesInfo, apexFilesForAndroidApp(ctx, child, commonInfo, appInfo)...)
@@ -1963,6 +2074,16 @@ func (a *apexBundle) depVisitor(vctx *visitorContext, ctx android.ModuleContext,
 			} else {
 				ctx.PropertyErrorf("bpfs", "%q is not a bpf module", depName)
 			}
+		case libbpfProgTag:
+			if bpfProgram, ok := android.OtherModuleProvider(ctx, child, libbpf_prog.LibbpfProgInfoProvider); ok {
+				filesToCopy := android.OutputFilesForModule(ctx, child, "")
+				apex_sub_dir := bpfProgram.SubDir
+				for _, bpfFile := range filesToCopy {
+					vctx.filesInfo = append(vctx.filesInfo, apexFileForBpfProgram(ctx, bpfFile, apex_sub_dir, child))
+				}
+			} else {
+				ctx.PropertyErrorf("libbpf_progs", "%q is not a libbpf_prog module", depName)
+			}
 		case fsTag:
 			if fs, ok := android.OtherModuleProvider(ctx, child, filesystem.FilesystemProvider); ok {
 				vctx.filesInfo = append(vctx.filesInfo, apexFileForFilesystem(ctx, fs.Output, child))
@@ -1977,6 +2098,19 @@ func (a *apexBundle) depVisitor(vctx *visitorContext, ctx android.ModuleContext,
 				}
 			} else {
 				ctx.PropertyErrorf("prebuilts", "%q is not a prebuilt_etc module", depName)
+			}
+		case kernelModulesTag:
+			if _, ok := android.OtherModuleProvider(ctx, child, android.PrebuiltKernelModulesComplianceMetadataProvider); ok {
+				for _, ps := range android.GetInstallFilesCommon(commonInfo).PackagingSpecs {
+					src := ps.SrcPath()
+					dir := path.Dir(ps.RelPathInPackage())
+					makeModuleName := strings.ReplaceAll(filepath.Join(dir, src.Base()), "/", "_")
+					af := newApexFile(ctx, src, makeModuleName, dir, etc, child)
+					af.extraZip = ps.ExtraZip()
+					vctx.filesInfo = append(vctx.filesInfo, af)
+				}
+			} else {
+				ctx.PropertyErrorf("kernel_modules", "%q is not a prebuilt_kernel_modules module", depName)
 			}
 		case compatConfigTag:
 			if compatConfig, ok := android.OtherModuleProvider(ctx, child, java.PlatformCompatConfigInfoProvider); ok {
@@ -2133,6 +2267,8 @@ func (a *apexBundle) depVisitor(vctx *visitorContext, ctx android.ModuleContext,
 		// nothing
 	} else if depTag == android.RequiredDepTag {
 		// nothing
+	} else if depTag == cc.LFIDepTag {
+		// nothing
 	} else if commonInfo.IsInstallableToApex {
 		ctx.ModuleErrorf("unexpected tag %s for indirect dependency %q", android.PrettyPrintTag(depTag), depName)
 	} else if android.IsVintfDepTag(depTag) {
@@ -2214,6 +2350,8 @@ func (a *apexBundle) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	a.setSystemLibLink(ctx)
 	a.compatSymlinks = makeCompatSymlinks(a.BaseModuleName(), ctx)
 
+	fsvMetaFiles := a.buildFsverityMetadataFiles(ctx)
+
 	////////////////////////////////////////////////////////////////////////////////////////////
 	// 3.a) some artifacts are generated from the collected files
 	aconfigFiles := a.buildAconfigFiles(ctx)
@@ -2242,15 +2380,11 @@ func (a *apexBundle) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	a.verifyNativeImplementationLibs(ctx)
 	a.enforceNoVintfInUpdatable(ctx)
 
-	android.SetProvider(ctx, android.ApexBundleDepsDataProvider, android.ApexBundleDepsData{
-		FlatListPath: a.FlatListPath(),
-		Updatable:    a.Updatable(),
-	})
-
 	android.SetProvider(ctx, filesystem.ApexKeyPathInfoProvider, filesystem.ApexKeyPathInfo{a.apexKeysPath})
 
 	android.SetProvider(ctx, java.ApkCertsInfoProvider, a.apkCerts)
 	a.setSymbolInfosProvider(ctx)
+	a.setProguardInfosProvider(ctx)
 
 	pem, key := a.getCertificateAndPrivateKey(ctx)
 	android.SetProvider(ctx, android.ApexBundleTypeInfoProvider, android.ApexBundleTypeInfo{
@@ -2269,6 +2403,7 @@ func (a *apexBundle) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		for _, file := range aconfigFiles {
 			builtFiles = append(builtFiles, file.builtFile.String())
 		}
+		builtFiles = append(builtFiles, fsvMetaFiles...)
 
 		filesContained := []string{}
 		buildOutputPaths := []string{}
@@ -2289,6 +2424,36 @@ func (a *apexBundle) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		complianceMetadataInfo.SetBuildOutputPathsOfFilesContained(buildOutputPaths)
 		complianceMetadataInfo.AddBuiltFiles(builtFiles...)
 	}
+}
+
+func (a *apexBundle) buildFsverityMetadataFiles(ctx android.ModuleContext) []string {
+	// If an apex's `fsverity{ inputs:}`` is non empty.
+	var fsvMetaFiles []string
+	if a.properties.Fsverity.FsverityEnabled(ctx) {
+		var inputs []fsverity.FsverityInput
+		for _, f := range a.filesInfo {
+			inputs = append(inputs, fsverity.FsverityInput{
+				SrcPath:          f.builtFile,
+				SymlinkTarget:    "", // apexFile doesn't support symlinks in this way yet
+				RelPathInPackage: f.path(),
+			})
+		}
+		outDir := android.PathForModuleOut(ctx, "image"+imageApexSuffix)
+		destFiles, fileSpecs := fsverity.BuildFsverityMetadataFiles(ctx, nil, inputs, outDir.OutputPath, a.properties.Fsverity)
+
+		fsvMetaFiles = make([]string, len(destFiles))
+		for i, metadataFile := range destFiles {
+			spec := fileSpecs[i]
+			fsvMetaFiles[i] = metadataFile.String()
+			a.filesInfo = append(a.filesInfo, apexFile{
+				builtFile:  metadataFile,
+				installDir: filepath.Dir(spec.Dest),
+				customStem: filepath.Base(spec.Dest) + ".fsv_meta",
+				class:      etc,
+			})
+		}
+	}
+	return fsvMetaFiles
 }
 
 // Set prebuiltInfoProvider. This will be used by `apex_prebuiltinfo_singleton` to print out a metadata file
@@ -2367,7 +2532,7 @@ func apexBootclasspathFragmentFiles(ctx android.ModuleContext, module android.Mo
 			// We need to copy the profile to a temporary path with the right filename because the apexer
 			// will take the filename as is.
 			ctx.Build(pctx, android.BuildParams{
-				Rule:   android.Cp,
+				Rule:   android.CpRule,
 				Input:  pathOnHost,
 				Output: tempPath,
 			})
@@ -2532,7 +2697,7 @@ func (a *apexBundle) minSdkVersionValue(ctx android.MinSdkVersionFromValueContex
 	// Only override the minSdkVersion value on Apexes which already specify
 	// a min_sdk_version (it's optional for non-updatable apexes), and that its
 	// min_sdk_version value is lower than the one to override with.
-	minApiLevel := android.MinSdkVersionFromValue(ctx, proptools.String(a.overridableProperties.Min_sdk_version))
+	minApiLevel := android.MinSdkVersionFromValue(ctx, a.overridableProperties.Min_sdk_version.GetOrDefault(a.ConfigurableEvaluator(ctx), ""))
 	if minApiLevel.IsNone() {
 		return ""
 	}
@@ -2547,7 +2712,7 @@ func (a *apexBundle) minSdkVersionValue(ctx android.MinSdkVersionFromValueContex
 }
 
 // Returns apex's min_sdk_version SdkSpec, honoring overrides
-func (a *apexBundle) MinSdkVersion(ctx android.EarlyModuleContext) android.ApiLevel {
+func (a *apexBundle) MinSdkVersion(ctx android.MinSdkVersionFromValueContext) android.ApiLevel {
 	return a.minSdkVersion(ctx)
 }
 
@@ -2663,18 +2828,6 @@ func (a *apexBundle) checkApexAvailability(ctx android.ModuleContext) {
 		return
 	}
 
-	// Because APEXes targeting other than system/system_ext partitions can't set
-	// apex_available, we skip checks for these APEXes
-	if a.SocSpecific() || a.DeviceSpecific() || (a.ProductSpecific() && ctx.Config().EnforceProductPartitionInterface()) {
-		return
-	}
-
-	// Temporarily bypass /product APEXes with a specific prefix.
-	// TODO: b/352818241 - Remove this after APEX availability is enforced for /product APEXes.
-	if a.ProductSpecific() && strings.HasPrefix(a.ApexVariationName(), "com.sdv.") {
-		return
-	}
-
 	// Coverage build adds additional dependencies for the coverage-only runtime libraries.
 	// Requiring them and their transitive depencies with apex_available is not right
 	// because they just add noise.
@@ -2699,8 +2852,23 @@ func (a *apexBundle) checkApexAvailability(ctx android.ModuleContext) {
 		fromName := ctx.OtherModuleName(from)
 		toName := ctx.OtherModuleName(to)
 
-		if android.CheckAvailableForApex(apexName,
-			android.OtherModuleProviderOrDefault(ctx, to, android.ApexAvailableInfoProvider).ApexAvailableFor) {
+		apexAvailableFor := android.OtherModuleProviderOrDefault(ctx, to, android.ApexAvailableInfoProvider).ApexAvailableFor
+		if android.CheckAvailableForApex(apexName, apexAvailableFor) {
+			return true
+		}
+
+		isLegacy := a.SocSpecific() || a.DeviceSpecific() ||
+			(a.ProductSpecific() && (ctx.Config().EnforceProductPartitionInterface() || sdvApexPattern.MatchString(apexName)))
+
+		// Modern check: allow non-updatable APEXes to use modules available to non-updatable APEXes.
+		// For now, this is restricted to legacy APEXes to maintain compatibility with existing
+		// system APEXes that may be non-updatable but still require explicit availability.
+		if isLegacy && a.isNonUpdatable(ctx) && android.CheckAvailableForApex(android.AvailableToAnyNonUpdatableApex, apexAvailableFor) {
+			return true
+		}
+
+		// Backward compatibility: previously these APEXes bypass the check entirely.
+		if isLegacy {
 			return true
 		}
 
@@ -2992,6 +3160,22 @@ func (a *apexBundle) setSymbolInfosProvider(ctx android.ModuleContext) {
 			}
 		}
 
-		cc.CopySymbolsAndSetSymbolsInfoProvider(ctx, infos)
+		cc.CopySymbolsAndAppendSymbolicOutputInfo(ctx, infos)
+	}
+}
+
+func (a *apexBundle) setProguardInfosProvider(ctx android.ModuleContext) {
+	var proguardInfos java.ProguardInfos
+	ctx.VisitDirectDepsProxy(func(child android.ModuleProxy) {
+		tag := ctx.OtherModuleDependencyTag(child)
+		if tag == androidAppTag || tag == bcpfTag || tag == sscpfTag || tag == javaLibTag {
+			if infos, ok := android.OtherModuleProvider(ctx, child, java.ProguardProvider); ok {
+				proguardInfos = append(proguardInfos, infos...)
+			}
+		}
+	})
+
+	if len(proguardInfos) > 0 {
+		android.SetProvider(ctx, java.ProguardProvider, proguardInfos)
 	}
 }

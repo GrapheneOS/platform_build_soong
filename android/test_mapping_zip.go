@@ -15,7 +15,8 @@
 package android
 
 func init() {
-	InitRegistrationContext.RegisterParallelSingletonType("test_mapping_zip_singleton", testMappingZipSingletonFactory)
+	InitRegistrationContext.RegisterParallelSingletonType("test_mapping_zip_singleton", testMappingZipSingletonFactory).
+		AddToolDeps("soong_zip")
 }
 
 func testMappingZipSingletonFactory() Singleton {
@@ -29,7 +30,7 @@ func (s *testMappingZipSingleton) GenerateBuildActions(ctx SingletonContext) {
 	out := PathForOutput(ctx, "test_mappings.zip")
 	dep := PathForOutput(ctx, "test_mappings.zip.d")
 
-	builder := NewRuleBuilder(pctx, ctx)
+	builder := NewRuleBuilder(pctx, ctx).SandboxDisabled()
 	builder.Command().BuiltTool("soong_zip").
 		FlagWithOutput("-o ", out).
 		FlagWithInput("-l ", fileListFile)

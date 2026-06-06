@@ -23,16 +23,18 @@ import (
 
 func init() {
 	android.RegisterModuleType("cc_genrule", GenRuleFactory)
+	android.RegisterModuleType("cc_genrule_defaults", genruleDefaultsFactory)
 }
 
 type GenruleExtraProperties struct {
-	Vendor_available         *bool
-	Odm_available            *bool
-	Product_available        *bool
-	Ramdisk_available        *bool
-	Vendor_ramdisk_available *bool
-	Recovery_available       *bool
-	Sdk_version              *string
+	Vendor_available               *bool
+	Odm_available                  *bool
+	Product_available              *bool
+	Ramdisk_available              *bool
+	Vendor_ramdisk_available       *bool
+	Ota_recovery_ramdisk_available *bool
+	Recovery_available             *bool
+	Sdk_version                    *string
 }
 
 // cc_genrule is a genrule that can depend on other cc_* objects.
@@ -65,6 +67,11 @@ func GenRuleFactory() android.Module {
 	android.InitDefaultableModule(module)
 
 	return module
+}
+
+func genruleDefaultsFactory() android.Module {
+	return genrule.DefaultsFactory(
+		&GenruleExtraProperties{})
 }
 
 func genruleCmdModifier(ctx android.ModuleContext, cmd string) string {
@@ -101,6 +108,18 @@ func (g *GenruleExtraProperties) RamdiskVariantNeeded(ctx android.ImageInterface
 
 func (g *GenruleExtraProperties) VendorRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
 	return Bool(g.Vendor_ramdisk_available)
+}
+
+func (g *GenruleExtraProperties) OtaRecoveryRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
+	// 1. Explicit Override (Highest Priority)
+	if g.Ota_recovery_ramdisk_available != nil {
+		return *g.Ota_recovery_ramdisk_available
+	}
+
+	// 2. Piggyback (Default for Genrules)
+	// Genrules generate source code, not installable binaries, so collision risk is zero.
+	// We MUST allow them to build if they are available for recovery.
+	return Bool(g.Recovery_available)
 }
 
 func (g *GenruleExtraProperties) DebugRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {

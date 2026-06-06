@@ -39,7 +39,13 @@ import (
 // deprecated
 func testApp(t *testing.T, bp string) *android.TestContext {
 	t.Helper()
-	result := prepareForJavaTest.RunTestWithBp(t, bp)
+	result := android.GroupFixturePreparers(
+		prepareForJavaTest,
+		android.FixtureMergeMockFs(android.MockFS{
+			"assets_a/test.txt": nil,
+			"assets_b/test.txt": nil,
+		}),
+	).RunTestWithBp(t, bp)
 	return result.TestContext
 }
 
@@ -635,6 +641,56 @@ func TestResourceDirs(t *testing.T) {
 	}
 }
 
+func TestAutomaticResourceDirsSymlinks(t *testing.T) {
+	t.Parallel()
+	fs := android.MockFS{
+		"res/values/strings.xml":                       nil,
+		"res/values-pt-rBR -> ../res_target/values-pt": nil,
+		"res_target/values-pt/strings.xml":             nil,
+	}
+
+	bp := `
+		android_app {
+			name: "foo",
+			sdk_version: "current",
+			resource_dirs: ["res"],
+		}
+	`
+
+	result := android.GroupFixturePreparers(
+		PrepareForTestWithJavaDefaultModules,
+		fs.AddToFixture(),
+	).RunTestWithBp(t, bp)
+
+	module := result.ModuleForTests(t, "foo", "android_common")
+	resourceList := module.MaybeOutput("aapt2/res.list")
+
+	// Verify the compiled resource outputs
+	var compiledOutputs []string
+	if resourceList.Rule != nil {
+		compiledOutputs = append(compiledOutputs, resourceList.Inputs.Strings()...)
+	}
+	overlayList := module.MaybeOutput("aapt2/overlay.list")
+	if overlayList.Rule != nil {
+		compiledOutputs = append(compiledOutputs, overlayList.Inputs.Strings()...)
+	}
+
+	var gotOutputs []string
+	prefix := "out/soong/.intermediates/foo/android_common/"
+	for _, out := range compiledOutputs {
+		gotOutputs = append(gotOutputs, strings.TrimPrefix(out, prefix))
+	}
+	sort.Strings(gotOutputs)
+
+	expectedOutputs := []string{
+		"aapt2/res/values-pt-rBR_strings.arsc.flat",
+		"aapt2/res/values_strings.arsc.flat",
+	}
+	sort.Strings(expectedOutputs)
+
+	android.AssertDeepEquals(t, "compiled outputs", expectedOutputs, gotOutputs)
+}
+
 func TestLibraryAssets(t *testing.T) {
 	t.Parallel()
 	bp := `
@@ -674,6 +730,12 @@ func TestLibraryAssets(t *testing.T) {
 					"path/to/asset_file_1",
 					"path/to/asset_file_2",
 				],
+			}
+
+			android_library {
+				name: "lib6",
+				sdk_version: "current",
+				asset_dirs: ["assets_c"],
 			}
 
 			android_library_import {
@@ -726,6 +788,10 @@ func TestLibraryAssets(t *testing.T) {
 				"out/soong/.intermediates/lib5/android_common/tmp_asset_dir/path/to/asset_file_2",
 			},
 		},
+		{
+			// lib6 has an empty asset_dir. "-A assets_c" shouldn't be in the flags.
+			name: "lib6",
+		},
 	}
 	ctx := testApp(t, bp)
 
@@ -741,7 +807,6 @@ func TestLibraryAssets(t *testing.T) {
 			} else {
 				aapt2link = m.Output("package-res.apk")
 			}
-			aapt2link = aapt2link
 			aapt2Flags := aapt2link.Args["flags"]
 			if test.assetFlag != "" {
 				android.AssertStringDoesContain(t, "asset flag", aapt2Flags, test.assetFlag)
@@ -789,7 +854,7 @@ func TestAppJavaResources(t *testing.T) {
 	fooResources := foo.Output("res/foo.jar")
 	fooDexJar := foo.Output("dex-withres/foo.jar")
 	fooDexJarAligned := foo.Output("dex-withres-aligned/foo.jar")
-	fooApk := foo.Rule("combineApk")
+	fooApk := foo.Output("foo-unsigned.apk")
 
 	if g, w := fooDexJar.Inputs.Strings(), fooResources.Output.String(); !android.InList(w, g) {
 		t.Errorf("expected resource jar %q in foo dex jar inputs %q", w, g)
@@ -805,7 +870,7 @@ func TestAppJavaResources(t *testing.T) {
 
 	bar := ctx.ModuleForTests(t, "bar", "android_common")
 	barResources := bar.Output("res/bar.jar")
-	barApk := bar.Rule("combineApk")
+	barApk := bar.Output("bar-unsigned.apk")
 
 	if g, w := barApk.Inputs.Strings(), barResources.Output.String(); !android.InList(w, g) {
 		t.Errorf("expected resources jar %q in bar apk inputs %q", w, g)
@@ -2081,6 +2146,11 @@ func TestAppSdkVersionByPartition(t *testing.T) {
 				product_specific: true,
 				platform_apis: true,
 			}
+
+			java_library {
+				name: "framework-minus-internal-res",
+				srcs: ["b.java"],
+			}
 		`
 
 		errorHandler := android.FixtureExpectsNoErrors
@@ -2333,7 +2403,7 @@ func TestCertificates(t *testing.T) {
 				}
 			`,
 			certificateOverride:      "",
-			expectedCertSigningFlags: "",
+			expectedCertSigningFlags: "--disable-v1",
 			expectedCertificate:      "build/make/target/product/security/testkey",
 		},
 		{
@@ -2352,7 +2422,7 @@ func TestCertificates(t *testing.T) {
 				}
 			`,
 			certificateOverride:      "",
-			expectedCertSigningFlags: "",
+			expectedCertSigningFlags: "--disable-v1",
 			expectedCertificate:      "cert/new_cert",
 		},
 		{
@@ -2366,7 +2436,7 @@ func TestCertificates(t *testing.T) {
 				}
 			`,
 			certificateOverride:      "",
-			expectedCertSigningFlags: "",
+			expectedCertSigningFlags: "--disable-v1",
 			expectedCertificate:      "build/make/target/product/security/expiredkey",
 		},
 		{
@@ -2385,7 +2455,7 @@ func TestCertificates(t *testing.T) {
 				}
 			`,
 			certificateOverride:      "foo:new_certificate",
-			expectedCertSigningFlags: "",
+			expectedCertSigningFlags: "--disable-v1",
 			expectedCertificate:      "cert/new_cert",
 		},
 		{
@@ -2406,7 +2476,7 @@ func TestCertificates(t *testing.T) {
 				}
 			`,
 			certificateOverride:      "",
-			expectedCertSigningFlags: "--lineage lineage.bin --rotation-min-sdk-version 32",
+			expectedCertSigningFlags: "--lineage lineage.bin --rotation-min-sdk-version 32 --disable-v1",
 			expectedCertificate:      "cert/new_cert",
 		},
 		{
@@ -2432,7 +2502,7 @@ func TestCertificates(t *testing.T) {
 				}
 			`,
 			certificateOverride:      "",
-			expectedCertSigningFlags: "--lineage lineage.bin --rotation-min-sdk-version 32",
+			expectedCertSigningFlags: "--lineage lineage.bin --rotation-min-sdk-version 32 --disable-v1",
 			expectedCertificate:      "cert/new_cert",
 		},
 		{
@@ -2447,6 +2517,20 @@ func TestCertificates(t *testing.T) {
 			`,
 			expectedCertificate:      "out/soong/.intermediates/foo/android_common/missing",
 			allowMissingDependencies: true,
+		},
+		{
+			name: "old minSdkVersion",
+			bp: `
+				android_app {
+					name: "foo",
+					srcs: ["a.java"],
+					sdk_version: "current",
+					min_sdk_version: "23",
+				}
+			`,
+			certificateOverride:      "",
+			expectedCertSigningFlags: "",
+			expectedCertificate:      "build/make/target/product/security/testkey",
 		},
 	}
 
@@ -2505,7 +2589,7 @@ func TestRequestV4SigningFlag(t *testing.T) {
 					sdk_version: "current",
 				}
 			`,
-			expected: "",
+			expected: "--disable-v1",
 		},
 		{
 			name: "default",
@@ -2517,7 +2601,7 @@ func TestRequestV4SigningFlag(t *testing.T) {
 					v4_signature: false,
 				}
 			`,
-			expected: "",
+			expected: "--disable-v1",
 		},
 		{
 			name: "module certificate property",
@@ -2529,7 +2613,7 @@ func TestRequestV4SigningFlag(t *testing.T) {
 					v4_signature: true,
 				}
 			`,
-			expected: "--enable-v4",
+			expected: "--enable-v4 --disable-v1",
 		},
 	}
 
@@ -2749,7 +2833,7 @@ func TestOverrideAndroidApp(t *testing.T) {
 			variantName:      "android_common",
 			apkPath:          "out/target/product/test_device/system/app/foo/foo.apk",
 			certFlag:         "build/make/target/product/security/expiredkey.x509.pem build/make/target/product/security/expiredkey.pk8",
-			certSigningFlags: "",
+			certSigningFlags: "--disable-v1",
 			overrides:        []string{"qux"},
 			packageFlag:      "",
 			renameResources:  false,
@@ -2761,7 +2845,7 @@ func TestOverrideAndroidApp(t *testing.T) {
 			variantName:      "android_common_bar",
 			apkPath:          "out/target/product/test_device/system/app/bar/bar.apk",
 			certFlag:         "cert/new_cert.x509.pem cert/new_cert.pk8",
-			certSigningFlags: "--lineage lineage.bin --rotation-min-sdk-version 32",
+			certSigningFlags: "--lineage lineage.bin --rotation-min-sdk-version 32 --disable-v1",
 			overrides:        []string{"qux", "foo"},
 			packageFlag:      "",
 			renameResources:  false,
@@ -2773,7 +2857,7 @@ func TestOverrideAndroidApp(t *testing.T) {
 			variantName:      "android_common_baz",
 			apkPath:          "out/target/product/test_device/system/app/baz/baz.apk",
 			certFlag:         "build/make/target/product/security/expiredkey.x509.pem build/make/target/product/security/expiredkey.pk8",
-			certSigningFlags: "",
+			certSigningFlags: "--disable-v1",
 			overrides:        []string{"qux", "foo"},
 			packageFlag:      "org.dandroid.bp",
 			renameResources:  true,
@@ -2785,7 +2869,7 @@ func TestOverrideAndroidApp(t *testing.T) {
 			variantName:      "android_common_baz_no_rename_resources",
 			apkPath:          "out/target/product/test_device/system/app/baz_no_rename_resources/baz_no_rename_resources.apk",
 			certFlag:         "build/make/target/product/security/expiredkey.x509.pem build/make/target/product/security/expiredkey.pk8",
-			certSigningFlags: "",
+			certSigningFlags: "--disable-v1",
 			overrides:        []string{"qux", "foo"},
 			packageFlag:      "org.dandroid.bp",
 			renameResources:  false,
@@ -2797,7 +2881,7 @@ func TestOverrideAndroidApp(t *testing.T) {
 			variantName:      "android_common_baz_base_no_rename_resources",
 			apkPath:          "out/target/product/test_device/system/app/baz_base_no_rename_resources/baz_base_no_rename_resources.apk",
 			certFlag:         "build/make/target/product/security/expiredkey.x509.pem build/make/target/product/security/expiredkey.pk8",
-			certSigningFlags: "",
+			certSigningFlags: "--disable-v1",
 			overrides:        []string{"qux", "foo_no_rename_resources"},
 			packageFlag:      "org.dandroid.bp",
 			renameResources:  false,
@@ -2809,7 +2893,7 @@ func TestOverrideAndroidApp(t *testing.T) {
 			variantName:      "android_common_baz_override_base_rename_resources",
 			apkPath:          "out/target/product/test_device/system/app/baz_override_base_rename_resources/baz_override_base_rename_resources.apk",
 			certFlag:         "build/make/target/product/security/expiredkey.x509.pem build/make/target/product/security/expiredkey.pk8",
-			certSigningFlags: "",
+			certSigningFlags: "--disable-v1",
 			overrides:        []string{"qux", "foo_no_rename_resources"},
 			packageFlag:      "org.dandroid.bp",
 			renameResources:  true,
@@ -4613,6 +4697,44 @@ func TestPrivappAllowlist(t *testing.T) {
 	overrideApp.Output("out/target/product/test_device/system/etc/permissions/bar.xml")
 }
 
+func TestPreinstallAllowlist(t *testing.T) {
+	t.Parallel()
+
+	result := PrepareForTestWithJavaDefaultModules.RunTestWithBp(
+		t,
+		`
+		android_app {
+			name: "foo",
+			srcs: ["a.java"],
+			preinstall_allowlist: "preinstall_allowlist_com.android.foo.xml",
+			sdk_version: "current",
+		}
+		override_android_app {
+			name: "bar",
+			base: "foo",
+			package_name: "com.google.android.foo",
+		}
+		`,
+	)
+	app := result.ModuleForTests(t, "foo", "android_common")
+	overrideApp := result.ModuleForTests(t, "foo", "android_common_bar")
+
+	// verify that preinstall allowlist is created for override apps
+	overrideApp.Output("out/soong/.intermediates/foo/android_common_bar/preinstall_allowlist_com.google.android.foo.xml")
+	expectedAllowlistInput := "preinstall_allowlist_com.android.foo.xml"
+	overrideActualAllowlistInput := overrideApp.Rule("modifyPreinstallAllowlist").Input.String()
+	if expectedAllowlistInput != overrideActualAllowlistInput {
+		t.Errorf("expected override allowlist input to be %q; got %q", expectedAllowlistInput, overrideActualAllowlistInput)
+	}
+	expectedPackageName := "com.google.android.foo"
+	overrideActualPackageName := overrideApp.Rule("modifyPreinstallAllowlist").Args["packageName"]
+	if expectedPackageName != overrideActualPackageName {
+		t.Errorf("expected override package name to be %q; got %q", expectedPackageName, overrideActualPackageName)
+	}
+	app.Output("out/target/product/test_device/system/etc/sysconfig/foo_preinstall_allowlist.xml")
+	overrideApp.Output("out/target/product/test_device/system/etc/sysconfig/bar_preinstall_allowlist.xml")
+}
+
 func TestPrivappAllowlistAndroidMk(t *testing.T) {
 	t.Parallel()
 	result := android.GroupFixturePreparers(
@@ -4639,56 +4761,56 @@ func TestPrivappAllowlistAndroidMk(t *testing.T) {
 	overrideApp := result.ModuleForTests(t, "foo", "android_common_bar")
 
 	baseAndroidApp := baseApp.Module().(*AndroidApp)
-	baseEntries := android.AndroidMkEntriesForTest(t, result.TestContext, baseAndroidApp)[0]
+	baseEntries := android.AndroidMkInfoForTest(t, result.TestContext, baseAndroidApp)
 	android.AssertStringMatches(
 		t,
 		"androidmk has incorrect LOCAL_SOONG_INSTALLED_MODULE; expected to find foo.apk",
-		baseEntries.EntryMap["LOCAL_SOONG_INSTALLED_MODULE"][0],
+		baseEntries.PrimaryInfo.EntryMap["LOCAL_SOONG_INSTALLED_MODULE"][0],
 		"\\S+foo.apk",
 	)
 	android.AssertStringMatches(
 		t,
 		"androidmk has incorrect LOCAL_SOONG_INSTALL_PAIRS; expected to it to include foo.apk",
-		baseEntries.EntryMap["LOCAL_SOONG_INSTALL_PAIRS"][0],
+		baseEntries.PrimaryInfo.EntryMap["LOCAL_SOONG_INSTALL_PAIRS"][0],
 		"\\S+foo.apk",
 	)
 	android.AssertStringMatches(
 		t,
 		"androidmk has incorrect LOCAL_SOONG_INSTALL_PAIRS; expected to it to include app",
-		baseEntries.EntryMap["LOCAL_SOONG_INSTALL_PAIRS"][0],
+		baseEntries.PrimaryInfo.EntryMap["LOCAL_SOONG_INSTALL_PAIRS"][0],
 		"\\S+foo.apk:\\S+/target/product/test_device/system/priv-app/foo/foo.apk",
 	)
 	android.AssertStringMatches(
 		t,
 		"androidmk has incorrect LOCAL_SOONG_INSTALL_PAIRS; expected to it to include privapp_allowlist",
-		baseEntries.EntryMap["LOCAL_SOONG_INSTALL_PAIRS"][0],
+		baseEntries.PrimaryInfo.EntryMap["LOCAL_SOONG_INSTALL_PAIRS"][0],
 		"privapp_allowlist_com.android.foo.xml:\\S+/target/product/test_device/system/etc/permissions/foo.xml",
 	)
 
 	overrideAndroidApp := overrideApp.Module().(*AndroidApp)
-	overrideEntries := android.AndroidMkEntriesForTest(t, result.TestContext, overrideAndroidApp)[0]
+	overrideEntries := android.AndroidMkInfoForTest(t, result.TestContext, overrideAndroidApp)
 	android.AssertStringMatches(
 		t,
 		"androidmk has incorrect LOCAL_SOONG_INSTALLED_MODULE; expected to find bar.apk",
-		overrideEntries.EntryMap["LOCAL_SOONG_INSTALLED_MODULE"][0],
+		overrideEntries.PrimaryInfo.EntryMap["LOCAL_SOONG_INSTALLED_MODULE"][0],
 		"\\S+bar.apk",
 	)
 	android.AssertStringMatches(
 		t,
 		"androidmk has incorrect LOCAL_SOONG_INSTALL_PAIRS; expected to it to include bar.apk",
-		overrideEntries.EntryMap["LOCAL_SOONG_INSTALL_PAIRS"][0],
+		overrideEntries.PrimaryInfo.EntryMap["LOCAL_SOONG_INSTALL_PAIRS"][0],
 		"\\S+bar.apk",
 	)
 	android.AssertStringMatches(
 		t,
 		"androidmk has incorrect LOCAL_SOONG_INSTALL_PAIRS; expected to it to include app",
-		overrideEntries.EntryMap["LOCAL_SOONG_INSTALL_PAIRS"][0],
+		overrideEntries.PrimaryInfo.EntryMap["LOCAL_SOONG_INSTALL_PAIRS"][0],
 		"\\S+bar.apk:\\S+/target/product/test_device/system/priv-app/bar/bar.apk",
 	)
 	android.AssertStringMatches(
 		t,
 		"androidmk has incorrect LOCAL_SOONG_INSTALL_PAIRS; expected to it to include privapp_allowlist",
-		overrideEntries.EntryMap["LOCAL_SOONG_INSTALL_PAIRS"][0],
+		overrideEntries.PrimaryInfo.EntryMap["LOCAL_SOONG_INSTALL_PAIRS"][0],
 		"\\S+soong/.intermediates/foo/android_common_bar/privapp_allowlist_com.google.android.foo.xml:\\S+/target/product/test_device/system/etc/permissions/bar.xml",
 	)
 }
@@ -5264,5 +5386,188 @@ my_custom_override_android_app {
 			overrideVendorOverlayApk := result.ModuleForTests(t, "override_foo__test_product__auto_generated_rro_vendor", "android_arm64_armv8-a").Module().(*AutogenRuntimeResourceOverlay)
 			android.AssertBoolEquals(t, tc.desc, tc.overlayApkExpected, overrideVendorOverlayApk.exportPackage != nil)
 		})
+	}
+}
+
+func TestRunsInMicrodroid(t *testing.T) {
+	t.Parallel()
+	bp := `
+		android_app {
+			name: "foo",
+			srcs: ["a.java"],
+			sdk_version: "current",
+			jni_libs: ["libexternal"],
+			runs_in_microdroid: true,
+		}
+
+		cc_library {
+			name: "libexternal",
+			srcs: ["libexternal.cpp"],
+			sdk_version: "current",
+			stl: "none",
+		}
+	`
+	errorHandler := android.FixtureExpectsAtLeastOneErrorMatchingPattern(`JNI library "libexternal" is not provided by microdroid and is not embedded in the APK`)
+	android.GroupFixturePreparers(
+		prepareForJavaTest,
+		cc.PrepareForTestWithCcDefaultModules,
+	).ExtendWithErrorHandler(errorHandler).RunTestWithBp(t, bp)
+
+	// Test success cases
+	successBp := `
+		android_app {
+			name: "bar",
+			srcs: ["a.java"],
+			sdk_version: "current",
+			jni_libs: ["libbinder_ndk"],
+			runs_in_microdroid: true,
+		}
+
+		cc_library {
+			name: "libbinder_ndk",
+			srcs: ["libbinder_ndk.cpp"],
+			sdk_version: "current",
+			stl: "none",
+		}
+
+		android_app {
+			name: "baz",
+			srcs: ["a.java"],
+			sdk_version: "current",
+			jni_libs: ["libexternal"],
+			runs_in_microdroid: true,
+			use_embedded_native_libs: true,
+		}
+
+		cc_library {
+			name: "libexternal",
+			srcs: ["libexternal.cpp"],
+			sdk_version: "current",
+			stl: "none",
+		}
+	`
+
+	android.GroupFixturePreparers(
+		prepareForJavaTest,
+		cc.PrepareForTestWithCcDefaultModules,
+	).RunTestWithBp(t, successBp)
+}
+
+func TestSystemServerAppViolatingDexpreopt_OptionalUsesLibs(t *testing.T) {
+	t.Parallel()
+	bp := `
+		android_app {
+			name: "foo",
+			srcs: ["a.java"],
+			sdk_version: "current",
+			optional_uses_libs: ["bar"],
+		}
+
+		java_library {
+			name: "bar",
+			srcs: ["b.java"],
+			sdk_version: "current",
+			product_specific: true,
+		}
+	`
+	errorHandler := android.FixtureExpectsAtLeastOneErrorMatchingPattern(`System server app "foo" cannot depend on library "bar" in non-system partition "product"`)
+	android.GroupFixturePreparers(
+		prepareForJavaTest,
+		dexpreopt.FixtureModifyGlobalConfig(func(_ android.PathContext, dexpreoptConfig *dexpreopt.GlobalConfig) {
+			dexpreoptConfig.SystemServerApps = []string{"foo"}
+		}),
+	).ExtendWithErrorHandler(errorHandler).RunTestWithBp(t, bp)
+}
+
+func TestSystemServerAppViolatingDexpreopt_UsesLibs(t *testing.T) {
+	t.Parallel()
+	bp := `
+		android_app {
+			name: "foo",
+			srcs: ["a.java"],
+			sdk_version: "current",
+			uses_libs: ["bar"],
+		}
+
+		java_library {
+			name: "bar",
+			srcs: ["b.java"],
+			sdk_version: "current",
+			product_specific: true,
+		}
+	`
+	errorHandler := android.FixtureExpectsAtLeastOneErrorMatchingPattern(`System server app "foo" cannot depend on library "bar" in non-system partition "product"`)
+	android.GroupFixturePreparers(
+		prepareForJavaTest,
+		dexpreopt.FixtureModifyGlobalConfig(func(_ android.PathContext, dexpreoptConfig *dexpreopt.GlobalConfig) {
+			dexpreoptConfig.SystemServerApps = []string{"foo"}
+		}),
+	).ExtendWithErrorHandler(errorHandler).RunTestWithBp(t, bp)
+}
+
+func TestSystemServerAppViolatingDexpreopt_Transitive(t *testing.T) {
+	t.Parallel()
+	bp := `
+		android_app {
+			name: "foo",
+			srcs: ["a.java"],
+			sdk_version: "current",
+			uses_libs: ["bar"],
+		}
+
+		java_library {
+			name: "bar",
+			srcs: ["b.java"],
+			sdk_version: "current",
+			libs: ["baz"],
+		}
+
+		java_library {
+			name: "baz",
+			srcs: ["c.java"],
+			sdk_version: "current",
+			product_specific: true,
+		}
+	`
+	errorHandler := android.FixtureExpectsAtLeastOneErrorMatchingPattern(`System server app "foo" cannot depend on library "baz" in non-system partition "product"`)
+	android.GroupFixturePreparers(
+		prepareForJavaTest,
+		dexpreopt.FixtureModifyGlobalConfig(func(_ android.PathContext, dexpreoptConfig *dexpreopt.GlobalConfig) {
+			dexpreoptConfig.SystemServerApps = []string{"foo"}
+		}),
+	).ExtendWithErrorHandler(errorHandler).RunTestWithBp(t, bp)
+}
+
+func getSymbolicOutput(ctx android.OtherModuleProviderContext, module android.ModuleOrProxy) *android.SymbolicOutputInfos {
+	if info, ok := android.OtherModuleProvider(ctx, module, android.CommonModuleInfoProvider); ok {
+		return info.SymbolicOutput
+	}
+	return nil
+}
+
+func TestAndroidAppSymbolicOutput(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		prepareForJavaTest,
+		cc.PrepareForTestWithCcDefaultModules,
+	).RunTestWithBp(t, `
+		android_app {
+			name: "foo",
+			srcs: ["a.java"],
+			jni_libs: ["libjni"],
+			sdk_version: "current",
+		}
+
+		cc_library {
+			name: "libjni",
+			stl: "none",
+			sdk_version: "current",
+		}
+	`)
+
+	foo := result.ModuleForTests(t, "foo", "android_common").Module()
+	symbolicOutput := getSymbolicOutput(result.TestContext.OtherModuleProviderAdaptor(), foo)
+	if symbolicOutput == nil || len(*symbolicOutput) == 0 {
+		t.Errorf("Expected SymbolicOutput to be populated for AndroidApp with JNI and Dex")
 	}
 }

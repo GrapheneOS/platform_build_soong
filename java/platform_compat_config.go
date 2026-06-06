@@ -23,6 +23,8 @@ import (
 	"github.com/google/blueprint/proptools"
 )
 
+//go:generate go run ../../blueprint/gobtools/codegen
+
 func init() {
 	registerPlatformCompatConfigBuildComponents(android.InitRegistrationContext)
 
@@ -37,12 +39,13 @@ var CompatConfigSdkMemberType = &compatConfigMemberType{
 }
 
 func registerPlatformCompatConfigBuildComponents(ctx android.RegistrationContext) {
-	ctx.RegisterParallelSingletonType("platform_compat_config_singleton", platformCompatConfigSingletonFactory)
+	ctx.RegisterParallelSingletonType("platform_compat_config_singleton", platformCompatConfigSingletonFactory).AddToolDeps("process-compat-config")
 	ctx.RegisterModuleType("platform_compat_config", PlatformCompatConfigFactory)
 	ctx.RegisterModuleType("prebuilt_platform_compat_config", prebuiltCompatConfigFactory)
 	ctx.RegisterModuleType("global_compat_config", globalCompatConfigFactory)
 }
 
+// @auto-generate: gob
 type PlatformCompatConfigInfo struct {
 	CompatConfig         android.OutputPath
 	SubDir               string
@@ -54,7 +57,10 @@ type PlatformCompatConfigInfo struct {
 
 var PlatformCompatConfigInfoProvider = blueprint.NewProvider[PlatformCompatConfigInfo]()
 
-var PrepareForTestWithPlatformCompatConfig = android.FixtureRegisterWithContext(registerPlatformCompatConfigBuildComponents)
+var PrepareForTestWithPlatformCompatConfig = android.GroupFixturePreparers(
+	android.FixtureRegisterWithContext(registerPlatformCompatConfigBuildComponents),
+	android.PrepareForTestWithHostTools("process-compat-config"),
+)
 
 func platformCompatConfigPath(ctx android.PathContext) android.OutputPath {
 	return android.PathForOutput(ctx, "compat_config", "merged_compat_config.xml")
@@ -114,6 +120,10 @@ type PlatformCompatConfigIntf interface {
 var _ PlatformCompatConfigIntf = (*platformCompatConfig)(nil)
 var _ platformCompatConfigMetadataProvider = (*platformCompatConfig)(nil)
 
+func (p *platformCompatConfig) DepsMutator(ctx android.BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("process-compat-config")
+}
+
 func (p *platformCompatConfig) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	rule := android.NewRuleBuilder(pctx, ctx)
 
@@ -132,7 +142,7 @@ func (p *platformCompatConfig) GenerateAndroidBuildActions(ctx android.ModuleCon
 
 	p.installDirPath = android.PathForModuleInstall(ctx, "etc", "compatconfig")
 	p.installConfigFile = android.PathForModuleInstall(ctx, "etc", "compatconfig", p.configFile.Base())
-	rule.Build(configFileName, "Extract compat/compat_config.xml and install it")
+	rule.Build("platform_compat_config", "Extract compat/compat_config.xml and install it")
 	ctx.InstallFile(p.installDirPath, p.configFile.Base(), p.configFile)
 	ctx.SetOutputFiles(android.Paths{p.configFile}, "")
 
@@ -145,11 +155,13 @@ func (p *platformCompatConfig) GenerateAndroidBuildActions(ctx android.ModuleCon
 	})
 }
 
-func (p *platformCompatConfig) AndroidMkEntries() []android.AndroidMkEntries {
-	return []android.AndroidMkEntries{android.AndroidMkEntries{
+func (p *platformCompatConfig) PrepareAndroidMKProviderInfo(config android.Config) *android.AndroidMkProviderInfo {
+	info := &android.AndroidMkProviderInfo{}
+	info.PrimaryInfo = android.AndroidMkInfo{
 		Class:      "ETC",
 		OutputFile: android.OptionalPathForPath(p.configFile),
-	}}
+	}
+	return info
 }
 
 func PlatformCompatConfigFactory() android.Module {
@@ -330,7 +342,7 @@ func (c *globalCompatConfig) GenerateAndroidBuildActions(ctx android.ModuleConte
 	// This ensures that outputFilePath has the correct name for others to
 	// use, as the source file may have a different name.
 	ctx.Build(pctx, android.BuildParams{
-		Rule:   android.Cp,
+		Rule:   android.CpRule,
 		Output: outputFilePath,
 		Input:  inputPath,
 	})

@@ -21,13 +21,16 @@ import (
 	"strings"
 )
 
-//go:generate go run ../../blueprint/gobtools/codegen/gob_gen.go
+//go:generate go run ../../blueprint/gobtools/codegen
 
 func init() {
-	RegisterParallelSingletonType("api_levels", ApiLevelsSingleton)
+	RegisterParallelSingletonType("api_levels", ApiLevelsSingleton).SupportsPartial()
 }
 
 const previewAPILevelBase = 9000
+
+// The first API level that has a mandatory minor version in the prebuilt path.
+const FinalizedWithMinorVersion = 37
 
 // An API level, which may be a finalized (numbered) API, a preview (codenamed)
 // API, or the future API level (10000). Can be parsed from a string with
@@ -42,14 +45,16 @@ type ApiLevel struct {
 	// The string representation of the API level.
 	value string
 
-	// A number associated with the API level. The exact value depends on
-	// whether this API level is a preview or final API.
+	// The major version number associated with the API level.
 	//
 	// For final API levels, this is the assigned version number.
 	//
 	// For preview API levels, this value has no meaning except to index known
 	// previews to determine ordering.
-	number int
+	major int
+
+	// The minor version number associated with the API level.
+	minor int
 
 	// Identifies this API level as either a preview or final API level.
 	isPreview bool
@@ -62,7 +67,7 @@ func (this ApiLevel) FinalInt() int {
 	if this.IsPreview() {
 		panic("Requested a final int from a non-final ApiLevel")
 	} else {
-		return this.number
+		return this.major
 	}
 }
 
@@ -73,7 +78,7 @@ func (this ApiLevel) FinalOrFutureInt() int {
 	if this.IsPreview() {
 		return FutureApiLevelInt
 	} else {
-		return this.number
+		return this.major
 	}
 }
 
@@ -87,18 +92,33 @@ func (this ApiLevel) FinalOrPreviewInt() int {
 		panic(fmt.Errorf("%v is not a recognized api_level\n", this))
 	}
 	if this.IsCurrent() {
-		return this.number
+		return this.major
 	}
 	if this.IsPreview() {
-		return previewAPILevelBase + this.number
+		return previewAPILevelBase + this.major
 	}
-	return this.number
+	return this.major
 }
 
 // Returns the canonical name for this API level. For a finalized API level
 // this will be the API number as a string. For a preview API level this
 // will be the codename, or "current".
 func (this ApiLevel) String() string {
+	return this.value
+}
+
+// Returns the canonical name for this API level. For a finalized API level
+// this will be the API number as a string, if the major sdk number is 37 or
+// more it will include always include the minor version number, For versions
+// before 37 it omits the minor version if it is 0. For a preview API level this
+// will be the codename, or "current".
+func (this ApiLevel) GetSdkVersion() string {
+	if this.IsPreview() || this.IsInvalid() || this.major == FutureApiLevelInt {
+		return this.value
+	}
+	if this.major >= FinalizedWithMinorVersion || this.minor != 0 {
+		return fmt.Sprintf("%d.%d", this.major, this.minor)
+	}
 	return this.value
 }
 
@@ -125,13 +145,13 @@ func (this ApiLevel) IsCurrent() bool {
 }
 
 func (this ApiLevel) IsNone() bool {
-	return this.number == -1
+	return this.major == -1
 }
 
 // Returns true if an app is compiling against private apis.
 // e.g. if sdk_version = "" in Android.bp, then the ApiLevel of that "sdk" is at PrivateApiLevel.
 func (this ApiLevel) IsPrivate() bool {
-	return this.number == PrivateApiLevel.number
+	return this.major == PrivateApiLevel.major
 }
 
 // EffectiveVersion converts an ApiLevel into the concrete ApiLevel that the module should use. For
@@ -203,10 +223,16 @@ func (this ApiLevel) CompareTo(other ApiLevel) int {
 		return -1
 	}
 
-	if this.number < other.number {
+	if this.major < other.major {
 		return -1
-	} else if this.number == other.number {
-		return 0
+	} else if this.major == other.major {
+		if this.minor < other.minor {
+			return -1
+		} else if this.minor == other.minor {
+			return 0
+		} else {
+			return 1
+		}
 	} else {
 		return 1
 	}
@@ -232,31 +258,54 @@ func (this ApiLevel) LessThanOrEqualTo(other ApiLevel) bool {
 	return this.CompareTo(other) <= 0
 }
 
-func UncheckedFinalApiLevel(num int) ApiLevel {
+func finalApiLevel(config *Config, major int, minor int) ApiLevel {
+	// Due to legacy reasons value needs to be parsable as an int.
+	value := strconv.Itoa(major)
 	return ApiLevel{
-		value:     strconv.Itoa(num),
-		number:    num,
+		value:     value,
+		major:     major,
+		minor:     minor,
 		isPreview: false,
 	}
 }
 
-func uncheckedFinalIncrementalApiLevel(num int, increment int) ApiLevel {
-	return ApiLevel{
-		value:     strconv.Itoa(num) + "." + strconv.Itoa(increment),
-		number:    num,
-		isPreview: false,
+func parseMajorMinor(raw string) (major int, minor int, err error) {
+	if strings.Contains(raw, ".") {
+		parts := strings.Split(raw, ".")
+		if len(parts) != 2 {
+			return 0, 0, fmt.Errorf("Found unexpected version '%s' for incremental API - expect MM.m format", raw)
+		}
+		major, err = strconv.Atoi(parts[0])
+		if err != nil {
+			return 0, 0, fmt.Errorf("Unable to read major version number for incremental api '%s'", raw)
+		}
+		minor, err = strconv.Atoi(parts[1])
+		if err != nil {
+			return 0, 0, fmt.Errorf("Unable to read minor version number for incremental api '%s'", raw)
+		}
+		return major, minor, nil
 	}
+	major, err = strconv.Atoi(raw)
+	return major, 0, err
+}
+
+func UncheckedFinalApiLevel(num int) ApiLevel {
+	return finalApiLevel(nil, num, 0)
+}
+
+func uncheckedFinalIncrementalApiLevel(num int, increment int) ApiLevel {
+	return finalApiLevel(nil, num, increment)
 }
 
 var NoneApiLevel = ApiLevel{
 	value: "(no version)",
 	// Not 0 because we don't want this to compare equal with the first preview.
-	number:    -1,
+	major:     -1,
 	isPreview: true,
 }
 
 // A special ApiLevel that all modules should at least support.
-var MinApiLevel = ApiLevel{number: 1}
+var MinApiLevel = ApiLevel{major: 1}
 
 // Sentinel ApiLevel to validate that an apiLevel is either an int or a recognized codename.
 var InvalidApiLevel = NewInvalidApiLevel("invalid")
@@ -266,13 +315,10 @@ var InvalidApiLevel = NewInvalidApiLevel("invalid")
 func NewInvalidApiLevel(raw string) ApiLevel {
 	return ApiLevel{
 		value:     raw,
-		number:    -2, // One less than NoneApiLevel
+		major:     -2, // One less than NoneApiLevel
 		isPreview: true,
 	}
 }
-
-// The first version that introduced 64-bit ABIs.
-var FirstLp64Version = UncheckedFinalApiLevel(21)
 
 // Android has had various kinds of packed relocations over the years
 // (http://b/187907243).
@@ -366,17 +412,18 @@ func ApiLevelFromUserWithConfig(config Config, raw string) (ApiLevel, error) {
 	if err != nil {
 		return NoneApiLevel, err
 	}
-	canonical, ok := apiLevelsReleasedVersions[raw]
-	if !ok {
-		asInt, err := strconv.Atoi(raw)
-		if err != nil {
-			return NoneApiLevel, fmt.Errorf("%q could not be parsed as an integer and is not a recognized codename", raw)
-		}
-		return UncheckedFinalApiLevel(asInt), nil
+
+	major, minor, err := parseMajorMinor(raw)
+	if err == nil {
+		return finalApiLevel(&config, major, minor), nil
 	}
 
-	return UncheckedFinalApiLevel(canonical), nil
+	canonical, ok := apiLevelsReleasedVersions[raw]
+	if !ok {
+		return NoneApiLevel, fmt.Errorf("%q could not be parsed as an integer and is not a recognized codename", raw)
+	}
 
+	return finalApiLevel(&config, canonical, 0), nil
 }
 
 // ApiLevelForTest returns an ApiLevel constructed from the supplied raw string.
@@ -391,29 +438,12 @@ func ApiLevelForTest(raw string) ApiLevel {
 		return FutureApiLevel
 	}
 
-	if strings.Contains(raw, ".") {
-		// Check prebuilt incremental API format MM.m for major (API level) and minor (incremental) revisions
-		parts := strings.Split(raw, ".")
-		if len(parts) != 2 {
-			panic(fmt.Errorf("Found unexpected version '%s' for incremental API - expect MM.m format for incremental API with both major (MM) an minor (m) revision.", raw))
-		}
-		sdk, sdk_err := strconv.Atoi(parts[0])
-		qpr, qpr_err := strconv.Atoi(parts[1])
-		if sdk_err != nil || qpr_err != nil {
-			panic(fmt.Errorf("Unable to read version number for incremental api '%s'", raw))
-		}
-
-		apiLevel := uncheckedFinalIncrementalApiLevel(sdk, qpr)
-		return apiLevel
-	}
-
-	asInt, err := strconv.Atoi(raw)
+	major, minor, err := parseMajorMinor(raw)
 	if err != nil {
-		panic(fmt.Errorf("%q could not be parsed as an integer and is not a recognized codename", raw))
+		panic(err.Error())
 	}
 
-	apiLevel := UncheckedFinalApiLevel(asInt)
-	return apiLevel
+	return finalApiLevel(nil, major, minor)
 }
 
 // Converts an API level string `raw` into an ApiLevel in the same method as
@@ -472,6 +502,7 @@ func getApiLevelsMapReleasedVersions() (map[string]int, error) {
 		"UpsideDownCake":  34,
 		"VanillaIceCream": 35,
 		"Baklava":         36,
+		"CinnamonBun":     37,
 		"CANARY":          10000,
 	}, nil
 }

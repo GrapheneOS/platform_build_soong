@@ -27,6 +27,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"android/soong/ui/build/paths"
 )
 
 const (
@@ -38,90 +40,104 @@ type cipdProxy struct {
 	cmd      *Cmd
 	wg       sync.WaitGroup
 	stopping atomic.Bool
-	unixsock string
+	unixsock *paths.SocketAddr
 }
 
 func cipdPath(config Config) string {
 	return filepath.Join("prebuilts/cipd", config.HostPrebuiltTag(), "cipd")
 }
 
-func shouldRunCIPDProxy(config Config) bool {
+func shouldRunCIPDProxy(ctx Context, config Config) bool {
 	if runtime.GOOS == "darwin" {
 		// Disable CIPD proxy on Mac until we have it working, see b/425932171.
+		ctx.Verbosef("Disabling CIPD proxy server on Mac for b/425932171")
 		return false
 	}
 
 	cipdPath := cipdPath(config)
 	_, err := os.Stat(cipdPath)
-	return err == nil
+	if err != nil {
+		ctx.Verbosef("cipd binary not found at %v, disabling proxy", cipdPath)
+		return false
+	}
+	return true
 }
 
 func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 	ctx.Status.Status("Starting CIPD proxy server...")
 
-	unixsock := absPath(ctx, filepath.Join(config.SoongOutDir(), "cipd_proxy.sock"))
-	if _, err := os.Stat(unixsock); err == nil {
-		ctx.Verbosef("%s was not cleaned up from the last build, deleting it.", unixsock)
-		if err := os.Remove(unixsock); err != nil {
+	socketPath := absPath(ctx, filepath.Join(config.SoongOutDir(), "cipd_proxy.sock"))
+	if _, err := os.Stat(socketPath); err == nil {
+		ctx.Verbosef("%s was not cleaned up from the last build, deleting it.", socketPath)
+		if err := os.Remove(socketPath); err != nil {
 			log.Fatal(err)
 		}
+	}
+
+	unixsock, err := paths.SocketAddrFactory(socketPath, paths.UsedInNsjail)
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	cipdArgs := []string{
 		"proxy", "-proxy-policy", cipdProxyPolicyPath,
 		"-log-level", "warning",
-		"-unix-socket", unixsock,
+		"-unix-socket", unixsock.Name,
 	}
-	adcFlagAdded := false
 
-	// Determine RBE authentication mechanism and propagate to CIPD flags.
-	// Some build configurations like ABFS may disable RBE for compilation while
-	// still relying on RBE auth config being present.
-	authType, authValue := config.rbeAuth()
-	switch authType {
-	case "RBE_credential_file":
-		cipdArgs = append(cipdArgs, "-service-account-json", authValue)
-	case "RBE_credentials_helper", "RBE_use_google_prod_creds":
-		helperPath := filepath.Join(config.rbeDir(), "credshelper")
-
-		var credHelperArgsParts []string
-		// RBE_credentials_helper_args contains space-separated arguments for the helper
-		// and need to be formatted as repeated 'args:"..."' for the -credential-helper spec.
-		// e.g. "--f=foo --b=bar" -> 'args:"--f=foo" args:"--b=bar"'.
-		if rbeArgsStr, ok := config.environ.Get("RBE_credentials_helper_args"); ok && rbeArgsStr != "" {
-			argList := strings.Fields(rbeArgsStr)
-			for _, arg := range argList {
-				credHelperArgsParts = append(credHelperArgsParts, fmt.Sprintf("args:%q", arg))
-			}
-		} else {
-			credHelperArgsParts = append(credHelperArgsParts, fmt.Sprintf("args:%q", "--auth_source=automaticAuth"))
-			credHelperArgsParts = append(credHelperArgsParts, fmt.Sprintf("args:%q", "--gcert_refresh_timeout=20"))
+	// RBE instructions for non-corp machines set both RBE_credentials_helper and
+	// RBE_use_application_default_credentials, so check explicitly for the latter.
+	// Even if USE_RBE=false, CIPD can still use ADC.
+	useAdc := false
+	if useAdcStr, ok := config.environ.Get("RBE_use_application_default_credentials"); ok {
+		parsedVal, err := strconv.ParseBool(useAdcStr)
+		if err == nil && parsedVal {
+			useAdc = true
 		}
-		helperSpec := fmt.Sprintf("protocol:RECLIENT exec:'%s' %s", helperPath, strings.Join(credHelperArgsParts, " "))
-		cipdArgs = append(cipdArgs, "-credential-helper", helperSpec)
-	case "RBE_use_application_default_credentials", "RBE_use_gce_credentials":
-		fallthrough
-	default:
-		cipdArgs = append(cipdArgs, "-application-default-credentials=always")
-		adcFlagAdded = true
 	}
 
-	if !adcFlagAdded {
-		// RBE instructions for non-corp machines set both RBE_credentials_helper and
-		// RBE_use_application_default_credentials. Pass that along to CIPD as well.
-		// Even if USE_RBE=false, CIPD can still use ADC.
-		if useAdcStr, ok := config.environ.Get("RBE_use_application_default_credentials"); ok {
-			parsedVal, err := strconv.ParseBool(useAdcStr)
-			if err == nil && parsedVal {
-				cipdArgs = append(cipdArgs, "-application-default-credentials=always")
+	// If ADC is explicitly requested, bypass credshelper entirely for CIPD.
+	// CIPD supports ADC natively, and routing it through credshelper breaks
+	// for users in the mTLS rollout (b/477648382).
+	if useAdc {
+		cipdArgs = append(cipdArgs, "-application-default-credentials=always")
+	} else {
+		// Determine RBE authentication mechanism and propagate to CIPD flags.
+		// Some build configurations like ABFS may disable RBE for compilation while
+		// still relying on RBE auth config being present.
+		authType, authValue := config.rbeAuth()
+		switch authType {
+		case "RBE_credential_file":
+			cipdArgs = append(cipdArgs, "-service-account-json", authValue)
+		case "RBE_credentials_helper", "RBE_use_google_prod_creds":
+			helperPath := filepath.Join(config.rbeDir(), "credshelper")
+
+			var credHelperArgsParts []string
+			// RBE_credentials_helper_args contains space-separated arguments for the helper
+			// and need to be formatted as repeated 'args:"..."' for the -credential-helper spec.
+			// e.g. "--f=foo --b=bar" -> 'args:"--f=foo" args:"--b=bar"'.
+			if rbeArgsStr, ok := config.environ.Get("RBE_credentials_helper_args"); ok && rbeArgsStr != "" {
+				argList := strings.Fields(rbeArgsStr)
+				for _, arg := range argList {
+					credHelperArgsParts = append(credHelperArgsParts, fmt.Sprintf("args:%q", arg))
+				}
+			} else {
+				credHelperArgsParts = append(credHelperArgsParts, fmt.Sprintf("args:%q", "--auth_source=automaticAuth"))
+				credHelperArgsParts = append(credHelperArgsParts, fmt.Sprintf("args:%q", "--gcert_refresh_timeout=20"))
 			}
+			helperSpec := fmt.Sprintf("protocol:RECLIENT exec:'%s' %s", helperPath, strings.Join(credHelperArgsParts, " "))
+			cipdArgs = append(cipdArgs, "-credential-helper", helperSpec)
+		case "RBE_use_application_default_credentials", "RBE_use_gce_credentials":
+			fallthrough
+		default:
+			cipdArgs = append(cipdArgs, "-application-default-credentials=always")
 		}
 	}
 
 	cipdCmd := fmt.Sprintf("cipd %s", strings.Join(cipdArgs, " "))
 	ctx.Verbosef("Starting CIPD proxy server with: %s", cipdCmd)
 
-	cmd := Command(ctx, config, "cipd", cipdPath(config), cipdArgs...)
+	cmd := Command(ctx, config, nil, "cipd", cipdPath(config), cipdArgs...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		log.Fatal(err)
@@ -135,10 +151,8 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 		log.Fatal(err)
 	}
 	cp := cipdProxy{cmd: cmd, unixsock: unixsock}
-	cp.wg.Add(1)
-	go func() {
+	cp.wg.Go(func() {
 		// Log any error output from cipd until it exits.
-		defer cp.wg.Done()
 
 		bufReader := bufio.NewReader(stderr)
 		for {
@@ -155,7 +169,7 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 			}
 			ctx.Printf("cipd: %v", l)
 		}
-	}()
+	})
 
 	bufReader := bufio.NewReader(stdout)
 	for {
@@ -171,11 +185,12 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 		}
 		if strings.HasPrefix(l, cipdProxyUrlKey) {
 			proxyUrl := strings.TrimSpace(l[len(cipdProxyUrlKey)+1:])
-			if proxyUrl != "unix://"+unixsock {
-				log.Fatalf("unexpected unix socket returned by cipd proxy: %s, expected unix://%s", proxyUrl, unixsock)
+			if proxyUrl != "unix://"+unixsock.Name {
+				log.Fatalf("unexpected unix socket returned by cipd proxy: %s, expected unix://%s", proxyUrl, unixsock.Name)
 			}
 			config.environ.Set(cipdProxyUrlKey, proxyUrl)
-			ctx.Verbosef("Started CIPD proxy listening on", proxyUrl)
+			config.environ.Set("SOONG_USE_CIPD_PROXY", "true")
+			ctx.Verbosef("Started CIPD proxy listening on %s", proxyUrl)
 			break
 		}
 	}
@@ -186,7 +201,8 @@ func (c *cipdProxy) Stop(ctx Context) {
 	c.stopping.Store(true)
 	c.cmd.Process.Kill()
 	c.wg.Wait()
-	if err := os.Remove(c.unixsock); err != nil {
-		ctx.Printf("failed to clean up cipd proxy socket %s.\n", c.unixsock)
+	if err := os.Remove(c.unixsock.OriginalName); err != nil && !os.IsNotExist(err) {
+		ctx.Printf("failed to clean up cipd proxy socket %s: %v.\n", c.unixsock.OriginalName, err)
 	}
+	c.unixsock.Cleanup()
 }

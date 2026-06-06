@@ -41,6 +41,7 @@ func registerTestPackageZipBuildComponents(ctx android.RegistrationContext) {
 type testPackageZip struct {
 	android.ModuleBase
 	android.DefaultableModuleBase
+	blueprint.ModuleUsesIncrementalWalkDeps
 
 	properties CITestPackageProperties
 
@@ -113,6 +114,7 @@ func (p *testPackageZip) DepsMutator(ctx android.BottomUpMutatorContext) {
 		}
 	}
 	p.addDeviceBothDeps(ctx, true)
+	ctx.AddHostToolDependencies("soong_zip")
 }
 
 func (p *testPackageZip) addDeviceBothDeps(ctx android.BottomUpMutatorContext, checkIfExist bool) {
@@ -205,7 +207,7 @@ func createOutput(ctx android.ModuleContext, pctx android.PackageContext) androi
 	arch := proptools.String(productVariables.DeviceArch)
 	secondArch := proptools.String(productVariables.DeviceSecondaryArch)
 
-	builder := android.NewRuleBuilder(pctx, ctx)
+	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
 	builder.Command().Text("rm").Flag("-rf").Text(stagingDir.String())
 	builder.Command().Text("mkdir").Flag("-p").Output(stagingDir)
 	builder.Temporary(stagingDir)
@@ -232,7 +234,7 @@ func createOutput(ctx android.ModuleContext, pctx android.PackageContext) androi
 func createSymbolsZip(ctx android.ModuleContext, allModules []android.ModuleProxy) {
 	symbolsZipFile := android.PathForModuleOut(ctx, "symbols.zip")
 	symbolsMappingFile := android.PathForModuleOut(ctx, "symbols-mapping.textproto")
-	android.BuildSymbolsZip(ctx, allModules, symbolsZipFile, symbolsMappingFile)
+	android.BuildSymbolsZip(ctx, allModules, nil, symbolsZipFile, symbolsMappingFile)
 
 	ctx.SetOutputFiles(android.Paths{symbolsZipFile}, ".symbols")
 	ctx.SetOutputFiles(android.Paths{symbolsMappingFile}, ".elf_mapping")
@@ -247,8 +249,8 @@ func createJacocoJar(ctx android.ModuleContext, allModules []android.ModuleProxy
 }
 
 func extendBuilderCommand(ctx android.ModuleContext, m android.ModuleProxy, builder *android.RuleBuilder, stagingDir android.ModuleOutPath, productOut, arch, secondArch string) {
-	info, ok := android.OtherModuleProvider(ctx, m, android.ModuleInfoJSONProvider)
-	if !ok {
+	info := android.GetModuleInfoJSONInfo(ctx, m)
+	if info == nil {
 		ctx.OtherModuleErrorf(m, "doesn't set ModuleInfoJSON provider")
 	} else if len(info.Data) != 1 {
 		ctx.OtherModuleErrorf(m, "doesn't provide exactly one ModuleInfoJSON")
@@ -265,11 +267,11 @@ func extendBuilderCommand(ctx android.ModuleContext, m android.ModuleProxy, buil
 		class = "framework"
 	}
 
-	installedFilesInfo, ok := android.OtherModuleProvider(ctx, m, android.InstallFilesProvider)
-	if !ok {
+	commonInfo, ok := android.OtherModuleProvider(ctx, m, android.CommonModuleInfoProvider)
+	if !ok || commonInfo.InstallFiles == nil {
 		ctx.ModuleErrorf("Module %s doesn't set InstallFilesProvider", m.Name())
 	}
-
+	installedFilesInfo := commonInfo.InstallFiles
 	for _, spec := range installedFilesInfo.PackagingSpecs {
 		if spec.SrcPath() == nil {
 			// Probably a symlink

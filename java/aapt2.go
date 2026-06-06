@@ -83,6 +83,7 @@ var aapt2CompileRule = pctx.AndroidStaticRule("aapt2Compile",
 	blueprint.RuleParams{
 		Command:     `${config.Aapt2Cmd} compile -o $outDir $cFlags $in`,
 		CommandDeps: []string{"${config.Aapt2Cmd}"},
+		Remote:      blueprint.RemoteEnabled,
 	},
 	"outDir", "cFlags")
 
@@ -159,12 +160,14 @@ func aapt2Compile(ctx android.ModuleContext, dir android.Path, paths android.Pat
 
 var aapt2CompileZipRule = pctx.AndroidStaticRule("aapt2CompileZip",
 	blueprint.RuleParams{
-		Command: `${config.ZipSyncCmd} -d $resZipDir $zipSyncFlags $in && ` +
+		Command2: blueprint.NewCommand(
+			android.ZipSync, ` -d $resZipDir $zipSyncFlags $in && `,
 			`${config.Aapt2Cmd} compile -o $out $cFlags --dir $resZipDir`,
+		),
 		CommandDeps: []string{
 			"${config.Aapt2Cmd}",
-			"${config.ZipSyncCmd}",
 		},
+		Remote: blueprint.RemoteEnabled,
 	}, "cFlags", "resZipDir", "zipSyncFlags")
 
 // Unzips the given compressed file and compiles the resource source files in it. The zipPrefix
@@ -188,43 +191,69 @@ func aapt2CompileZip(ctx android.ModuleContext, flata android.WritablePath, zip 
 	})
 }
 
+// TODO(b/507953118): Remove this cmp-based conditional overwrite workaround when Siso input hash tracking lands natively.
 var aapt2LinkRule = pctx.AndroidStaticRule("aapt2Link",
 	blueprint.RuleParams{
-		Command: `$preamble` +
-			`${config.Aapt2Cmd} link -o $out $flags --proguard $proguardOptions ` +
-			`--output-text-symbols ${rTxt} $inFlags` +
-			`$postamble`,
-
+		Command2: blueprint.NewCommand(
+			`${config.Aapt2Cmd} link -o $out.tmp $flags --proguard $proguardOptions --output-text-symbols ${rTxt} $inFlags && if `,
+			android.Cmp, ` -s $out.tmp $out; then `,
+			android.Rm, ` $out.tmp; else `,
+			android.Mv, ` $out.tmp $out; fi`,
+		),
 		CommandDeps: []string{
 			"${config.Aapt2Cmd}",
-			"${config.SoongZipCmd}",
 		},
 		Restat: true,
+		Remote: blueprint.RemoteEnabled,
 	},
-	"flags", "inFlags", "proguardOptions", "rTxt", "extraPackages", "preamble", "postamble")
+	"flags", "inFlags", "proguardOptions", "rTxt")
+
+var aapt2LinkAndGenRule = pctx.AndroidStaticRule("aapt2LinkAndGen",
+	blueprint.RuleParams{
+		Command2: blueprint.NewCommand(
+			android.Rm, ` -rf $aapt2GenDir && ${config.Aapt2Cmd} link -o $out.tmp $flags --proguard $proguardOptions --output-text-symbols ${rTxt} $inFlags --java $aapt2GenDir && if `,
+			android.Cmp, ` -s $out.tmp $out; then `,
+			android.Rm, ` $out.tmp; else `,
+			android.Mv, ` $out.tmp $out; fi && `,
+			android.SoongZip, ` -write_if_changed -jar -o $aapt2GenJar -C $aapt2GenDir -D $aapt2GenDir && `,
+			android.Rm, ` -rf $aapt2GenDir`,
+		),
+		CommandDeps: []string{
+			"${config.Aapt2Cmd}",
+		},
+		Restat: true,
+		Remote: blueprint.RemoteEnabled,
+	},
+	"flags", "inFlags", "proguardOptions", "rTxt", "aapt2GenJar", "aapt2GenDir")
+
+var extractJarPackages = pctx.HostTool("extract_jar_packages")
 
 var aapt2ExtractExtraPackagesRule = pctx.AndroidStaticRule("aapt2ExtractExtraPackages",
 	blueprint.RuleParams{
-		Command:     `${config.ExtractJarPackagesCmd} -i $in -o $out --prefix '--extra-packages '`,
-		CommandDeps: []string{"${config.ExtractJarPackagesCmd}"},
-		Restat:      true,
+		Command2: blueprint.NewCommand(
+			extractJarPackages, ` -i $in -o $out --prefix '--extra-packages '`,
+		),
+		Restat: true,
 	})
 
 var fileListToFileRule = pctx.AndroidStaticRule("fileListToFile",
 	blueprint.RuleParams{
-		Command:        `cp $out.rsp $out`,
+		Command2: blueprint.NewCommand(
+			android.Cp, ` $out.rsp $out`,
+		),
 		Rspfile:        "$out.rsp",
 		RspfileContent: "$in",
 	})
 
 var mergeAssetsRule = pctx.AndroidStaticRule("mergeAssets",
 	blueprint.RuleParams{
-		Command:     `${config.MergeZipsCmd} ${out} ${in}`,
-		CommandDeps: []string{"${config.MergeZipsCmd}"},
+		Command2: blueprint.NewCommand(
+			android.MergeZips, ` ${out} ${in}`,
+		),
 	})
 
 func aapt2Link(ctx android.ModuleContext,
-	packageRes, genJar, proguardOptions, rTxt android.WritablePath,
+	packageRes, genJar, proguardOptions, rTxt, resIds android.WritablePath,
 	flags []string, deps android.Paths,
 	compiledRes, compiledOverlay, assetPackages android.Paths, splitPackages android.WritablePaths,
 	featureFlagsPaths android.Paths) {
@@ -233,7 +262,11 @@ func aapt2Link(ctx android.ModuleContext,
 
 	if len(compiledRes) > 0 {
 		// Create a file that contains the list of all compiled resource file paths.
-		resFileList := android.PathForModuleOut(ctx, "aapt2", "res.list")
+		resListName := "res.list"
+		if packageRes.Base() != "package-res.apk" {
+			resListName = packageRes.Base() + "_res.list"
+		}
+		resFileList := android.PathForModuleOut(ctx, "aapt2", resListName)
 		// Write out file lists to files
 		ctx.Build(pctx, android.BuildParams{
 			Rule:        fileListToFileRule,
@@ -250,7 +283,11 @@ func aapt2Link(ctx android.ModuleContext,
 
 	if len(compiledOverlay) > 0 {
 		// Compiled overlay files are processed the same way as compiled resources.
-		overlayFileList := android.PathForModuleOut(ctx, "aapt2", "overlay.list")
+		overlayListName := "overlay.list"
+		if packageRes.Base() != "package-res.apk" {
+			overlayListName = packageRes.Base() + "_overlay.list"
+		}
+		overlayFileList := android.PathForModuleOut(ctx, "aapt2", overlayListName)
 		ctx.Build(pctx, android.BuildParams{
 			Rule:        fileListToFileRule,
 			Description: "overlay resource file list",
@@ -270,7 +307,7 @@ func aapt2Link(ctx android.ModuleContext,
 
 	// AAPT2 ignores assets in overlays. Merge them after linking.
 	if len(assetPackages) > 0 {
-		linkOutput = android.PathForModuleOut(ctx, "aapt2", "package-res.apk")
+		linkOutput = android.PathForModuleOut(ctx, "aapt2", packageRes.Base())
 		inputZips := append(android.Paths{linkOutput}, assetPackages...)
 		ctx.Build(pctx, android.BuildParams{
 			Rule:        mergeAssetsRule,
@@ -295,22 +332,26 @@ func aapt2Link(ctx android.ModuleContext,
 		"proguardOptions": proguardOptions.String(),
 		"rTxt":            rTxt.String(),
 	}
+	ruleToUse := aapt2LinkRule
 
 	if genJar != nil {
 		// Generating java source files from aapt2 was requested, use aapt2LinkAndGenRule and pass it
 		// genJar and genDir args.
+		ruleToUse = aapt2LinkAndGenRule
+
 		genDir := android.PathForModuleGen(ctx, "aapt2", "R")
-		ctx.Variable(pctx, "aapt2GenDir", genDir.String())
-		ctx.Variable(pctx, "aapt2GenJar", genJar.String())
 		implicitOutputs = append(implicitOutputs, genJar)
-		args["preamble"] = `rm -rf $aapt2GenDir && `
-		args["postamble"] = `&& ${config.SoongZipCmd} -write_if_changed -jar -o $aapt2GenJar -C $aapt2GenDir -D $aapt2GenDir && ` +
-			`rm -rf $aapt2GenDir`
-		args["flags"] += " --java $aapt2GenDir"
+		args["aapt2GenJar"] = genJar.String()
+		args["aapt2GenDir"] = genDir.String()
+	}
+
+	if resIds != nil {
+		args["flags"] += " --emit-ids " + resIds.String()
+		implicitOutputs = append(implicitOutputs, resIds)
 	}
 
 	ctx.Build(pctx, android.BuildParams{
-		Rule:            aapt2LinkRule,
+		Rule:            ruleToUse,
 		Description:     "aapt2 link",
 		Implicits:       deps,
 		Output:          linkOutput,
@@ -336,15 +377,16 @@ var aapt2ConvertRule = pctx.AndroidStaticRule("aapt2Convert",
 		Command: `${config.Aapt2Cmd} convert $flags ` +
 			`--output-format $format $in -o $out`,
 		CommandDeps: []string{"${config.Aapt2Cmd}"},
+		Remote:      blueprint.RemoteEnabled,
 	}, "format", "flags",
 )
 
 // Converts xml files and resource tables (resources.arsc) in the given jar/apk file to a proto
 // format. The proto definition is available at frameworks/base/tools/aapt2/Resources.proto.
 func aapt2Convert(ctx android.ModuleContext, out android.WritablePath, in android.Path, format string) {
-	extraFlags := []string{"--enable-compact-entries"}
-	if ctx.Config().ReleaseUseSparseEncoding() {
-		extraFlags = append(extraFlags, "--enable-sparse-encoding")
+	extraFlags := []string{
+		"--enable-compact-entries",
+		"--enable-sparse-encoding",
 	}
 
 	ctx.Build(pctx, android.BuildParams{

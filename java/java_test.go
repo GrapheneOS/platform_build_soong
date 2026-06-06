@@ -48,6 +48,8 @@ var prepareForJavaTest = android.GroupFixturePreparers(
 	genrule.PrepareForTestWithGenRuleBuildComponents,
 	// Get the CC build components but not default modules.
 	cc.PrepareForTestWithCcBuildComponents,
+	// Deps of cc modules.
+	android.PrepareForTestWithHostTools("sbox", "dep_fixer", "aidl-cpp", "aidl"),
 	// Include all the default java modules.
 	PrepareForTestWithDexpreopt,
 	// Include aconfig modules.
@@ -66,7 +68,9 @@ func TestMain(m *testing.M) {
 func testJavaError(t *testing.T, pattern string, bp string) (*android.TestContext, android.Config) {
 	t.Helper()
 	result := android.GroupFixturePreparers(
-		prepareForJavaTest, dexpreopt.PrepareForTestByEnablingDexpreopt).
+		prepareForJavaTest,
+		dexpreopt.PrepareForTestByEnablingDexpreopt,
+		android.PrepareForTestWithHostTools("dokka")).
 		ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(pattern)).
 		RunTestWithBp(t, bp)
 	return result.TestContext, result.Config
@@ -471,6 +475,11 @@ func TestSdkVersionByPartition(t *testing.T) {
 				srcs: ["a.java"],
 				product_specific: true,
 			}
+
+			java_library {
+				name: "framework-minus-internal-res",
+				srcs: ["b.java"],
+			}
 		`
 
 		errorHandler := android.FixtureExpectsNoErrors
@@ -511,7 +520,7 @@ func TestArchSpecific(t *testing.T) {
 
 func TestBinary(t *testing.T) {
 	t.Parallel()
-	ctx, _ := testJava(t, `
+	ctx, _ := testJava(t, cc.GatherRequiredDepsForTest(android.Android)+`
 		java_library_host {
 			name: "foo",
 			srcs: ["a.java"],
@@ -539,7 +548,7 @@ func TestBinary(t *testing.T) {
 	barWrapperDeps := bar.Output("bar").Implicits.Strings()
 
 	libjni := ctx.ModuleForTests(t, "libjni", buildOS+"_x86_64_shared")
-	libjniSO := android.OtherModuleProviderOrDefault(ctx, libjni.Module(), android.InstallFilesProvider).InstallFiles[0].RelativeToTop().String()
+	libjniSO := android.GetInstallFiles(ctx, libjni.Module()).InstallFiles[0].RelativeToTop().String()
 
 	// Test that the install binary wrapper depends on the installed jar file
 	if g, w := barWrapperDeps, barJar; !android.InList(w, g) {
@@ -554,7 +563,7 @@ func TestBinary(t *testing.T) {
 
 func TestTest(t *testing.T) {
 	t.Parallel()
-	ctx, _ := testJava(t, `
+	ctx, _ := testJava(t, cc.GatherRequiredDepsForTest(android.Android)+`
 		java_test_host {
 			name: "foo",
 			srcs: ["a.java"],
@@ -658,7 +667,7 @@ var _ android.ModuleErrorfContext = (*moduleErrorfTestCtx)(nil)
 
 func TestPrebuilts(t *testing.T) {
 	t.Parallel()
-	ctx, _ := testJava(t, `
+	ctx := prepareForJavaAndroidMkTest.RunTestWithBp(t, `
 		java_library {
 			name: "foo",
 			srcs: ["a.java", ":stubs-source"],
@@ -743,12 +752,12 @@ func TestPrebuilts(t *testing.T) {
 	expectedDexJar := "out/soong/.intermediates/baz/android_common/dex/baz.jar"
 	android.AssertPathRelativeToTopEquals(t, "baz dex jar build path", expectedDexJar, bazDexJar)
 
-	ctx.ModuleForTests(t, "qux", "android_common").Rule("Cp")
-
-	entries := android.AndroidMkEntriesForTest(t, ctx, fooModule.Module())[0]
-	android.AssertStringEquals(t, "unexpected LOCAL_SOONG_MODULE_TYPE", "java_library", entries.EntryMap["LOCAL_SOONG_MODULE_TYPE"][0])
-	entries = android.AndroidMkEntriesForTest(t, ctx, barModule.Module())[0]
-	android.AssertStringEquals(t, "unexpected LOCAL_SOONG_MODULE_TYPE", "java_import", entries.EntryMap["LOCAL_SOONG_MODULE_TYPE"][0])
+	info := android.AndroidMkInfoForTest(t, ctx.TestContext, fooModule.Module())
+	android.AssertStringEquals(t, "unexpected LOCAL_SOONG_MODULE_TYPE", "java_library",
+		info.PrimaryInfo.EntryMap["LOCAL_SOONG_MODULE_TYPE"][0])
+	info = android.AndroidMkInfoForTest(t, ctx.TestContext, barModule.Module())
+	android.AssertStringEquals(t, "unexpected LOCAL_SOONG_MODULE_TYPE", "java_import",
+		info.PrimaryInfo.EntryMap["LOCAL_SOONG_MODULE_TYPE"][0])
 }
 
 func assertDeepEquals(t *testing.T, message string, expected interface{}, actual interface{}) {
@@ -951,9 +960,9 @@ func TestResources(t *testing.T) {
 				}
 			`+test.extra,
 				map[string][]byte{
-					"java-res/a/a": nil,
-					"java-res/b/b": nil,
-					"java-res2/a":  nil,
+					"java-res/a/a":                 nil,
+					"java-res/b/b":                 nil,
+					"java-res2/values/strings.xml": nil,
 				},
 			)
 
@@ -1252,6 +1261,8 @@ func TestJavaImport(t *testing.T) {
 		[]string{importWithNoDepsJar.Output.String()}, importWithNoDepsJavaInfo.ImplementationAndResourcesJars)
 	android.AssertPathsRelativeToTopEquals(t, "import with no deps header jar",
 		[]string{importWithNoDepsJar.Output.String()}, importWithNoDepsJavaInfo.HeaderJars)
+	android.AssertPathsRelativeToTopEquals(t, "import with no deps local header jar",
+		[]string{importWithNoDepsLocalJar.Output.String()}, importWithNoDepsJavaInfo.LocalHeaderJars)
 	android.AssertPathsRelativeToTopEquals(t, "import with no deps combined inputs",
 		[]string{importWithNoDepsLocalJar.Output.String()}, importWithNoDepsJar.Inputs)
 	android.AssertPathsRelativeToTopEquals(t, "import with no deps local combined inputs",
@@ -1357,20 +1368,35 @@ func TestCompilerFlags(t *testing.T) {
 }
 
 // TODO(jungjw): Consider making this more robust by ignoring path order.
-func checkPatchModuleFlag(t *testing.T, ctx *android.TestContext, moduleName string, expected string) {
+func checkPatchModuleFlag(t *testing.T, ctx *android.TestContext, moduleName string, expected []string) {
 	t.Helper()
 	variables := ctx.ModuleForTests(t, moduleName, "android_common").VariablesForTestsRelativeToTop()
-	flags := strings.Split(variables["javacFlags"], " ")
-	got := ""
-	for _, flag := range flags {
-		keyEnd := strings.Index(flag, "=")
-		if keyEnd > -1 && flag[:keyEnd] == "--patch-module" {
-			got = flag[keyEnd+1:]
-			break
+
+	module := ctx.ModuleForTests(t, moduleName, "android_common")
+	patchModulePathsFileRule := module.MaybeOutput("javac/patch_module_paths")
+	if patchModulePathsFileRule.Rule == nil {
+		if expected != nil {
+			t.Errorf("expected no patch_module_paths file, found one")
 		}
+		return
 	}
-	if expected != android.StringPathRelativeToTop(ctx.Config().SoongOutDir(), got) {
-		t.Errorf("Unexpected patch-module flag for module %q - expected %q, but got %q", moduleName, expected, got)
+
+	flags := variables["javacFlags"]
+	wantFlag := "@" + patchModulePathsFileRule.Output.String()
+	if !strings.Contains(flags, wantFlag) {
+		t.Fatalf("expected %q in flags, not found in %q", wantFlag, flags)
+	}
+
+	got := android.ContentFromFileRuleForTests(t, ctx, patchModulePathsFileRule)
+	got = strings.TrimSpace(got)
+	wantPrefix := "--patch-module=java.base="
+	if !strings.HasPrefix(got, wantPrefix) {
+		t.Fatalf("expected patch_module_paths file content to start with %q, found %q", wantPrefix, got)
+	}
+	paths := strings.Split(strings.TrimPrefix(got, wantPrefix), ":")
+	pathsRelativeToTop := android.StringPathsRelativeToTop(ctx.Config().SoongOutDir(), paths)
+	if !slices.Equal(expected, pathsRelativeToTop) {
+		t.Errorf("Unexpected patch-module flag for module %q - expected %q, but got %q", moduleName, expected, pathsRelativeToTop)
 	}
 }
 
@@ -1404,9 +1430,9 @@ func TestPatchModule(t *testing.T) {
 		`
 		ctx, _ := testJava(t, bp)
 
-		checkPatchModuleFlag(t, ctx, "foo", "")
-		checkPatchModuleFlag(t, ctx, "bar", "")
-		checkPatchModuleFlag(t, ctx, "baz", "")
+		checkPatchModuleFlag(t, ctx, "foo", nil)
+		checkPatchModuleFlag(t, ctx, "bar", nil)
+		checkPatchModuleFlag(t, ctx, "baz", nil)
 	})
 
 	t.Run("Java language level 9", func(t *testing.T) {
@@ -1441,11 +1467,12 @@ func TestPatchModule(t *testing.T) {
 		`
 		ctx, _ := testJava(t, bp)
 
-		checkPatchModuleFlag(t, ctx, "foo", "")
-		expected := "java.base=.:out/soong"
+		checkPatchModuleFlag(t, ctx, "foo", nil)
+		expected := []string{"out/soong/.intermediates/bar/android_common", "."}
 		checkPatchModuleFlag(t, ctx, "bar", expected)
-		expected = "java.base=" + strings.Join([]string{
-			".", "out/soong", defaultModuleToPath("ext"), defaultModuleToPath("framework")}, ":")
+		expected = []string{
+			"out/soong/.intermediates/baz/android_common", ".", "dir", "dir2", "nested/dir",
+			defaultModuleToPath("ext"), defaultModuleToPath("framework")}
 		checkPatchModuleFlag(t, ctx, "baz", expected)
 	})
 }
@@ -1656,7 +1683,7 @@ func TestAidlEnforcePermissionsException(t *testing.T) {
 func TestDataNativeBinaries(t *testing.T) {
 	t.Parallel()
 	ctx := android.GroupFixturePreparers(
-		prepareForJavaTest,
+		prepareForJavaAndroidMkTest,
 		android.PrepareForTestWithAllowMissingDependencies).RunTestWithBp(t, `
 		java_test_host {
 			name: "foo",
@@ -1673,9 +1700,9 @@ func TestDataNativeBinaries(t *testing.T) {
 	buildOS := ctx.Config().BuildOS.String()
 
 	test := ctx.ModuleForTests(t, "foo", buildOS+"_common").Module().(*TestHost)
-	entries := android.AndroidMkEntriesForTest(t, ctx, test)[0]
+	info := android.AndroidMkInfoForTest(t, ctx, test)
 	expected := []string{"out/soong/.intermediates/bin/" + buildOS + "_x86_64/bin:bin"}
-	actual := entries.EntryMap["LOCAL_COMPATIBILITY_SUPPORT_FILES"]
+	actual := info.PrimaryInfo.EntryMap["LOCAL_COMPATIBILITY_SUPPORT_FILES"]
 	android.AssertStringPathsRelativeToTopEquals(t, "LOCAL_COMPATIBILITY_SUPPORT_FILES", ctx.Config(), expected, actual)
 }
 
@@ -1785,6 +1812,51 @@ func TestErrorproneEnabledOnlyByEnvironmentVariable(t *testing.T) {
 	// Check that the errorprone plugin is enabled
 	if !strings.Contains(errorprone.Args["javacFlags"], expectedSubstring) {
 		t.Errorf("expected errorprone to contain %q, got %q", expectedSubstring, javac.Args["javacFlags"])
+	}
+}
+
+func TestErrorproneFlags(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t, `
+		java_library {
+			name: "foo",
+			srcs: ["a.java"],
+			javacflags: ["module_javacflags"],
+			errorprone: {
+				enabled: true,
+				javacflags: [
+					"-XepExcludedPaths:.*/srcjars/.*",
+					"-Xep:module_checks",
+					"module_errorprone_javacflags",
+				],
+			},
+		}
+	`)
+
+	javac := ctx.ModuleForTests(t, "foo", "android_common").Description("javac")
+
+	expectedFlagsInOrder := []string{
+		"${config.ErrorProneHeapFlags}",
+		"$javacFlags",
+		"${config.ErrorProneFlags}",
+		"'-Xplugin:ErrorProne",
+		"${config.ErrorProneChecks}",
+		"-XepExcludedPaths:.*/srcjars/.*",
+		"-Xep:module_checks'", // The trailing single quote marks this as the last errorprone plugin flag
+		"module_errorprone_javacflags",
+	}
+
+	actualFlags := strings.Fields(javac.Args["javacFlags"])
+	lastPos := -1
+	for i, expectedFlag := range expectedFlagsInOrder {
+		pos := slices.Index(actualFlags, expectedFlag)
+		if pos < 0 {
+			t.Fatalf("missing flag %q in %q", expectedFlag, actualFlags)
+		}
+		if pos < lastPos {
+			t.Fatalf("flag %q is out of order, found it after %q", expectedFlagsInOrder[i-1], expectedFlag)
+		}
+		lastPos = pos
 	}
 }
 
@@ -1927,7 +1999,10 @@ func TestDataDeviceBinsBuildsDeviceBinary(t *testing.T) {
 		testName := fmt.Sprintf(`data_device_bins_%s with compile_multilib:"%s"`, tc.dataDeviceBinType, tc.depCompileMultilib)
 		t.Run(testName, func(t *testing.T) {
 			t.Parallel()
-			ctx := android.GroupFixturePreparers(PrepareForIntegrationTestWithJava).
+			ctx := android.GroupFixturePreparers(
+				PrepareForIntegrationTestWithJava,
+				android.PrepareForTestWithAndroidMk,
+			).
 				ExtendWithErrorHandler(errorHandler).
 				RunTestWithBp(t, bp)
 			if tc.expectedError != "" {
@@ -1937,7 +2012,7 @@ func TestDataDeviceBinsBuildsDeviceBinary(t *testing.T) {
 			buildOS := ctx.Config.BuildOS.String()
 			fooVariant := ctx.ModuleForTests(t, "foo", buildOS+"_common")
 			fooMod := fooVariant.Module().(*TestHost)
-			entries := android.AndroidMkEntriesForTest(t, ctx.TestContext, fooMod)[0]
+			info := android.AndroidMkInfoForTest(t, ctx.TestContext, fooMod)
 
 			expectedAutogenConfig := `<option name="push-file" key="bar" value="/data/local/tests/unrestricted/foo/bar" />`
 			autogen := fooVariant.Rule("autogen")
@@ -1955,7 +2030,7 @@ func TestDataDeviceBinsBuildsDeviceBinary(t *testing.T) {
 				expectedData = append(expectedData, fmt.Sprintf("out/soong/.intermediates/bar/%s/bar:bar", variant))
 			}
 
-			actualData := entries.EntryMap["LOCAL_COMPATIBILITY_SUPPORT_FILES"]
+			actualData := info.PrimaryInfo.EntryMap["LOCAL_COMPATIBILITY_SUPPORT_FILES"]
 			android.AssertStringPathsRelativeToTopEquals(t, "LOCAL_TEST_DATA", ctx.Config, android.SortedUniqueStrings(expectedData), android.SortedUniqueStrings(actualData))
 		})
 	}
@@ -2776,7 +2851,7 @@ func TestMultiplePrebuilts(t *testing.T) {
 
 	for _, tc := range testCases {
 		ctx := android.GroupFixturePreparers(
-			prepareForJavaTest,
+			prepareForJavaAndroidMkTest,
 			android.PrepareForTestWithBuildFlag("RELEASE_APEX_CONTRIBUTIONS_ADSERVICES", "myapex_contributions"),
 		).RunTestWithBp(t, fmt.Sprintf(bp, tc.selectedDependencyName))
 
@@ -2792,8 +2867,8 @@ func TestMultiplePrebuilts(t *testing.T) {
 
 		// check LOCAL_MODULE of the selected module name
 		// the prebuilt should have the same LOCAL_MODULE when exported to make
-		entries := android.AndroidMkEntriesForTest(t, ctx.TestContext, expectedDependency.Module())[0]
-		android.AssertStringEquals(t, "unexpected LOCAL_MODULE", "bar", entries.EntryMap["LOCAL_MODULE"][0])
+		info := android.AndroidMkInfoForTest(t, ctx.TestContext, expectedDependency.Module())
+		android.AssertStringEquals(t, "unexpected LOCAL_MODULE", "bar", info.PrimaryInfo.EntryMap["LOCAL_MODULE"][0])
 	}
 }
 
@@ -3183,20 +3258,16 @@ func assertTestOnlyAndTopLevel(t *testing.T, ctx *android.TestResult, expectedTe
 	t.Helper()
 	actualTrueModules := []string{}
 	actualTopLevelTests := []string{}
-	addActuals := func(m blueprint.Module, key blueprint.ProviderKey[android.TestModuleInformation]) {
-		if provider, ok := android.OtherModuleProvider(ctx.TestContext.OtherModuleProviderAdaptor(), m, key); ok {
-			if provider.TestOnly {
+
+	ctx.VisitAllModules(func(m android.Module) {
+		if provider, ok := android.OtherModuleProvider(ctx.TestContext.OtherModuleProviderAdaptor(), m, android.CommonModuleInfoProvider); ok && provider.TestModuleInfo != nil {
+			if provider.TestModuleInfo.TestOnly {
 				actualTrueModules = append(actualTrueModules, m.Name())
 			}
-			if provider.TopLevelTarget {
+			if provider.TestModuleInfo.TopLevelTarget {
 				actualTopLevelTests = append(actualTopLevelTests, m.Name())
 			}
 		}
-	}
-
-	ctx.VisitAllModules(func(m android.Module) {
-		addActuals(m, android.TestOnlyProviderKey)
-
 	})
 
 	notEqual, left, right := android.ListSetDifference(expectedTestOnly, actualTrueModules)
@@ -3245,6 +3316,7 @@ func TestBootJarNotInUsesLibs(t *testing.T) {
 		PrepareForTestWithJavaSdkLibraryFiles,
 		FixtureWithLastReleaseApis("mysdklibrary", "myothersdklibrary"),
 		FixtureConfigureApexBootJars("myapex:mysdklibrary"),
+		android.PrepareForTestWithAndroidMk,
 	).RunTestWithBp(t, `
 		bootclasspath_fragment {
 			name: "myfragment",
@@ -3293,8 +3365,8 @@ func TestBootJarNotInUsesLibs(t *testing.T) {
 	ctx := result.TestContext
 	fooModule := ctx.ModuleForTests(t, "foo", "android_common")
 
-	androidMkEntries := android.AndroidMkEntriesForTest(t, ctx, fooModule.Module())[0]
-	localExportSdkLibraries := androidMkEntries.EntryMap["LOCAL_EXPORT_SDK_LIBRARIES"]
+	androidMkinfo := android.AndroidMkInfoForTest(t, ctx, fooModule.Module())
+	localExportSdkLibraries := androidMkinfo.PrimaryInfo.EntryMap["LOCAL_EXPORT_SDK_LIBRARIES"]
 	android.AssertStringListDoesNotContain(t,
 		"boot jar should not be included in uses libs entries",
 		localExportSdkLibraries,
@@ -3305,4 +3377,35 @@ func TestBootJarNotInUsesLibs(t *testing.T) {
 		localExportSdkLibraries,
 		"myothersdklibrary",
 	)
+}
+
+func TestJavaLibraryExports(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		PrepareForTestWithJavaDefaultModules,
+	).RunTestWithBp(t, `
+		java_library {
+			name: "foo",
+			srcs: ["a.java"],
+			static_libs: ["bar"],
+			exported_static_libs: ["bar"],
+		}
+		java_library {
+			name: "bar",
+			srcs: ["b.java"],
+			sdk_version: "current",
+		}
+	`)
+
+	foo := result.ModuleForTests(t, "foo", "android_common").Module()
+
+	info, ok := android.OtherModuleProvider(result.TestContext, foo, JavaInfoProvider)
+	if !ok {
+		t.Fatalf("expected JavaInfoProvider on foo")
+	}
+
+	exportedJars := info.ExportedLocalHeaderJars.ToList()
+	if len(exportedJars) != 1 || !strings.Contains(exportedJars[0].String(), "bar") {
+		t.Errorf("expected 1 exported jar containing \"bar\", but got %v", exportedJars)
+	}
 }

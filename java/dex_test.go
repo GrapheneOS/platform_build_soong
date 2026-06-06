@@ -17,6 +17,7 @@ package java
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"testing"
 
 	"android/soong/android"
@@ -293,6 +294,120 @@ func TestR8Flags(t *testing.T) {
 		appR8.Args["r8Flags"], "--android-platform-build")
 }
 
+func TestR8DefaultAppFlags(t *testing.T) {
+	for _, optimizeDefault := range []bool{true, false} {
+		t.Run(fmt.Sprintf("optimize_by_default=%t", optimizeDefault), func(t *testing.T) {
+			t.Parallel()
+			result := android.GroupFixturePreparers(
+				PrepareForTestWithJavaDefaultModules,
+				android.PrepareForTestWithBuildFlag("RELEASE_R8_OPTIMIZE_BY_DEFAULT", strconv.FormatBool(optimizeDefault)),
+			).RunTestWithBp(t, `
+				android_app {
+					name: "app",
+					srcs: ["foo.java"],
+					platform_apis: true,
+				}
+			`)
+
+			app := result.ModuleForTests(t, "app", "android_common")
+			appR8 := app.Rule("r8")
+
+			// R8's shrink and obfuscate flags are on by default for apps unless explicitly disabled.
+			android.AssertStringDoesNotContain(t, "expected no -dontshrink in app r8 flags",
+				appR8.Args["r8Flags"], "-dontshrink")
+			android.AssertStringDoesContain(t, "expected -dontobfuscate in app r8 flags",
+				appR8.Args["r8Flags"], "-dontobfuscate")
+
+			if optimizeDefault {
+				android.AssertStringDoesNotContain(t, "expected no -dontoptimize in app r8 flags",
+					appR8.Args["r8Flags"], "-dontoptimize")
+				android.AssertStringDoesNotContain(t, "expected no -ignorewarnings in app r8 flags",
+					appR8.Args["r8Flags"], "-ignorewarnings")
+			} else {
+				android.AssertStringDoesContain(t, "expected -dontoptimize in app r8 flags",
+					appR8.Args["r8Flags"], "-dontoptimize")
+				android.AssertStringDoesContain(t, "expected -ignorewarnings in app r8 flags",
+					appR8.Args["r8Flags"], "-ignorewarnings")
+			}
+		})
+	}
+}
+
+func TestR8ShrinkResourcesDefault(t *testing.T) {
+	for _, shrinkDefault := range []bool{true, false} {
+		t.Run(fmt.Sprintf("shrink_resources_by_default=%t", shrinkDefault), func(t *testing.T) {
+			t.Parallel()
+			result := android.GroupFixturePreparers(
+				PrepareForTestWithJavaDefaultModules,
+				android.PrepareForTestWithBuildFlag("RELEASE_R8_SHRINK_RESOURCES_BY_DEFAULT", strconv.FormatBool(shrinkDefault)),
+			).RunTestWithBp(t, `
+				android_app {
+					name: "app",
+					srcs: ["foo.java"],
+					platform_apis: true,
+				}
+
+				android_app {
+					name: "explicit_enabled_app",
+					srcs: ["foo.java"],
+					platform_apis: true,
+					optimize: {
+						shrink_resources: true,
+					},
+				}
+
+				android_app {
+					name: "explicit_disabled_app",
+					srcs: ["foo.java"],
+					platform_apis: true,
+					optimize: {
+						shrink_resources: false,
+					},
+				}
+
+				java_library {
+					name: "lib",
+					srcs: ["foo.java"],
+					platform_apis: true,
+					installable: true,
+					optimize: {
+						enabled: true,
+					},
+				}
+			`)
+
+			app := result.ModuleForTests(t, "app", "android_common")
+			appR8 := app.Rule("r8")
+
+			if shrinkDefault {
+				android.AssertStringDoesContain(t, "expected --resource-input in app r8 flags",
+					appR8.Args["r8Flags"], "--resource-input")
+			} else {
+				android.AssertStringDoesNotContain(t, "expected no --resource-input in app r8 flags",
+					appR8.Args["r8Flags"], "--resource-input")
+			}
+
+			// explicit_enabled_app should ALWAYS get --resource-input
+			explicitEnabledApp := result.ModuleForTests(t, "explicit_enabled_app", "android_common")
+			explicitEnabledAppR8 := explicitEnabledApp.Rule("r8")
+			android.AssertStringDoesContain(t, "expected --resource-input in explicit_enabled_app r8 flags",
+				explicitEnabledAppR8.Args["r8Flags"], "--resource-input")
+
+			// explicit_disabled_app should NEVER get --resource-input
+			explicitDisabledApp := result.ModuleForTests(t, "explicit_disabled_app", "android_common")
+			explicitDisabledAppR8 := explicitDisabledApp.Rule("r8")
+			android.AssertStringDoesNotContain(t, "expected no --resource-input in explicit_disabled_app r8 flags",
+				explicitDisabledAppR8.Args["r8Flags"], "--resource-input")
+
+			// java_library should NEVER get --resource-input even if optimize is enabled
+			lib := result.ModuleForTests(t, "lib", "android_common")
+			libR8 := lib.Rule("r8")
+			android.AssertStringDoesNotContain(t, "expected no --resource-input in lib r8 flags",
+				libR8.Args["r8Flags"], "--resource-input")
+		})
+	}
+}
+
 func TestD8(t *testing.T) {
 	t.Parallel()
 	result := PrepareForTestWithJavaDefaultModules.RunTestWithBp(t, `
@@ -355,6 +470,143 @@ func TestD8(t *testing.T) {
 		fooD8.Args["d8Flags"], "--release")
 	android.AssertStringDoesNotContain(t, "expected no --debug flag in lib d8 flags",
 		fooD8.Args["d8Flags"], "--debug")
+}
+
+func TestD8ReleaseMode(t *testing.T) {
+	t.Parallel()
+	bp := `
+		java_library {
+			name: "lib",
+			srcs: ["foo.java"],
+			installable: true,
+		}
+
+		android_app {
+			name: "app",
+			srcs: ["foo.java"],
+			platform_apis: true,
+			optimize: {
+				enabled: false,
+			},
+		}
+
+		java_library {
+			name: "lib_explicit_debug",
+			srcs: ["foo.java"],
+			installable: true,
+			dxflags: ["--debug"],
+		}
+
+		java_library {
+			name: "lib_explicit_release",
+			srcs: ["foo.java"],
+			installable: true,
+			dxflags: ["--release"],
+		}
+	`
+
+	testCases := []struct {
+		name           string
+		releaseDefault bool
+		eng            bool
+		env            map[string]string
+		expected       map[string]string // module -> expected flag ("--release", "--debug", or "" for neither)
+	}{
+		{
+			name:           "default_behavior",
+			releaseDefault: false,
+			eng:            false,
+			expected: map[string]string{
+				"lib":                  "",
+				"app":                  "--release",
+				"lib_explicit_debug":   "--debug",
+				"lib_explicit_release": "--release",
+			},
+		},
+		{
+			name:           "release_mode_by_default",
+			releaseDefault: true,
+			eng:            false,
+			expected: map[string]string{
+				"lib":                  "--release",
+				"app":                  "--release",
+				"lib_explicit_debug":   "--debug",
+				"lib_explicit_release": "--release",
+			},
+		},
+		{
+			name:           "eng_build",
+			releaseDefault: false,
+			eng:            true,
+			expected: map[string]string{
+				"lib":                  "--debug",
+				"app":                  "--debug",
+				"lib_explicit_debug":   "--debug",
+				"lib_explicit_release": "--release",
+			},
+		},
+		{
+			name:           "release_mode_by_default_on_eng_build",
+			releaseDefault: true,
+			eng:            true,
+			expected: map[string]string{
+				"lib":                  "--debug",
+				"app":                  "--debug",
+				"lib_explicit_debug":   "--debug",
+				"lib_explicit_release": "--release",
+			},
+		},
+		{
+			name:           "release_mode_by_default_with_NO_OPTIMIZE_DX",
+			releaseDefault: true,
+			eng:            false,
+			env:            map[string]string{"NO_OPTIMIZE_DX": "true"},
+			expected: map[string]string{
+				"lib":                  "--debug",
+				"app":                  "--debug",
+				"lib_explicit_debug":   "--debug",
+				"lib_explicit_release": "--debug", // Overridden by NO_OPTIMIZE_DX
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			preparers := android.GroupFixturePreparers(
+				PrepareForTestWithJavaDefaultModules,
+				android.PrepareForTestWithBuildFlag("RELEASE_D8_RELEASE_MODE_BY_DEFAULT", strconv.FormatBool(tc.releaseDefault)),
+				android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+					if tc.eng {
+						variables.Eng = proptools.BoolPtr(true)
+					}
+				}),
+			)
+			if tc.env != nil {
+				preparers = android.GroupFixturePreparers(preparers, android.FixtureMergeEnv(tc.env))
+			}
+			result := preparers.RunTestWithBp(t, bp)
+
+			for moduleName, expectedFlag := range tc.expected {
+				module := result.ModuleForTests(t, moduleName, "android_common")
+				d8 := module.Rule("d8")
+				flags := d8.Args["d8Flags"]
+
+				switch expectedFlag {
+				case "--release":
+					android.AssertStringDoesContain(t, fmt.Sprintf("expected --release in %s d8 flags", moduleName), flags, "--release")
+					android.AssertStringDoesNotContain(t, fmt.Sprintf("expected no --debug in %s d8 flags", moduleName), flags, "--debug")
+				case "--debug":
+					android.AssertStringDoesContain(t, fmt.Sprintf("expected --debug in %s d8 flags", moduleName), flags, "--debug")
+					android.AssertStringDoesNotContain(t, fmt.Sprintf("expected no --release in %s d8 flags", moduleName), flags, "--release")
+				case "":
+					android.AssertStringDoesNotContain(t, fmt.Sprintf("expected no --release in %s d8 flags", moduleName), flags, "--release")
+					android.AssertStringDoesNotContain(t, fmt.Sprintf("expected no --debug in %s d8 flags", moduleName), flags, "--debug")
+				default:
+					t.Fatalf("unexpected expectedFlag: %s", expectedFlag)
+				}
+			}
+		})
+	}
 }
 
 func TestProguardFlagsInheritanceStatic(t *testing.T) {
@@ -910,4 +1162,370 @@ func TestTraceReferences(t *testing.T) {
 		libJar.String(), libTraceRefs.Input.String())
 	android.AssertStringDoesContain(t, "expected trace reference proguard flags in lib r8 flags",
 		libR8.Args["r8Flags"], "trace_references.flags")
+}
+
+type testBuildProguardZipsModule struct {
+	android.ModuleBase
+}
+
+func (t *testBuildProguardZipsModule) DepsMutator(ctx android.BottomUpMutatorContext) {
+	ctx.AddDependency(ctx.Module(), nil, "app")
+	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map")
+}
+
+func (t *testBuildProguardZipsModule) GenerateAndroidBuildActions(ctx android.ModuleContext) {
+	var modules []android.ModuleProxy
+	ctx.VisitDirectDepsProxy(func(m android.ModuleProxy) {
+		modules = append(modules, m)
+	})
+	// Manually add duplicates for testing.
+	modules = append(modules, modules...)
+	BuildProguardZips(ctx, modules)
+}
+
+func TestBuildProguardZipsDeduplication(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		PrepareForTestWithJavaDefaultModules,
+		android.FixtureRegisterWithContext(func(ctx android.RegistrationContext) {
+			ctx.RegisterModuleType("build_proguard_zips_test", func() android.Module {
+				m := &testBuildProguardZipsModule{}
+				android.InitAndroidArchModule(m, android.DeviceSupported, android.MultilibCommon)
+				return m
+			})
+		}),
+	).RunTestWithBp(t, `
+		android_app {
+			name: "app",
+			srcs: ["foo.java"],
+			platform_apis: true,
+			optimize: {
+				enabled: true,
+			},
+		}
+
+		build_proguard_zips_test {
+			name: "test",
+		}
+	`)
+
+	command := result.ModuleForTests(t, "test", "android_common").Rule("proguard_dict_zip").RuleParams.Command
+	dictionaryFakePath := "out/target/common/obj/APPS/app_intermediates/proguard_dictionary"
+
+	if count := strings.Count(command, dictionaryFakePath); count != 1 {
+		t.Errorf("Expected dictionary path %q to appear exactly once in command, but found %d times. Command: %q", dictionaryFakePath, count, command)
+	}
+}
+
+func TestSdkDepProguardFlags(t *testing.T) {
+	t.Parallel()
+	result := PrepareForTestWithJavaDefaultModules.RunTestWithBp(t, `
+		android_app {
+			name: "platform_app",
+			srcs: ["foo.java"],
+			platform_apis: true,
+			optimize: {
+				enabled: true,
+				shrink: true,
+			},
+		}
+
+		android_app {
+			name: "stable_app",
+			srcs: ["foo.java"],
+			sdk_version: "current",
+			optimize: {
+				enabled: true,
+				shrink: true,
+			},
+		}
+
+		android_library {
+			name: "platform_lib",
+			srcs: ["foo.java"],
+			installable: true,
+			platform_apis: true,
+			optimize: {
+				enabled: true,
+				shrink: true,
+				protect_api_surface: false,
+			},
+		}
+
+		android_library {
+			name: "platform_bcp_lib",
+			srcs: ["foo.java"],
+			installable: true,
+			platform_apis: true,
+			optimize: {
+				enabled: true,
+				shrink: true,
+				protect_api_surface: true,
+			},
+		}
+	`)
+
+	platformApp := result.ModuleForTests(t, "platform_app", "android_common")
+	stableApp := result.ModuleForTests(t, "stable_app", "android_common")
+	platformLib := result.ModuleForTests(t, "platform_lib", "android_common")
+	platformBcpLib := result.ModuleForTests(t, "platform_bcp_lib", "android_common")
+
+	platformR8 := platformApp.Rule("r8")
+	android.AssertStringDoesContain(t, "expected framework-private-proguard flags in platform_app r8 flags",
+		platformR8.Args["r8Flags"], "framework-private.flags")
+
+	stableAppR8 := stableApp.Rule("r8")
+	android.AssertStringDoesNotContain(t, "expected no framework-private-proguard flags in stable_app r8 flags",
+		stableAppR8.Args["r8Flags"], "framework-private.flags")
+
+	platformLibR8 := platformLib.Rule("r8")
+	android.AssertStringDoesContain(t, "expected framework-private-proguard flags in platform_lib r8 flags",
+		platformLibR8.Args["r8Flags"], "framework-private.flags")
+
+	platformBcpLibR8 := platformBcpLib.Rule("r8")
+	android.AssertStringDoesNotContain(t, "expected no framework-private-proguard flags in platform_bcp_lib r8 flags",
+		platformBcpLibR8.Args["r8Flags"], "framework-private.flags")
+}
+
+type testCheckOptimizationRequirementsModule struct {
+	android.ModuleBase
+}
+
+func (t *testCheckOptimizationRequirementsModule) DepsMutator(ctx android.BottomUpMutatorContext) {
+	if ctx.OtherModuleExists("app_no_optimize") {
+		ctx.AddDependency(ctx.Module(), nil, "app_no_optimize")
+	}
+	if ctx.OtherModuleExists("app_optimize") {
+		ctx.AddDependency(ctx.Module(), nil, "app_optimize")
+	}
+	if ctx.OtherModuleExists("app") {
+		ctx.AddDependency(ctx.Module(), nil, "app")
+	}
+	if ctx.OtherModuleExists("app_no_optimize_in_product") {
+		ctx.AddDependency(ctx.Module(), nil, "app_no_optimize_in_product")
+	}
+	if ctx.OtherModuleExists("app_no_optimize_not_in_product") {
+		ctx.AddDependency(ctx.Module(), nil, "app_no_optimize_not_in_product")
+	}
+	if ctx.OtherModuleExists("CredentialManager") {
+		ctx.AddDependency(ctx.Module(), nil, "CredentialManager")
+	}
+}
+
+func (t *testCheckOptimizationRequirementsModule) GenerateAndroidBuildActions(ctx android.ModuleContext) {
+	var modules []android.ModuleProxy
+	ctx.VisitDirectDepsProxy(func(m android.ModuleProxy) {
+		modules = append(modules, m)
+	})
+	CheckOptimizationRequirements(ctx, modules)
+}
+
+func TestRequiredDownstreamOptimization(t *testing.T) {
+	t.Parallel()
+
+	preparer := android.GroupFixturePreparers(
+		PrepareForTestWithJavaDefaultModules,
+		android.FixtureRegisterWithContext(func(ctx android.RegistrationContext) {
+			ctx.RegisterModuleType("check_optimization_requirements_test", func() android.Module {
+				m := &testCheckOptimizationRequirementsModule{}
+				android.InitAndroidArchModule(m, android.DeviceSupported, android.MultilibCommon)
+				return m
+			})
+		}),
+	)
+
+	baseBp := `
+		java_library {
+			name: "lib_with_requirement",
+			srcs: ["foo.java"],
+			required_downstream_optimization: {
+				enabled: true,
+			},
+		}
+		check_optimization_requirements_test {
+			name: "test",
+		}
+	`
+
+	t.Run("Requirements failed", func(t *testing.T) {
+		errorHandler := android.FixtureExpectsAtLeastOneErrorMatchingPattern(
+			"Module 'app_no_optimize' should set `optimize: { enabled: true }`.")
+
+		preparer.ExtendWithErrorHandler(errorHandler).RunTestWithBp(t, baseBp+`
+			android_app {
+				name: "app_no_optimize",
+				srcs: ["foo.java"],
+				static_libs: ["lib_with_requirement"],
+				optimize: {
+					enabled: false,
+				},
+				platform_apis: true,
+			}
+		`)
+	})
+
+	t.Run("Requirements satisfied", func(t *testing.T) {
+		preparer.RunTestWithBp(t, baseBp+`
+			android_app {
+				name: "app_optimize",
+				srcs: ["foo.java"],
+				static_libs: ["lib_with_requirement"],
+				optimize: {
+					enabled: true,
+				},
+				platform_apis: true,
+			}
+		`)
+	})
+
+	t.Run("Requirements inherited", func(t *testing.T) {
+		errorHandler := android.FixtureExpectsAtLeastOneErrorMatchingPattern(
+			"Module 'app_no_optimize' should set `optimize: { enabled: true }`.")
+
+		preparer.ExtendWithErrorHandler(errorHandler).RunTestWithBp(t, baseBp+`
+			java_library {
+				name: "intermediate_lib",
+				srcs: ["foo.java"],
+				static_libs: ["lib_with_requirement"],
+			}
+
+			android_app {
+				name: "app_no_optimize",
+				srcs: ["foo.java"],
+				static_libs: ["intermediate_lib"],
+				optimize: {
+					enabled: false,
+				},
+				platform_apis: true,
+			}
+		`)
+	})
+
+	t.Run("Requirements not applied to tests", func(t *testing.T) {
+		preparer.RunTestWithBp(t, baseBp+`
+			android_test_helper_app {
+				name: "app_test",
+				srcs: ["foo.java"],
+				static_libs: ["lib_with_requirement"],
+				optimize: {
+					enabled: false,
+				},
+				platform_apis: true,
+			}
+		`)
+	})
+
+	t.Run("Multiple requirements grouped", func(t *testing.T) {
+		errorHandler := android.FixtureExpectsAtLeastOneErrorMatchingPattern(
+			"Module 'app_no_optimize' should set `optimize: { enabled: true, optimize: true }`.")
+
+		preparer.ExtendWithErrorHandler(errorHandler).RunTestWithBp(t, `
+			java_library {
+				name: "lib_with_req1",
+				srcs: ["foo.java"],
+				required_downstream_optimization: {
+					enabled: true,
+				},
+			}
+			java_library {
+				name: "lib_with_req2",
+				srcs: ["foo.java"],
+				required_downstream_optimization: {
+					optimize: true,
+				},
+			}
+			android_app {
+				name: "app_no_optimize",
+				srcs: ["foo.java"],
+				static_libs: ["lib_with_req1", "lib_with_req2"],
+				optimize: {
+					enabled: false,
+					optimize: false,
+				},
+				platform_apis: true,
+			}
+			check_optimization_requirements_test {
+				name: "test",
+			}
+		`)
+	})
+
+	t.Run("Requirements propagate from android_library_import to downstream static libs", func(t *testing.T) {
+		errorHandler := android.FixtureExpectsAtLeastOneErrorMatchingPattern(
+			"Module 'app_no_optimize' should set `optimize: { enabled: true }`")
+
+		preparer.ExtendWithErrorHandler(errorHandler).RunTestWithBp(t, `
+			android_library_import {
+				name: "aar_with_requirement",
+				aars: ["aar.aar"],
+				required_downstream_optimization: {
+					enabled: true,
+				},
+			}
+			java_library {
+				name: "intermediate_lib",
+				srcs: ["foo.java"],
+				static_libs: ["aar_with_requirement"],
+			}
+			android_app {
+				name: "app_no_optimize",
+				srcs: ["foo.java"],
+				static_libs: ["intermediate_lib"],
+				optimize: {
+					enabled: false,
+				},
+				platform_apis: true,
+			}
+			check_optimization_requirements_test {
+				name: "test",
+			}
+		`)
+	})
+
+	t.Run("Requirements do not propagate across libs", func(t *testing.T) {
+		preparer.RunTestWithBp(t, baseBp+`
+			android_app {
+				name: "app_no_optimize",
+				srcs: ["foo.java"],
+				libs: ["lib_with_requirement"],
+				optimize: {
+					enabled: false,
+				},
+				platform_apis: true,
+			}
+		`)
+	})
+
+	t.Run("Exempt modules do not trigger enforcement", func(t *testing.T) {
+		preparer.RunTestWithBp(t, baseBp+`
+			android_app {
+				name: "CredentialManager",
+				srcs: ["foo.java"],
+				static_libs: ["lib_with_requirement"],
+				optimize: {
+					enabled: false,
+				},
+				platform_apis: true,
+			}
+		`)
+	})
+
+	t.Run("All modules exempted when DISABLE_JAVA_OPTIMIZE_REQUIREMENTS is true", func(t *testing.T) {
+		android.GroupFixturePreparers(
+			preparer,
+			android.FixtureMergeEnv(map[string]string{
+				"DISABLE_JAVA_OPTIMIZE_REQUIREMENTS": "true",
+			}),
+		).RunTestWithBp(t, baseBp+`
+			android_app {
+				name: "app_no_optimize",
+				srcs: ["foo.java"],
+				static_libs: ["lib_with_requirement"],
+				optimize: {
+					enabled: false,
+				},
+				platform_apis: true,
+			}
+		`)
+	})
 }

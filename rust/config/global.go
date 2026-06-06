@@ -17,19 +17,20 @@ package config
 import (
 	"fmt"
 	"regexp"
+	"runtime"
 	"strings"
 
 	"android/soong/android"
-	_ "android/soong/cc/config"
+	cc_config "android/soong/cc/config"
 	"android/soong/remoteexec"
 )
 
 var (
 	pctx = android.NewPackageContext("android/soong/rust/config")
 
-	RustDefaultVersion = "1.87.0"
-	RustDefaultBase    = "prebuilts/rust/"
-	DefaultEdition     = "2021"
+	RustDefaultVersion = "1.95.0"
+	RustDefaultBase    = "prebuilts/rust-toolchain/"
+	DefaultEdition     = "2024"
 	Stdlibs            = []string{
 		"libstd",
 	}
@@ -39,8 +40,8 @@ var (
 		"liballoc.rust_sysroot",
 	}
 
-	// Rust versions usually look like "1.87.0", but might also get a
-	// letter or non-numeric suffix when testing (i.e. "1.87.0.test")
+	// Rust versions usually look like "1.95.0", but might also get a
+	// letter or non-numeric suffix when testing (i.e. "1.95.0.test")
 	RustVersionRe = regexp.MustCompile(`^(\d+\.\d+\.\d+).*$`)
 
 	// Mapping between Soong internal arch types and std::env constants.
@@ -91,6 +92,7 @@ var (
 		"-Z debug-info-for-profiling",
 		// Android has ELF TLS on platform
 		"-Z tls-model=global-dynamic",
+		"-Z has-thread-local=yes",
 		"-C relocation-model=pic",
 	}
 
@@ -140,6 +142,7 @@ func init() {
 	pctx.ImportAs("cc_config", "android/soong/cc/config")
 	pctx.StaticVariable("ClangCmd", "${cc_config.ClangBin}/clang++")
 	pctx.StaticVariable("LlvmDlltool", "${cc_config.ClangBin}/llvm-dlltool")
+	pctx.StaticVariable("LlvmAr", "${cc_config.ClangBin}/llvm-ar")
 
 	pctx.StaticVariable("DeviceGlobalLinkFlags", strings.Join(deviceGlobalLinkFlags, " "))
 
@@ -176,8 +179,10 @@ func init() {
 }
 
 func HostPrebuiltTag(config android.Config) string {
-	if config.UseHostMusl() {
+	if config.UseHostMusl() && runtime.GOARCH == "amd64" {
 		return "linux-musl-x86"
+	} else if config.PrebuiltOS() == "darwin-x86" {
+		return "darwin"
 	} else {
 		return config.PrebuiltOS()
 	}
@@ -201,4 +206,16 @@ func GetRustVersion(ctx android.PathContext) string {
 		return matches[1]
 	}
 	panic("Invalid GetRustPrebuiltsVersion: " + ver)
+}
+
+func LinuxGccRoot() string {
+	return cc_config.LinuxGccRoot()
+}
+
+func LinuxGccVersion() string {
+	return cc_config.LinuxGccVersion()
+}
+
+func LinuxGccTriple() string {
+	return cc_config.LinuxGccTriple()
 }

@@ -15,7 +15,6 @@
 package java
 
 import (
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -26,6 +25,8 @@ import (
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/proptools"
 )
+
+//go:generate go run ../../blueprint/gobtools/codegen
 
 const (
 	hostString   = "host"
@@ -42,7 +43,8 @@ func init() {
 
 func RegisterJavaFuzzBuildComponents(ctx android.RegistrationContext) {
 	ctx.RegisterModuleType("java_fuzz", JavaFuzzFactory)
-	ctx.RegisterParallelSingletonType("java_fuzz_packaging", javaFuzzPackagingFactory)
+	ctx.RegisterParallelSingletonType("java_fuzz_packaging", javaFuzzPackagingFactory).
+		AddToolDeps("soong_zip")
 }
 
 type JavaFuzzTest struct {
@@ -51,6 +53,7 @@ type JavaFuzzTest struct {
 	jniFilePaths       android.Paths
 }
 
+// @auto-generate: gob
 type JavaFuzzTestInfo struct {
 	JniFilePaths android.Paths
 }
@@ -115,26 +118,15 @@ func (j *JavaFuzzTest) DepsMutator(ctx android.BottomUpMutatorContext) {
 func (j *JavaFuzzTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	j.fuzzPackagedModule = cc.PackageFuzzModule(ctx, j.fuzzPackagedModule)
 
-	_, sharedDeps := cc.CollectAllSharedDependencies(ctx)
-	for _, dep := range sharedDeps {
-		sharedLibInfo, _ := android.OtherModuleProvider(ctx, dep, cc.SharedLibraryInfoProvider)
-		if sharedLibInfo.SharedLibrary != nil {
-			arch := "lib"
-			if sharedLibInfo.Target.Arch.ArchType.Multilib == "lib64" {
-				arch = "lib64"
-			}
-
-			libPath := android.PathForModuleOut(ctx, filepath.Join(arch, sharedLibInfo.SharedLibrary.Base()))
-			ctx.Build(pctx, android.BuildParams{
-				Rule:   android.Cp,
-				Input:  sharedLibInfo.SharedLibrary,
-				Output: libPath,
-			})
-			j.jniFilePaths = append(j.jniFilePaths, libPath)
-		} else {
-			ctx.PropertyErrorf("jni_libs", "%q of type %q is not supported", dep.Name(), ctx.OtherModuleType(dep))
-		}
-
+	_, jniPairs := cc.CollectAllSharedDependencies(ctx)
+	for _, jni := range jniPairs {
+		libPath := android.PathForModuleOut(ctx, jni.Dst)
+		ctx.Build(pctx, android.BuildParams{
+			Rule:   android.CpRule,
+			Input:  jni.Src,
+			Output: libPath,
+		})
+		j.jniFilePaths = append(j.jniFilePaths, libPath)
 	}
 
 	checkMinSdkVersionMts(ctx, j.MinSdkVersion(ctx))

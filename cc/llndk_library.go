@@ -15,7 +15,6 @@
 package cc
 
 import (
-	"fmt"
 	"strings"
 
 	"android/soong/android"
@@ -27,7 +26,7 @@ var (
 )
 
 // Holds properties to describe a stub shared library based on the provided version file.
-type llndkLibraryProperties struct {
+type LlndkLibraryProperties struct {
 	// Relative path to the symbol map.
 	// An example file can be seen here: TODO(danalbert): Make an example.
 	Symbol_file *string `android:"path,arch_variant"`
@@ -60,10 +59,6 @@ type llndkLibraryProperties struct {
 
 	// moved_to_apex marks this module has having been distributed through an apex module.
 	Moved_to_apex *bool
-}
-
-func makeLlndkVars(ctx android.MakeVarsContext) {
-
 }
 
 func init() {
@@ -111,13 +106,17 @@ func (s *movedToApexLlndkLibraries) MakeVars(ctx android.MakeVarsContext) {
 }
 
 func RegisterLlndkLibraryTxtType(ctx android.RegistrationContext) {
-	ctx.RegisterParallelSingletonModuleType("llndk_libraries_txt", llndkLibrariesTxtFactory)
+	ctx.RegisterParallelSingletonType("llndk_libraries_txt", llndkLibrariesTxtSingletonFactory)
+	ctx.RegisterModuleType("llndk_libraries_txt", llndkLibrariesTxtModuleFactory)
 }
 
 type llndkLibrariesTxtModule struct {
-	android.SingletonModuleBase
+	android.ModuleBase
 
-	outputFile  android.OutputPath
+	outputFile android.WritablePath
+}
+
+type llndkLibrariesTxtSingleton struct {
 	moduleNames []string
 	fileNames   []string
 }
@@ -131,16 +130,27 @@ var _ etc.PrebuiltEtcModule = &llndkLibrariesTxtModule{}
 // HWASAN is only part of the LL-NDK in builds in which libc depends on HWASAN.
 // Therefore, by removing the library here, we cause it to only be installed if libc
 // depends on it.
-func llndkLibrariesTxtFactory() android.SingletonModule {
+func llndkLibrariesTxtModuleFactory() android.Module {
 	m := &llndkLibrariesTxtModule{}
 	android.InitAndroidArchModule(m, android.DeviceSupported, android.MultilibCommon)
 	return m
 }
 
+func llndkLibrariesTxtSingletonFactory() android.Singleton {
+	return &llndkLibrariesTxtSingleton{}
+}
+
+func llndkLibrariesTxtPath(ctx android.PathContext) android.WritablePath {
+	return android.PathForIntermediates(ctx, "llndk.libraries.txt")
+}
+
 func (txt *llndkLibrariesTxtModule) GenerateAndroidBuildActions(ctx android.ModuleContext) {
+	if ctx.ModuleName() != "llndk.libraries.txt" || ctx.Namespace().Path != "." {
+		ctx.ModuleErrorf(`llndk_libraries_txt can only be used by a single module named "llndk.libraries.txt" in the root namespace.`)
+	}
 	filename := txt.Name()
 
-	txt.outputFile = android.PathForModuleOut(ctx, filename).OutputPath
+	txt.outputFile = llndkLibrariesTxtPath(ctx)
 
 	installPath := android.PathForModuleInstall(ctx, "etc")
 	ctx.InstallFile(installPath, filename, txt.outputFile)
@@ -150,38 +160,16 @@ func (txt *llndkLibrariesTxtModule) GenerateAndroidBuildActions(ctx android.Modu
 	etc.SetCommonPrebuiltEtcInfo(ctx, txt)
 }
 
-func getVndkFileName(info *LinkerInfo) (string, error) {
-	if info != nil {
-		if info.LibraryDecoratorInfo != nil {
-			return info.LibraryDecoratorInfo.VndkFileName, nil
-		}
-		if info.PrebuiltLibraryLinkerInfo != nil {
-			return info.PrebuiltLibraryLinkerInfo.VndkFileName, nil
-		}
-	}
-	return "", fmt.Errorf("VNDK library should have libraryDecorator or prebuiltLibraryLinker as linker: %T", info)
-}
-
-func (txt *llndkLibrariesTxtModule) GenerateSingletonBuildActions(ctx android.SingletonContext) {
-	if txt.outputFile.String() == "" {
-		// Skip if target file path is empty
-		return
-	}
+func (txt *llndkLibrariesTxtSingleton) GenerateBuildActions(ctx android.SingletonContext) {
+	outputFile := llndkLibrariesTxtPath(ctx)
 
 	ctx.VisitAllModuleProxies(func(m android.ModuleProxy) {
-		ccInfo, ok := android.OtherModuleProvider(ctx, m, CcInfoProvider)
-		if !ok {
-			return
-		}
 		linkableInfo, ok := android.OtherModuleProvider(ctx, m, LinkableInfoProvider)
 		if !ok {
 			return
 		}
 		if linkableInfo.IsLlndk && !linkableInfo.Header && !linkableInfo.IsVndkPrebuiltLibrary {
-			filename, err := getVndkFileName(ccInfo.LinkerInfo)
-			if err != nil {
-				ctx.ModuleErrorf(m, "%s", err)
-			}
+			filename := linkableInfo.LlndkTxtFilename
 
 			if !strings.HasPrefix(ctx.ModuleName(m), "libclang_rt.hwasan") {
 				txt.moduleNames = append(txt.moduleNames, ctx.ModuleName(m))
@@ -192,7 +180,7 @@ func (txt *llndkLibrariesTxtModule) GenerateSingletonBuildActions(ctx android.Si
 	txt.moduleNames = android.SortedUniqueStrings(txt.moduleNames)
 	txt.fileNames = android.SortedUniqueStrings(txt.fileNames)
 
-	android.WriteFileRule(ctx, txt.outputFile, strings.Join(txt.fileNames, "\n"))
+	android.WriteFileRule(ctx, outputFile, strings.Join(txt.fileNames, "\n"))
 }
 
 func (txt *llndkLibrariesTxtModule) AndroidMkEntries() []android.AndroidMkEntries {
@@ -207,7 +195,7 @@ func (txt *llndkLibrariesTxtModule) AndroidMkEntries() []android.AndroidMkEntrie
 	}}
 }
 
-func (txt *llndkLibrariesTxtModule) MakeVars(ctx android.MakeVarsContext) {
+func (txt *llndkLibrariesTxtSingleton) MakeVars(ctx android.MakeVarsContext) {
 	ctx.Strict("LLNDK_LIBRARIES", strings.Join(txt.moduleNames, " "))
 }
 
@@ -222,7 +210,7 @@ func (txt *llndkLibrariesTxtModule) SubDir() string {
 }
 
 func llndkMutator(mctx android.BottomUpMutatorContext) {
-	m, ok := mctx.Module().(*Module)
+	m, ok := mctx.Module().(VersionedLinkableInterface)
 	if !ok {
 		return
 	}
@@ -231,25 +219,25 @@ func llndkMutator(mctx android.BottomUpMutatorContext) {
 		return
 	}
 
-	lib, isLib := m.linker.(*libraryDecorator)
-	prebuiltLib, isPrebuiltLib := m.linker.(*prebuiltLibraryLinker)
-
-	if m.InVendorOrProduct() && isLib && lib.HasLLNDKStubs() {
-		m.VendorProperties.IsLLNDK = true
+	isLib := m.CcLibraryInterface()
+	isPrebuiltLib := m.IsPrebuilt()
+	if m.HasLlndkStubs() {
+		if m.InVendorOrProduct() && isLib {
+			m.SetVendorIsLlndk()
+		}
+		if m.InVendorOrProduct() && isPrebuiltLib {
+			m.SetVendorIsLlndk()
+		}
 	}
-	if m.InVendorOrProduct() && isPrebuiltLib && prebuiltLib.HasLLNDKStubs() {
-		m.VendorProperties.IsLLNDK = true
-	}
-
-	if vndkprebuilt, ok := m.linker.(*vndkPrebuiltLibraryDecorator); ok {
-		if !Bool(vndkprebuilt.properties.Vndk.Enabled) {
-			m.VendorProperties.IsLLNDK = true
+	if m.IsVndkPrebuiltLibrary() {
+		if !m.IsVndkPrebuiltLibraryEnabled() {
+			m.SetVendorIsLlndk()
 		}
 	}
 }
 
 // Check for modules that mustn't be LLNDK
-func shouldSkipLlndkMutator(mctx android.BottomUpMutatorContext, m *Module) bool {
+func shouldSkipLlndkMutator(mctx android.BottomUpMutatorContext, m VersionedLinkableInterface) bool {
 	if !m.Enabled(mctx) {
 		return true
 	}

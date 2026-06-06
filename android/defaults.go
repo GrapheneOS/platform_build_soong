@@ -274,8 +274,8 @@ func (defaultable *DefaultableModuleBase) applyDefaultProperties(ctx BottomUpMut
 }
 
 func RegisterDefaultsPreArchMutators(ctx RegisterMutatorsContext) {
-	ctx.BottomUp("defaults_deps", defaultsDepsMutator)
-	ctx.BottomUp("defaults", defaultsMutator).UsesCreateModule()
+	ctx.BottomUp("defaults_deps", defaultsDepsMutator).SkipRerunOnDemand()
+	ctx.BottomUp("defaults", defaultsMutator).UsesCreateModule().SkipRerunOnDemand()
 }
 
 func defaultsDepsMutator(ctx BottomUpMutatorContext) {
@@ -295,7 +295,7 @@ func defaultsMutator(ctx BottomUpMutatorContext) {
 			var defaultsList []Defaults
 			seen := make(map[Defaults]bool)
 
-			ctx.WalkDeps(func(module, parent Module) bool {
+			ctx.walkDeps(func(module, parent Module) bool {
 				if ctx.OtherModuleDependencyTag(module) == DefaultsDepTag {
 					if defaults, ok := module.(Defaults); ok {
 						if !seen[defaults] {

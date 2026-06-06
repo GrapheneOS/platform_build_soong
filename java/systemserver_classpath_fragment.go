@@ -22,6 +22,8 @@ import (
 	"github.com/google/blueprint/proptools"
 )
 
+//go:generate go run ../../blueprint/gobtools/codegen
+
 func init() {
 	registerSystemserverClasspathBuildComponents(android.InitRegistrationContext)
 
@@ -46,8 +48,6 @@ var SystemServerClasspathFragmentSdkMemberType = &systemServerClasspathFragmentM
 }
 
 type platformSystemServerClasspathModule struct {
-	android.ModuleBase
-
 	ClasspathFragmentBase
 }
 
@@ -62,8 +62,10 @@ func (m *platformSystemServerClasspathModule) UniqueApexVariations() bool {
 	return true
 }
 
-func (p *platformSystemServerClasspathModule) AndroidMkEntries() (entries []android.AndroidMkEntries) {
-	return p.classpathFragmentBase().androidMkEntries()
+func (p *platformSystemServerClasspathModule) PrepareAndroidMKProviderInfo(config android.Config) *android.AndroidMkProviderInfo {
+	info := &android.AndroidMkProviderInfo{}
+	info.PrimaryInfo = p.classpathFragmentBase().androidMkInfo()
+	return info
 }
 
 func (p *platformSystemServerClasspathModule) GenerateAndroidBuildActions(ctx android.ModuleContext) {
@@ -87,26 +89,21 @@ func (p *platformSystemServerClasspathModule) standaloneConfiguredJars(ctx andro
 }
 
 type SystemServerClasspathModule struct {
-	android.ModuleBase
-	android.ApexModuleBase
-
 	ClasspathFragmentBase
+	android.ApexModuleBase
 
 	properties systemServerClasspathFragmentProperties
 }
 
 var _ android.ApexModule = (*SystemServerClasspathModule)(nil)
 
+// @auto-generate: gob
 type SystemServerClasspathInfo struct {
 	Contents           []string
 	StandaloneContents []string
 }
 
 var SystemServerClasspathInfoProvider = blueprint.NewProvider[SystemServerClasspathInfo]()
-
-func (m *SystemServerClasspathModule) MinSdkVersionSupported(ctx android.BaseModuleContext) android.ApiLevel {
-	return android.MinApiLevel
-}
 
 type systemServerClasspathFragmentProperties struct {
 	// List of system_server classpath jars, could be either java_library, or java_sdk_library.
@@ -134,6 +131,7 @@ func (m *SystemServerClasspathModule) UniqueApexVariations() bool {
 }
 
 func (s *SystemServerClasspathModule) GenerateAndroidBuildActions(ctx android.ModuleContext) {
+	s.checkMinSdkVersionConstraint(ctx)
 	if len(s.properties.Contents.GetOrDefault(ctx, nil)) == 0 && len(s.properties.Standalone_contents.GetOrDefault(ctx, nil)) == 0 {
 		ctx.PropertyErrorf("contents", "Either contents or standalone_contents needs to be non-empty")
 	}
@@ -146,6 +144,7 @@ func (s *SystemServerClasspathModule) GenerateAndroidBuildActions(ctx android.Mo
 	classpathJars = append(classpathJars, standaloneClasspathJars...)
 	classpathProtoOutputPath := s.classpathFragmentBase().generateClasspathProtoBuildActions(ctx, configuredJars, classpathJars)
 	s.setPartitionInfoOfLibraries(ctx)
+	s.setProguardInfoOfLibraries(ctx)
 
 	android.SetProvider(ctx, SystemServerClasspathInfoProvider, SystemServerClasspathInfo{
 		Contents:           s.properties.Contents.GetOrDefault(ctx, nil),
@@ -155,6 +154,7 @@ func (s *SystemServerClasspathModule) GenerateAndroidBuildActions(ctx android.Mo
 }
 
 // Map of java library name to their install partition.
+// @auto-generate: gob
 type LibraryNameToPartitionInfo struct {
 	LibraryNameToPartition map[string]string
 }
@@ -172,6 +172,18 @@ func (s *SystemServerClasspathModule) setPartitionInfoOfLibraries(ctx android.Mo
 	android.SetProvider(ctx, LibraryNameToPartitionInfoProvider, LibraryNameToPartitionInfo{
 		LibraryNameToPartition: libraryNameToPartition,
 	})
+}
+
+func (s *SystemServerClasspathModule) setProguardInfoOfLibraries(ctx android.ModuleContext) {
+	var proguardInfos ProguardInfos
+	ctx.VisitDirectDepsProxyWithTag(systemServerClasspathFragmentContentDepTag, func(m android.ModuleProxy) {
+		if infos, ok := android.OtherModuleProvider(ctx, m, ProguardProvider); ok {
+			proguardInfos = append(proguardInfos, infos...)
+		}
+	})
+	if len(proguardInfos) > 0 {
+		android.SetProvider(ctx, ProguardProvider, proguardInfos)
+	}
 }
 
 func (s *SystemServerClasspathModule) configuredJars(ctx android.ModuleContext) android.ConfiguredJarList {
@@ -317,13 +329,26 @@ type systemServerClasspathFragmentSdkMemberProperties struct {
 	//
 	// The order does not matter.
 	Standalone_contents []string
+
+	// The value of the min_sdk_version property, translated into a number where possible.
+	MinSdkVersion *string `supported_build_releases:"CinnamonBun+"`
 }
 
 func (s *systemServerClasspathFragmentSdkMemberProperties) PopulateFromVariant(ctx android.SdkMemberContext, variant android.ModuleProxy) {
-	module := android.OtherModuleProviderOrDefault(ctx.SdkModuleContext(), variant, SystemServerClasspathInfoProvider)
+	mctx := ctx.SdkModuleContext()
+	module := android.OtherModuleProviderOrDefault(mctx, variant, SystemServerClasspathInfoProvider)
 
 	s.Contents = module.Contents
 	s.Standalone_contents = module.StandaloneContents
+
+	commonInfo := android.OtherModulePointerProviderOrDefault(mctx, variant, android.CommonModuleInfoProvider)
+	if commonInfo.MinSdkVersion.ApiLevel != nil {
+		canonical, err := android.ReplaceFinalizedCodenames(mctx.Config(), commonInfo.MinSdkVersion.ApiLevel.String())
+		if err != nil {
+			ctx.ModuleErrorf("%s", err)
+		}
+		s.MinSdkVersion = proptools.StringPtr(canonical)
+	}
 }
 
 func (s *systemServerClasspathFragmentSdkMemberProperties) AddToPropertySet(ctx android.SdkMemberContext, propertySet android.BpPropertySet) {
@@ -336,6 +361,10 @@ func (s *systemServerClasspathFragmentSdkMemberProperties) AddToPropertySet(ctx 
 
 	if len(s.Standalone_contents) > 0 {
 		propertySet.AddPropertyWithTag("standalone_contents", s.Standalone_contents, requiredMemberDependency)
+	}
+
+	if s.MinSdkVersion != nil && *s.MinSdkVersion != "" {
+		propertySet.AddProperty("min_sdk_version", *s.MinSdkVersion)
 	}
 }
 
@@ -372,6 +401,7 @@ func prebuiltSystemServerClasspathModuleFactory() android.Module {
 	// array.
 	android.InitPrebuiltModule(m, &[]string{"placeholder"})
 	android.InitApexModule(m)
+	initClasspathFragment(m, SYSTEMSERVERCLASSPATH)
 	android.InitAndroidArchModule(m, android.DeviceSupported, android.MultilibCommon)
 	return m
 }

@@ -20,59 +20,117 @@ import (
 	"github.com/google/blueprint/proptools"
 )
 
-func init() {
-	RegisterPrebuiltFilesystemComponents(android.InitRegistrationContext)
-}
-
-func RegisterPrebuiltFilesystemComponents(ctx android.RegistrationContext) {
-	ctx.RegisterModuleType("android_system_image_prebuilt", PrebuiltSystemImageFactory)
-}
-
-type prebuiltSystemImageProperties struct {
-	// A prebuilt system image file
+type prebuiltFilesystemProperties struct {
+	// The path to the prebuilt filesystem image.
 	Src *string `android:"path"`
-
-	// The property file used by the build_image tool to build the prebuilt system image.
-	Prop *string `android:"path"`
 }
 
-type prebuiltSystemImage struct {
-	systemImage
+type prebuiltFilesystem struct {
+	filesystem
 
-	prebuiltProperties prebuiltSystemImageProperties
+	prebuiltProperties prebuiltFilesystemProperties
 }
 
-func (p *prebuiltSystemImage) GenerateAndroidBuildActions(ctx android.ModuleContext) {
+func (p *prebuiltFilesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	input := android.PathForModuleSrc(ctx, proptools.String(p.prebuiltProperties.Src))
 	rootDir := android.PathForModuleOut(ctx, p.rootDirString()).OutputPath
 	output := android.PathForModuleOut(ctx, p.installFileName())
-	buildImagePropFile := android.PathForModuleSrc(ctx, proptools.String(p.prebuiltProperties.Prop))
 	p.output = output
+	rebasedDir := rootDir
+	if p.partitionName() == "system" {
+		rebasedDir = rebasedDir.Join(ctx, "system")
+	}
+
+	// TODO: implement FilesystemInfo correctly to replace entire android_filesystem.
+
+	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rootdirTimestamp := android.PathForModuleOut(ctx, p.rootDirString()+".timestamp")
+
+	switch p.fsType(ctx) {
+	case erofsType:
+		builder.Command().Textf("rm -rf %s && ", rootDir.String()).BuiltTool("fsck.erofs").Textf("--extract=%s", rootDir.String()).Input(input)
+	case ext4Type:
+		builder.Command().Textf("rm -rf %s && ", rootDir.String()).
+			Textf("mkdir -p %s && ", rootDir.String()).
+			BuiltTool("debugfs").
+			Flag("-R").
+			Textf("'rdump / %s'", rootDir.String()).
+			Input(input)
+	default:
+		ctx.ModuleErrorf("prebuilt filesystem only supports erofs and ext4 but was %q", p.fsType(ctx).String())
+		return
+	}
+
+	builder.Command().Text("touch").Output(rootdirTimestamp)
+
+	apexKeys := android.PathForModuleOut(ctx, "apexkeys.txt")
+	builder.Command().
+		Text("for f in $(find").Text(rootDir.String()).Text("-name \"*.apex\" -o -name \"*.capex\" | sort ); do").
+		Text("name=$(basename $f); name=${name/.capex/.apex};").
+		Text("echo \"name=\\\"$name\\\" public_key=\\\"PRESIGNED\\\" private_key=\\\"PRESIGNED\\\" container_certificate=\\\"PRESIGNED\\\" container_private_key=\\\"PRESIGNED\\\" partition=\\\"" + p.partitionName() + "\\\"\"").
+		Text("; done >").Output(apexKeys)
+
+	builder.Build("unpack_prebuilt_filesystem", "unpacking prebuilt filesystem image")
+
+	var dexoptSourceZip android.WritablePath
+
+	if ctx.Config().UseBuildTimeDexopt() {
+		dexoptSourceZip = android.PathForModuleOut(ctx, "dexopt_source_zip")
+		fileList := android.PathForModuleOut(ctx, "dexopt_files.list")
+
+		zipBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		zipBuilder.Command().
+			Text("find -L").
+			Text(rebasedDir.String()).
+			Text("-type f \\(").
+			Text("  -path '*/app/*.apk' -o -path '*/priv-app/*.apk'").
+			Text("-o -name '*.jar' -o -name '*.prof'").
+			Text("-o -name '*.vdex' -o -name '*.oat' -o -name '*.art'").
+			Text("-o -path '*/apex/*.apex' -o -path '*/apex/*.capex'").
+			Text("-o -path '*/etc/permissions/*.xml' -o -path '*/etc/classpaths/*.pb'").
+			Text("-o -path '*/etc/dexpreopt_config.json' -o -name '*.prop'").
+			Text("\\) 2>/dev/null | sort >").
+			Output(fileList).
+			Implicit(rootdirTimestamp)
+		zipBuilder.Command().
+			BuiltTool("soong_zip").
+			FlagWithArg("-symlinks=", "false").
+			FlagWithOutput("-o ", dexoptSourceZip).
+			FlagWithArg("-C ", rebasedDir.String()).
+			FlagWithInput("-l ", fileList)
+		zipBuilder.Build("dexopt_source_zip", "Create dexopt source zip")
+	}
+
+	android.SetProvider(ctx, ApexKeyPathInfoProvider, ApexKeyPathInfo{
+		ApexKeyPath: apexKeys,
+	})
 
 	fsInfo := FilesystemInfo{
-		ModuleName:         ctx.ModuleName(),
-		PartitionName:      "system",
-		RootDir:            rootDir,
-		Output:             p.OutputPath(),
-		SignedOutputPath:   p.SignedOutputPath(),
-		BuildImagePropFile: buildImagePropFile,
+		ModuleName:       ctx.ModuleName(),
+		PartitionName:    p.partitionName(),
+		RootDir:          rootDir,
+		RebasedDir:       rebasedDir,
+		Output:           p.OutputPath(),
+		SignedOutputPath: p.SignedOutputPath(),
+		DexoptSourceZip:  dexoptSourceZip,
+		RootDirTimestamp: rootdirTimestamp,
+		Prebuilt:         true,
 	}
-	p.updateAvbInFsInfo(ctx, &fsInfo)
 	android.SetProvider(ctx, FilesystemProvider, fsInfo)
-	p.setVbmetaPartitionProvider(ctx)
 
 	ctx.Build(pctx, android.BuildParams{
-		Rule:        android.Cp,
-		Description: "install prebuilt system image",
+		Rule:        android.CpRule,
+		Description: "install prebuilt filesystem",
 		Output:      output,
 		Input:       input,
+		Implicit:    rootdirTimestamp,
 	})
 }
 
-func PrebuiltSystemImageFactory() android.Module {
-	module := &prebuiltSystemImage{}
+func PrebuiltFilesystemFactory() android.Module {
+	module := &prebuiltFilesystem{}
 	module.filesystemBuilder = module
 	module.AddProperties(&module.prebuiltProperties)
-	initBaseFilesystemModule(module, &module.systemImage.filesystem)
+	initBaseFilesystemModule(module, &module.filesystem)
 	return module
 }

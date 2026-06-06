@@ -7,12 +7,21 @@ bootstrap_go_package {
     pkgPath: "android/soong/filesystem",
     deps: [
         "blueprint",
+        "blueprint-depset",
+        "blueprint-gobtools",
+        "blueprint-proptools",
         "soong",
         "soong-android",
-        "soong-etc",
         "soong-bpf", // for testing
+        "soong-cc-config",
         "soong-cc", // for testing
+        "soong-dexpreopt",
+        "soong-etc",
+        "soong-fsverity",
+        "soong-filesystem-ramdisk_16k-common",
         "soong-java", // for testing
+        "soong-java-config",
+        "soong-kernel",
         "soong-linkerconfig",
         "soong-phony", // for testing
     ],
@@ -29,7 +38,9 @@ bootstrap_go_package {
         "check_partition_sizes.go",
         "dtboimg.go",
         "filesystem.go",
+        "filesystem_enc.go",
         "find_shareduid_violation_check.go",
+        "fontchain_lint.go",
         "fsverity_metadata.go",
         "host_init_verifier_check.go",
         "logical_partition.go",
@@ -41,13 +52,18 @@ bootstrap_go_package {
         "super_image.go",
         "system_image.go",
         "system_other.go",
+        "system_other_dex2oat.go",
+        "filesystem_dexopt_merger.go",
         "vbmeta.go",
+        "vendor_module_check.go",
         "testing.go",
+        "tzsw.go",
     ],
     testSrcs: [
         "filesystem_test.go",
         "find_shareduid_violation_check_test.go",
         "host_init_verifier_check_test.go",
+        "vendor_module_check_test.go",
     ],
     pluginFor: ["soong_build"],
 }

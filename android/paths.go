@@ -27,7 +27,7 @@ import (
 	"github.com/google/blueprint/pathtools"
 )
 
-//go:generate go run ../../blueprint/gobtools/codegen/gob_gen.go
+//go:generate go run ../../blueprint/gobtools/codegen
 
 var absSrcDir string
 
@@ -86,12 +86,49 @@ func GlobFiles(ctx EarlyModulePathContext, globPattern string, excludes []string
 	return pathsForModuleSrcFromFullPath(ctx, ret, false)
 }
 
+// GlobFiles globs *only* files (not directories) matching globPattern relative to ModuleDir().
+// Paths in the excludes parameter will be omitted.
+//
+// Unlike GlobFiles(), this function allows globbing files from anywhere in the source tree,
+// not just in the current module's directory. Prefer GlobFiles() over this, it was added to handle
+// legacy include_dirs use cases, which should be switched to local_include_dirs.
+func GlobFilesOutsideModuleDir(ctx PathGlobContext, globPattern string, excludes []string) Paths {
+	globResults, err := ctx.GlobWithDeps(globPattern, excludes)
+	if err != nil {
+		switch c := ctx.(type) {
+		case EarlyModulePathContext:
+			c.ModuleErrorf("glob: %s", err.Error())
+		case MakeVarsContext:
+			c.Errorf("glob: %s", err.Error())
+		default:
+			panic(fmt.Sprintf("glob: %s", err.Error()))
+		}
+	}
+
+	ret := make(Paths, 0, len(globResults))
+	for _, p := range globResults {
+		// no directories
+		if strings.HasSuffix(p, "/") {
+			continue
+		}
+		// use pathForSource instead of PathForSource because the former does not check that
+		// the file exists while the latter does. These paths are all from a glob we just did,
+		// so we know that they exist already.
+		path, err := pathForSource(ctx, p)
+		if err != nil {
+			reportPathError(ctx, err)
+			continue
+		}
+		ret = append(ret, path)
+	}
+	return ret
+}
+
 // ModuleWithDepsPathContext is a subset of *ModuleContext methods required by
 // the Path methods that rely on module dependencies having been resolved.
 type ModuleWithDepsPathContext interface {
 	EarlyModulePathContext
 	OtherModuleProviderContext
-	VisitDirectDeps(visit func(Module))
 	VisitDirectDepsProxy(visit func(ModuleProxy))
 	VisitDirectDepsProxyWithTag(tag blueprint.DependencyTag, visit func(ModuleProxy))
 	OtherModuleDependencyTag(m ModuleOrProxy) blueprint.DependencyTag
@@ -117,7 +154,10 @@ type ModuleInstallPathContext interface {
 	InstallPathSkipFirstStageRamdisk() bool
 	InstallInVendorKernelRamdisk() bool
 	InstallInDebugRamdisk() bool
+	InstallInTestHarnessRamdisk() bool
 	InstallInRecovery() bool
+	InstallInOtaRecoveryRamdisk() bool
+	InstallInOtaRecoveryDlkm() bool
 	InstallInRoot() bool
 	InstallInOdm() bool
 	InstallInProduct() bool
@@ -166,8 +206,20 @@ func (ctx *baseModuleContextToModuleInstallPathContext) InstallInDebugRamdisk() 
 	return ctx.Module().InstallInDebugRamdisk()
 }
 
+func (ctx *baseModuleContextToModuleInstallPathContext) InstallInTestHarnessRamdisk() bool {
+	return ctx.Module().InstallInTestHarnessRamdisk()
+}
+
 func (ctx *baseModuleContextToModuleInstallPathContext) InstallInRecovery() bool {
 	return ctx.Module().InstallInRecovery()
+}
+
+func (ctx *baseModuleContextToModuleInstallPathContext) InstallInOtaRecoveryRamdisk() bool {
+	return ctx.Module().InstallInOtaRecoveryRamdisk()
+}
+
+func (ctx *baseModuleContextToModuleInstallPathContext) InstallInOtaRecoveryDlkm() bool {
+	return ctx.Module().InstallInOtaRecoveryDlkm()
 }
 
 func (ctx *baseModuleContextToModuleInstallPathContext) InstallInRoot() bool {
@@ -317,7 +369,11 @@ type WritablePath interface {
 	// but it allows a struct to distinguish between whether or not it implements the WritablePath interface
 	writablePath()
 
+	// ReplaceExtension creates a new OutputPath with the extension replaced with ext.
 	ReplaceExtension(ctx PathContext, ext string) OutputPath
+
+	// AddExtension creates a new OutputPath with a "." and ext added to the file name.
+	AddExtension(ctx PathContext, ext string) OutputPath
 }
 
 type genPathProvider interface {
@@ -506,7 +562,7 @@ func ExistentPathsForSources(ctx PathGlobContext, paths []string) Paths {
 //   - glob, relative to the local module directory, resolves as filepath(s), relative to the local
 //     source directory.
 //   - other modules using the ":name{.tag}" syntax. These modules must implement SourceFileProducer
-//     or set the OutputFilesProvider. These resolve as a filepath to an output filepath or generated
+//     or set the OutputFiles in CommonModuleInfo. These resolve as a filepath to an output filepath or generated
 //     source filepath.
 //
 // Properties passed as the paths argument must have been annotated with struct tag
@@ -534,7 +590,7 @@ type SourceInput struct {
 //   - glob, relative to the local module directory, resolves as filepath(s), relative to the local
 //     source directory. Not valid in excludes.
 //   - other modules using the ":name{.tag}" syntax. These modules must implement SourceFileProducer
-//     or set the OutputFilesProvider. These resolve as a filepath to an output filepath or generated
+//     or set the OutputFiles in CommonModuleInfo. These resolve as a filepath to an output filepath or generated
 //     source filepath.
 //
 // excluding the items (similarly resolved
@@ -566,6 +622,7 @@ func PathsRelativeToModuleSourceDir(input SourceInput) Paths {
 	return ret
 }
 
+// @auto-generate: gob
 type directoryPath struct {
 	basePath
 }
@@ -586,6 +643,7 @@ type DirectoryPath interface {
 
 var _ DirectoryPath = (*directoryPath)(nil)
 
+// @auto-generate: gob
 type DirectoryPaths []DirectoryPath
 
 func (paths DirectoryPaths) Strings() []string {
@@ -723,30 +781,6 @@ func GetModuleProxyFromPathDep(ctx ModuleWithDepsPathContext, moduleName, tag st
 	return found
 }
 
-// Deprecated: use GetModuleProxyFromPathDep
-func GetModuleFromPathDep(ctx ModuleWithDepsPathContext, moduleName, tag string) blueprint.Module {
-	var found blueprint.Module
-	// The sourceOrOutputDepTag uniquely identifies the module dependency as it contains both the
-	// module name and the tag. Dependencies added automatically for properties tagged with
-	// `android:"path"` are deduped so are guaranteed to be unique. It is possible for duplicate
-	// dependencies to be added manually using ExtractSourcesDeps or ExtractSourceDeps but even then
-	// it will always be the case that the dependencies will be identical, i.e. the same tag and same
-	// moduleName referring to the same dependency module.
-	//
-	// It does not matter whether the moduleName is a fully qualified name or if the module
-	// dependency is a prebuilt module. All that matters is the same information is supplied to
-	// create the tag here as was supplied to create the tag when the dependency was added so that
-	// this finds the matching dependency module.
-	expectedTag := sourceOrOutputDepTag(moduleName, tag)
-	ctx.VisitDirectDeps(func(module Module) {
-		depTag := ctx.OtherModuleDependencyTag(module)
-		if depTag == expectedTag {
-			found = module
-		}
-	})
-	return found
-}
-
 // PathsAndMissingDepsForModuleSrcExcludes returns a Paths{} containing the resolved references in
 // paths, minus those listed in excludes. Elements of paths and excludes are resolved as:
 //   - filepath, relative to local module directory, resolves as a filepath relative to the local
@@ -754,7 +788,7 @@ func GetModuleFromPathDep(ctx ModuleWithDepsPathContext, moduleName, tag string)
 //   - glob, relative to the local module directory, resolves as filepath(s), relative to the local
 //     source directory. Not valid in excludes.
 //   - other modules using the ":name{.tag}" syntax. These modules must implement SourceFileProducer
-//     or set the OutputFilesProvider. These resolve as a filepath to an output filepath or generated
+//     or set the OutputFiles in CommonModuleInfo. These resolve as a filepath to an output filepath or generated
 //     source filepath.
 //
 // and a list of the module names of missing module dependencies are returned as the second return.
@@ -1347,21 +1381,6 @@ func PathForArbitraryOutput(ctx PathContext, pathComponents ...string) WritableP
 	return OutputPath{basePath{path, ""}, ctx.Config().OutDir(), fullPath}
 }
 
-// MaybeExistentPathForSource joins the provided path components and validates that the result
-// neither escapes the source dir nor is in the out dir.
-// It does not validate whether the path exists.
-func MaybeExistentPathForSource(ctx PathContext, pathComponents ...string) SourcePath {
-	path, err := pathForSource(ctx, pathComponents...)
-	if err != nil {
-		reportPathError(ctx, err)
-	}
-
-	if pathtools.IsGlob(path.String()) {
-		ReportPathErrorf(ctx, "path may not contain a glob: %s", path.String())
-	}
-	return path
-}
-
 // ExistentPathForSource returns an OptionalPath with the SourcePath, rooted from SrcDir, *not*
 // rooted from the module's local source directory, if the path exists, or an empty OptionalPath if
 // it doesn't exist. Dependencies are added so that the ninja file will be regenerated if the state
@@ -1543,6 +1562,16 @@ func (p OutputPath) ReplaceExtension(ctx PathContext, ext string) OutputPath {
 	}
 	ret := PathForOutput(ctx, pathtools.ReplaceExtension(p.path, ext))
 	ret.rel = pathtools.ReplaceExtension(p.rel, ext)
+	return ret
+}
+
+// AddExtension creates a new OutputPath with ext added to the extension.
+func (p OutputPath) AddExtension(ctx PathContext, ext string) OutputPath {
+	if strings.Contains(ext, "/") {
+		ReportPathErrorf(ctx, "extension %q cannot contain /", ext)
+	}
+	ret := PathForOutput(ctx, p.path+"."+ext)
+	ret.rel = p.rel + "." + ext
 	return ret
 }
 
@@ -1868,6 +1897,9 @@ func (p InstallPath) getSoongOutDir() string {
 func (p InstallPath) ReplaceExtension(ctx PathContext, ext string) OutputPath {
 	panic("Not implemented")
 }
+func (p InstallPath) AddExtension(ctx PathContext, ext string) OutputPath {
+	panic("Not implemented")
+}
 
 var _ Path = InstallPath{}
 var _ WritablePath = InstallPath{}
@@ -1999,16 +2031,22 @@ func pathForInstall(ctx PathContext, os OsType, arch ArchType, partition string,
 			osName = "linux"
 		}
 
-		// SOONG_HOST_OUT is set to out/host/$(HOST_OS)-$(HOST_PREBUILT_ARCH)
-		// and HOST_PREBUILT_ARCH is forcibly set to x86 even on x86_64 hosts. We don't seem
-		// to have a plan to fix it (see the comment in build/make/core/envsetup.mk).
-		// Let's keep using x86 for the existing cases until we have a need to support
-		// other architectures.
-		archName := arch.String()
-		if os.Class == Host && (arch == X86_64 || arch == Common) {
-			archName = "x86"
+		if os.Class == Host {
+			// Host java libraries (built with the common arch) go in the primary architecture
+			// directory.
+			if arch == Common {
+				arch = ctx.Config().BuildArch
+			}
+			// SOONG_HOST_OUT is set to out/host/$(HOST_OS)-$(HOST_PREBUILT_ARCH)
+			// and HOST_PREBUILT_ARCH is forcibly set to x86 even on x86_64 hosts. We don't seem
+			// to have a plan to fix it (see the comment in build/make/core/envsetup.mk).
+			// Let's keep using x86 for the existing cases until we have a need to support
+			// other architectures.
+			if arch == X86_64 {
+				arch = X86
+			}
 		}
-		partitionPaths = []string{"host", osName + "-" + archName, partition}
+		partitionPaths = []string{"host", osName + "-" + arch.String(), partition}
 	}
 
 	partitionPath, err := validatePath(partitionPaths...)
@@ -2077,6 +2115,13 @@ func modulePartition(ctx ModuleInstallPathContext, device bool) string {
 				// the layout of recovery partion is the same as that of system partition
 				partition = "recovery/root/system"
 			}
+		} else if ctx.InstallInOtaRecoveryDlkm() {
+			partition = ctx.DeviceConfig().OtaRecoveryDlkmPath()
+		} else if ctx.InstallInOtaRecoveryRamdisk() {
+			partition = ctx.DeviceConfig().OtaRecoveryRamdiskPath()
+			if !ctx.InstallInRoot() {
+				partition += "/system"
+			}
 		} else if ctx.SocSpecific() || ctx.InstallInVendor() {
 			partition = ctx.DeviceConfig().VendorPath()
 		} else if ctx.DeviceSpecific() || ctx.InstallInOdm() {
@@ -2095,6 +2140,8 @@ func modulePartition(ctx ModuleInstallPathContext, device bool) string {
 			partition = ctx.DeviceConfig().OdmDlkmPath()
 		} else if ctx.InstallInVendorKernelRamdisk() {
 			partition = "vendor_kernel_ramdisk"
+		} else if ctx.InstallInTestHarnessRamdisk() {
+			partition = "test_harness_ramdisk"
 		} else {
 			partition = "system"
 		}
@@ -2214,6 +2261,9 @@ func (p PhonyPath) WithoutRel() Path {
 func (p PhonyPath) ReplaceExtension(ctx PathContext, ext string) OutputPath {
 	panic("Not implemented")
 }
+func (p PhonyPath) AddExtension(ctx PathContext, ext string) OutputPath {
+	panic("Not implemented")
+}
 
 var _ Path = PhonyPath{}
 var _ WritablePath = PhonyPath{}
@@ -2289,22 +2339,24 @@ func PathContextForTesting(config Config) PathContext {
 type testModuleInstallPathContext struct {
 	baseModuleContext
 
-	inData          bool
-	inTestcases     bool
-	inSanitizerDir  bool
-	inRamdisk       bool
-	inVendorRamdisk bool
-	inDebugRamdisk  bool
-	inRecovery      bool
-	inRoot          bool
-	inOdm           bool
-	inProduct       bool
-	inVendor        bool
-	inSystemDlkm    bool
-	inVendorDlkm    bool
-	inOdmDlkm       bool
-	forceOS         *OsType
-	forceArch       *ArchType
+	inData               bool
+	inTestcases          bool
+	inSanitizerDir       bool
+	inRamdisk            bool
+	inVendorRamdisk      bool
+	inDebugRamdisk       bool
+	inRecovery           bool
+	inOtaRecoveryRamdisk bool
+	inOtaRecoveryDlkm    bool
+	inRoot               bool
+	inOdm                bool
+	inProduct            bool
+	inVendor             bool
+	inSystemDlkm         bool
+	inVendorDlkm         bool
+	inOdmDlkm            bool
+	forceOS              *OsType
+	forceArch            *ArchType
 }
 
 func (m testModuleInstallPathContext) Config() Config {
@@ -2345,8 +2397,20 @@ func (m testModuleInstallPathContext) InstallInDebugRamdisk() bool {
 	return m.inDebugRamdisk
 }
 
+func (m testModuleInstallPathContext) InstallInTestHarnessRamdisk() bool {
+	return false
+}
+
 func (m testModuleInstallPathContext) InstallInRecovery() bool {
 	return m.inRecovery
+}
+
+func (m testModuleInstallPathContext) InstallInOtaRecoveryRamdisk() bool {
+	return m.inOtaRecoveryRamdisk
+}
+
+func (m testModuleInstallPathContext) InstallInOtaRecoveryDlkm() bool {
+	return m.inOtaRecoveryDlkm
 }
 
 func (m testModuleInstallPathContext) InstallInRoot() bool {

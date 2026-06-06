@@ -23,13 +23,16 @@ bootstrap_go_package {
     pkgPath: "android/soong/bpf/libbpf",
     deps: [
         "blueprint",
+        "blueprint-gobtools",
         "blueprint-proptools",
         "soong-android",
         "soong-cc",
         "soong-cc-config",
+        "soong-genrule",
     ],
     srcs: [
         "libbpf_prog.go",
+        "libbpf_prog_enc.go",
     ],
     testSrcs: [
         "libbpf_prog_test.go",

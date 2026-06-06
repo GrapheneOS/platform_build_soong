@@ -47,6 +47,27 @@ var PrepareForTestWithJavaBuildComponents = android.GroupFixturePreparers(
 	// Make java build components available to the test.
 	android.FixtureRegisterWithContext(registerRequiredBuildComponentsForTest),
 	android.FixtureRegisterWithContext(registerJavaPluginBuildComponents),
+	android.PrepareForTestWithHostTools(
+		"aconfig",
+		"aidl",
+		"cp_if_changed",
+		"dep_fixer",
+		"grep",
+		"lint_project_xml",
+		"lint_strict_updatability_checks",
+		"lint",
+		"manifest_check",
+		"merge_zips",
+		"metalava",
+		"rm",
+		"sbox",
+		"soong_javac_wrapper",
+		"soong_zip",
+		"touch",
+		"zipsync",
+	),
+	android.PrepareForTestWithPrebuiltBuildTools("ziptool"),
+	android.PrepareForTestWithPrebuiltAwk(),
 	// Additional files needed in tests that disallow non-existent source files.
 	// This includes files that are needed by all, or at least most, instances of a java module type.
 	android.MockFS{
@@ -62,9 +83,15 @@ var PrepareForTestWithJavaBuildComponents = android.GroupFixturePreparers(
         }
 			`),
 		// Needed for apps that do not provide their own.
-		"build/make/target/product/security": nil,
-		// Required to generate Java used-by API coverage
-		"build/soong/scripts/gen_java_usedby_apex.sh": nil,
+		"build/make/target/product/security/default_testkey.x509.pem": nil,
+		"external/error_prone/Android.bp": []byte(`
+			java_plugin {
+				name: "error_prone_plugin",
+				errorprone: {
+					enabled: false,
+				},
+			}
+			`),
 		// Needed for the global lint checks provided from tools/lint_checks
 		"tools/lint_checks/global/Android.bp": []byte(`
 			java_library_host {
@@ -98,18 +125,54 @@ var prepareForTestWithFrameworkDeps = android.GroupFixturePreparers(
 		defaultJavaDir + "/api/system-server-removed.txt": nil,
 
 		// Needed for R8 rules on apps
-		"build/make/core/proguard.flags":             nil,
-		"build/make/core/proguard_basic_keeps.flags": nil,
-		"prebuilts/cmdline-tools/shrinker.xml":       nil,
+		"build/make/core/proguard.flags":              nil,
+		"build/make/core/proguard_basic_keeps.flags":  nil,
+		"build/make/core/proguard/checknotnull.flags": nil,
+		"build/make/core/proguard/enumvalues.flags":   nil,
+		"build/make/core/proguard/kotlin.flags":       nil,
+		"prebuilts/cmdline-tools/shrinker.xml":        nil,
+		defaultJavaDir + "/framework-private.flags":   nil,
 	}.AddToFixture(),
+
+	android.PrepareForTestWithHostTools("zipsync", "metalava", "soong_zip", "sbox"),
 )
 
-var prepareForTestWithJavaDefaultModulesBase = android.GroupFixturePreparers(
+var prepareForTestWithJavaDefaultModulesBaseWithoutFakeDex2oatd = android.GroupFixturePreparers(
 	// Make sure that all the module types used in the defaults are registered.
 	PrepareForTestWithJavaBuildComponents,
 	prepareForTestWithFrameworkDeps,
 	// Add dexpreopt compat libs (android.test.base, etc.) and a fake dex2oatd module.
 	dexpreopt.PrepareForTestWithDexpreoptCompatLibs,
+	android.PrepareForTestWithHostTools(
+		"check_boot_jars",
+		"conv_classpaths_proto",
+		"dex2oat",
+		"dexdeps",
+		"gen_apex_symbols",
+		"generate_hiddenapi_lists",
+		"hiddenapi",
+		"lint_project_xml",
+		"lint_strict_updatability_checks",
+		"lint",
+		"merge_csv",
+		"merge_zips",
+		"oatdump",
+		"profman",
+		"sbox",
+		"signature_patterns",
+		"soong_zip",
+		"symbols_map",
+		"test_config_fixer",
+		"zipsync",
+	),
+)
+
+var prepareForTestWithJavaDefaultModulesBase = android.GroupFixturePreparers(
+	prepareForTestWithJavaDefaultModulesBaseWithoutFakeDex2oatd,
+	// With the rollout of strict action sandboxing, providing a fake dex2oatd
+	// by default ensures that dexpreopt-related tests can execute successfully
+	// within isolated environments without missing dependency errors.
+	dexpreopt.PrepareForTestWithFakeDex2oatd,
 )
 
 // Test fixture preparer that will define default java modules, e.g. standard prebuilt modules.
@@ -128,7 +191,7 @@ var PrepareForTestWithDexpreopt = android.GroupFixturePreparers(
 
 // Provides everything needed by dexpreopt except the fake_tool_binary for dex2oatd.
 var PrepareForTestWithDexpreoptWithoutFakeDex2oatd = android.GroupFixturePreparers(
-	prepareForTestWithJavaDefaultModulesBase,
+	prepareForTestWithJavaDefaultModulesBaseWithoutFakeDex2oatd,
 	dexpreopt.PrepareForTestByEnablingDexpreopt,
 )
 
@@ -201,6 +264,9 @@ var PrepareForTestWithJacocoInstrumentation = android.GroupFixturePreparers(
 				"//apex_available:platform",
 			],
 			compile_dex: true,
+			optimize: {
+				force_disabled_with_source_stubs: true,
+			},
 		}
 	`)),
 )
@@ -400,6 +466,11 @@ func gatherRequiredDepsForTest() string {
 		"core.current.stubs",
 		"legacy.core.platform.api.stubs",
 		"stable.core.platform.api.stubs",
+		"android_stubs_current.from-source",
+		"android_system_stubs_current.from-source",
+		"android_test_stubs_current.from-source",
+		"android_module_lib_stubs_current.from-source",
+		"android_system_server_stubs_current.from-source",
 		"android_stubs_current_exportable",
 		"android_system_stubs_current_exportable",
 		"android_test_stubs_current_exportable",
@@ -415,9 +486,14 @@ func gatherRequiredDepsForTest() string {
 		"aconfig-annotations-lib",
 		"aconfig_storage_stub",
 		"unsupportedappusage",
+		"checks-sdk-int-at-least-annotation",
 	}
 
 	for _, extra := range extraModules {
+		hostSupported := ""
+		if android.InList(extra, implicitKotlinLibs) {
+			hostSupported = "host_supported: true,"
+		}
 		bp += fmt.Sprintf(`
 			java_library {
 				name: "%s",
@@ -426,8 +502,9 @@ func gatherRequiredDepsForTest() string {
 				system_modules: "stable-core-platform-api-stubs-system-modules",
 				compile_dex: true,
 				is_stubs_module: true,
+				%s
 			}
-		`, extra)
+		`, extra, hostSupported)
 	}
 
 	type droidstubsStruct struct {
@@ -532,6 +609,9 @@ func gatherRequiredDepsForTest() string {
 				export_include_dirs: ["framework/aidl"],
 			},
 			compile_dex: true,
+			optimize: {
+				force_disabled_with_source_stubs: true,
+			},
 		}
 		java_library {
 			name: "framework-minus-apex",
@@ -542,12 +622,21 @@ func gatherRequiredDepsForTest() string {
 				export_include_dirs: ["framework/aidl"],
 			},
 			compile_dex: true,
+			optimize: {
+				force_disabled_with_source_stubs: true,
+			},
 		}
 
 		android_app {
 			name: "framework-res",
 			sdk_version: "core_platform",
-		}`
+		}
+
+		filegroup {
+			name: "framework-private-proguard",
+			srcs: ["framework-private.flags"],
+		}
+		`
 
 	systemModules := []string{
 		"core-public-stubs-system-modules",
@@ -594,7 +683,11 @@ func getModuleDependencies(t *testing.T, ctx *android.TestContext, name, variant
 	t.Helper()
 	module := ctx.ModuleForTests(t, name, variant).Module()
 	deps := []string{}
-	ctx.VisitDirectDepsProxies(module, func(m android.ModuleProxy) {
+	ctx.VisitDirectDepsProxiesWithTags(module, func(m blueprint.ModuleProxy, tag blueprint.DependencyTag) {
+		if _, ok := tag.(android.HostToolDepTagType); ok {
+			// ignore host tools
+			return
+		}
 		deps = append(deps, m.Name())
 	})
 	return android.SortedUniqueStrings(deps)
@@ -625,7 +718,7 @@ func CheckModuleHasDependency(t *testing.T, ctx *android.TestContext, name, vari
 func CheckModuleHasDependencyWithTag(t *testing.T, ctx *android.TestContext, name, variant string, desiredTag blueprint.DependencyTag, expected string) bool {
 	module := ctx.ModuleForTests(t, name, variant).Module()
 	found := false
-	ctx.VisitDirectDepsWithTags(module, func(m blueprint.Module, tag blueprint.DependencyTag) {
+	ctx.VisitDirectDepsProxiesWithTags(module, func(m blueprint.ModuleProxy, tag blueprint.DependencyTag) {
 		if tag == desiredTag && m.Name() == expected {
 			found = true
 		}
@@ -778,6 +871,10 @@ func (f *fakeApexMutator) Split(ctx android.BaseModuleContext) []string {
 		return []string{"", "apex1000"}
 	}
 	return []string{""}
+}
+
+func (f *fakeApexMutator) SplitOnDemand(ctx android.BaseModuleContext) []string {
+	return nil
 }
 
 func (f *fakeApexMutator) OutgoingTransition(ctx android.OutgoingTransitionContext, sourceVariation string) string {

@@ -132,7 +132,7 @@ func TestGenruleCmd(t *testing.T) {
 				out: ["out"],
 				cmd: "$(location) > $(out)",
 			`,
-			expect: "__SBOX_SANDBOX_DIR__/tools/src/tool_file1 > __SBOX_SANDBOX_DIR__/out/out",
+			expect: "tool_file1 > __SBOX_SANDBOX_DIR__/out/out",
 		},
 		{
 			name: "empty location tool file fg",
@@ -141,7 +141,7 @@ func TestGenruleCmd(t *testing.T) {
 				out: ["out"],
 				cmd: "$(location) > $(out)",
 			`,
-			expect: "__SBOX_SANDBOX_DIR__/tools/src/tool_file1 > __SBOX_SANDBOX_DIR__/out/out",
+			expect: "tool_file1 > __SBOX_SANDBOX_DIR__/out/out",
 		},
 		{
 			name: "empty location tool and tool file",
@@ -178,7 +178,7 @@ func TestGenruleCmd(t *testing.T) {
 				out: ["out"],
 				cmd: "$(location tool_file1) > $(out)",
 			`,
-			expect: "__SBOX_SANDBOX_DIR__/tools/src/tool_file1 > __SBOX_SANDBOX_DIR__/out/out",
+			expect: "tool_file1 > __SBOX_SANDBOX_DIR__/out/out",
 		},
 		{
 			name: "tool file fg",
@@ -187,7 +187,7 @@ func TestGenruleCmd(t *testing.T) {
 				out: ["out"],
 				cmd: "$(location :1tool_file) > $(out)",
 			`,
-			expect: "__SBOX_SANDBOX_DIR__/tools/src/tool_file1 > __SBOX_SANDBOX_DIR__/out/out",
+			expect: "tool_file1 > __SBOX_SANDBOX_DIR__/out/out",
 		},
 		{
 			name: "tool files",
@@ -196,7 +196,7 @@ func TestGenruleCmd(t *testing.T) {
 				out: ["out"],
 				cmd: "$(locations :tool_files) > $(out)",
 			`,
-			expect: "__SBOX_SANDBOX_DIR__/tools/src/tool_file1 __SBOX_SANDBOX_DIR__/tools/src/tool_file2 > __SBOX_SANDBOX_DIR__/out/out",
+			expect: "tool_file1 tool_file2 > __SBOX_SANDBOX_DIR__/out/out",
 		},
 		{
 			name: "in1",
@@ -450,6 +450,44 @@ func TestGenruleCmd(t *testing.T) {
 			android.AssertStringEquals(t, "raw commands", test.expect, gen.rawCommands[0])
 		})
 	}
+}
+
+func TestGenruleWithSelect(t *testing.T) {
+	bp := `
+		my_var = select(soong_config_variable("my_namespace", "var1"), { any @ val: "1=" + val, default: "" }) + " " +
+		         select(soong_config_variable("my_namespace", "var2"), { any @ val: "2=" + val, default: "" }) + " " +
+		         select(soong_config_variable("my_namespace", "var3"), { any @ val: "3=" + val, default: "" }) + " " +
+		         select(soong_config_variable("my_namespace", "var4"), { any @ val: "4=" + val, default: "" }) + " " +
+		         select(soong_config_variable("my_namespace", "var5"), { any @ val: "5=" + val, default: "" }) + " " +
+		         select(soong_config_variable("my_namespace", "var6"), { any @ val: "6=" + val, default: "" }) + " " +
+		         select(soong_config_variable("my_namespace", "var7"), { any @ val: "7=" + val, default: "" })
+
+		genrule {
+			name: "foo",
+			out: ["out"],
+			cmd: "echo hello && " + my_var + " > $(out)",
+		}
+	`
+	result := android.GroupFixturePreparers(
+		prepareForGenRuleTest,
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.VendorVars = map[string]map[string]string{
+				"my_namespace": {
+					"var1": "v1",
+					"var2": "",
+					"var3": "v3",
+					"var4": "",
+					"var5": "v5",
+					"var6": "v6",
+					"var7": "v7",
+				},
+			}
+		}),
+	).RunTestWithBp(t, bp)
+
+	gen := result.Module("foo", "").(*Module)
+	expectedCmd := "echo hello && 1=v1 2= 3=v3 4= 5=v5 6=v6 7=v7 > __SBOX_SANDBOX_DIR__/out/out"
+	android.AssertStringEquals(t, "cmd", expectedCmd, gen.rawCommands[0])
 }
 
 func TestGenruleHashInputs(t *testing.T) {
@@ -888,109 +926,6 @@ func TestGenSrcsWithSrcsFromExternalPackage(t *testing.T) {
 	)
 }
 
-func TestGenSrcsWithTrimExtAndOutpuExtension(t *testing.T) {
-	result := android.GroupFixturePreparers(
-		prepareForGenRuleTest,
-		android.FixtureMergeMockFs(android.MockFS{
-			"external-protos/path/Android.bp": []byte(`
-				filegroup {
-					name: "external-protos",
-					srcs: [
-					    "baz.a.b.c.proto/baz.a.b.c.proto",
-					    "bar.a.b.c.proto",
-					    "qux.ext.a.b.c.proto",
-					],
-				}
-			`),
-			"package-dir/Android.bp": []byte(`
-				gensrcs {
-					name: "module-name",
-					cmd: "mkdir -p $(genDir) && cat $(in) >> $(genDir)/$(out)",
-					srcs: [
-						"src/foo.a.b.c.proto",
-						":external-protos",
-					],
-
-					trim_extension: ".a.b.c.proto",
-					output_extension: "proto.h",
-				}
-			`),
-		}),
-	).RunTest(t)
-
-	exportedIncludeDir := "out/soong/.intermediates/package-dir/module-name/gen/gensrcs"
-	gen := result.Module("module-name", "").(*Module)
-
-	android.AssertPathsRelativeToTopEquals(
-		t,
-		"include path",
-		[]string{exportedIncludeDir},
-		gen.exportedIncludeDirs,
-	)
-	android.AssertPathsRelativeToTopEquals(
-		t,
-		"files",
-		[]string{
-			exportedIncludeDir + "/package-dir/src/foo.proto.h",
-			exportedIncludeDir + "/external-protos/path/baz.a.b.c.proto/baz.proto.h",
-			exportedIncludeDir + "/external-protos/path/bar.proto.h",
-			exportedIncludeDir + "/external-protos/path/qux.ext.proto.h",
-		},
-		gen.outputFiles,
-	)
-}
-
-func TestGenSrcsWithTrimExtButNoOutpuExtension(t *testing.T) {
-	result := android.GroupFixturePreparers(
-		prepareForGenRuleTest,
-		android.FixtureMergeMockFs(android.MockFS{
-			"external-protos/path/Android.bp": []byte(`
-				filegroup {
-					name: "external-protos",
-					srcs: [
-					    "baz.a.b.c.proto/baz.a.b.c.proto",
-					    "bar.a.b.c.proto",
-					    "qux.ext.a.b.c.proto",
-					],
-				}
-			`),
-			"package-dir/Android.bp": []byte(`
-				gensrcs {
-					name: "module-name",
-					cmd: "mkdir -p $(genDir) && cat $(in) >> $(genDir)/$(out)",
-					srcs: [
-						"src/foo.a.b.c.proto",
-						":external-protos",
-					],
-
-					trim_extension: ".a.b.c.proto",
-				}
-			`),
-		}),
-	).RunTest(t)
-
-	exportedIncludeDir := "out/soong/.intermediates/package-dir/module-name/gen/gensrcs"
-	gen := result.Module("module-name", "").(*Module)
-
-	android.AssertPathsRelativeToTopEquals(
-		t,
-		"include path",
-		[]string{exportedIncludeDir},
-		gen.exportedIncludeDirs,
-	)
-	android.AssertPathsRelativeToTopEquals(
-		t,
-		"files",
-		[]string{
-			exportedIncludeDir + "/package-dir/src/foo",
-			exportedIncludeDir + "/external-protos/path/baz.a.b.c.proto/baz",
-			exportedIncludeDir + "/external-protos/path/bar",
-			exportedIncludeDir + "/external-protos/path/qux.ext",
-		},
-		gen.outputFiles,
-	)
-}
-
 func TestGenSrcsWithOutpuExtension(t *testing.T) {
 	result := android.GroupFixturePreparers(
 		prepareForGenRuleTest,
@@ -1170,7 +1105,7 @@ func TestGenruleWithGlobPaths(t *testing.T) {
 				}
 				`,
 			additionalFiles: android.MockFS{"a/inn$1.txt": nil},
-			expectedCmd:     "cp '__SBOX_SANDBOX_DIR__/tools/src/a/inn$1.txt' __SBOX_SANDBOX_DIR__/out/out.txt",
+			expectedCmd:     "cp 'a/inn$1.txt' __SBOX_SANDBOX_DIR__/out/out.txt",
 		},
 	}
 
@@ -1271,6 +1206,137 @@ genrule {
 			if tc.expectedError == "" {
 				gen := result.Module("gen", "").(*Module)
 				android.AssertStringEquals(t, "raw commands", tc.expectedCommand, gen.rawCommands[0])
+			}
+		})
+	}
+}
+
+func TestGensrcsOutputProperty(t *testing.T) {
+	testCases := []struct {
+		name          string
+		bp            string
+		fs            android.MockFS
+		expectedError string
+		expectedOuts  []string
+	}{
+		{
+			name: "using in:base to add prefix and change extension",
+			fs: android.MockFS{
+				"foo/Android.bp": []byte(`
+gensrcs {
+	name: "gen",
+	srcs: ["a.txt", "b.txt"],
+	cmd: "cp $(in) $(out)",
+	output: "prefix_$(in:base).c",
+}
+`),
+			},
+			expectedOuts: []string{
+				"out/soong/.intermediates/foo/gen/gen/gensrcs/prefix_a.c",
+				"out/soong/.intermediates/foo/gen/gen/gensrcs/prefix_b.c",
+			},
+		},
+		{
+			name: "Full paths with $(in)",
+			fs: android.MockFS{
+				"foo/Android.bp": []byte(`
+gensrcs {
+	name: "gen",
+	srcs: ["bar/a.txt", "baz/b.txt"],
+	cmd: "cp $(in) $(out)",
+	output: "$(in).c",
+}
+`),
+			},
+			expectedOuts: []string{
+				"out/soong/.intermediates/foo/gen/gen/gensrcs/foo/bar/a.txt.c",
+				"out/soong/.intermediates/foo/gen/gen/gensrcs/foo/baz/b.txt.c",
+			},
+		},
+		{
+			name: "Using $(in:fullpath/base)",
+			fs: android.MockFS{
+				"foo/Android.bp": []byte(`
+gensrcs {
+	name: "gen",
+	srcs: ["bar/a.txt", "baz/b.txt"],
+	cmd: "cp $(in) $(out)",
+	output: "$(in:fullpath/base).c",
+}
+`),
+			},
+			expectedOuts: []string{
+				"out/soong/.intermediates/foo/gen/gen/gensrcs/foo/bar/a.c",
+				"out/soong/.intermediates/foo/gen/gen/gensrcs/foo/baz/b.c",
+			},
+		},
+		{
+			name: "Using $(in:relpath/base)",
+			fs: android.MockFS{
+				"foo/Android.bp": []byte(`
+gensrcs {
+	name: "gen",
+	srcs: ["bar/a.txt", "baz/b.txt"],
+	cmd: "cp $(in) $(out)",
+	output: "$(in:relpath/base).c",
+}
+`),
+			},
+			expectedOuts: []string{
+				"out/soong/.intermediates/foo/gen/gen/gensrcs/bar/a.c",
+				"out/soong/.intermediates/foo/gen/gen/gensrcs/baz/b.c",
+			},
+		},
+		{
+			name: "Unknown variable",
+			fs: android.MockFS{
+				"foo/Android.bp": []byte(`
+gensrcs {
+	name: "gen",
+	srcs: ["bar/a.txt", "baz/b.txt"],
+	cmd: "cp $(in) $(out)",
+	output: "$(in:foo).c",
+}
+`),
+			},
+			expectedError: `unknown variable '\$\(in:foo\)'`,
+		},
+		{
+			name: "Cannot specify both output and output_extension",
+			fs: android.MockFS{
+				"foo/Android.bp": []byte(`
+gensrcs {
+	name: "gen",
+	srcs: ["bar/a.txt", "baz/b.txt"],
+	cmd: "cp $(in) $(out)",
+	output: "$(in:base).c",
+	output_extension: "c",
+}
+`),
+			},
+			expectedError: `cannot specify both output and output_extension`,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			fixtures := android.GroupFixturePreparers(
+				prepareForGenRuleTest,
+				android.PrepareForTestWithVisibility,
+				android.FixtureMergeMockFs(tc.fs),
+				android.FixtureModifyConfigAndContext(func(config android.Config, ctx *android.TestContext) {
+					config.TestProductVariables.BuildNumberFile = proptools.StringPtr("build_number.txt")
+				}),
+				android.SetBuildDateFileEnvVarForTests(),
+			)
+			if tc.expectedError != "" {
+				fixtures = fixtures.ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(tc.expectedError))
+			}
+			result := fixtures.RunTest(t)
+
+			if tc.expectedError == "" {
+				gen := result.Module("gen", "").(*Module)
+				android.AssertPathsRelativeToTopEquals(t, "files", tc.expectedOuts, gen.outputFiles)
 			}
 		})
 	}

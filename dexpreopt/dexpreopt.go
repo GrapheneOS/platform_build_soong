@@ -50,12 +50,11 @@ const SystemServerDexjarsDir = "system_server_dexjars"
 
 var DexpreoptRunningInSoong = false
 
-// GenerateDexpreoptRule generates a set of commands that will preopt a module based on a GlobalConfig and a
-// ModuleConfig.  The produced files and their install locations will be available through rule.Installs().
-func GenerateDexpreoptRule(ctx android.BuilderContext, globalSoong *GlobalSoongConfig,
-	global *GlobalConfig, module *ModuleConfig, productPackages android.Path) (
-	rule *android.RuleBuilder, err error) {
-
+// GenerateProfileRule generates a set of commands that will create a profile for a module based on a
+// GlobalConfig and a ModuleConfig. This is used when only the profile is needed, for example when
+// performing dexpreopt at build time using the profile.
+func GenerateProfileRule(ctx android.BuilderContext, globalSoong *GlobalSoongConfig,
+	global *GlobalConfig, module *ModuleConfig) (rule *android.RuleBuilder, profile android.WritablePath, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(runtime.Error); ok {
@@ -69,12 +68,11 @@ func GenerateDexpreoptRule(ctx android.BuilderContext, globalSoong *GlobalSoongC
 		}
 	}()
 
-	rule = android.NewRuleBuilder(pctx, ctx)
+	rule = android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
 
 	generateProfile := module.ProfileClassListing.Valid() && !global.DisableGenerateProfile
 	generateBootProfile := module.ProfileBootListing.Valid() && !global.DisableGenerateProfile
 
-	var profile android.WritablePath
 	if generateProfile {
 		profile = profileCommand(ctx, globalSoong, global, module, rule)
 		if mc, ok := ctx.(android.ModuleContext); ok {
@@ -85,25 +83,42 @@ func GenerateDexpreoptRule(ctx android.BuilderContext, globalSoong *GlobalSoongC
 		bootProfileCommand(ctx, globalSoong, global, module, rule)
 	}
 
+	return rule, profile, nil
+}
+
+// GenerateDexpreoptRule generates a set of commands that will preopt a module based on a GlobalConfig and a
+// ModuleConfig.  The produced files and their install locations will be available through rule.Installs().
+func GenerateDexpreoptRule(ctx android.BuilderContext, globalSoong *GlobalSoongConfig,
+	global *GlobalConfig, module *ModuleConfig, productPackages android.Path) (
+	rule *android.RuleBuilder, symbols android.RuleBuilderInstalls, err error) {
+
+	rule, profile, err := GenerateProfileRule(ctx, globalSoong, global, module)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	if !dexpreoptDisabled(ctx, global, module) {
 		if valid, err := validateClassLoaderContext(module.ClassLoaderContexts); err != nil {
 			android.ReportPathErrorf(ctx, "%s", err.Error())
 		} else if valid {
 			fixClassLoaderContext(module.ClassLoaderContexts)
 
-			appImage := (generateProfile || module.ForceCreateAppImage || global.DefaultAppImages) &&
+			appImage := (profile != nil || module.ForceCreateAppImage || global.DefaultAppImages) &&
 				!module.NoCreateAppImage
 
 			generateDM := shouldGenerateDM(module, global)
 
+			var symbolsInstalls android.RuleBuilderInstalls
 			for archIdx, _ := range module.Archs {
-				dexpreoptCommand(ctx, globalSoong, global, module, rule, archIdx, profile, appImage,
+				archSymbols := dexpreoptCommand(ctx, globalSoong, global, module, rule, archIdx, profile, appImage,
 					generateDM, productPackages)
+				symbolsInstalls = append(symbolsInstalls, archSymbols...)
 			}
+			return rule, symbolsInstalls, nil
 		}
 	}
 
-	return rule, nil
+	return rule, nil, nil
 }
 
 // If dexpreopt is applicable to the module, returns whether dexpreopt is disabled. Otherwise, the
@@ -222,6 +237,20 @@ func GetSystemServerDexLocation(ctx android.PathContext, global *GlobalConfig, l
 	return fmt.Sprintf("/system/framework/%s.jar", lib)
 }
 
+// Returns the dex install location of a system server java library.
+func GetSystemServerDexInstallLocation(ctx android.ModuleContext, lib string) string {
+	global := GetGlobalConfig(ctx)
+	if apex := global.AllApexSystemServerJars(ctx).ApexOfJar(lib); apex != "" {
+		return fmt.Sprintf("/apex/%s/javalib/%s.jar", apex, lib)
+	}
+
+	if apex := global.AllPlatformSystemServerJars(ctx).ApexOfJar(lib); apex == "system_ext" {
+		return fmt.Sprintf("/%s/framework/%s.jar", ctx.DeviceConfig().SystemExtPath(), lib)
+	}
+
+	return fmt.Sprintf("/system/framework/%s.jar", lib)
+}
+
 // Returns the location to the odex file for the dex file at `path`.
 func ToOdexPath(path string, arch android.ArchType, partition string) string {
 	if strings.HasPrefix(path, "/apex/") {
@@ -235,7 +264,7 @@ func ToOdexPath(path string, arch android.ArchType, partition string) string {
 
 func dexpreoptCommand(ctx android.BuilderContext, globalSoong *GlobalSoongConfig,
 	global *GlobalConfig, module *ModuleConfig, rule *android.RuleBuilder, archIdx int,
-	profile android.WritablePath, appImage bool, generateDM bool, productPackages android.Path) {
+	profile android.WritablePath, appImage bool, generateDM bool, productPackages android.Path) (symbols android.RuleBuilderInstalls) {
 
 	arch := module.Archs[archIdx]
 
@@ -349,14 +378,6 @@ func dexpreoptCommand(ctx android.BuilderContext, globalSoong *GlobalSoongConfig
 			Text(`)"`)
 	}
 
-	// Devices that do not have a product partition use a symlink from /product to /system/product.
-	// Because on-device dexopt will see dex locations starting with /product, we change the paths
-	// to mimic this behavior.
-	dexLocationArg := module.DexLocation
-	if strings.HasPrefix(dexLocationArg, "/system/product/") {
-		dexLocationArg = strings.TrimPrefix(dexLocationArg, "/system")
-	}
-
 	cmd := rule.Command().
 		Text(`ANDROID_LOG_TAGS="*:e"`).
 		Tool(globalSoong.Dex2oat).
@@ -370,7 +391,7 @@ func dexpreoptCommand(ctx android.BuilderContext, globalSoong *GlobalSoongConfig
 		Flag("${stored_class_loader_context_arg}").
 		FlagWithArg("--boot-image=", strings.Join(module.DexPreoptImageLocationsOnHost, ":")).Implicits(module.DexPreoptImagesDeps[archIdx].Paths()).
 		FlagWithInput("--dex-file=", module.DexPath).
-		FlagWithArg("--dex-location=", dexLocationArg).
+		FlagWithArg("--dex-location=", module.DexLocation).
 		FlagWithOutput("--oat-file=", odexPath).ImplicitOutput(vdexPath).
 		// Pass an empty directory, dex2oat shouldn't be reading arbitrary files
 		FlagWithArg("--android-root=", global.EmptyDirectory).
@@ -506,6 +527,13 @@ func dexpreoptCommand(ctx android.BuilderContext, globalSoong *GlobalSoongConfig
 
 	rule.Install(odexPath, odexInstallPath)
 	rule.Install(vdexPath, vdexInstallPath)
+	symbolsInstallPath := pathtools.ReplaceExtension(odexInstallPath, "symbols.odex")
+	return android.RuleBuilderInstalls{
+		{
+			From: odexSymbolsPath,
+			To:   filepath.Join("/symbols", symbolsInstallPath),
+		},
+	}
 }
 
 func shouldGenerateDM(module *ModuleConfig, global *GlobalConfig) bool {

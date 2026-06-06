@@ -55,6 +55,10 @@ func (t *testApexTransitionMutator) Split(ctx android.BaseModuleContext) []strin
 	return []string{apexVariationName}
 }
 
+func (t *testApexTransitionMutator) SplitOnDemand(ctx android.BaseModuleContext) []string {
+	return nil
+}
+
 func (t *testApexTransitionMutator) OutgoingTransition(ctx android.OutgoingTransitionContext, sourceVariation string) string {
 	return sourceVariation
 }
@@ -69,17 +73,6 @@ func (t *testApexTransitionMutator) Mutate(ctx android.BottomUpMutatorContext, v
 		MinSdkVersion:     android.ApiLevelForTest(apexVersion),
 	}
 	android.SetProvider(ctx, android.ApexInfoProvider, apexInfo)
-}
-
-// testCcWithConfig runs tests using the prepareForCcTest
-//
-// See testCc for an explanation as to how to stop using this deprecated method.
-//
-// deprecated
-func testCcWithConfig(t *testing.T, config android.Config) *android.TestContext {
-	t.Helper()
-	result := prepareForCcTest.RunTestWithConfig(t, config)
-	return result.TestContext
 }
 
 // testCc runs tests using the prepareForCcTest
@@ -99,31 +92,6 @@ func testCc(t *testing.T, bp string) *android.TestContext {
 	return result.TestContext
 }
 
-// testCcErrorWithConfig runs tests using the prepareForCcTest
-//
-// See testCc for an explanation as to how to stop using this deprecated method.
-//
-// deprecated
-func testCcErrorWithConfig(t *testing.T, pattern string, config android.Config) {
-	t.Helper()
-
-	prepareForCcTest.
-		ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(pattern)).
-		RunTestWithConfig(t, config)
-}
-
-// testCcError runs tests using the prepareForCcTest
-//
-// See testCc for an explanation as to how to stop using this deprecated method.
-//
-// deprecated
-func testCcError(t *testing.T, pattern string, bp string) {
-	t.Helper()
-	config := TestConfig(t.TempDir(), android.Android, nil, bp, nil)
-	testCcErrorWithConfig(t, pattern, config)
-	return
-}
-
 const (
 	coreVariant     = "android_arm64_armv8-a_shared"
 	vendorVariant   = "android_vendor_arm64_armv8-a_shared"
@@ -137,6 +105,7 @@ func TestPrepareForTestWithCcDefaultModules(t *testing.T) {
 	android.GroupFixturePreparers(
 		PrepareForTestWithCcDefaultModules,
 		android.PrepareForTestDisallowNonExistentPaths,
+		android.PrepareForTestWithHostTools("sbox"),
 	).RunTest(t)
 }
 
@@ -155,6 +124,7 @@ func TestVendorSrc(t *testing.T) {
 					srcs: ["bar.c"],
 				},
 			},
+			split_all_variants: true,
 		}
 	`)
 
@@ -213,48 +183,58 @@ func TestInstallPartition(t *testing.T) {
 	ctx := prepareForCcTest.RunTestWithBp(t, `
 		cc_library {
 			name: "libsystem",
+			split_all_variants: true,
 		}
 		cc_library {
 			name: "libsystem_ext",
 			system_ext_specific: true,
+			split_all_variants: true,
 		}
 		cc_library {
 			name: "libproduct",
 			product_specific: true,
+			split_all_variants: true,
 		}
 		cc_library {
 			name: "libvendor",
 			vendor: true,
+			split_all_variants: true,
 		}
 		cc_library {
 			name: "libodm",
 			device_specific: true,
+			split_all_variants: true,
 		}
 		cc_library {
 			name: "liball_available",
 			vendor_available: true,
 			product_available: true,
+			split_all_variants: true,
 		}
 		cc_library {
 			name: "libsystem_ext_all_available",
 			system_ext_specific: true,
 			vendor_available: true,
 			product_available: true,
+			split_all_variants: true,
 		}
 		cc_library {
 			name: "liball_available_odm",
 			odm_available: true,
 			product_available: true,
+			split_all_variants: true,
 		}
 		cc_library {
 			name: "libproduct_vendoravailable",
 			product_specific: true,
 			vendor_available: true,
+			split_all_variants: true,
 		}
 		cc_library {
 			name: "libproduct_odmavailable",
 			product_specific: true,
 			odm_available: true,
+			split_all_variants: true,
 		}
 	`).TestContext
 
@@ -306,12 +286,10 @@ func TestDataLibs(t *testing.T) {
 		}
  `
 
-	config := TestConfig(t.TempDir(), android.Android, nil, bp, nil)
-
-	ctx := testCcWithConfig(t, config)
-	testingModule := ctx.ModuleForTests(t, "main_test", "android_arm_armv7-a-neon")
+	result := prepareForCcTest.RunTestWithBp(t, bp)
+	testingModule := result.ModuleForTests(t, "main_test", "android_arm_armv7-a-neon")
 	testBinary := testingModule.Module().(*Module).linker.(*testBinary)
-	outputFiles := testingModule.OutputFiles(ctx, t, "")
+	outputFiles := testingModule.OutputFiles(result.TestContext, t, "")
 	if len(outputFiles) != 1 {
 		t.Errorf("expected exactly one output file. output files: [%s]", outputFiles)
 		return
@@ -358,9 +336,11 @@ func TestDataLibsRelativeInstallPath(t *testing.T) {
 		}
  `
 
-	config := TestConfig(t.TempDir(), android.Android, nil, bp, nil)
-
-	ctx := testCcWithConfig(t, config)
+	ctx := android.GroupFixturePreparers(
+		prepareForCcTest,
+		android.PrepareForTestWithAndroidMk).
+		RunTestWithBp(t, bp).
+		TestContext
 	testingModule := ctx.ModuleForTests(t, "main_test", "android_arm_armv7-a-neon")
 	module := testingModule.Module()
 	testBinary := module.(*Module).linker.(*testBinary)
@@ -402,13 +382,18 @@ func TestTestBinaryTestSuites(t *testing.T) {
 		}
 	`
 
-	ctx := prepareForCcTest.RunTestWithBp(t, bp).TestContext
+	ctx := android.GroupFixturePreparers(
+		prepareForCcTest,
+		android.PrepareForTestWithAndroidMk,
+	).
+		RunTestWithBp(t, bp).
+		TestContext
 	module := ctx.ModuleForTests(t, "main_test", "android_arm_armv7-a-neon").Module()
 
 	entries := android.AndroidMkInfoForTest(t, ctx, module).PrimaryInfo
 	compatEntries := entries.EntryMap["LOCAL_COMPATIBILITY_SUITE"]
 	if len(compatEntries) != 2 {
-		t.Errorf("expected two elements in LOCAL_COMPATIBILITY_SUITE. got %d", len(compatEntries))
+		t.Fatalf("expected two elements in LOCAL_COMPATIBILITY_SUITE. got %d", len(compatEntries))
 	}
 	if compatEntries[0] != "suite_1" {
 		t.Errorf("expected LOCAL_COMPATIBILITY_SUITE to be`suite_1`,"+
@@ -431,16 +416,22 @@ func TestTestLibraryTestSuites(t *testing.T) {
 				"suite_2",
 			],
 			gtest: false,
+			split_all_variants: true,
 		}
 	`
 
-	ctx := prepareForCcTest.RunTestWithBp(t, bp).TestContext
+	ctx := android.GroupFixturePreparers(
+		prepareForCcTest,
+		android.PrepareForTestWithAndroidMk,
+	).
+		RunTestWithBp(t, bp).
+		TestContext
 	module := ctx.ModuleForTests(t, "main_test_lib", "android_arm_armv7-a-neon_shared").Module()
 
 	entries := android.AndroidMkInfoForTest(t, ctx, module).PrimaryInfo
 	compatEntries := entries.EntryMap["LOCAL_COMPATIBILITY_SUITE"]
 	if len(compatEntries) != 2 {
-		t.Errorf("expected two elements in LOCAL_COMPATIBILITY_SUITE. got %d", len(compatEntries))
+		t.Fatalf("expected two elements in LOCAL_COMPATIBILITY_SUITE. got %d", len(compatEntries))
 	}
 	if compatEntries[0] != "suite_1" {
 		t.Errorf("expected LOCAL_COMPATIBILITY_SUITE to be`suite_1`,"+
@@ -530,13 +521,17 @@ func TestDoubleLoadbleDep(t *testing.T) {
 func TestDoubleLoadableDepError(t *testing.T) {
 	t.Parallel()
 	// Check whether an error is emitted when a LLNDK depends on a non-double_loadable lib.
-	testCcError(t, "module \".*\" variant \".*\": link.* \".*\" which is not LL-NDK, VNDK-SP, .*double_loadable", `
+	prepareForCcTest.
+		ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(
+			"module \".*\" variant \".*\": link.* \".*\" which is not LL-NDK, VNDK-SP, .*double_loadable",
+		)).RunTestWithBp(t, `
 		cc_library {
 			name: "libllndk",
 			shared_libs: ["libnondoubleloadable"],
 			llndk: {
 				symbol_file: "libllndk.map.txt",
-			}
+			},
+			split_all_variants: true,
 		}
 
 		cc_library {
@@ -547,14 +542,18 @@ func TestDoubleLoadableDepError(t *testing.T) {
 	`)
 
 	// Check whether an error is emitted when a LLNDK depends on a non-double_loadable vendor_available lib.
-	testCcError(t, "module \".*\" variant \".*\": link.* \".*\" which is not LL-NDK, VNDK-SP, .*double_loadable", `
+	prepareForCcTest.
+		ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(
+			"module \".*\" variant \".*\": link.* \".*\" which is not LL-NDK, VNDK-SP, .*double_loadable",
+		)).RunTestWithBp(t, `
 		cc_library {
 			name: "libllndk",
 			no_libcrt: true,
 			shared_libs: ["libnondoubleloadable"],
 			llndk: {
 				symbol_file: "libllndk.map.txt",
-			}
+			},
+			split_all_variants: true,
 		}
 
 		cc_library {
@@ -564,13 +563,17 @@ func TestDoubleLoadableDepError(t *testing.T) {
 	`)
 
 	// Check whether an error is emitted when a LLNDK depends on a non-double_loadable indirectly.
-	testCcError(t, "module \".*\" variant \".*\": link.* \".*\" which is not LL-NDK, VNDK-SP, .*double_loadable", `
+	prepareForCcTest.
+		ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(
+			`module \".*\" variant \".*\": link.* \".*\" which is not LL-NDK, VNDK-SP, .*double_loadable`,
+		)).RunTestWithBp(t, `
 		cc_library {
 			name: "libllndk",
 			shared_libs: ["libcoreonly"],
 			llndk: {
 				symbol_file: "libllndk.map.txt",
-			}
+			},
+			split_all_variants: true,
 		}
 
 		cc_library {
@@ -586,7 +589,10 @@ func TestDoubleLoadableDepError(t *testing.T) {
 	`)
 
 	// The error is not from 'client' but from 'libllndk'
-	testCcError(t, "module \"libllndk\".* links a library \"libnondoubleloadable\".*double_loadable", `
+	prepareForCcTest.
+		ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(
+			"module \"libllndk\".* links a library \"libnondoubleloadable\".*double_loadable",
+		)).RunTestWithBp(t, `
 		cc_library {
 			name: "client",
 			vendor_available: true,
@@ -613,6 +619,7 @@ func TestMakeLinkType(t *testing.T) {
 		cc_library {
 			name: "libvendor",
 			vendor: true,
+			split_all_variants: true,
 		}
 		vndk_prebuilt_shared {
 			name: "prevndk",
@@ -634,7 +641,8 @@ func TestMakeLinkType(t *testing.T) {
 			name: "libllndk",
 			llndk: {
 				symbol_file: "libllndk.map.txt",
-			}
+			},
+			split_all_variants: true,
 		}
 		cc_library {
 			name: "libllndkprivate",
@@ -648,9 +656,8 @@ func TestMakeLinkType(t *testing.T) {
 		}
 	`
 
-	config := TestConfig(t.TempDir(), android.Android, nil, bp, nil)
 	// native:vndk
-	ctx := testCcWithConfig(t, config)
+	result := prepareForCcTest.RunTestWithBp(t, bp)
 
 	vendorVariant27 := "android_vendor.27_arm64_armv8-a_shared"
 
@@ -666,7 +673,7 @@ func TestMakeLinkType(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			module := ctx.ModuleForTests(t, test.name, test.variant).Module().(*Module)
+			module := result.ModuleForTests(t, test.name, test.variant).Module().(*Module)
 			assertString(t, module.makeLinkType, test.expected)
 		})
 	}
@@ -932,6 +939,7 @@ func TestLlndkLibrary(t *testing.T) {
 			symbol_file: "libllndk.map.txt",
 		},
 		export_include_dirs: ["include"],
+		split_all_variants: true,
 	}
 
 	cc_prebuilt_library_shared {
@@ -951,6 +959,7 @@ func TestLlndkLibrary(t *testing.T) {
 		},
 		header_libs: ["libexternal_headers"],
 		export_header_lib_headers: ["libexternal_headers"],
+		split_all_variants: true,
 	}
 	cc_library_headers {
 		name: "libexternal_headers",
@@ -976,6 +985,7 @@ func TestLlndkLibrary(t *testing.T) {
 			override_export_include_dirs: ["include_llndk"],
 		},
 		export_include_dirs: ["include"],
+		split_all_variants: true,
 	}
 
 	cc_library {
@@ -987,6 +997,7 @@ func TestLlndkLibrary(t *testing.T) {
 		},
 		export_include_dirs: ["include"],
 		export_system_include_dirs: ["include_system"],
+		split_all_variants: true,
 	}
 	`)
 	actual := result.ModuleVariantsForTests("libllndk")
@@ -1111,6 +1122,7 @@ const runtimeLibAndroidBp = `
 		no_libcrt : true,
 		nocrt : true,
 		system_shared_libs : [],
+		split_all_variants: true,
 	}
 	cc_library {
 		name: "libvendor_available2",
@@ -1124,6 +1136,7 @@ const runtimeLibAndroidBp = `
 		no_libcrt : true,
 		nocrt : true,
 		system_shared_libs : [],
+		split_all_variants: true,
 	}
 	cc_library {
 		name: "libproduct_vendor",
@@ -1139,6 +1152,7 @@ const runtimeLibAndroidBp = `
 		no_libcrt : true,
 		nocrt : true,
 		system_shared_libs : [],
+		split_all_variants: true,
 	}
 	cc_library {
 		name: "libvendor1",
@@ -1154,6 +1168,7 @@ const runtimeLibAndroidBp = `
 		no_libcrt : true,
 		nocrt : true,
 		system_shared_libs : [],
+		split_all_variants: true,
 	}
 	cc_library {
 		name: "libproduct_available1",
@@ -1162,6 +1177,7 @@ const runtimeLibAndroidBp = `
 		no_libcrt : true,
 		nocrt : true,
 		system_shared_libs : [],
+		split_all_variants: true,
 	}
 	cc_library {
 		name: "libproduct1",
@@ -1177,6 +1193,7 @@ const runtimeLibAndroidBp = `
 		no_libcrt : true,
 		nocrt : true,
 		system_shared_libs : [],
+		split_all_variants: true,
 	}
 `
 
@@ -1250,6 +1267,7 @@ const staticLibAndroidBp = `
 	cc_library {
 		name: "lib2",
 		static_libs: ["lib1"],
+		split_all_variants: true,
 	}
 `
 
@@ -1371,6 +1389,7 @@ func TestRecovery(t *testing.T) {
 			name: "libHalInRecovery",
 			recovery_available: true,
 			vendor: true,
+			split_all_variants: true,
 		}
 	`)
 
@@ -1407,9 +1426,12 @@ func TestDataLibsPrebuiltSharedTestLibrary(t *testing.T) {
 		}
  `
 
-	config := TestConfig(t.TempDir(), android.Android, nil, bp, nil)
-
-	ctx := testCcWithConfig(t, config)
+	ctx := android.GroupFixturePreparers(
+		prepareForCcTest,
+		android.PrepareForTestWithAndroidMk,
+	).
+		RunTestWithBp(t, bp).
+		TestContext
 	testingModule := ctx.ModuleForTests(t, "main_test", "android_arm_armv7-a-neon")
 	module := testingModule.Module()
 	testBinary := module.(*Module).linker.(*testBinary)
@@ -1680,7 +1702,10 @@ func TestStaticDepsOrderWithStubs(t *testing.T) {
 
 func TestErrorsIfAModuleDependsOnDisabled(t *testing.T) {
 	t.Parallel()
-	testCcError(t, `module "libA" .* depends on disabled module "libB"`, `
+	prepareForCcTest.
+		ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(
+			`module "libA" .* depends on disabled module "libB"`,
+		)).RunTestWithBp(t, `
 		cc_library {
 			name: "libA",
 			srcs: ["foo.c"],
@@ -1888,6 +1913,7 @@ func TestDefaults(t *testing.T) {
 		cc_library {
 			name: "libboth",
 			defaults: ["defaults"],
+			split_all_variants: true,
 		}
 
 		cc_binary {
@@ -2022,14 +2048,13 @@ func TestInstallSharedLibs(t *testing.T) {
 		}
 	`
 
-	config := TestConfig(t.TempDir(), android.Android, nil, bp, nil)
-	ctx := testCcWithConfig(t, config)
+	result := prepareForCcTest.RunTestWithBp(t, bp)
 
-	hostBin := ctx.ModuleForTests(t, "bin", config.BuildOSTarget.String()).Description("install")
-	hostShared := ctx.ModuleForTests(t, "libshared", config.BuildOSTarget.String()+"_shared").Description("install")
-	hostRuntime := ctx.ModuleForTests(t, "libruntime", config.BuildOSTarget.String()+"_shared").Description("install")
-	hostTransitive := ctx.ModuleForTests(t, "libtransitive", config.BuildOSTarget.String()+"_shared").Description("install")
-	hostTool := ctx.ModuleForTests(t, "tool", config.BuildOSTarget.String()).Description("install")
+	hostBin := result.ModuleForTests(t, "bin", result.Config.BuildOSTarget.String()).Description("install")
+	hostShared := result.ModuleForTests(t, "libshared", result.Config.BuildOSTarget.String()+"_shared").Description("install")
+	hostRuntime := result.ModuleForTests(t, "libruntime", result.Config.BuildOSTarget.String()+"_shared").Description("install")
+	hostTransitive := result.ModuleForTests(t, "libtransitive", result.Config.BuildOSTarget.String()+"_shared").Description("install")
+	hostTool := result.ModuleForTests(t, "tool", result.Config.BuildOSTarget.String()).Description("install")
 
 	if g, w := hostBin.Implicits.Strings(), hostShared.Output.String(); !android.InList(w, g) {
 		t.Errorf("expected host bin dependency %q, got %q", w, g)
@@ -2051,10 +2076,10 @@ func TestInstallSharedLibs(t *testing.T) {
 		t.Errorf("expected no host bin dependency %q, got %q", w, g)
 	}
 
-	deviceBin := ctx.ModuleForTests(t, "bin", "android_arm64_armv8-a").Description("install")
-	deviceShared := ctx.ModuleForTests(t, "libshared", "android_arm64_armv8-a_shared").Description("install")
-	deviceTransitive := ctx.ModuleForTests(t, "libtransitive", "android_arm64_armv8-a_shared").Description("install")
-	deviceRuntime := ctx.ModuleForTests(t, "libruntime", "android_arm64_armv8-a_shared").Description("install")
+	deviceBin := result.ModuleForTests(t, "bin", "android_arm64_armv8-a").Description("install")
+	deviceShared := result.ModuleForTests(t, "libshared", "android_arm64_armv8-a_shared").Description("install")
+	deviceTransitive := result.ModuleForTests(t, "libtransitive", "android_arm64_armv8-a_shared").Description("install")
+	deviceRuntime := result.ModuleForTests(t, "libruntime", "android_arm64_armv8-a_shared").Description("install")
 
 	if g, w := deviceBin.OrderOnly.Strings(), deviceShared.Output.String(); !android.InList(w, g) {
 		t.Errorf("expected device bin dependency %q, got %q", w, g)
@@ -2240,6 +2265,7 @@ func TestAidlFlagsWithMinSdkVersion(t *testing.T) {
 					name: "libfoo",
 					stl: "none",
 					srcs: ["a/Foo.aidl"],
+					split_all_variants: true,
 					`+tc.sdkVersion+`
 				}
 			`)
@@ -2437,6 +2463,7 @@ func TestIncludeDirsExporting(t *testing.T) {
 			export_system_include_dirs: ["bar/system"],
 			generated_headers: ["genrule_bar"],
 			export_generated_headers: ["genrule_bar"],
+			split_all_variants: true,
 		}
 		`)
 		foo := ctx.ModuleForTests(t, "libfoo", "android_arm64_armv8-a_shared").Module()
@@ -2471,6 +2498,7 @@ func TestIncludeDirsExporting(t *testing.T) {
 			export_system_include_dirs: ["foo/system"],
 			generated_headers: ["genrule_foo"],
 			export_generated_headers: ["genrule_foo"],
+			split_all_variants: true,
 		}
 
 		cc_library {
@@ -2481,6 +2509,7 @@ func TestIncludeDirsExporting(t *testing.T) {
 			export_system_include_dirs: ["bar/system"],
 			generated_headers: ["genrule_bar"],
 			export_generated_headers: ["genrule_bar"],
+			split_all_variants: true,
 		}
 		`)
 		foo := ctx.ModuleForTests(t, "libfoo", "android_arm64_armv8-a_shared").Module()
@@ -2644,7 +2673,7 @@ func TestIncludeDirectoryOrdering(t *testing.T) {
 
 	expectedTargetNDKFlags := []string{
 		"-target",
-		"armv7a-linux-androideabi21",
+		"armv7a-linux-androideabi23",
 	}
 
 	expectedTargetPlatformFlags := []string{
@@ -2690,7 +2719,7 @@ func TestIncludeDirectoryOrdering(t *testing.T) {
 
 	cflags := []string{"-Werror", "-std=candcpp"}
 	cstd := []string{"-std=gnu23", "-std=conly"}
-	cppstd := []string{"-std=gnu++20", "-std=cpp", "-fno-rtti"}
+	cppstd := []string{"-std=gnu++23", "-std=cpp", "-fno-rtti"}
 
 	lastNDKFlags := []string{
 		"--sysroot",
@@ -2830,6 +2859,7 @@ func TestIncludeDirectoryOrdering(t *testing.T) {
 			},
 			stl: "libc++",
 			sdk_version: "minimum",
+			split_all_variants: true,
 		}
 
 		cc_library_headers {
@@ -3090,13 +3120,13 @@ func TestStrippedAllOutputFile(t *testing.T) {
 			dist: {
 				targets: [ "dist_target" ],
 				tag: "stripped_all",
-			}
+			},
+			split_all_variants: true,
 		}
  `
-	config := TestConfig(t.TempDir(), android.Android, nil, bp, nil)
-	ctx := testCcWithConfig(t, config)
-	testingModule := ctx.ModuleForTests(t, "test_lib", "android_arm_armv7-a-neon_shared")
-	outputFile := testingModule.OutputFiles(ctx, t, "stripped_all")
+	result := prepareForCcTest.RunTestWithBp(t, bp)
+	testingModule := result.ModuleForTests(t, "test_lib", "android_arm_armv7-a-neon_shared")
+	outputFile := testingModule.OutputFiles(result.TestContext, t, "stripped_all")
 	if !strings.HasSuffix(outputFile.Strings()[0], "/stripped_all/test_lib.so") {
 		t.Errorf("Unexpected output file: %s", outputFile.Strings()[0])
 		return
@@ -3112,7 +3142,8 @@ func TestImageVariants(t *testing.T) {
 		srcs: ["binfoo.cc"],
 		vendor_available: true,
 		product_available: true,
-		shared_libs: ["libbar"]
+		shared_libs: ["libbar"],
+		split_all_variants: true,
 	}
 	cc_library {
 		name: "libbar",
@@ -3149,6 +3180,7 @@ func TestVendorOrProductVariantUsesPlatformSdkVersionAsDefault(t *testing.T) {
 			srcs: ["libfoo.cc"],
 			vendor_available: true,
 			product_available: true,
+			split_all_variants: true,
 		}
 
 		cc_library {
@@ -3157,6 +3189,7 @@ func TestVendorOrProductVariantUsesPlatformSdkVersionAsDefault(t *testing.T) {
 			vendor_available: true,
 			product_available: true,
 			min_sdk_version: "29",
+			split_all_variants: true,
 		}
 	`
 
@@ -3180,12 +3213,14 @@ func TestClangVerify(t *testing.T) {
 		cc_library {
 			name: "lib_no_clang_verify",
 			srcs: ["libnocv.cc"],
+			split_all_variants: true,
 		}
 
 		cc_library {
 			name: "lib_clang_verify",
 			srcs: ["libcv.cc"],
 			clang_verify: true,
+			split_all_variants: true,
 		}
 	`)
 
@@ -3217,4 +3252,28 @@ func TestCheckConflictingExplicitVersions(t *testing.T) {
 				name: "libbar",
 			}
 		`)
+}
+
+func TestDeviceDataDepOfHostTest(t *testing.T) {
+	t.Parallel()
+	bp := `
+		cc_test_host {
+			name: "my_test",
+			srcs: ["foo.c"],
+			device_first_data: [":my_device_binary"],
+		}
+
+		cc_binary {
+			name: "my_device_binary",
+			srcs: ["foo.c"],
+			min_sdk_version: "S",
+		}
+	`
+	// Just verify that there are no errors from the above
+	android.GroupFixturePreparers(
+		prepareForCcTest,
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.Platform_version_active_codenames = []string{"UpsideDownCake", "Tiramisu"}
+		}),
+	).RunTestWithBp(t, bp)
 }

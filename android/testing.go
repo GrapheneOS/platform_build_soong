@@ -31,6 +31,7 @@ import (
 	mkparser "android/soong/androidmk/parser"
 
 	"github.com/google/blueprint"
+	"github.com/google/blueprint/prebuiltos"
 	"github.com/google/blueprint/proptools"
 )
 
@@ -45,6 +46,7 @@ func newTestContextForFixture(config Config) *TestContext {
 	if ctx.config.mockBpList != "" {
 		ctx.SetModuleListFile(ctx.config.mockBpList)
 	}
+	ctx.SetValidateNoDepProviderAccessInVariantResolution(true)
 
 	return ctx
 }
@@ -67,20 +69,22 @@ var PrepareForTestWithArchMutator = GroupFixturePreparers(
 	FixtureRegisterWithContext(func(ctx RegistrationContext) {
 		ctx.PreDepsMutators(registerArchMutator)
 	}),
+	PrepareForTestWithBuildFlag("RELEASE_SOONG_IMAGE_VARIANT_ON_DEMAND", "true"),
 )
 
 var PrepareForTestWithDefaults = FixtureRegisterWithContext(func(ctx RegistrationContext) {
-	ctx.PreArchMutators(RegisterDefaultsPreArchMutators)
+	ctx.PrePartialMutators(RegisterDefaultsPreArchMutators)
 })
 
 var PrepareForTestWithComponentsMutator = FixtureRegisterWithContext(func(ctx RegistrationContext) {
-	ctx.PreArchMutators(RegisterComponentsMutator)
+	ctx.PrePartialMutators(RegisterComponentsMutator)
 })
 
 var PrepareForTestWithPrebuilts = FixtureRegisterWithContext(RegisterPrebuiltMutators)
 
 var PrepareForTestWithOverrides = FixtureRegisterWithContext(func(ctx RegistrationContext) {
-	ctx.PostDepsMutators(RegisterOverridePostDepsMutators)
+	ctx.PostDepsMutators(RegisterOverrideDepsPostDepsMutators)
+	ctx.PostDepsMutators(RegisterReplaceDepsPostDepsMutators)
 })
 
 var PrepareForTestWithLicenses = GroupFixturePreparers(
@@ -94,7 +98,6 @@ var PrepareForTestWithGenNotice = FixtureRegisterWithContext(RegisterGenNoticeBu
 func registerLicenseMutators(ctx RegistrationContext) {
 	ctx.PreArchMutators(RegisterLicensesPackageMapper)
 	ctx.PreArchMutators(RegisterLicensesPropertyGatherer)
-	ctx.PostDepsMutators(RegisterLicensesDependencyChecker)
 }
 
 var PrepareForTestWithLicenseDefaultModules = GroupFixturePreparers(
@@ -123,7 +126,7 @@ var PrepareForTestWithLicenseDefaultModules = GroupFixturePreparers(
 
 var PrepareForTestWithNamespace = FixtureRegisterWithContext(func(ctx RegistrationContext) {
 	registerNamespaceBuildComponents(ctx)
-	ctx.PreArchMutators(RegisterNamespaceMutator)
+	ctx.PrePartialMutators(RegisterNamespaceMutator)
 })
 
 var PrepareForTestWithMakevars = FixtureRegisterWithContext(func(ctx RegistrationContext) {
@@ -156,9 +159,23 @@ var PrepareForTestWithAndroidBuildComponents = GroupFixturePreparers(
 	PrepareForTestWithOverrides,
 	PrepareForTestWithPackageModule,
 	PrepareForTestWithPrebuilts,
+	PrepareForTestWithPrebuiltToybox,
 	PrepareForTestWithVisibility,
 	PrepareForTestVintfFragmentModules,
 )
+
+// Adds all the prebuilt/build-tools files for the toybox tools to the mock filesystem.
+var PrepareForTestWithPrebuiltToybox = prepareForTestWithPrebuiltToybox()
+
+func prepareForTestWithPrebuiltToybox() FixturePreparer {
+	fs := make(MockFS)
+	os := prebuiltos.PrebuiltOS()
+	fs["prebuilts/build-tools/"+os+"/bin/toybox"] = nil
+	for _, name := range SortedKeys(commonToyboxSymlinks) {
+		fs["prebuilts/build-tools/path/"+os+"/"+name] = nil
+	}
+	return fs.AddToFixture()
+}
 
 // Prepares an integration test with all build components from the android package.
 //
@@ -221,8 +238,8 @@ func NewTestArchContext(config Config) *TestContext {
 
 type TestContext struct {
 	*Context
-	preArch, preDeps, postDeps, postApex, finalDeps []RegisterMutatorFunc
-	NameResolver                                    *NameResolver
+	prePartial, preArch, preDeps, postDeps, postApex, finalDeps []RegisterMutatorFunc
+	NameResolver                                                *NameResolver
 
 	// The list of singletons registered for the test.
 	singletons sortableComponents
@@ -230,6 +247,10 @@ type TestContext struct {
 	// The order in which the mutators and singletons will be run in this test
 	// context; for debugging.
 	mutatorOrder, singletonOrder []string
+}
+
+func (ctx *TestContext) PrePartialMutators(f RegisterMutatorFunc) {
+	ctx.prePartial = append(ctx.prePartial, f)
 }
 
 func (ctx *TestContext) PreArchMutators(f RegisterMutatorFunc) {
@@ -513,7 +534,7 @@ func (s *registrationSorter) populate() {
 		s.mutatorOrder = registeredComponentOrderFromExistingOrder("mutator", globallyRegisteredMutators)
 
 		// Create an ordering from the globally registered singletons.
-		globallyRegisteredSingletons := collateGloballyRegisteredSingletons()
+		globallyRegisteredSingletons := collateGloballyRegisteredSingletons(false)
 		s.singletonOrder = registeredComponentOrderFromExistingOrder("singleton", globallyRegisteredSingletons)
 	})
 }
@@ -534,7 +555,7 @@ func globallyRegisteredComponentsOrder() *registrationSorter {
 func (ctx *TestContext) Register() {
 	globalOrder := globallyRegisteredComponentsOrder()
 
-	mutators := collateRegisteredMutators(ctx.preArch, ctx.preDeps, ctx.postDeps, ctx.postApex, ctx.finalDeps)
+	mutators := collateRegisteredMutators(ctx.prePartial, ctx.preArch, ctx.preDeps, ctx.postDeps, ctx.postApex, ctx.finalDeps)
 	// Ensure that the mutators used in the test are in the same order as they are used at runtime.
 	globalOrder.mutatorOrder.enforceOrdering(mutators)
 	mutators.registerAll(ctx.Context)
@@ -564,24 +585,16 @@ func (ctx *TestContext) RegisterModuleType(name string, factory ModuleFactory) {
 	ctx.Context.RegisterModuleType(name, ModuleFactoryAdaptor(factory))
 }
 
-func (ctx *TestContext) RegisterSingletonModuleType(name string, factory SingletonModuleFactory) {
-	s, m := SingletonModuleFactoryAdaptor(name, factory)
-	ctx.RegisterSingletonType(name, s)
-	ctx.RegisterModuleType(name, m)
+func (ctx *TestContext) RegisterSingletonType(name string, factory SingletonFactory) SingletonHandle {
+	s := newSingleton(name, factory, false)
+	ctx.singletons = append(ctx.singletons, s)
+	return s
 }
 
-func (ctx *TestContext) RegisterParallelSingletonModuleType(name string, factory SingletonModuleFactory) {
-	s, m := SingletonModuleFactoryAdaptor(name, factory)
-	ctx.RegisterParallelSingletonType(name, s)
-	ctx.RegisterModuleType(name, m)
-}
-
-func (ctx *TestContext) RegisterSingletonType(name string, factory SingletonFactory) {
-	ctx.singletons = append(ctx.singletons, newSingleton(name, factory, false))
-}
-
-func (ctx *TestContext) RegisterParallelSingletonType(name string, factory SingletonFactory) {
-	ctx.singletons = append(ctx.singletons, newSingleton(name, factory, true))
+func (ctx *TestContext) RegisterParallelSingletonType(name string, factory SingletonFactory) SingletonHandle {
+	s := newSingleton(name, factory, true)
+	ctx.singletons = append(ctx.singletons, s)
+	return s
 }
 
 // ModuleVariantForTests selects a specific variant of the module with the given
@@ -1146,11 +1159,12 @@ func (m TestingModule) VariablesForTestsRelativeToTop() map[string]string {
 // otherwise returns the result of calling Paths.RelativeToTop
 // on the returned Paths.
 func (m TestingModule) OutputFiles(ctx *TestContext, t *testing.T, tag string) Paths {
-	outputFiles := OtherModuleProviderOrDefault(ctx.OtherModuleProviderAdaptor(), m.Module(), OutputFilesProvider)
-	if tag == "" && outputFiles.DefaultOutputFiles != nil {
-		return outputFiles.DefaultOutputFiles.RelativeToTop()
-	} else if taggedOutputFiles, hasTag := outputFiles.TaggedOutputFiles[tag]; hasTag {
-		return taggedOutputFiles.RelativeToTop()
+	if outputFiles := GetOutputFiles(ctx.OtherModuleProviderAdaptor(), m.Module()); outputFiles != nil {
+		if tag == "" && outputFiles.DefaultOutputFiles != nil {
+			return outputFiles.DefaultOutputFiles.RelativeToTop()
+		} else if taggedOutputFiles, hasTag := outputFiles.TaggedOutputFiles[tag]; hasTag {
+			return taggedOutputFiles.RelativeToTop()
+		}
 	}
 
 	t.Fatal(fmt.Errorf("No test output file has been set for tag %q", tag))
@@ -1268,13 +1282,16 @@ func AndroidMkInfoForTest(t *testing.T, ctx *TestContext, mod Module) *AndroidMk
 		t.Error("module does not implement AndroidMkProviderInfoProducer: " + mod.Name())
 	}
 
-	info := OtherModuleProviderOrDefault(ctx, mod, AndroidMkInfoProvider)
+	info, ok := OtherModuleProvider(ctx, mod, AndroidMkInfoProvider)
+	if !ok {
+		t.Fatalf("module %q is missing AndroidMkInfoProvider", mod.Name())
+	}
 	aconfigUpdateAndroidMkInfos(ctx, mod, info)
 	commonInfo := OtherModulePointerProviderOrDefault(ctx, mod, CommonModuleInfoProvider)
 	info.PrimaryInfo.fillInEntries(ctx, mod, commonInfo)
 	if len(info.ExtraInfo) > 0 {
-		for _, ei := range info.ExtraInfo {
-			ei.fillInEntries(ctx, mod, commonInfo)
+		for i := range info.ExtraInfo {
+			info.ExtraInfo[i].fillInEntries(ctx, mod, commonInfo)
 		}
 	}
 
@@ -1580,4 +1597,77 @@ func AssertHasDirectDep(t *testing.T, ctx visitDirectDepsInterface, m Module, wa
 	if !found {
 		t.Errorf("Could not find a dependency from %v to %v\n", m, wantDep)
 	}
+}
+
+func newHostMockModule() Module {
+	m := &hostMockModule{}
+	InitAndroidArchModule(m, HostSupported, MultilibFirst)
+	return m
+}
+
+type hostMockModule struct {
+	ModuleBase
+}
+
+func (m *hostMockModule) GenerateAndroidBuildActions(ctx ModuleContext) {
+}
+
+// Usually not necessary, but some code paths use this HostToolPath() method.
+func (m *hostMockModule) HostToolPath() OptionalPath {
+	return OptionalPathForPath(PathForTesting(m.Name()))
+}
+
+var PrepareForTestWithHostMockModule = FixtureRegisterWithContext(func(ctx RegistrationContext) {
+	ctx.RegisterModuleType("host_mock_module", newHostMockModule)
+})
+
+// PrepareForTestWithHostTools adds Android.bp files with placeholder host modules with
+// the given names. The modules don't do anything. This is intended to resolve issues with
+// module types that depend on host tools for their ninja rule generation.
+func PrepareForTestWithHostTools(hostTools ...string) FixturePreparer {
+	fs := make(MockFS)
+
+	for _, hostTool := range hostTools {
+		if _, ok := commonToyboxSymlinks[hostTool]; ok {
+			prebuiltOS := prebuiltos.PrebuiltOS()
+			fs["prebuilts/build-tools/"+prebuiltOS+"/bin/toybox"] = []byte{}
+			fs["prebuilts/build-tools/path/"+prebuiltOS+"/"+hostTool] = []byte{}
+		} else {
+			fs[fmt.Sprintf("host_tools/%s/Android.bp", hostTool)] = fmt.Appendf(nil, `
+			host_mock_module {
+				name: "%s"
+			}
+			`, hostTool)
+		}
+	}
+
+	return GroupFixturePreparers(
+		PrepareForTestWithHostMockModule,
+		fs.AddToFixture(),
+	)
+}
+
+// PrepareForTestWithPrebuiltBuildTools adds an empty file in prebuilts/build-tools
+func PrepareForTestWithPrebuiltBuildTools(buildTools ...string) FixturePreparer {
+	fs := make(MockFS)
+
+	for _, buildTool := range buildTools {
+		fs["prebuilts/build-tools/"+prebuiltos.PrebuiltOS()+"/bin/"+buildTool] = []byte{}
+	}
+
+	return GroupFixturePreparers(
+		fs.AddToFixture(),
+	)
+}
+
+// PrepareForTestWithPrebuiltAwk adds empty awk files to prebuilts/build-tools
+func PrepareForTestWithPrebuiltAwk() FixturePreparer {
+	fs := make(MockFS)
+
+	fs["prebuilts/build-tools/"+prebuiltos.PrebuiltOS()+"/bin/one-true-awk"] = []byte{}
+	fs["prebuilts/build-tools/path/"+prebuiltos.PrebuiltOS()+"/awk"] = []byte{}
+
+	return GroupFixturePreparers(
+		fs.AddToFixture(),
+	)
 }

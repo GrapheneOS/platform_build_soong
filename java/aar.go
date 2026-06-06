@@ -24,15 +24,19 @@ import (
 
 	"android/soong/android"
 	"android/soong/dexpreopt"
+	"android/soong/java/config"
 
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/depset"
 	"github.com/google/blueprint/proptools"
+	"github.com/google/blueprint/uniquelist"
 )
+
+//go:generate go run ../../blueprint/gobtools/codegen
 
 type AndroidLibraryDependency interface {
 	ExportPackage() android.Path
-	ResourcesNodeDepSet() depset.DepSet[*resourcesNode]
+	ResourcesNodeDepSet() depset.DepSet[resourcesNode]
 	RRODirsDepSet() depset.DepSet[rroDir]
 	ManifestsDepSet() depset.DepSet[android.Path]
 	SetRROEnforcedForDependent(enforce bool)
@@ -73,7 +77,7 @@ type aaptProperties struct {
 	// list of directories relative to the Blueprints file containing assets.
 	// Defaults to ["assets"] if a directory called assets exists.  Set to []
 	// to disable the default.
-	Asset_dirs []string
+	Asset_dirs proptools.Configurable[[]string]
 
 	// list of directories relative to the Blueprints file containing
 	// Android resources.  Defaults to ["res"] if a directory called res exists.
@@ -84,7 +88,7 @@ type aaptProperties struct {
 	Resource_zips []string `android:"path"`
 
 	// path to AndroidManifest.xml.  If unset, defaults to "AndroidManifest.xml".
-	Manifest *string `android:"path"`
+	Manifest proptools.Configurable[string] `android:"path,replace_instead_of_append"`
 
 	// paths to additional manifest files to merge with main manifest.
 	Additional_manifests []string `android:"path"`
@@ -97,8 +101,7 @@ type aaptProperties struct {
 	// library that provided them, as opposed to aapt2 which produces R.java files for every package containing
 	// every resource.  Using the resource processor can provide significant build time speedups, but requires
 	// fixing the module to use the correct package to reference each resource, and to avoid having any other
-	// libraries in the tree that use the same package name.  Defaults to false, but will default to true in the
-	// future.
+	// libraries in the tree that use the same package name.  Defaults to true.
 	Use_resource_processor *bool
 
 	// true if RRO is enforced for any of the dependent modules
@@ -119,7 +122,10 @@ type aapt struct {
 	transitiveAaptRJars                android.Paths
 	transitiveAaptResourcePackagesFile android.Path
 	exportPackage                      android.Path
+	pccExportPackage                   android.Path
 	manifestPath                       android.Path
+	pccManifestPath                    android.Path
+	originalManifestPath               android.Path
 	proguardOptionsFile                android.Path
 	rTxt                               android.Path
 	rJar                               android.Path
@@ -128,6 +134,7 @@ type aapt struct {
 	mergedManifestFile                 android.Path
 	noticeFile                         android.OptionalPath
 	assetPackage                       android.OptionalPath
+	resIdsFile                         android.OptionalPath
 	isLibrary                          bool
 	defaultManifestVersion             string
 	useEmbeddedNativeLibs              bool
@@ -142,7 +149,7 @@ type aapt struct {
 
 	aaptProperties aaptProperties
 
-	resourcesNodesDepSet depset.DepSet[*resourcesNode]
+	resourcesNodesDepSet depset.DepSet[resourcesNode]
 	rroDirsDepSet        depset.DepSet[rroDir]
 	manifestsDepSet      depset.DepSet[android.Path]
 
@@ -171,6 +178,10 @@ func (p propagateRROEnforcementTransitionMutator) Split(ctx android.BaseModuleCo
 	// Never split modules, apps with or without RRO enabled use the "" variant, static android_library dependencies
 	// will use create the "rro" variant from incoming tranisitons.
 	return []string{""}
+}
+
+func (p propagateRROEnforcementTransitionMutator) SplitOnDemand(ctx android.BaseModuleContext) []string {
+	return nil
 }
 
 func (p propagateRROEnforcementTransitionMutator) OutgoingTransition(ctx android.OutgoingTransitionContext, sourceVariation string) string {
@@ -238,7 +249,7 @@ func (a *aapt) filterProduct() string {
 func (a *aapt) ExportPackage() android.Path {
 	return a.exportPackage
 }
-func (a *aapt) ResourcesNodeDepSet() depset.DepSet[*resourcesNode] {
+func (a *aapt) ResourcesNodeDepSet() depset.DepSet[resourcesNode] {
 	return a.resourcesNodesDepSet
 }
 
@@ -262,7 +273,7 @@ func (a *aapt) IsRROEnforced(ctx android.BaseModuleContext) bool {
 }
 
 func (a *aapt) aapt2Flags(ctx android.ModuleContext, sdkContext android.SdkContext,
-	manifestPath android.Path, doNotIncludeAssetDirImplicitly bool) (compileFlags, linkFlags []string, linkDeps android.Paths,
+	doNotIncludeAssetDirImplicitly bool) (compileFlags, linkFlags []string, linkDeps android.Paths,
 	resDirs, overlayDirs []globbedResourceDir, rroDirs []rroDir, resZips android.Paths) {
 
 	hasVersionCode := android.PrefixInList(a.aaptProperties.Aaptflags, "--version-code")
@@ -271,10 +282,7 @@ func (a *aapt) aapt2Flags(ctx android.ModuleContext, sdkContext android.SdkConte
 	// Flags specified in Android.bp
 	linkFlags = append(linkFlags, a.aaptProperties.Aaptflags...)
 
-	linkFlags = append(linkFlags, "--enable-compact-entries")
-	if ctx.Config().ReleaseUseSparseEncoding() {
-		linkFlags = append(linkFlags, "--enable-sparse-encoding")
-	}
+	linkFlags = append(linkFlags, "--enable-compact-entries", "--enable-sparse-encoding")
 
 	if ctx.Config().ReleaseUseUncompressedFonts() {
 		linkFlags = append(linkFlags, "--no-compress-fonts")
@@ -288,9 +296,9 @@ func (a *aapt) aapt2Flags(ctx android.ModuleContext, sdkContext android.SdkConte
 	})
 	var assetDirs android.Paths
 	if doNotIncludeAssetDirImplicitly {
-		assetDirs = android.PathsForModuleSrc(ctx, a.aaptProperties.Asset_dirs)
+		assetDirs = android.PathsForModuleSrc(ctx, a.aaptProperties.Asset_dirs.GetOrDefault(ctx, nil))
 	} else {
-		assetDirs = android.PathsWithOptionalDefaultForModuleSrc(ctx, a.aaptProperties.Asset_dirs, "assets")
+		assetDirs = android.PathsWithOptionalDefaultForModuleSrc(ctx, a.aaptProperties.Asset_dirs.GetOrDefault(ctx, nil), "assets")
 	}
 	a.assetDirs = assetDirs
 
@@ -309,12 +317,29 @@ func (a *aapt) aapt2Flags(ctx android.ModuleContext, sdkContext android.SdkConte
 		rroDirs = append(rroDirs, resRRODirs...)
 	}
 
+	var allOverlays android.Paths
+	for _, overlayDir := range overlayDirs {
+		allOverlays = append(allOverlays, overlayDir.dir)
+	}
+	for _, rro := range rroDirs {
+		allOverlays = append(allOverlays, rro.path)
+	}
+	android.SetProvider(ctx, android.RROInfoProvider, android.RROInfo{
+		Paths: allOverlays,
+	})
+
 	assetDirsHasher := sha256.New()
-	var assetDeps android.Paths
+	var assetDeps, newAssetDirs android.Paths
 	for _, dir := range assetDirs {
 		// Add a dependency on every file in the asset directory.  This ensures the aapt2
 		// rule will be rerun if one of the files in the asset directory is modified.
+		// If an asset directory doesn't include any file, it will be removed from assetDir.
 		dirContents := androidResourceGlob(ctx, dir)
+		if len(dirContents) == 0 {
+			continue
+		}
+
+		newAssetDirs = append(newAssetDirs, dir)
 		assetDeps = append(assetDeps, dirContents...)
 
 		// Add a hash of all the files in the asset directory to the command line.
@@ -324,6 +349,7 @@ func (a *aapt) aapt2Flags(ctx android.ModuleContext, sdkContext android.SdkConte
 			assetDirsHasher.Write([]byte(path))
 		}
 	}
+	assetDirs = newAssetDirs
 
 	assetDirStrings := assetDirs.Strings()
 	if a.noticeFile.Valid() {
@@ -337,24 +363,21 @@ func (a *aapt) aapt2Flags(ctx android.ModuleContext, sdkContext android.SdkConte
 
 		rule := android.NewRuleBuilder(pctx, ctx)
 		rule.Command().
-			Text("rm -rf").Text(tmpAssetDir.String()).
+			BuiltTool("rm").Text("-rf").Text(tmpAssetDir.String()).
 			Text("&&").
-			Text("mkdir -p").Text(tmpAssetDir.String())
+			BuiltTool("mkdir").Text("-p").Text(tmpAssetDir.String())
 
 		for _, asset := range assets {
 			output := tmpAssetDir.Join(ctx, asset.Rel())
 			assetDeps = append(assetDeps, output)
-			rule.Command().Text("mkdir -p").Text(filepath.Dir(output.String()))
-			rule.Command().Text("cp").Input(asset).Output(output)
+			rule.Command().BuiltTool("mkdir").Text("-p").Text(filepath.Dir(output.String()))
+			rule.Command().BuiltTool("cp").Input(asset).Output(output)
 		}
 
 		rule.Build("tmp_asset_dir", "tmp_asset_dir")
 
 		assetDirStrings = append(assetDirStrings, tmpAssetDir.String())
 	}
-
-	linkFlags = append(linkFlags, "--manifest "+manifestPath.String())
-	linkDeps = append(linkDeps, manifestPath)
 
 	linkFlags = append(linkFlags, android.JoinWithPrefix(assetDirStrings, "-A "))
 	linkFlags = append(linkFlags, fmt.Sprintf("$$(: %x)", assetDirsHasher.Sum(nil)))
@@ -425,8 +448,9 @@ func (a *aapt) deps(ctx android.BottomUpMutatorContext, sdkDep sdkDep) {
 
 var extractAssetsRule = pctx.AndroidStaticRule("extractAssets",
 	blueprint.RuleParams{
-		Command:     `${config.Zip2ZipCmd} -i ${in} -o ${out} "assets/**/*"`,
-		CommandDeps: []string{"${config.Zip2ZipCmd}"},
+		Command2: blueprint.NewCommand(
+			android.Zip2zip, ` -i ${in} -o ${out} "assets/**/*"`,
+		),
 	})
 
 type aaptBuildActionOptions struct {
@@ -435,13 +459,15 @@ type aaptBuildActionOptions struct {
 	excludedLibs                   []string
 	enforceDefaultTargetSdkVersion bool
 	forceNonFinalResourceIDs       bool
+	emitResIds                     bool
 	extraLinkFlags                 []string
 	aconfigTextFiles               android.Paths
 	usesLibrary                    *usesLibrary
 	// If rroDirs is provided, it will be used to generate package-res.apk
 	rroDirs *android.Paths
 	// If manifestForAapt is not nil, it will be used for aapt instead of the default source manifest.
-	manifestForAapt android.Path
+	manifestForAapt  android.Path
+	createPccVariant bool
 }
 
 func filterRRO(rroDirsDepSet depset.DepSet[rroDir], filter overlayType) android.Paths {
@@ -474,7 +500,7 @@ func (a *aapt) buildActions(ctx android.ModuleContext, opts aaptBuildActionOptio
 	var manifestFilePath android.Path
 	if opts.manifestForAapt != nil {
 		manifestFilePath = opts.manifestForAapt
-	} else if a.isLibrary && packageNameProp.IsPresent() && a.aaptProperties.Manifest == nil && a.aaptProperties.Additional_manifests == nil {
+	} else if a.isLibrary && packageNameProp.IsPresent() && a.aaptProperties.Manifest.GetOrDefault(ctx, "") == "" && a.aaptProperties.Additional_manifests == nil {
 		// If the only reason that a library needs a manifest file is to give the package name, allow them to do that in
 		// the module declaration.  If they are already supplying a manifest, then do not autogenerate a manifest file.
 		generatedManifestPath := android.PathForModuleOut(ctx, "GeneratedManifest.xml")
@@ -486,9 +512,10 @@ func (a *aapt) buildActions(ctx android.ModuleContext, opts aaptBuildActionOptio
 		ctx.SetOutputFiles([]android.Path{generatedManifestPath}, ".gen_xml")
 		manifestFilePath = generatedManifestPath
 	} else {
-		manifestFile := proptools.StringDefault(a.aaptProperties.Manifest, "AndroidManifest.xml")
+		manifestFile := a.aaptProperties.Manifest.GetOrDefault(ctx, "AndroidManifest.xml")
 		manifestFilePath = android.PathForModuleSrc(ctx, manifestFile)
 	}
+	a.originalManifestPath = manifestFilePath
 
 	manifestPath := ManifestFixer(ctx, manifestFilePath, ManifestFixerParams{
 		SdkContext:                     opts.sdkContext,
@@ -529,8 +556,14 @@ func (a *aapt) buildActions(ctx android.ModuleContext, opts aaptBuildActionOptio
 		a.mergedManifestFile = manifestPath
 	}
 
+	if opts.createPccVariant {
+		a.pccManifestPath = ManifestFixer(ctx, a.mergedManifestFile, ManifestFixerParams{
+			IsPcc: true,
+		})
+	}
+
 	// do not include assets in autogenerated RRO.
-	compileFlags, linkFlags, linkDeps, resDirs, overlayDirs, rroDirs, resZips := a.aapt2Flags(ctx, opts.sdkContext, manifestPath, opts.rroDirs != nil)
+	compileFlags, linkFlags, linkDeps, resDirs, overlayDirs, rroDirs, resZips := a.aapt2Flags(ctx, opts.sdkContext, opts.rroDirs != nil)
 
 	a.rroDirsDepSet = depset.NewBuilder[rroDir](depset.TOPOLOGICAL).
 		Direct(rroDirs...).
@@ -656,23 +689,44 @@ func (a *aapt) buildActions(ctx android.ModuleContext, opts aaptBuildActionOptio
 		srcJar = android.PathForModuleGen(ctx, "android", "R.srcjar")
 	}
 
+	var resIds android.WritablePath
+	if opts.emitResIds {
+		resIds = android.PathForModuleOut(ctx, "res-ids.txt")
+		a.resIdsFile = android.OptionalPathForPath(resIds)
+	}
+
 	// No need to specify assets from dependencies to aapt2Link for libraries, all transitive assets will be
 	// provided to the final app aapt2Link step.
 	var transitiveAssets android.Paths
 	if !a.isLibrary {
 		transitiveAssets = android.ReverseSliceInPlace(staticDeps.assets())
 	}
+	mainLinkFlags := append(android.CopyOf(linkFlags), "--manifest", manifestPath.String())
+	mainLinkDeps := append(android.Paths{manifestPath}, linkDeps...)
+
 	if opts.rroDirs == nil { // link resources and overlay
-		aapt2Link(ctx, packageRes, srcJar, proguardOptionsFile, rTxt,
-			linkFlags, linkDeps, compiledRes, compiledOverlay, transitiveAssets, splitPackages,
+		aapt2Link(ctx, packageRes, srcJar, proguardOptionsFile, rTxt, resIds,
+			mainLinkFlags, mainLinkDeps, compiledRes, compiledOverlay, transitiveAssets, splitPackages,
 			opts.aconfigTextFiles)
 		ctx.CheckbuildFile(packageRes)
+
+		if opts.createPccVariant {
+			pccPackageRes := android.PathForModuleOut(ctx, "package-res-pcc.apk")
+			pccLinkFlags := append(android.CopyOf(linkFlags), "--manifest", a.pccManifestPath.String())
+			pccLinkDeps := append(android.Paths{a.pccManifestPath}, linkDeps...)
+			pccProguardOptions := android.PathForModuleGen(ctx, "proguard-pcc.options")
+			pccRTxt := android.PathForModuleOut(ctx, "R-pcc.txt")
+			aapt2Link(ctx, pccPackageRes, nil, pccProguardOptions, pccRTxt, nil,
+				pccLinkFlags, pccLinkDeps, compiledRes, compiledOverlay, transitiveAssets, nil,
+				opts.aconfigTextFiles)
+			a.pccExportPackage = pccPackageRes
+		}
 	} else { // link autogenerated rro
 		if len(compiledRro) == 0 {
 			return
 		}
-		aapt2Link(ctx, packageRes, srcJar, proguardOptionsFile, rTxt,
-			linkFlags, linkDeps, compiledRro, compiledRroOverlay, nil, nil,
+		aapt2Link(ctx, packageRes, srcJar, proguardOptionsFile, rTxt, resIds,
+			mainLinkFlags, mainLinkDeps, compiledRro, compiledRroOverlay, nil, nil,
 			opts.aconfigTextFiles)
 		ctx.CheckbuildFile(packageRes)
 	}
@@ -721,11 +775,11 @@ func (a *aapt) buildActions(ctx android.ModuleContext, opts aaptBuildActionOptio
 	a.extraAaptPackagesFile = extraPackages
 	a.rTxt = rTxt
 	a.splits = splits
-	a.resourcesNodesDepSet = depset.NewBuilder[*resourcesNode](depset.TOPOLOGICAL).
-		Direct(&resourcesNode{
+	a.resourcesNodesDepSet = depset.NewBuilder[resourcesNode](depset.TOPOLOGICAL).
+		Direct(resourcesNode{
 			resPackage:          a.exportPackage,
 			manifest:            a.manifestPath,
-			additionalManifests: additionalManifests,
+			additionalManifests: uniquelist.Make(additionalManifests),
 			rTxt:                a.rTxt,
 			rJar:                a.rJar,
 			assets:              a.assetPackage,
@@ -785,10 +839,16 @@ func (a *aapt) compileResInDir(ctx android.ModuleContext, dirs android.Paths, co
 
 var resourceProcessorBusyBox = pctx.AndroidStaticRule("resourceProcessorBusyBox",
 	blueprint.RuleParams{
-		Command: "${config.JavaCmd} -cp ${config.ResourceProcessorBusyBox} " +
-			"com.google.devtools.build.android.ResourceProcessorBusyBox --tool=GENERATE_BINARY_R -- @${out}.args && " +
-			"if cmp -s ${out}.tmp ${out} ; then rm ${out}.tmp ; else mv ${out}.tmp ${out}; fi",
-		CommandDeps:    []string{"${config.ResourceProcessorBusyBox}"},
+		Command2: blueprint.NewCommand(
+			config.JavaCmdTool, ` ${config.ResourceProcessorBusyBoxSuppressJDKWarnings} `,
+			`-cp ${config.ResourceProcessorBusyBox} `,
+			`com.google.devtools.build.android.ResourceProcessorBusyBox --tool=GENERATE_BINARY_R -- @${out}.args && `,
+			`if `, android.Cmp, ` -s ${out}.tmp ${out} ; then `, android.Rm, ` ${out}.tmp ; `,
+			`else `, android.Mv, ` ${out}.tmp ${out}; fi`,
+		),
+		CommandDeps: []string{
+			"${config.ResourceProcessorBusyBox}",
+		},
 		Rspfile:        "${out}.args",
 		RspfileContent: "--primaryRTxt ${rTxt} --primaryManifest ${manifest} --classJarOutput ${out}.tmp ${args}",
 		Restat:         true,
@@ -845,10 +905,11 @@ func resourceProcessorBusyBoxGenerateBinaryR(ctx android.ModuleContext, rTxt, ma
 	})
 }
 
+// @auto-generate: gob
 type resourcesNode struct {
 	resPackage          android.Path
 	manifest            android.Path
-	additionalManifests android.Paths
+	additionalManifests uniquelist.UniqueList[android.Path]
 	rTxt                android.Path
 	rJar                android.Path
 	assets              android.OptionalPath
@@ -856,7 +917,7 @@ type resourcesNode struct {
 	usedResourceProcessor bool
 }
 
-type transitiveAarDeps []*resourcesNode
+type transitiveAarDeps []resourcesNode
 
 func (t transitiveAarDeps) resPackages() android.Paths {
 	paths := make(android.Paths, 0, len(t))
@@ -870,7 +931,7 @@ func (t transitiveAarDeps) manifests() android.Paths {
 	paths := make(android.Paths, 0, len(t))
 	for _, dep := range t {
 		paths = append(paths, dep.manifest)
-		paths = append(paths, dep.additionalManifests...)
+		paths = dep.additionalManifests.AppendTo(paths)
 	}
 	return paths
 }
@@ -896,7 +957,7 @@ func (t transitiveAarDeps) assets() android.Paths {
 // aaptLibs collects libraries from dependencies and sdk_version and converts them into paths
 func aaptLibs(ctx android.ModuleContext, sdkContext android.SdkContext,
 	classLoaderContexts dexpreopt.ClassLoaderContextMap, usesLibrary *usesLibrary) (
-	staticResourcesNodes, sharedResourcesNodes depset.DepSet[*resourcesNode], staticRRODirs depset.DepSet[rroDir],
+	staticResourcesNodes, sharedResourcesNodes depset.DepSet[resourcesNode], staticRRODirs depset.DepSet[rroDir],
 	staticManifests depset.DepSet[android.Path], sharedLibs android.Paths, flags []string) {
 
 	if classLoaderContexts == nil {
@@ -910,8 +971,8 @@ func aaptLibs(ctx android.ModuleContext, sdkContext android.SdkContext,
 		sharedLibs = append(sharedLibs, sdkDep.jars...)
 	}
 
-	var staticResourcesNodeDepSets []depset.DepSet[*resourcesNode]
-	var sharedResourcesNodeDepSets []depset.DepSet[*resourcesNode]
+	var staticResourcesNodeDepSets []depset.DepSet[resourcesNode]
+	var sharedResourcesNodeDepSets []depset.DepSet[resourcesNode]
 	rroDirsDepSetBuilder := depset.NewBuilder[rroDir](depset.TOPOLOGICAL)
 	manifestsDepSetBuilder := depset.NewBuilder[android.Path](depset.TOPOLOGICAL)
 
@@ -978,12 +1039,14 @@ func aaptLibs(ctx android.ModuleContext, sdkContext android.SdkContext,
 	return staticResourcesNodes, sharedResourcesNodes, staticRRODirs, staticManifests, sharedLibs, flags
 }
 
+// @auto-generate: gob
 type AndroidLibraryInfo struct {
 	// Empty for now
 }
 
 var AndroidLibraryInfoProvider = blueprint.NewProvider[AndroidLibraryInfo]()
 
+// @auto-generate: gob
 type AARImportInfo struct {
 	// Empty for now
 }
@@ -1020,12 +1083,14 @@ func (a *AndroidLibrary) DepsMutator(ctx android.BottomUpMutatorContext) {
 }
 
 func (a *AndroidLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
-	if checkSdkViolation, ok := ctx.Config().GetBuildFlag("RELEASE_AAR_SDK_VIOLATION_CHECK"); ok && checkSdkViolation == "true" {
-		a.checkSdkVersions(ctx)
+	global := dexpreopt.GetGlobalConfig(ctx)
+	if global.AllSystemServerJars(ctx).ContainsJar(android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())) {
+		ensureSystemServerModulePartitions(ctx, "jar")
 	}
+	a.checkSdkVersions(ctx)
 	packageNameProp := a.aaptProperties.Package_name.Get(ctx)
 	if packageNameProp.IsPresent() {
-		if a.aaptProperties.Manifest != nil {
+		if a.aaptProperties.Manifest.GetOrDefault(ctx, "") != "" {
 			ctx.PropertyErrorf("package_name", "cannot be used with `manifest`")
 			return
 		}
@@ -1053,7 +1118,9 @@ func (a *AndroidLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) 
 	maps.Copy(a.kSnapshotFiles, a.aapt.kSnapshotFiles)
 
 	apexInfo, _ := android.ModuleProvider(ctx, android.ApexInfoProvider)
-	a.hideApexVariantFromMake = !apexInfo.IsForPlatform()
+	if !apexInfo.IsForPlatform() {
+		a.HideFromMake()
+	}
 
 	a.stem = proptools.StringDefault(a.overridableProperties.Stem, ctx.ModuleName())
 
@@ -1066,7 +1133,7 @@ func (a *AndroidLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) 
 	}
 
 	// apps manifests are handled by aapt, don't let Module see them
-	a.properties.Manifest = nil
+	a.properties.Manifest = proptools.Configurable[string]{}
 
 	a.linter.mergedManifest = a.aapt.mergedManifestFile
 	a.linter.manifest = a.aapt.manifestPath
@@ -1077,6 +1144,7 @@ func (a *AndroidLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) 
 	exportedProguardFlagsFiles := proguardSpecInfo.ProguardFlagsFiles.ToList()
 	a.extraProguardFlagsFiles = append(a.extraProguardFlagsFiles, exportedProguardFlagsFiles...)
 	a.extraProguardFlagsFiles = append(a.extraProguardFlagsFiles, a.proguardOptionsFile)
+	a.extraIncludedProguardFlagsFiles = append(a.extraIncludedProguardFlagsFiles, proguardSpecInfo.IncludedProguardFlagsFiles.ToList()...)
 
 	combinedExportedProguardFlagFile := android.PathForModuleOut(ctx, "export_proguard_flags")
 	writeCombinedProguardFlagsFile(ctx, combinedExportedProguardFlagFile, exportedProguardFlagsFiles)
@@ -1087,6 +1155,11 @@ func (a *AndroidLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) 
 		// library and each of the transitive static android_library dependencies has already created an
 		// R.class file for the appropriate package.  Add all of those R.class files to the classpath.
 		a.Module.extraClasspathJars = append(a.Module.extraClasspathJars, a.transitiveAaptRJars...)
+
+		// We only need to set localRJar when using ResourceProcessorBusyBox because it generates a separate
+		// R.jar that needs to be declared as a direct dependency for StrictDeps checks. Without BusyBox, the
+		// R classes are compiled from source directly into the module, so they are not external dependencies.
+		a.Module.localRJar = a.aapt.rJar
 	} else {
 		// When building a library without ResourceProcessorBusyBox the aapt2 rule creates R.srcjar containing
 		// R.java files for the library's package and the packages from all transitive static android_library
@@ -1109,6 +1182,7 @@ func (a *AndroidLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) 
 			prebuiltJniPackages = append(prebuiltJniPackages, info.JniPackages...)
 		}
 	})
+	prebuiltJniPackages = android.FirstUniquePaths(prebuiltJniPackages)
 	if len(prebuiltJniPackages) > 0 {
 		android.SetProvider(ctx, JniPackageProvider, JniPackageInfo{
 			JniPackages: prebuiltJniPackages,
@@ -1123,12 +1197,17 @@ func (a *AndroidLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) 
 
 	if javaInfo != nil {
 		setExtraJavaInfo(ctx, a, javaInfo)
+		javaInfo.LocalRJars = android.PathsIfNonNil(a.rJar)
 		android.SetProvider(ctx, JavaInfoProvider, javaInfo)
 	} else {
 		fmt.Printf("%s\n", ctx.ModuleName())
 		for k, v := range a.kSnapshotFiles {
 			fmt.Printf("%s: %s\n", k, v)
 		}
+	}
+
+	if a.dexJarFile.IsSet() {
+		android.SetProvider(ctx, DexOptimizationInfoProvider, a.dexer.DexOptimizationInfo(ctx))
 	}
 
 	a.setOutputFiles(ctx)
@@ -1145,7 +1224,7 @@ func (a *AndroidLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) 
 
 func (a *AndroidLibrary) setOutputFiles(ctx android.ModuleContext) {
 	ctx.SetOutputFiles([]android.Path{a.aarFile}, ".aar")
-	setOutputFiles(ctx, a.Library.Module)
+	setOutputFiles(ctx, &a.Library.Module)
 }
 
 func (a *AndroidLibrary) IDEInfo(ctx android.BaseModuleContext, dpInfo *android.IdeInfo) {
@@ -1159,6 +1238,16 @@ func (a *aapt) IDEInfo(ctx android.BaseModuleContext, dpInfo *android.IdeInfo) {
 	}
 	dpInfo.Asset_dirs = append(dpInfo.Asset_dirs, a.assetDirs.Strings()...)
 	dpInfo.Resource_dirs = append(dpInfo.Resource_dirs, a.resourceDirs.Strings()...)
+	if a.originalManifestPath != nil {
+		dpInfo.Manifest = a.originalManifestPath.String()
+	}
+	dpInfo.Additional_manifests = append(dpInfo.Additional_manifests, android.PathsForModuleSrc(ctx, a.aaptProperties.Additional_manifests).Strings()...)
+	if a.aaptProperties.Dont_merge_manifests != nil {
+		dpInfo.Dont_merge_manifests = a.aaptProperties.Dont_merge_manifests
+	}
+	if packageNameProp := a.aaptProperties.Package_name.Get(ctx); packageNameProp.IsPresent() {
+		dpInfo.PackageName = packageNameProp.Get()
+	}
 }
 
 // android_library builds and links sources into a `.jar` file for the device along with Android resources.
@@ -1202,11 +1291,16 @@ type AARImportProperties struct {
 	Sdk_version *string
 	// If not blank, set the minimum version of the sdk that the compiled artifacts will run against.
 	// Defaults to sdk_version if not set. See sdk_version for possible values.
-	Min_sdk_version *string
+	Min_sdk_version proptools.Configurable[string] `android:"replace_instead_of_append"`
 	// List of java static libraries that the included ARR (android library prebuilts) has dependencies to.
 	Static_libs proptools.Configurable[[]string]
 	// List of java libraries that the included ARR (android library prebuilts) has dependencies to.
-	Libs []string
+	Libs proptools.Configurable[[]string]
+	// List of static libraries that should be exported to consumers of this library.
+	// These libraries are added to the direct classpath of consumers, allowing
+	// them to reference classes from the exported libraries directly without
+	// needing to list them as direct dependencies.
+	Exported_static_libs proptools.Configurable[[]string]
 	// If set to true, run Jetifier against .aar file. Defaults to false.
 	Jetifier *bool
 	// If true, extract JNI libs from AAR archive. These libs will be accessible to android_app modules and
@@ -1215,7 +1309,12 @@ type AARImportProperties struct {
 	Extract_jni *bool
 
 	// If set, overrides the manifest extracted from the AAR with the provided path.
-	Manifest *string `android:"path"`
+	Manifest proptools.Configurable[string] `android:"path,replace_instead_of_append"`
+
+	// Structured optimization requirements that downstream
+	// dependencies (that statically link to this module) must enable in their optimize block.
+	// Failure to do so will result in a build error (or warning if configured).
+	Required_downstream_optimization RequiredDownstreamOptimization
 }
 
 type AARImport struct {
@@ -1244,10 +1343,8 @@ type AARImport struct {
 	rJar                               android.Path
 	kSnapshotFiles                     map[string]android.Path
 
-	resourcesNodesDepSet depset.DepSet[*resourcesNode]
+	resourcesNodesDepSet depset.DepSet[resourcesNode]
 	manifestsDepSet      depset.DepSet[android.Path]
-
-	hideApexVariantFromMake bool
 
 	aarPath     android.Path
 	jniPackages android.Paths
@@ -1259,7 +1356,7 @@ type AARImport struct {
 	classLoaderContexts dexpreopt.ClassLoaderContextMap
 }
 
-func (a *AARImport) SdkVersion(ctx android.EarlyModuleContext) android.SdkSpec {
+func (a *AARImport) SdkVersion(ctx android.ConfigContext) android.SdkSpec {
 	return android.SdkSpecFrom(ctx, String(a.properties.Sdk_version))
 }
 
@@ -1267,9 +1364,10 @@ func (a *AARImport) SystemModules() string {
 	return ""
 }
 
-func (a *AARImport) MinSdkVersion(ctx android.EarlyModuleContext) android.ApiLevel {
-	if a.properties.Min_sdk_version != nil {
-		return android.ApiLevelFrom(ctx, *a.properties.Min_sdk_version)
+func (a *AARImport) MinSdkVersion(ctx android.MinSdkVersionFromValueContext) android.ApiLevel {
+	minSdkVersion := a.properties.Min_sdk_version.Get(a.ConfigurableEvaluator(ctx))
+	if minSdkVersion.IsPresent() {
+		return android.ApiLevelFrom(ctx, minSdkVersion.Get())
 	}
 	return a.SdkVersion(ctx).ApiLevel
 }
@@ -1291,7 +1389,7 @@ var _ AndroidLibraryDependency = (*AARImport)(nil)
 func (a *AARImport) ExportPackage() android.Path {
 	return a.exportPackage
 }
-func (a *AARImport) ResourcesNodeDepSet() depset.DepSet[*resourcesNode] {
+func (a *AARImport) ResourcesNodeDepSet() depset.DepSet[resourcesNode] {
 	return a.resourcesNodesDepSet
 }
 
@@ -1330,13 +1428,23 @@ func (a *AARImport) DepsMutator(ctx android.BottomUpMutatorContext) {
 		}
 	}
 
-	ctx.AddVariationDependencies(nil, libTag, a.properties.Libs...)
-	ctx.AddVariationDependencies(nil, staticLibTag, a.properties.Static_libs.GetOrDefault(ctx, nil)...)
+	ctx.AddVariationDependencies(nil, libTag, a.properties.Libs.GetOrDefault(ctx, nil)...)
+	staticLibs := a.properties.Static_libs.GetOrDefault(ctx, nil)
+	ctx.AddVariationDependencies(nil, staticLibTag, staticLibs...)
+
+	exportedStaticLibs := a.properties.Exported_static_libs.GetOrDefault(ctx, nil)
+	for _, exp := range exportedStaticLibs {
+		if !android.InList(exp, staticLibs) {
+			ctx.PropertyErrorf("exported_static_libs", "%q must also be listed in static_libs", exp)
+		}
+	}
+	ctx.AddVariationDependencies(nil, exportedLibTag, exportedStaticLibs...)
 
 	a.usesLibrary.deps(ctx, false)
 	a.EmbeddableSdkLibraryComponent.setComponentDependencyInfoProvider(ctx)
 }
 
+// @auto-generate: gob
 type JniPackageInfo struct {
 	// List of zip files containing JNI libraries
 	// Zip files should have directory structure jni/<arch>/*.so
@@ -1348,14 +1456,15 @@ var JniPackageProvider = blueprint.NewProvider[JniPackageInfo]()
 // Unzip an AAR and extract the JNI libs for $archString.
 var extractJNI = pctx.AndroidStaticRule("extractJNI",
 	blueprint.RuleParams{
-		Command: `rm -rf $out $outDir && touch $out && ` +
-			`unzip -qoDD -d $outDir $in "jni/${archString}/*" && ` +
-			`jni_files=$$(find $outDir/jni -type f) && ` +
+		Command2: blueprint.NewCommand(
+			android.Rm, ` -rf $out && `, android.Touch, ` $out && `,
+			android.ZipSync, ` -d $outDir $in && `,
+			`jni_files=$$(`, android.Find, ` $outDir/jni/${archString} -type f 2>/dev/null) && `,
 			// print error message if there are no JNI libs for this arch
-			`[ -n "$$jni_files" ] || (echo "ERROR: no JNI libs found for arch ${archString}" && exit 1) && ` +
-			`${config.SoongZipCmd} -o $out -L 0 -P 'lib/${archString}' ` +
-			`-C $outDir/jni/${archString} $$(echo $$jni_files | xargs -n1 printf " -f %s")`,
-		CommandDeps: []string{"${config.SoongZipCmd}"},
+			`[ -n "$$jni_files" ] || (`, android.Echo, ` "ERROR: no JNI libs found for arch ${archString}" && exit 1) && `,
+			android.SoongZip, ` -o $out -L 0 -P 'lib/${archString}' `,
+			`-C $outDir/jni/${archString} $$(`, android.Echo, ` $$jni_files | `, android.Xargs, ` -n1 `, android.Printf, ` " -f %s")`,
+		),
 	},
 	"outDir", "archString")
 
@@ -1363,11 +1472,15 @@ var extractJNI = pctx.AndroidStaticRule("extractJNI",
 // touched to create an empty file. The res directory is not extracted, as it will be extracted in its own rule.
 var unzipAAR = pctx.AndroidStaticRule("unzipAAR",
 	blueprint.RuleParams{
-		Command: `rm -rf $outDir && mkdir -p $outDir && ` +
-			`unzip -qoDD -d $outDir $in && rm -rf $outDir/res && touch $out && ` +
-			`${config.Zip2ZipCmd} -i $in -o $assetsPackage 'assets/**/*' && ` +
-			`${config.MergeZipsCmd} $combinedClassesJar $$(ls $outDir/classes.jar 2> /dev/null) $$(ls $outDir/libs/*.jar 2> /dev/null)`,
-		CommandDeps: []string{"${config.MergeZipsCmd}", "${config.Zip2ZipCmd}"},
+		Command2: blueprint.NewCommand(
+			android.ZipSync, ` -d $outDir $in && `,
+			android.Rm, ` -rf $outDir/res && `,
+			android.Touch, ` $out && `,
+			android.Zip2zip, ` -i $in -o $assetsPackage 'assets/**/*' && `,
+			android.MergeZips, ` $combinedClassesJar $$(`,
+			android.Ls, ` $outDir/classes.jar 2> /dev/null) $$(`,
+			android.Ls, ` $outDir/libs/*.jar 2> /dev/null)`,
+		),
 	},
 	"outDir", "combinedClassesJar", "assetsPackage")
 
@@ -1382,7 +1495,9 @@ func (a *AARImport) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	a.minSdkVersion = a.MinSdkVersion(ctx)
 
 	apexInfo, _ := android.ModuleProvider(ctx, android.ApexInfoProvider)
-	a.hideApexVariantFromMake = !apexInfo.IsForPlatform()
+	if !apexInfo.IsForPlatform() {
+		a.HideFromMake()
+	}
 
 	aarName := ctx.ModuleName() + ".aar"
 	a.aarPath = android.PathForModuleSrc(ctx, a.properties.Aars[0])
@@ -1399,9 +1514,8 @@ func (a *AARImport) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	classpathFile := extractedAARDir.Join(ctx, jarName)
 
 	extractedManifest := extractedAARDir.Join(ctx, "AndroidManifest.xml")
-	providedManifest := android.OptionalPathForModuleSrc(ctx, a.properties.Manifest)
-	if providedManifest.Valid() {
-		a.manifest = providedManifest.Path()
+	if manifestFromProp := a.properties.Manifest.GetOrDefault(ctx, ""); manifestFromProp != "" {
+		a.manifest = android.OptionalPathForModuleSrc(ctx, &manifestFromProp).Path()
 	} else {
 		a.manifest = extractedManifest
 	}
@@ -1409,17 +1523,27 @@ func (a *AARImport) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	rTxt := extractedAARDir.Join(ctx, "R.txt")
 	assetsPackage := android.PathForModuleOut(ctx, "assets.zip")
 	proguardFlags := extractedAARDir.Join(ctx, "proguard.txt")
-	transitiveProguardFlags, transitiveUnconditionalExportedFlags := collectDepProguardSpecInfo(ctx)
+	proguardSpecInfo := collectDepProguardSpecInfo(ctx)
 	android.SetProvider(ctx, ProguardSpecInfoProvider, ProguardSpecInfo{
 		ProguardFlagsFiles: depset.New[android.Path](
 			depset.POSTORDER,
 			android.Paths{proguardFlags},
-			transitiveProguardFlags,
+			proguardSpecInfo.transitiveProguardFlags,
+		),
+		IncludedProguardFlagsFiles: depset.New[android.Path](
+			depset.POSTORDER,
+			nil,
+			proguardSpecInfo.transitiveIncludedProguardFlags,
 		),
 		UnconditionallyExportedProguardFlags: depset.New[android.Path](
 			depset.POSTORDER,
 			nil,
-			transitiveUnconditionalExportedFlags,
+			proguardSpecInfo.transitiveUnconditionalExportedFlags,
+		),
+		IncludedUnconditionallyExportedProguardFlags: depset.New[android.Path](
+			depset.POSTORDER,
+			nil,
+			proguardSpecInfo.transitiveIncludedUnconditionalExportedFlags,
 		),
 	})
 
@@ -1487,7 +1611,7 @@ func (a *AARImport) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	}
 
 	transitiveAssets := android.ReverseSliceInPlace(staticDeps.assets())
-	aapt2Link(ctx, exportPackage, nil, proguardOptionsFile, aaptRTxt,
+	aapt2Link(ctx, exportPackage, nil, proguardOptionsFile, aaptRTxt, nil,
 		linkFlags, linkDeps, nil, overlayRes, transitiveAssets, nil, nil)
 	ctx.CheckbuildFile(exportPackage)
 	a.exportPackage = exportPackage
@@ -1501,8 +1625,8 @@ func (a *AARImport) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	aapt2ExtractExtraPackages(ctx, extraAaptPackagesFile, a.rJar)
 	a.extraAaptPackagesFile = extraAaptPackagesFile
 
-	resourcesNodesDepSetBuilder := depset.NewBuilder[*resourcesNode](depset.TOPOLOGICAL)
-	resourcesNodesDepSetBuilder.Direct(&resourcesNode{
+	resourcesNodesDepSetBuilder := depset.NewBuilder[resourcesNode](depset.TOPOLOGICAL)
+	resourcesNodesDepSetBuilder.Direct(resourcesNode{
 		resPackage: a.exportPackage,
 		manifest:   a.manifest,
 		rTxt:       a.rTxt,
@@ -1536,11 +1660,15 @@ func (a *AARImport) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	var transitiveStaticLibsHeaderJars []depset.DepSet[android.Path]
 	var transitiveStaticLibsImplementationJars []depset.DepSet[android.Path]
 	var transitiveStaticLibsResourceJars []depset.DepSet[android.Path]
+	var exportedHeaderJars android.Paths
 
 	ctx.VisitDirectDepsProxy(func(module android.ModuleProxy) {
 		if dep, ok := android.OtherModuleProvider(ctx, module, JavaInfoProvider); ok {
 			tag := ctx.OtherModuleDependencyTag(module)
 			switch tag {
+			case exportedLibTag:
+				exportedHeaderJars = append(exportedHeaderJars, dep.LocalHeaderJars...)
+				exportedHeaderJars = append(exportedHeaderJars, dep.ExportedLocalHeaderJars.ToList()...)
 			case staticLibTag:
 				staticJars = append(staticJars, dep.ImplementationJars...)
 				staticHeaderJars = append(staticHeaderJars, dep.HeaderJars...)
@@ -1610,9 +1738,12 @@ func (a *AARImport) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	ctx.CheckbuildFile(classpathFile)
 
+	activeOptimizationRequirements := GetTransitiveOptimizationRequirements(ctx, a.properties.Required_downstream_optimization)
+
 	javaInfo := &JavaInfo{
 		HeaderJars:                             android.PathsIfNonNil(a.headerJarFile),
 		LocalHeaderJars:                        android.PathsIfNonNil(classpathFile),
+		ExportedLocalHeaderJars:                depset.New(depset.PREORDER, exportedHeaderJars, nil),
 		TransitiveStaticLibsHeaderJars:         completeStaticLibsHeaderJars,
 		TransitiveStaticLibsImplementationJars: completeStaticLibsImplementationJars,
 		TransitiveStaticLibsResourceJars:       completeStaticLibsResourceJars,
@@ -1623,9 +1754,11 @@ func (a *AARImport) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		ImplementationJars:                     android.PathsIfNonNil(a.implementationJarFile),
 		StubsLinkType:                          Implementation,
 		KSnapshotFiles:                         a.kSnapshotFiles,
+		TransitiveOptimizationRequirements:     activeOptimizationRequirements,
 		// TransitiveAconfigFiles: // TODO(b/289117800): LOCAL_ACONFIG_FILES for prebuilts
 	}
 	setExtraJavaInfo(ctx, a, javaInfo)
+	javaInfo.LocalRJars = android.PathsIfNonNil(a.rJar)
 	android.SetProvider(ctx, JavaInfoProvider, javaInfo)
 
 	if proptools.Bool(a.properties.Extract_jni) {
@@ -1680,11 +1813,11 @@ func (a *AARImport) addKSnapshot(ctx android.ModuleContext, jarFile android.Path
 	}
 }
 
-func (a AARImport) JarToSnapshotMap() map[string]android.Path {
+func (a *AARImport) JarToSnapshotMap() map[string]android.Path {
 	return a.kSnapshotFiles
 }
 
-var _ KSnapshotContainer = AARImport{}
+var _ KSnapshotContainer = (*AARImport)(nil)
 
 func (a *AARImport) HeaderJars() android.Paths {
 	return android.Paths{a.headerJarFile}
@@ -1715,6 +1848,7 @@ func (m *AARImport) GetDepInSameApexChecker() android.DepInSameApexChecker {
 	return AARImportDepInSameApexChecker{}
 }
 
+// @auto-generate: gob
 type AARImportDepInSameApexChecker struct {
 	android.BaseDepInSameApexChecker
 }
@@ -1757,8 +1891,10 @@ func AARImportFactory() android.Module {
 func (a *AARImport) IDEInfo(ctx android.BaseModuleContext, dpInfo *android.IdeInfo) {
 	dpInfo.Jars = append(dpInfo.Jars, a.implementationJarFile.String(), a.rJar.String(), a.aarPath.String())
 	dpInfo.Static_libs = append(dpInfo.Static_libs, a.properties.Static_libs.GetOrDefault(ctx, nil)...)
+	dpInfo.Imported_aars = append(dpInfo.Imported_aars, android.PathsForModuleSrc(ctx, a.properties.Aars).Strings()...)
 }
 
+// @auto-generate: gob
 type AARInfo struct {
 	Aar android.Path
 }

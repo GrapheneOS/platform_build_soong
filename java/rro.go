@@ -24,6 +24,8 @@ import (
 	"github.com/google/blueprint/proptools"
 )
 
+//go:generate go run ../../blueprint/gobtools/codegen
+
 func init() {
 	RegisterRuntimeResourceOverlayBuildComponents(android.InitRegistrationContext)
 }
@@ -34,6 +36,7 @@ func RegisterRuntimeResourceOverlayBuildComponents(ctx android.RegistrationConte
 	ctx.RegisterModuleType("override_runtime_resource_overlay", OverrideRuntimeResourceOverlayModuleFactory)
 }
 
+// @auto-generate: gob
 type RuntimeResourceOverlayInfo struct {
 	OutputFile                    android.Path
 	Certificate                   Certificate
@@ -47,6 +50,9 @@ type RuntimeResourceOverlay struct {
 	android.ModuleBase
 	android.DefaultableModuleBase
 	android.OverridableModuleBase
+	// TODO(b/461815001): remove this and replace usage of WalkDepsProxy with
+	//  VisitDirectDepsProxy and DepSets.
+	blueprint.ModuleUsesIncrementalWalkDeps
 	aapt
 
 	properties            RuntimeResourceOverlayProperties
@@ -83,7 +89,7 @@ type RuntimeResourceOverlayProperties struct {
 
 	// if not blank, set the minimum version of the sdk that the compiled artifacts will run against.
 	// Defaults to sdk_version if not set.
-	Min_sdk_version *string
+	Min_sdk_version proptools.Configurable[string] `android:"replace_instead_of_append"`
 
 	// list of android_library modules whose resources are extracted and linked against statically
 	Static_libs proptools.Configurable[[]string]
@@ -196,7 +202,8 @@ func (r *RuntimeResourceOverlay) GenerateAndroidBuildActions(ctx android.ModuleC
 
 	rotationMinSdkVersion := String(r.properties.RotationMinSdkVersion)
 
-	SignAppPackage(ctx, signed, r.aapt.exportPackage, certificates, nil, lineageFile, rotationMinSdkVersion)
+	SignAppPackage(ctx, signed, r.aapt.exportPackage, certificates, nil, lineageFile,
+		rotationMinSdkVersion, r.MinSdkVersion(ctx))
 
 	r.outputFile = signed
 	partition := rroPartition(ctx)
@@ -223,7 +230,7 @@ func (r *RuntimeResourceOverlay) GenerateAndroidBuildActions(ctx android.ModuleC
 	buildComplianceMetadata(ctx)
 }
 
-func (r *RuntimeResourceOverlay) SdkVersion(ctx android.EarlyModuleContext) android.SdkSpec {
+func (r *RuntimeResourceOverlay) SdkVersion(ctx android.ConfigContext) android.SdkSpec {
 	return android.SdkSpecFrom(ctx, String(r.properties.Sdk_version))
 }
 
@@ -231,9 +238,10 @@ func (r *RuntimeResourceOverlay) SystemModules() string {
 	return ""
 }
 
-func (r *RuntimeResourceOverlay) MinSdkVersion(ctx android.EarlyModuleContext) android.ApiLevel {
-	if r.properties.Min_sdk_version != nil {
-		return android.ApiLevelFrom(ctx, *r.properties.Min_sdk_version)
+func (r *RuntimeResourceOverlay) MinSdkVersion(ctx android.MinSdkVersionFromValueContext) android.ApiLevel {
+	minSdkVersion := r.properties.Min_sdk_version.Get(r.ConfigurableEvaluator(ctx))
+	if minSdkVersion.IsPresent() {
+		return android.ApiLevelFrom(ctx, minSdkVersion.Get())
 	}
 	return r.SdkVersion(ctx).ApiLevel
 }
@@ -316,10 +324,12 @@ func OverrideRuntimeResourceOverlayModuleFactory() android.Module {
 var (
 	generateOverlayManifestFile = pctx.AndroidStaticRule("generate_overlay_manifest",
 		blueprint.RuleParams{
-			Command: "build/make/tools/generate-enforce-rro-android-manifest.py " +
-				"--package-info $in " +
-				"--partition ${partition} " +
-				"--priority ${priority} -o $out",
+			Command2: blueprint.NewCommand(
+				android.Python3, ` build/make/tools/generate-enforce-rro-android-manifest.py `,
+				`--package-info $in `,
+				`--partition ${partition} `,
+				`--priority ${priority} -o $out`,
+			),
 			CommandDeps: []string{"build/make/tools/generate-enforce-rro-android-manifest.py"},
 		}, "partition", "priority",
 	)
@@ -426,7 +436,7 @@ func (a *AutogenRuntimeResourceOverlay) GenerateAndroidBuildActions(ctx android.
 	var certificates []Certificate
 	a.certificate, certificates = processMainCert(a.ModuleBase, "", nil, ctx)
 	signed := android.PathForModuleOut(ctx, "signed", a.Name()+".apk")
-	SignAppPackage(ctx, signed, a.exportPackage, certificates, nil, nil, "")
+	SignAppPackage(ctx, signed, a.exportPackage, certificates, nil, nil, "", a.MinSdkVersion(ctx))
 	a.outputFile = signed
 
 	// Install the signed apk
@@ -444,7 +454,7 @@ func (a *AutogenRuntimeResourceOverlay) GenerateAndroidBuildActions(ctx android.
 	})
 }
 
-func (a *AutogenRuntimeResourceOverlay) SdkVersion(ctx android.EarlyModuleContext) android.SdkSpec {
+func (a *AutogenRuntimeResourceOverlay) SdkVersion(ctx android.ConfigContext) android.SdkSpec {
 	return android.SdkSpecFrom(ctx, String(a.properties.Sdk_version))
 }
 
@@ -452,7 +462,7 @@ func (a *AutogenRuntimeResourceOverlay) SystemModules() string {
 	return ""
 }
 
-func (a *AutogenRuntimeResourceOverlay) MinSdkVersion(ctx android.EarlyModuleContext) android.ApiLevel {
+func (a *AutogenRuntimeResourceOverlay) MinSdkVersion(ctx android.MinSdkVersionFromValueContext) android.ApiLevel {
 	return a.SdkVersion(ctx).ApiLevel
 }
 

@@ -137,13 +137,15 @@ func (c *commonToSdkLibraryAndImport) exportableFromSourceStubsLibraryModuleName
 func (module *SdkLibrary) createImplLibrary(mctx android.DefaultableHookContext) {
 	visibility := childModuleVisibility(module.sdkLibraryProperties.Impl_library_visibility)
 
+	libs := module.properties.Libs.Clone()
+	libs.AppendSimpleValue(module.sdkLibraryProperties.Impl_only_libs)
 	staticLibs := module.properties.Static_libs.Clone()
 	staticLibs.AppendSimpleValue(module.sdkLibraryProperties.Impl_only_static_libs)
 	props := struct {
 		Name           *string
 		Enabled        proptools.Configurable[bool]
 		Visibility     []string
-		Libs           []string
+		Libs           proptools.Configurable[[]string]
 		Static_libs    proptools.Configurable[[]string]
 		Apex_available []string
 		Stem           *string
@@ -152,7 +154,7 @@ func (module *SdkLibrary) createImplLibrary(mctx android.DefaultableHookContext)
 		Enabled:    module.EnabledProperty(),
 		Visibility: visibility,
 
-		Libs: append(module.properties.Libs, module.sdkLibraryProperties.Impl_only_libs...),
+		Libs: libs,
 
 		Static_libs: staticLibs,
 		// Pass the apex_available settings down so that the impl library can be statically
@@ -191,6 +193,44 @@ func (module *SdkLibrary) getApiSurfaceForScope(apiScope *apiScope) *string {
 	return apiSurface
 }
 
+// sdkLibraryFromSourceRedirectPostProcessor explicitly rewrites modules in the given array to their
+// `.from-source` stub variants, to bypass the redirection done in the default stubs.
+type sdkLibraryFromSourceRedirectPostProcessor struct {
+	javaSdkLibraries *[]string
+}
+
+func (p sdkLibraryFromSourceRedirectPostProcessor) PostProcess(list []string) []string {
+	rewritten := make([]string, 0, len(list))
+	for _, lib := range list {
+		matched := false
+		for _, sdkLib := range *p.javaSdkLibraries {
+			if lib == sdkLib {
+				// Rewrite e.g. "framework-wifi" to "framework-wifi.stubs.from-source".
+				rewritten = append(rewritten, StubKindFromSource.AddModuleNameSuffix(sdkLib+".stubs"))
+				matched = true
+				break
+			} else if strings.HasPrefix(lib, sdkLib+".stubs") {
+				// Rewrite e.g. "framework-wifi.stubs.system" to "framework-wifi.stubs.system.from-source".
+				suffix := strings.TrimPrefix(lib, sdkLib+".stubs")
+				rewritten = append(rewritten, StubKindFromSource.AddModuleNameSuffix(sdkLib+".stubs"+suffix))
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			if _, ok := android.JavaLibraryNameToSdkKind(lib); ok {
+				// In case there is an explicit reference to an android stub meta-module like
+				// "android_stubs_current".
+				rewritten = append(rewritten, StubKindFromSource.AddModuleNameSuffix(lib))
+			} else {
+				// Don't touch other libs.
+				rewritten = append(rewritten, lib)
+			}
+		}
+	}
+	return rewritten
+}
+
 // Creates the [Droidstubs] module with ".stubs.source.<[apiScope.name]>" that creates stubs
 // source files from the given full source files and also updates and checks the API
 // specification files (i.e. "*-current.txt", "*-removed.txt" files).
@@ -199,7 +239,7 @@ func (module *SdkLibrary) createDroidstubs(mctx android.DefaultableHookContext, 
 		Name                             *string
 		Enabled                          proptools.Configurable[bool]
 		Visibility                       []string
-		Srcs                             []string
+		Srcs                             proptools.Configurable[[]string]
 		Installable                      *bool
 		Sdk_version                      *string
 		Api_surface                      *string
@@ -210,6 +250,7 @@ func (module *SdkLibrary) createDroidstubs(mctx android.DefaultableHookContext, 
 		Args                             *string
 		Java_version                     *string
 		Annotations_enabled              *bool
+		Source_model_provider            *string
 		Merge_annotations_dirs           []string
 		Merge_inclusion_annotations_dirs []string
 		Generate_stubs                   *bool
@@ -241,8 +282,8 @@ func (module *SdkLibrary) createDroidstubs(mctx android.DefaultableHookContext, 
 	props.Name = proptools.StringPtr(name)
 	props.Enabled = module.EnabledProperty()
 	props.Visibility = childModuleVisibility(module.sdkLibraryProperties.Stubs_source_visibility)
-	props.Srcs = append(props.Srcs, module.properties.Srcs...)
-	props.Srcs = append(props.Srcs, module.sdkLibraryProperties.Api_srcs...)
+	props.Srcs = module.properties.Srcs.Clone()
+	props.Srcs.AppendSimpleValue(module.sdkLibraryProperties.Api_srcs)
 	props.Sdk_version = module.deviceProperties.Sdk_version
 	props.Api_surface = module.getApiSurfaceForScope(apiScope)
 	props.System_modules = module.deviceProperties.System_modules
@@ -250,10 +291,18 @@ func (module *SdkLibrary) createDroidstubs(mctx android.DefaultableHookContext, 
 	// A droiddoc module has only one Libs property and doesn't distinguish between
 	// shared libs and static libs. So we need to add both of these libs to Libs property.
 	props.Libs = proptools.NewConfigurable[[]string](nil, nil)
-	props.Libs.AppendSimpleValue(module.properties.Libs)
+	props.Libs.Append(module.properties.Libs)
 	props.Libs.Append(module.properties.Static_libs)
 	props.Libs.AppendSimpleValue(module.sdkLibraryProperties.Stub_only_libs)
 	props.Libs.AppendSimpleValue(module.scopeToProperties[apiScope].Libs)
+
+	if mctx.Config().DroidstubsFromSourceStub() {
+		p := sdkLibraryFromSourceRedirectPostProcessor{
+			javaSdkLibraries: javaSdkLibraries(mctx.Config()),
+		}
+		props.Libs.AddPostProcessor(p)
+	}
+
 	props.Aidl.Include_dirs = module.deviceProperties.Aidl.Include_dirs
 	props.Aidl.Local_include_dirs = module.deviceProperties.Aidl.Local_include_dirs
 	props.Java_version = module.properties.Java_version
@@ -262,6 +311,8 @@ func (module *SdkLibrary) createDroidstubs(mctx android.DefaultableHookContext, 
 	props.Merge_annotations_dirs = module.sdkLibraryProperties.Merge_annotations_dirs
 	props.Merge_inclusion_annotations_dirs = module.sdkLibraryProperties.Merge_inclusion_annotations_dirs
 	props.Aconfig_declarations = module.sdkLibraryProperties.Aconfig_declarations
+
+	props.Source_model_provider = module.sdkLibraryProperties.Source_model_provider
 
 	droidstubsArgs := []string{}
 	if len(module.sdkLibraryProperties.Api_packages) != 0 {
@@ -302,6 +353,9 @@ func (module *SdkLibrary) createDroidstubs(mctx android.DefaultableHookContext, 
 	// check against the not-yet-release API
 	props.Check_api.Current.Api_file = proptools.StringPtr(currentApiFileName)
 	props.Check_api.Current.Removed_api_file = proptools.StringPtr(removedApiFileName)
+	if !module.ModuleBuildFromTextStubs() {
+		props.Check_api.Current.Default_in_droid = proptools.BoolPtr(true)
+	}
 
 	// Although a latest API is always provided it may not be a suitable one for
 	// comparing against, e.g. because the API surface does not require backwards
@@ -382,9 +436,14 @@ type libraryProperties struct {
 	Patch_module   *string
 	Libs           []string
 	Static_libs    []string
-	Compile_dex    *bool
-	Java_version   *string
-	Openjdk9       struct {
+	// Expected to be identical to static_libs for java_sdk_library top-level wrappers to
+	// ensure that intermediate physical stub interface jars linked by underlying macro structures
+	// are natively forwarded to downstream consumers compiling against these composite API
+	// containers, ensuring downstream projects pass StrictDeps checks cleanly.
+	Exported_static_libs []string
+	Compile_dex          *bool
+	Java_version         *string
+	Openjdk9             struct {
 		Srcs       []string
 		Javacflags []string
 	}
@@ -401,7 +460,6 @@ type libraryProperties struct {
 func (module *SdkLibrary) stubsLibraryProps(mctx android.DefaultableHookContext, apiScope *apiScope) libraryProperties {
 	props := libraryProperties{}
 	props.Enabled = module.EnabledProperty()
-	props.Visibility = []string{"//visibility:override", "//visibility:private"}
 	// sources are generated from the droiddoc
 	sdkVersion := module.sdkVersionForStubsLibrary(mctx, apiScope)
 	props.Sdk_version = proptools.StringPtr(sdkVersion)
@@ -433,6 +491,7 @@ func (module *SdkLibrary) createFromSourceStubsLibrary(mctx android.DefaultableH
 	props := module.stubsLibraryProps(mctx, apiScope)
 	props.Name = proptools.StringPtr(module.fromSourceStubsLibraryModuleName(apiScope))
 	props.Srcs = []string{":" + module.droidstubsModuleName(apiScope)}
+	props.Visibility = childModuleVisibility(module.sdkLibraryProperties.Stubs_library_visibility)
 
 	mctx.CreateModule(LibraryFactory, &props, module.sdkComponentPropertiesForChildLibrary())
 }
@@ -443,6 +502,7 @@ func (module *SdkLibrary) createExportableFromSourceStubsLibrary(mctx android.De
 	props := module.stubsLibraryProps(mctx, apiScope)
 	props.Name = proptools.StringPtr(module.exportableFromSourceStubsLibraryModuleName(apiScope))
 	props.Srcs = []string{":" + module.droidstubsModuleName(apiScope) + "{.exportable}"}
+	props.Visibility = []string{"//visibility:override", "//visibility:private"}
 
 	mctx.CreateModule(LibraryFactory, &props, module.sdkComponentPropertiesForChildLibrary())
 }
@@ -489,7 +549,7 @@ func (module *SdkLibrary) createApiLibrary(mctx android.DefaultableHookContext, 
 	// Ensure that stub-annotations is added to the classpath before any other libs
 	props.Libs = proptools.NewConfigurable[[]string](nil, nil)
 	props.Libs.AppendSimpleValue([]string{"stub-annotations"})
-	props.Libs.AppendSimpleValue(module.properties.Libs)
+	props.Libs.Append(module.properties.Libs)
 	props.Libs.Append(module.properties.Static_libs)
 	props.Libs.AppendSimpleValue(module.sdkLibraryProperties.Stub_only_libs)
 	props.Libs.AppendSimpleValue(module.scopeToProperties[apiScope].Libs)
@@ -555,6 +615,7 @@ func (module *SdkLibrary) createTopLevelStubsLibrary(
 		staticLib = module.fromTextStubsLibraryModuleName(apiScope)
 	}
 	props.Static_libs = append(props.Static_libs, staticLib)
+	props.Exported_static_libs = append(props.Exported_static_libs, staticLib)
 
 	mctx.CreateModule(LibraryFactory, &props, module.sdkComponentPropertiesForChildLibrary())
 }
@@ -570,8 +631,17 @@ func (module *SdkLibrary) createTopLevelExportableStubsLibrary(
 
 	staticLib := module.exportableFromSourceStubsLibraryModuleName(apiScope)
 	props.Static_libs = append(props.Static_libs, staticLib)
+	props.Exported_static_libs = append(props.Exported_static_libs, staticLib)
 
 	mctx.CreateModule(LibraryFactory, &props, module.sdkComponentPropertiesForChildLibrary())
+}
+
+type removeListFromListPostProcessor struct {
+	toRemove []string
+}
+
+func (p removeListFromListPostProcessor) PostProcess(list []string) []string {
+	return android.RemoveListFromList(list, p.toRemove)
 }
 
 // Creates the [sdkLibraryXml] with ".xml" suffix.
@@ -581,6 +651,9 @@ func (module *SdkLibrary) createXmlFile(mctx android.DefaultableHookContext) {
 	if moduleMinApiLevel == android.NoneApiLevel {
 		moduleMinApiLevelStr = "current"
 	}
+	libs := module.properties.Libs.Clone()
+	libs.AddPostProcessor(removeListFromListPostProcessor{config.FrameworkLibraries})
+
 	props := struct {
 		Name                      *string
 		Enabled                   proptools.Configurable[bool]
@@ -592,7 +665,7 @@ func (module *SdkLibrary) createXmlFile(mctx android.DefaultableHookContext) {
 		Max_device_sdk            *string
 		Sdk_library_min_api_level *string
 		Uses_libs                 proptools.Configurable[[]string]
-		Libs                      []string
+		Libs                      proptools.Configurable[[]string]
 		Impl_only_libs            []string
 	}{
 		Name:                      proptools.StringPtr(module.xmlPermissionsModuleName()),
@@ -605,7 +678,7 @@ func (module *SdkLibrary) createXmlFile(mctx android.DefaultableHookContext) {
 		Max_device_sdk:            module.commonSdkLibraryProperties.Max_device_sdk,
 		Sdk_library_min_api_level: &moduleMinApiLevelStr,
 		Uses_libs:                 module.usesLibraryProperties.Uses_libs.Clone(),
-		Libs:                      android.RemoveListFromList(module.properties.Libs, config.FrameworkLibraries),
+		Libs:                      libs,
 		Impl_only_libs:            module.sdkLibraryProperties.Impl_only_libs,
 	}
 
@@ -729,8 +802,6 @@ type sdkLibraryXml struct {
 	outputFilePath android.OutputPath
 	installDirPath android.InstallPath
 
-	hideApexVariantFromMake bool
-
 	usesLibrary
 }
 
@@ -771,7 +842,7 @@ type sdkLibraryXmlProperties struct {
 	Sdk_library_min_api_level *string
 
 	// List of java libraries that will be in the classpath.
-	Libs []string `android:"arch_variant"`
+	Libs proptools.Configurable[[]string] `android:"arch_variant"`
 
 	// List of Java libraries that will be in the classpath when building the implementation lib.
 	Impl_only_libs []string `android:"arch_variant"`
@@ -819,7 +890,7 @@ func (module *sdkLibraryXml) ApexAvailableFor() []string {
 
 func (module *sdkLibraryXml) DepsMutator(ctx android.BottomUpMutatorContext) {
 	module.usesLibrary.deps(ctx, false)
-	libDeps := ctx.AddVariationDependencies(nil, usesLibStagingTag, module.properties.Libs...)
+	libDeps := ctx.AddVariationDependencies(nil, usesLibStagingTag, module.properties.Libs.GetOrDefault(ctx, nil)...)
 	libDeps = append(libDeps, ctx.AddVariationDependencies(nil, usesLibStagingTag, module.properties.Impl_only_libs...)...)
 	module.usesLibrary.depsFromLibs(ctx, libDeps)
 }
@@ -948,7 +1019,9 @@ func (module *sdkLibraryXml) permissionsContents(ctx android.ModuleContext) stri
 
 func (module *sdkLibraryXml) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	apexInfo, _ := android.ModuleProvider(ctx, android.ApexInfoProvider)
-	module.hideApexVariantFromMake = !apexInfo.IsForPlatform()
+	if !apexInfo.IsForPlatform() {
+		module.HideFromMake()
+	}
 
 	libName := proptools.String(module.properties.Lib_name)
 	module.selfValidate(ctx)
@@ -965,24 +1038,17 @@ func (module *sdkLibraryXml) GenerateAndroidBuildActions(ctx android.ModuleConte
 	etc.SetCommonPrebuiltEtcInfo(ctx, module)
 }
 
-func (module *sdkLibraryXml) AndroidMkEntries() []android.AndroidMkEntries {
-	if module.hideApexVariantFromMake {
-		return []android.AndroidMkEntries{{
-			Disabled: true,
-		}}
-	}
-
-	return []android.AndroidMkEntries{{
+func (module *sdkLibraryXml) PrepareAndroidMKProviderInfo(config android.Config) *android.AndroidMkProviderInfo {
+	info := &android.AndroidMkProviderInfo{}
+	info.PrimaryInfo = android.AndroidMkInfo{
 		Class:      "ETC",
 		OutputFile: android.OptionalPathForPath(module.outputFilePath),
-		ExtraEntries: []android.AndroidMkExtraEntriesFunc{
-			func(ctx android.AndroidMkExtraEntriesContext, entries *android.AndroidMkEntries) {
-				entries.SetString("LOCAL_MODULE_TAGS", "optional")
-				entries.SetString("LOCAL_MODULE_PATH", module.installDirPath.String())
-				entries.SetString("LOCAL_INSTALLED_MODULE_STEM", module.outputFilePath.Base())
-			},
-		},
-	}}
+	}
+	info.PrimaryInfo.SetString("LOCAL_MODULE_TAGS", "optional")
+	info.PrimaryInfo.SetString("LOCAL_MODULE_PATH", module.installDirPath.String())
+	info.PrimaryInfo.SetString("LOCAL_INSTALLED_MODULE_STEM", module.outputFilePath.Base())
+
+	return info
 }
 
 func (module *sdkLibraryXml) selfValidate(ctx android.ModuleContext) {

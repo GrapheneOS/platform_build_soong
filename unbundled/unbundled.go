@@ -91,6 +91,7 @@ func (*unbundledBuilder) DepsMutator(ctx android.BottomUpMutatorContext) {
 		// variants of deps.
 		ctx.AddDependency(ctx.Module(), unbundledDepTag, app)
 	}
+	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map")
 }
 
 func (*unbundledBuilder) GenerateAndroidBuildActions(ctx android.ModuleContext) {
@@ -123,7 +124,8 @@ func (*unbundledBuilder) GenerateAndroidBuildActions(ctx android.ModuleContext) 
 		if bundleInfo, ok := android.OtherModuleProvider(ctx, app, java.BundleProvider); ok {
 			ctx.DistForGoalWithFilename("apps_only", bundleInfo.Bundle, name+"-base.zip")
 		}
-		if info, ok := android.OtherModuleProvider(ctx, app, android.InstallFilesProvider); ok {
+		if commonInfo, ok := android.OtherModuleProvider(ctx, app, android.CommonModuleInfoProvider); ok && commonInfo.InstallFiles != nil {
+			info := commonInfo.InstallFiles
 			for _, file := range info.InstallFiles {
 				// The "apex" partition is a fake partition just to create files in
 				// out/target/product/<device>/apex. Including it leads to duplicate rule errors as
@@ -152,7 +154,7 @@ func (*unbundledBuilder) GenerateAndroidBuildActions(ctx android.ModuleContext) 
 
 	// Dist apexkeys.txt
 	apexKeysFile := android.PathForModuleOut(ctx, "apexkeys.txt")
-	apexKeysRuleBuilder := android.NewRuleBuilder(pctx, ctx)
+	apexKeysRuleBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
 	apexKeysRuleBuilder.Command().Textf("rm -f %s && touch ", apexKeysFile.String()).Output(apexKeysFile)
 	for _, app := range appModules {
 		if info, ok := android.OtherModuleProvider(ctx, app, filesystem.ApexKeyPathInfoProvider); ok {
@@ -164,11 +166,22 @@ func (*unbundledBuilder) GenerateAndroidBuildActions(ctx android.ModuleContext) 
 	ctx.Phony("apexkeys.txt", apexKeysFile)
 
 	// Dist symbols.zip
-	symbolsZip := android.PathForOutput(ctx, "unbundled_singleton", targetProductPrefix+"symbols.zip")
-	symbolsMapping := android.PathForOutput(ctx, "unbundled_singleton", targetProductPrefix+"symbols-mapping.textproto")
-	android.BuildSymbolsZip(ctx, appModules, symbolsZip, symbolsMapping)
-	ctx.DistForGoalWithFilenameTag("apps_only", symbolsZip, symbolsZip.Base())
-	ctx.DistForGoalWithFilenameTag("apps_only", symbolsMapping, symbolsMapping.Base())
+	if ctx.Config().IsEnvTrue("GROUP_ARTIFACTS_BY_MODULE") {
+		for _, module := range appModules {
+			groupName := fmt.Sprintf("%s-", android.OtherModuleNameWithPossibleOverride(ctx, module))
+			symbolsZip := android.PathForOutput(ctx, "unbundled_singleton", targetProductPrefix+groupName+"symbols.zip")
+			symbolsMapping := android.PathForOutput(ctx, "unbundled_singleton", targetProductPrefix+groupName+"symbols-mapping.textproto")
+			android.BuildSymbolsZip(ctx, []android.ModuleProxy{module}, nil, symbolsZip, symbolsMapping)
+			ctx.DistForGoalWithFilenameTag("apps_only", symbolsZip, symbolsZip.Base())
+			ctx.DistForGoalWithFilenameTag("apps_only", symbolsMapping, symbolsMapping.Base())
+		}
+	} else {
+		symbolsZip := android.PathForOutput(ctx, "unbundled_singleton", targetProductPrefix+"symbols.zip")
+		symbolsMapping := android.PathForOutput(ctx, "unbundled_singleton", targetProductPrefix+"symbols-mapping.textproto")
+		android.BuildSymbolsZip(ctx, appModules, nil, symbolsZip, symbolsMapping)
+		ctx.DistForGoalWithFilenameTag("apps_only", symbolsZip, symbolsZip.Base())
+		ctx.DistForGoalWithFilenameTag("apps_only", symbolsMapping, symbolsMapping.Base())
+	}
 
 	// Dist lint reports
 	var reportFiles android.Paths
@@ -192,9 +205,17 @@ func (*unbundledBuilder) GenerateAndroidBuildActions(ctx android.ModuleContext) 
 
 	// Dist jacoco report jar
 	if ctx.Config().IsEnvTrue("EMMA_INSTRUMENT") {
-		jacocoZip := android.PathForModuleOut(ctx, "jacoco-report-classes-all.jar")
-		java.BuildJacocoZipWithPotentialDeviceTests(ctx, appModules, jacocoZip)
-		ctx.DistForGoal("apps_only", jacocoZip)
+		if ctx.Config().IsEnvTrue("GROUP_ARTIFACTS_BY_MODULE") {
+			for _, module := range appModules {
+				jacocoZip := android.PathForModuleOut(ctx, fmt.Sprintf("%s-jacoco.jar", android.OtherModuleNameWithPossibleOverride(ctx, module)))
+				java.BuildJacocoZipWithPotentialDeviceTests(ctx, []android.ModuleProxy{module}, jacocoZip)
+				ctx.DistForGoal("apps_only", jacocoZip)
+			}
+		} else {
+			jacocoZip := android.PathForModuleOut(ctx, "jacoco-report-classes-all.jar")
+			java.BuildJacocoZipWithPotentialDeviceTests(ctx, appModules, jacocoZip)
+			ctx.DistForGoal("apps_only", jacocoZip)
+		}
 	}
 
 	// Dist sboms

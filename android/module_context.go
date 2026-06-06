@@ -87,6 +87,7 @@ type BuildParams struct {
 
 type ModuleContext interface {
 	BaseModuleContext
+	CreateNinjaPhonyOnceContext
 
 	// BlueprintModuleContext returns the blueprint.ModuleContext that the ModuleContext wraps.  It may only be
 	// used by the golang module types that need to call into the bootstrap module types.
@@ -181,9 +182,12 @@ type ModuleContext interface {
 	InstallInSanitizerDir() bool
 	InstallInRamdisk() bool
 	InstallInVendorRamdisk() bool
+	InstallInOtaRecoveryRamdisk() bool
+	InstallInOtaRecoveryDlkm() bool
 	InstallPathSkipFirstStageRamdisk() bool
 	InstallInVendorKernelRamdisk() bool
 	InstallInDebugRamdisk() bool
+	InstallInTestHarnessRamdisk() bool
 	InstallInRecovery() bool
 	InstallInRoot() bool
 	InstallInOdm() bool
@@ -228,7 +232,7 @@ type ModuleContext interface {
 	ExtraModuleInfoJSON() *ModuleInfoJSON
 
 	// SetOutputFiles stores the outputFiles to outputFiles property, which is used
-	// to set the OutputFilesProvider later.
+	// to set the OutputFiles in CommonModuleInfo later.
 	SetOutputFiles(outputFiles Paths, tag string)
 
 	GetOutputFiles() OutputFilesInfo
@@ -243,8 +247,8 @@ type ModuleContext interface {
 	ComplianceMetadataInfo() *ComplianceMetadataInfo
 
 	// Get the information about the containers this module belongs to.
-	getContainersInfo() ContainersInfo
-	setContainersInfo(info ContainersInfo)
+	getContainersInfo() *ContainersInfo
+	setContainersInfo(info *ContainersInfo)
 
 	setAconfigPaths(paths Paths)
 
@@ -275,15 +279,26 @@ type ModuleContext interface {
 	// to build the suite.
 	SetTestSuiteInfo(info TestSuiteInfo)
 
-	// FreeModuleAfterGenerateBuildActions marks this module as no longer necessary after the completion of
-	// GenerateBuildActions, i.e. all later accesses to the module will be via ModuleProxy and not direct access
-	// to the Module.
-	FreeModuleAfterGenerateBuildActions()
-
 	// ModulePhonyFiles registers the srcPaths as dependencies of the module name phony target.
 	// This is similar to OutputFiles, but can be used for files that are not intended to be
 	// consumed by other modules. These files are built as part of checkbuild.
 	ModulePhonyFiles(srcPaths ...Path)
+
+	SetLogtagsInfo(info *LogtagsInfo)
+
+	SetTestModuleInfo(info *TestModuleInformation)
+
+	AppendSymbolicOutputInfo(info SymbolicOutputInfos)
+
+	SetMakeNamesInfo(info *MakeNamesInfo)
+
+	SetBaseJarJarProviderData(data *BaseJarJarProviderData)
+
+	AddRuntimeDeps(deps ...Path)
+
+	AddRuntimeOrderOnlys(orderOnlys ...Path)
+
+	AddRuntimeHostToolDeps(deps ...blueprint.HostTool)
 }
 
 type moduleContext struct {
@@ -298,7 +313,7 @@ type moduleContext struct {
 	module           Module
 	phonies          map[string]Paths
 	// outputFiles stores the output of a module by tag and is used to set
-	// the OutputFilesProvider in GenerateBuildActions
+	// the OutputFiles in CommonModuleInfo in GenerateBuildActions
 	outputFiles OutputFilesInfo
 
 	TransitiveInstallFiles depset.DepSet[InstallPath]
@@ -334,7 +349,7 @@ type moduleContext struct {
 
 	// containersInfo stores the information about the containers and the information of the
 	// apexes the module belongs to.
-	containersInfo ContainersInfo
+	containersInfo *ContainersInfo
 
 	// Merged Aconfig files for all transitive deps.
 	aconfigFilePaths Paths
@@ -347,6 +362,21 @@ type moduleContext struct {
 
 	testSuiteInfo    TestSuiteInfo
 	testSuiteInfoSet bool
+
+	logTags                   *LogtagsInfo
+	logTagsSet                bool
+	testModuleInfo            *TestModuleInformation
+	testModuleInfoSet         bool
+	symbolicOutput            *SymbolicOutputInfos
+	makeNames                 *MakeNamesInfo
+	makeNamesSet              bool
+	baseJarJarProviderData    *BaseJarJarProviderData
+	baseJarJarProviderDataSet bool
+
+	ninjaPhonies map[string]NinjaPhoniesGlobsInfo
+
+	runtimeHostToolDeps       Paths
+	runtimeHostToolOrderOnlys Paths
 }
 
 var _ ModuleContext = &moduleContext{}
@@ -424,10 +454,10 @@ func (m *moduleContext) Variable(pctx PackageContext, name, value string) {
 func (m *moduleContext) Rule(pctx PackageContext, name string, params blueprint.RuleParams,
 	argNames ...string) blueprint.Rule {
 
-	if m.config.UseRemoteBuild() {
+	if m.config.REWrapperRemoteBuild() {
 		if params.Pool == nil {
-			// When USE_RBE=true is set and the rule is not supported by RBE, restrict
-			// jobs to the local parallelism value
+			// When USE_REWRAPPER=true is set and the rule is not supported by RBE,
+			// restrict jobs to the local parallelism value
 			params.Pool = localPool
 		} else if params.Pool == remotePool {
 			// remotePool is a fake pool used to identify rule that are supported for remoting. If the rule's
@@ -484,18 +514,6 @@ func (m *moduleContext) GetMissingDependencies() []string {
 	return missingDeps
 }
 
-func (m *moduleContext) GetDirectDepWithTag(name string, tag blueprint.DependencyTag) Module {
-	deps := m.getDirectDepsInternal(name, tag)
-	if len(deps) == 1 {
-		return deps[0]
-	} else if len(deps) >= 2 {
-		panic(fmt.Errorf("Multiple dependencies having same BaseModuleName() %q found from %q",
-			name, m.ModuleName()))
-	} else {
-		return nil
-	}
-}
-
 func (m *moduleContext) GetDirectDepProxyWithTag(name string, tag blueprint.DependencyTag) ModuleProxy {
 	deps := m.getDirectDepsProxyInternal(name, tag)
 	if len(deps) == 1 {
@@ -532,6 +550,14 @@ func (m *moduleContext) InstallInVendorRamdisk() bool {
 	return m.module.InstallInVendorRamdisk()
 }
 
+func (m *moduleContext) InstallInOtaRecoveryRamdisk() bool {
+	return m.module.InstallInOtaRecoveryRamdisk()
+}
+
+func (m *moduleContext) InstallInOtaRecoveryDlkm() bool {
+	return m.module.InstallInOtaRecoveryDlkm()
+}
+
 func (m *moduleContext) InstallPathSkipFirstStageRamdisk() bool {
 	return m.module.InstallPathSkipFirstStageRamdisk()
 }
@@ -542,6 +568,10 @@ func (m *moduleContext) InstallInVendorKernelRamdisk() bool {
 
 func (m *moduleContext) InstallInDebugRamdisk() bool {
 	return m.module.InstallInDebugRamdisk()
+}
+
+func (m *moduleContext) InstallInTestHarnessRamdisk() bool {
+	return m.module.InstallInTestHarnessRamdisk()
 }
 
 func (m *moduleContext) InstallInRecovery() bool {
@@ -639,12 +669,12 @@ func (m *moduleContext) InstallFileWithExtraFilesZip(installPath InstallPath, na
 
 func (m *moduleContext) PackageFile(installPath InstallPath, name string, srcPath Path) PackagingSpec {
 	fullInstallPath := installPath.Join(m, name)
-	return m.packageFile(fullInstallPath, srcPath, false, false)
+	return m.packageFile(fullInstallPath, srcPath, false, false, nil)
 }
 
 func (m *moduleContext) PackageFileWithFakeFullInstall(installPath InstallPath, name string, srcPath Path) PackagingSpec {
 	fullInstallPath := installPath.Join(m, name)
-	return m.packageFile(fullInstallPath, srcPath, false, true)
+	return m.packageFile(fullInstallPath, srcPath, false, true, nil)
 }
 
 func (m *moduleContext) getAconfigPaths() Paths {
@@ -668,9 +698,14 @@ func (m *moduleContext) getOwnerAndOverrides() (string, []string) {
 	return owner, overrides
 }
 
-func (m *moduleContext) packageFile(fullInstallPath InstallPath, srcPath Path, executable bool, requiresFullInstall bool) PackagingSpec {
+func (m *moduleContext) packageFile(fullInstallPath InstallPath, srcPath Path, executable bool, requiresFullInstall bool,
+	extraZip *extraFilesZip) PackagingSpec {
 	licenseFiles := m.Module().EffectiveLicenseFiles()
 	owner, overrides := m.getOwnerAndOverrides()
+	zip := OptionalPath{}
+	if extraZip != nil {
+		zip = OptionalPathForPath(extraZip.zip)
+	}
 	spec := PackagingSpec{
 		relPathInPackage:      Rel(m, fullInstallPath.PartitionDir(), fullInstallPath.String()),
 		srcPath:               srcPath,
@@ -685,8 +720,10 @@ func (m *moduleContext) packageFile(fullInstallPath InstallPath, srcPath Path, e
 		owner:                 owner,
 		requiresFullInstall:   requiresFullInstall,
 		fullInstallPath:       fullInstallPath,
+		installInSanitizerDir: m.InstallInSanitizerDir(),
 		variation:             m.ModuleSubDir(),
 		prebuilt:              IsModulePrebuilt(m, m.Module()),
+		extraZip:              zip,
 	}
 	m.packagingSpecs = append(m.packagingSpecs, spec)
 	return spec
@@ -735,17 +772,17 @@ func (m *moduleContext) installFile(installPath InstallPath, name string, srcPat
 			extraFiles:    extraZip,
 		})
 		if !m.Config().KatiEnabled() {
-			rule := CpWithBash
+			rule := CpRule
 			if executable {
-				rule = CpExecutableWithBash
+				rule = CpExecutable
 			}
 
 			extraCmds := ""
 			if extraZip != nil {
-				extraCmds += fmt.Sprintf(" && ( unzip -qDD -d '%s' '%s' 2>&1 | grep -v \"zipfile is empty\"; exit $${PIPESTATUS[0]} )",
-					extraZip.dir.String(), extraZip.zip.String())
-				extraCmds += " || ( code=$$?; if [ $$code -ne 0 -a $$code -ne 1 ]; then exit $$code; fi )"
-				implicitDeps = append(implicitDeps, extraZip.zip)
+				zipSync := m.Config().HostToolPath(m, "zipsync")
+				extraCmds += fmt.Sprintf(" && %s --keep-existing-files -d '%s' '%s'",
+					zipSync, extraZip.dir.String(), extraZip.zip.String())
+				implicitDeps = append(implicitDeps, extraZip.zip, zipSync)
 			}
 
 			var cpFlags = "-f"
@@ -776,7 +813,7 @@ func (m *moduleContext) installFile(installPath InstallPath, name string, srcPat
 		m.installFiles = append(m.installFiles, fullInstallPath)
 	}
 
-	m.packageFile(fullInstallPath, srcPath, executable, m.requiresFullInstall())
+	m.packageFile(fullInstallPath, srcPath, executable, m.requiresFullInstall(), extraZip)
 
 	if checkbuild {
 		if srcPath == nil {
@@ -814,7 +851,7 @@ func (m *moduleContext) InstallSymlink(installPath InstallPath, name string, src
 			// the mtime of the symlink must be updated when the binary is modified, so use a
 			// normal dependency here instead of an order-only dependency.
 			m.Build(pctx, BuildParams{
-				Rule:        SymlinkWithBash,
+				Rule:        Symlink,
 				Description: "install symlink " + fullInstallPath.Base(),
 				Output:      fullInstallPath,
 				Input:       srcPath,
@@ -829,20 +866,21 @@ func (m *moduleContext) InstallSymlink(installPath InstallPath, name string, src
 
 	owner, overrides := m.getOwnerAndOverrides()
 	m.packagingSpecs = append(m.packagingSpecs, PackagingSpec{
-		relPathInPackage:    Rel(m, fullInstallPath.PartitionDir(), fullInstallPath.String()),
-		srcPath:             nil,
-		symlinkTarget:       relPath,
-		executable:          false,
-		partition:           fullInstallPath.partition,
-		skipInstall:         m.skipInstall(),
-		aconfigPaths:        uniquelist.Make(m.getAconfigPaths()),
-		archType:            m.target.Arch.ArchType,
-		overrides:           uniquelist.Make(overrides),
-		owner:               owner,
-		requiresFullInstall: m.requiresFullInstall(),
-		fullInstallPath:     fullInstallPath,
-		variation:           m.ModuleSubDir(),
-		prebuilt:            IsModulePrebuilt(m, m.Module()),
+		relPathInPackage:      Rel(m, fullInstallPath.PartitionDir(), fullInstallPath.String()),
+		srcPath:               nil,
+		symlinkTarget:         relPath,
+		executable:            false,
+		partition:             fullInstallPath.partition,
+		skipInstall:           m.skipInstall(),
+		aconfigPaths:          uniquelist.Make(m.getAconfigPaths()),
+		archType:              m.target.Arch.ArchType,
+		overrides:             uniquelist.Make(overrides),
+		owner:                 owner,
+		requiresFullInstall:   m.requiresFullInstall(),
+		fullInstallPath:       fullInstallPath,
+		installInSanitizerDir: m.InstallInSanitizerDir(),
+		variation:             m.ModuleSubDir(),
+		prebuilt:              IsModulePrebuilt(m, m.Module()),
 	})
 
 	return fullInstallPath
@@ -867,7 +905,7 @@ func (m *moduleContext) InstallAbsoluteSymlink(installPath InstallPath, name str
 		})
 		if !m.Config().KatiEnabled() {
 			m.Build(pctx, BuildParams{
-				Rule:        SymlinkWithBash,
+				Rule:        Symlink,
 				Description: "install symlink " + fullInstallPath.Base() + " -> " + absPath,
 				Output:      fullInstallPath,
 				Args: map[string]string{
@@ -881,20 +919,21 @@ func (m *moduleContext) InstallAbsoluteSymlink(installPath InstallPath, name str
 
 	owner, overrides := m.getOwnerAndOverrides()
 	m.packagingSpecs = append(m.packagingSpecs, PackagingSpec{
-		relPathInPackage:    Rel(m, fullInstallPath.PartitionDir(), fullInstallPath.String()),
-		srcPath:             nil,
-		symlinkTarget:       absPath,
-		executable:          false,
-		partition:           fullInstallPath.partition,
-		skipInstall:         m.skipInstall(),
-		aconfigPaths:        uniquelist.Make(m.getAconfigPaths()),
-		archType:            m.target.Arch.ArchType,
-		overrides:           uniquelist.Make(overrides),
-		owner:               owner,
-		requiresFullInstall: m.requiresFullInstall(),
-		fullInstallPath:     fullInstallPath,
-		variation:           m.ModuleSubDir(),
-		prebuilt:            IsModulePrebuilt(m, m.Module()),
+		relPathInPackage:      Rel(m, fullInstallPath.PartitionDir(), fullInstallPath.String()),
+		srcPath:               nil,
+		symlinkTarget:         absPath,
+		executable:            false,
+		partition:             fullInstallPath.partition,
+		skipInstall:           m.skipInstall(),
+		aconfigPaths:          uniquelist.Make(m.getAconfigPaths()),
+		archType:              m.target.Arch.ArchType,
+		overrides:             uniquelist.Make(overrides),
+		owner:                 owner,
+		requiresFullInstall:   m.requiresFullInstall(),
+		fullInstallPath:       fullInstallPath,
+		installInSanitizerDir: m.InstallInSanitizerDir(),
+		variation:             m.ModuleSubDir(),
+		prebuilt:              IsModulePrebuilt(m, m.Module()),
 	})
 
 	return fullInstallPath
@@ -1014,11 +1053,11 @@ func (m *moduleContext) TargetRequiredModuleNames() []string {
 	return m.module.TargetRequiredModuleNames()
 }
 
-func (m *moduleContext) getContainersInfo() ContainersInfo {
+func (m *moduleContext) getContainersInfo() *ContainersInfo {
 	return m.containersInfo
 }
 
-func (m *moduleContext) setContainersInfo(info ContainersInfo) {
+func (m *moduleContext) setContainersInfo(info *ContainersInfo) {
 	m.containersInfo = info
 }
 
@@ -1068,10 +1107,6 @@ func (c *moduleContext) SetTestSuiteInfo(info TestSuiteInfo) {
 	c.testSuiteInfoSet = true
 }
 
-func (c *moduleContext) FreeModuleAfterGenerateBuildActions() {
-	c.bp.FreeModuleAfterGenerateBuildActions()
-}
-
 func (m *moduleContext) ModulePhonyFiles(srcPaths ...Path) {
 	for _, srcPath := range srcPaths {
 		if srcPath == nil {
@@ -1079,4 +1114,75 @@ func (m *moduleContext) ModulePhonyFiles(srcPaths ...Path) {
 		}
 	}
 	m.modulePhonyFiles = append(m.modulePhonyFiles, srcPaths...)
+}
+
+func (c *moduleContext) SetLogtagsInfo(info *LogtagsInfo) {
+	if c.logTagsSet {
+		panic("Cannot call SetLogtagsInfo twice")
+	}
+	c.logTags = info
+	c.logTagsSet = true
+}
+
+func (c *moduleContext) SetTestModuleInfo(info *TestModuleInformation) {
+	if c.testModuleInfoSet {
+		panic("Cannot call SetTestModuleInfo twice")
+	}
+	c.testModuleInfo = info
+	c.testModuleInfoSet = true
+}
+
+func (c *moduleContext) AppendSymbolicOutputInfo(info SymbolicOutputInfos) {
+	if c.symbolicOutput == nil {
+		c.symbolicOutput = &SymbolicOutputInfos{}
+	}
+	*c.symbolicOutput = append(*c.symbolicOutput, info...)
+}
+
+func (c *moduleContext) SetMakeNamesInfo(info *MakeNamesInfo) {
+	if c.makeNamesSet {
+		panic("Cannot call SetMakeNamesInfo twice")
+	}
+	c.makeNames = info
+	c.makeNamesSet = true
+}
+
+func (c *moduleContext) SetBaseJarJarProviderData(data *BaseJarJarProviderData) {
+	if c.baseJarJarProviderDataSet {
+		panic("Cannot call SetBaseJarJarProviderData twice")
+	}
+	c.baseJarJarProviderData = data
+	c.baseJarJarProviderDataSet = true
+}
+
+func (c *moduleContext) AddRuntimeDeps(deps ...Path) {
+	if !c.Host() {
+		return
+	}
+
+	c.runtimeHostToolDeps = append(c.runtimeHostToolDeps, deps...)
+}
+
+func (c *moduleContext) AddRuntimeOrderOnlys(orderOnlys ...Path) {
+	if !c.Host() {
+		return
+	}
+
+	c.runtimeHostToolOrderOnlys = append(c.runtimeHostToolOrderOnlys, orderOnlys...)
+}
+
+func (c *moduleContext) AddRuntimeHostToolDeps(deps ...blueprint.HostTool) {
+	if !c.Host() {
+		return
+	}
+
+	for _, tool := range deps {
+		paths, orderOnlys, err := c.Config().DepsPathsFromHostTool(c, tool)
+		if err != nil {
+			c.ModuleErrorf("%s", err)
+			continue
+		}
+		c.AddRuntimeDeps(paths...)
+		c.AddRuntimeOrderOnlys(orderOnlys...)
+	}
 }

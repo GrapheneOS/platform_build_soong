@@ -130,6 +130,7 @@ var cmakeSnapshotSourcesProvider = blueprint.NewProvider[android.Paths]()
 
 type CmakeSnapshot struct {
 	android.ModuleBase
+	blueprint.ModuleUsesIncrementalWalkDeps
 
 	Properties CmakeSnapshotProperties
 
@@ -303,6 +304,7 @@ func (m *CmakeSnapshot) DepsMutator(ctx android.BottomUpMutatorContext) {
 		prebuilts := append(m.Properties.Prebuilts, "libc++")
 		ctx.AddVariationDependencies(hostVariations, cmakeSnapshotPrebuiltTag, prebuilts...)
 	}
+	ctx.AddHostToolDependencies("soong_zip")
 }
 
 func (m *CmakeSnapshot) GenerateAndroidBuildActions(ctx android.ModuleContext) {
@@ -360,6 +362,9 @@ func (m *CmakeSnapshot) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		}
 		if ccInfo.CompilerInfo == nil {
 			return false // unsupported module type
+		}
+		if ctx.OtherModuleDependencyTag(dep) == android.HostToolDepTag {
+			return false // host build tool dependency
 		}
 		isAidlModule := ccInfo.CompilerInfo.AidlInterfaceInfo.Lang != ""
 
@@ -486,8 +491,8 @@ func (m *CmakeSnapshot) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		var prebuiltsList android.Paths
 
 		ctx.VisitDirectDepsProxyWithTag(cmakeSnapshotPrebuiltTag, func(dep android.ModuleProxy) {
-			for _, file := range android.OtherModuleProviderOrDefault(
-				ctx, dep, android.InstallFilesProvider).InstallFiles {
+			for _, file := range android.GetInstallFiles(
+				ctx, dep).InstallFiles {
 				prebuiltsList = append(prebuiltsList, file)
 			}
 		})
@@ -500,7 +505,7 @@ func (m *CmakeSnapshot) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	}
 
 	// Finish generating the final zip file
-	zipRule.Build(m.zipPath.String(), "archiving "+ctx.ModuleName())
+	zipRule.Build("zip_cmake_snapshot", "archiving "+ctx.ModuleName())
 
 	ctx.SetOutputFiles(android.Paths{m.zipPath}, "")
 

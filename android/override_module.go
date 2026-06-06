@@ -28,13 +28,14 @@ package android
 // module based on it.
 
 import (
-	"fmt"
 	"reflect"
 	"slices"
 
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/proptools"
 )
+
+//go:generate go run ../../blueprint/gobtools/codegen
 
 // Interface for override module types, e.g. override_android_app, override_apex
 type OverrideModule interface {
@@ -185,18 +186,15 @@ func (b *OverridableModuleBase) GetOverriddenBy() string {
 func (b *OverridableModuleBase) OverridablePropertiesDepsMutator(ctx BottomUpMutatorContext) {
 }
 
-// Mutators for override/overridable modules. All the fun happens in these functions. It is critical
-// to keep them in this order and not put any order mutators between them.
-func RegisterOverridePostDepsMutators(ctx RegisterMutatorsContext) {
+func RegisterOverrideDepsPostDepsMutators(ctx RegisterMutatorsContext) {
 	ctx.BottomUp("override_deps", overrideModuleDepsMutator)
 	ctx.InfoBasedTransition("override", NewGenericTransitionMutatorAdapter(&overrideTransitionMutator{}))
 	// overridableModuleDepsMutator calls OverridablePropertiesDepsMutator so that overridable modules can
 	// add deps from overridable properties.
 	ctx.BottomUp("overridable_deps", overridableModuleDepsMutator)
-	// Because overridableModuleDepsMutator is run after PrebuiltPostDepsMutator,
-	// prebuilt's ReplaceDependencies doesn't affect to those deps added by overridable properties.
-	// By running PrebuiltPostDepsMutator again after overridableModuleDepsMutator, deps via overridable properties
-	// can be replaced with prebuilts.
+}
+
+func RegisterReplaceDepsPostDepsMutators(ctx RegisterMutatorsContext) {
 	ctx.BottomUp("replace_deps_on_prebuilts_for_overridable_deps_again", PrebuiltPostDepsMutator).UsesReplaceDependencies()
 	ctx.BottomUp("replace_deps_on_override", replaceDepsOnOverridingModuleMutator).UsesReplaceDependencies()
 }
@@ -215,6 +213,9 @@ var overrideBaseDepTag overrideBaseDependencyTag
 func (tag overrideBaseDependencyTag) ReplaceSourceWithPrebuilt() bool {
 	return false
 }
+
+// TODO(b/465840743): Enable the visibility enforcement for overrideBaseDependencyTag dependency.
+func (tag overrideBaseDependencyTag) ExcludeFromVisibilityEnforcement() {}
 
 // Adds dependency on the base module to the overriding module so that they can be visited in the
 // next phase.
@@ -240,26 +241,39 @@ func overrideModuleDepsMutator(ctx BottomUpMutatorContext) {
 			overridingProperties: overridingProps,
 		}
 
-		prebuiltDeps := ctx.GetDirectDepsWithTag(PrebuiltDepTag)
+		prebuiltDeps := ctx.GetDirectDepsProxyWithTag(PrebuiltDepTag)
 		for _, prebuiltDep := range prebuiltDeps {
-			prebuilt := GetEmbeddedPrebuilt(prebuiltDep)
-			if prebuilt == nil {
+			depInfo, ok := OtherModuleProvider(ctx, prebuiltDep, PrebuiltInfoProvider)
+			if !ok {
 				panic("PrebuiltDepTag leads to a non-prebuilt module " + prebuiltDep.Name())
 			}
-			info.overrideModuleUsePrebuilt = info.overrideModuleUsePrebuilt || prebuilt.UsePrebuilt()
+			info.overrideModuleUsePrebuilt = info.overrideModuleUsePrebuilt || depInfo.UsePrebuilt
 			info.overrideModulePrebuiltPartitions = append(info.overrideModulePrebuiltPartitions,
-				prebuiltDep.PartitionTag(ctx.DeviceConfig()))
+				depInfo.PartitionTag)
 			info.overrideModulePrebuiltNames = append(info.overrideModulePrebuiltNames,
 				ctx.OtherModuleName(prebuiltDep))
 		}
 		SetProvider(ctx, overrideModuleDefaultInfoProvider, info)
+		SetProvider(ctx, OverrideModuleInfoProvider, OverrideModuleInfo{
+			OverriddenModuleName: base,
+		})
 	}
 }
 
 var overrideModuleDefaultInfoProvider = blueprint.NewMutatorProvider[overrideTransitionMutatorInfo]("override_deps")
 
+// OverrideModuleInfo contains the base module name overridden by this override module.
+// @auto-generate: gob
+type OverrideModuleInfo struct {
+	OverriddenModuleName string
+}
+
+// OverrideModuleInfoProvider is the provider key for OverrideModuleInfo.
+var OverrideModuleInfoProvider = blueprint.NewMutatorProvider[OverrideModuleInfo]("override_deps")
+
 var OverrideInfoProvider = blueprint.NewMutatorProvider[OverrideInfo]("override_mutate")
 
+// @auto-generate: gob
 type OverrideInfo struct {
 	OverriddenBy string
 }
@@ -277,12 +291,18 @@ type overrideTransitionMutatorInfo struct {
 	overrideModuleUsePrebuilt        bool
 	overrideModulePrebuiltPartitions []string
 	overrideModulePrebuiltNames      []string
+
+	matchesAny bool
 }
 
 var overrideTransitionMutatorEmptyVariation = overrideTransitionMutatorInfo{name: ""}
 
 func (info overrideTransitionMutatorInfo) Variation() string {
 	return info.name
+}
+
+func (o overrideTransitionMutatorInfo) MatchesAny() bool {
+	return o.matchesAny
 }
 
 func (overrideTransitionMutator) Split(ctx BaseModuleContext) []overrideTransitionMutatorInfo {
@@ -295,6 +315,14 @@ func (overrideTransitionMutator) Split(ctx BaseModuleContext) []overrideTransiti
 	}
 
 	return []overrideTransitionMutatorInfo{overrideTransitionMutatorEmptyVariation}
+}
+
+func (overrideTransitionMutator) SplitOnDemand(ctx BaseModuleContext) []overrideTransitionMutatorInfo {
+	if _, ok := ctx.Module().(OverridableModule); ok {
+		return []overrideTransitionMutatorInfo{{matchesAny: true}}
+	}
+
+	return nil
 }
 
 func (overrideTransitionMutator) OutgoingTransition(ctx OutgoingTransitionContext, sourceInfo overrideTransitionMutatorInfo) overrideTransitionMutatorInfo {
@@ -333,8 +361,8 @@ func (overrideTransitionMutator) Mutate(ctx BottomUpMutatorContext, info overrid
 	}
 }
 
-func (overrideTransitionMutator) TransitionInfoFromVariation(variation string) overrideTransitionMutatorInfo {
-	panic(fmt.Errorf("not implemented"))
+func (overrideTransitionMutator) TransitionInfoFromVariation(variation string) (overrideTransitionMutatorInfo, error) {
+	return overrideTransitionMutatorInfo{name: variation}, nil
 }
 
 func checkPrebuiltReplacesOverride(ctx BottomUpMutatorContext, bm OverridableModule, info overrideTransitionMutatorInfo) {

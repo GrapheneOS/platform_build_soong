@@ -219,7 +219,7 @@ func init() {
 	pctx.Import("android/soong/android")
 	android.RegisterParallelSingletonType("dexpreopt-soong-config", func() android.Singleton {
 		return &globalSoongConfigSingleton{}
-	})
+	}).AddToolDeps("construct_uffd_gc_flag")
 }
 
 func constructPath(ctx android.PathContext, path string) android.Path {
@@ -443,10 +443,14 @@ func WriteModuleConfig(ctx android.ModuleContext, config *ModuleConfig, path and
 	android.WriteFileRule(ctx, path, string(data))
 }
 
-// dex2oatModuleName returns the name of the module to use for the dex2oat host
+// Dex2oatModuleName returns the name of the module to use for the dex2oat host
 // tool. It should be a binary module with public visibility that is compiled
 // and installed for host.
-func dex2oatModuleName(config android.Config) string {
+func Dex2oatModuleName(config android.Config) string {
+	if prebuilt := config.ProductDex2oatPrebuiltModule(); prebuilt != "" {
+		return prebuilt
+	}
+
 	// Default to the debug variant of dex2oat to help find bugs.
 	// Set USE_DEX2OAT_DEBUG to false for only building non-debug versions.
 	if config.Getenv("USE_DEX2OAT_DEBUG") == "false" {
@@ -496,7 +500,7 @@ var _ android.AllowDisabledModuleDependency = Dex2oatDepTag
 // should be called from a mutator that's registered with
 // android.RegistrationContext.FinalDepsMutators.
 func RegisterToolDeps(ctx android.BottomUpMutatorContext) {
-	dex2oatBin := dex2oatModuleName(ctx.Config())
+	dex2oatBin := Dex2oatModuleName(ctx.Config())
 	v := ctx.Config().BuildOSTarget.Variations()
 	ctx.AddFarVariationDependencies(v, Dex2oatDepTag, dex2oatBin)
 }
@@ -511,7 +515,7 @@ func dex2oatPathFromDep(ctx android.ModuleContext) android.Path {
 		return nil
 	}
 
-	dex2oatBin := dex2oatModuleName(ctx.Config())
+	dex2oatBin := Dex2oatModuleName(ctx.Config())
 
 	// Find the right dex2oat module, trying to follow PrebuiltDepTag from source
 	// to prebuilt if there is one. We wouldn't have to do this if the
@@ -550,8 +554,8 @@ func dex2oatPathFromDep(ctx android.ModuleContext) android.Path {
 		panic(fmt.Sprintf("Failed to lookup %s dependency", dex2oatBin))
 	}
 
-	dex2oatPath, ok := android.OtherModuleProvider(ctx, dex2oatModule, android.HostToolProviderInfoProvider)
-	if !ok || !dex2oatPath.HostToolPath.Valid() {
+	dex2oatPath := android.GetHostToolInfo(ctx, dex2oatModule)
+	if dex2oatPath == nil || !dex2oatPath.HostToolPath.Valid() {
 		panic(fmt.Sprintf("Failed to find host tool path in %s", dex2oatModule))
 	}
 
@@ -755,7 +759,7 @@ func buildUffdGcFlag(ctx android.BuilderContext, global *GlobalConfig) {
 		// Determine the UFFD GC flag by the kernel version file.
 		rule := android.NewRuleBuilder(pctx, ctx)
 		rule.Command().
-			Tool(ctx.Config().HostToolPath(ctx, "construct_uffd_gc_flag")).
+			BuiltTool("construct_uffd_gc_flag").
 			Input(kernelVersionFile).
 			Output(uffdGcFlag)
 		rule.Restat().Build("dexpreopt_uffd_gc_flag", "dexpreopt_uffd_gc_flag")
@@ -775,8 +779,8 @@ func buildAssumedValues(ctx android.BuilderContext, global *GlobalConfig, global
 		// If it does, stash the assumed value args in a reusable output file for compilation.
 		// Otherwise, just create an empty placeholder file that becomes a no-op.
 		// TODO(b/204924812): Remove the args check after prebuilt ART modules are updated from source.
-		cmd.Text("if (").Tool(globalSoong.Dex2oat).Text("--help 2>&1 | grep -q -- --assume-value)").
-			Text("; then echo").Text(maybeAssumedValues).Text(">").Output(assumeValueFlags).
+		cmd.Text("if (").Tool(globalSoong.Dex2oat).Text("--help 2>&1 | ").BuiltTool("grep").Text(" -q -- --assume-value)").
+			Text("; then ").BuiltTool("echo").Text("-n").Text(maybeAssumedValues).Text(">").Output(assumeValueFlags).
 			Text("; else >").Output(assumeValueFlags).
 			Text("; fi")
 		rule.Restat().Build("dexpreopt_assume_value_flags", "dexpreopt_assume_value_flags")
@@ -789,14 +793,14 @@ func buildAllowProfileCode(ctx android.BuilderContext, global *GlobalConfig, glo
 	profileCodeFlag := getProfileCodeFlagPath(ctx)
 
 	if global.AllowProfileCode {
-		rule := android.NewRuleBuilder(pctx, ctx)
+		rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
 		cmd := rule.Command()
 		// First check dex2oat to see if it supports `--allow-profile-code` arguments.
 		// If it does, stash the assumed value args in a reusable output file for compilation.
 		// Otherwise, just create an empty placeholder file that becomes a no-op.
 		// TODO(b/204924812): Remove the args check after prebuilt ART modules are updated from source.
 		cmd.Text("if (").Tool(globalSoong.Dex2oat).Text("--help 2>&1 | grep -q -- --allow-profile-code)").
-			Text("; then echo --allow-profile-code >").Output(profileCodeFlag).
+			Text("; then echo -n --allow-profile-code  >").Output(profileCodeFlag).
 			Text("; else >").Output(profileCodeFlag).
 			Text("; fi")
 		rule.Restat().Build("dexpreopt_profile_code_flag", "dexpreopt_profile_code_flag")

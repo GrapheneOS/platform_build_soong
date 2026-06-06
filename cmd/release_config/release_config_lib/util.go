@@ -26,11 +26,11 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 
-	"github.com/google/blueprint/pathtools"
 	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/google/blueprint/pathtools"
 )
 
 var (
@@ -53,6 +53,7 @@ func (l *StringList) String() string {
 
 // Read the stringlist from a file containing one or more lines which contain
 // space separated values to add to the StringList.
+// Processing of a line stops if a "#" is found.
 func (l *StringList) ReadFromFile(fileName string) error {
 	// Do not include this file as part of the hash.  Reading the StringList from
 	// a file is a shorthand for command line arguments, which are not part of the
@@ -62,7 +63,9 @@ func (l *StringList) ReadFromFile(fileName string) error {
 		return err
 	}
 	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
-		for m := range strings.SplitSeq(strings.TrimSpace(line), " ") {
+		// Allow # comments on lines in the file.
+		line = strings.SplitN(line, "#", 2)[0]
+		for _, m := range strings.Fields(line) {
 			l.Set(m)
 		}
 	}
@@ -128,55 +131,15 @@ func WriteFormattedMessage(path, format string, message proto.Message) (err erro
 	return pathtools.WriteFileIfChanged(path, data, 0644)
 }
 
-type fileHash struct {
-	Path string
-	Hash []byte
-}
-
-var filesUsedChan chan *fileHash
-var filesWg sync.WaitGroup
-var fileHashes []*fileHash
-
-func startFileRecord() {
-	fileHashes = nil
-	filesUsedChan = make(chan *fileHash, 40)
-	filesWg.Add(1)
-	go func() {
-		defer filesWg.Done()
-		for u := range filesUsedChan {
-			fileHashes = append(fileHashes, u)
-		}
-	}()
-}
-
-func finishFileRecord() []byte {
-	close(filesUsedChan)
-	filesWg.Wait()
-
-	slices.SortFunc(fileHashes, func(a, b *fileHash) int {
-		if a.Path == b.Path {
-			panic(fmt.Errorf("duplicate path %s", a.Path))
-		}
-		return cmp.Compare(a.Path, b.Path)
-	})
-
-	h := fnv.New128()
-	for _, fh := range fileHashes {
-		h.Write([]byte(fh.Path))
-		h.Write(fh.Hash)
-	}
-	return h.Sum([]byte{})
-}
-
-func ReadTrackedFile(path string) ([]byte, error) {
+func ReadTrackedFile(fUsage *FileUsageContext, path string) ([]byte, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	if filesUsedChan != nil {
+	if fUsage != nil && fUsage.filesUsedChan != nil {
 		h := fnv.New128()
 		h.Write(data)
-		filesUsedChan <- &fileHash{
+		fUsage.filesUsedChan <- &fileHash{
 			Path: path,
 			Hash: h.Sum([]byte{}),
 		}
@@ -184,36 +147,58 @@ func ReadTrackedFile(path string) ([]byte, error) {
 	return data, err
 }
 
-// Read a message from a file.
-//
-// The message is unmarshalled based on the extension of the file read.
-//
-// Args:
-//
-//	path string: the path of the file to read.
-//	message proto.Message: the message to unmarshal the message into.
-//
-// Returns:
-//
-//	error: any error encountered.
-func LoadMessage(path string, message proto.Message) error {
-	data, err := ReadTrackedFile(path)
+func (fUsage *FileUsageContext) Finish() []byte {
+	if fUsage == nil {
+		return nil
+	}
+	close(fUsage.filesUsedChan)
+	fUsage.filesWg.Wait()
+
+	slices.SortFunc(fUsage.fileHashes, func(a, b *fileHash) int {
+		if a.Path == b.Path {
+			panic(fmt.Errorf("duplicate path %s", a.Path))
+		}
+		return cmp.Compare(a.Path, b.Path)
+	})
+
+	h := fnv.New128()
+	for _, fh := range fUsage.fileHashes {
+		h.Write([]byte(fh.Path))
+		h.Write(fh.Hash)
+	}
+	return h.Sum([]byte{})
+}
+
+func LoadMessage(fUsage *FileUsageContext, path string, message proto.Message) error {
+	data, err := ReadTrackedFile(fUsage, path)
 	if err != nil {
 		return err
 	}
+
 	switch filepath.Ext(path) {
 	case ".json":
-		return json.Unmarshal(data, message)
+		err = json.Unmarshal(data, message)
 	case ".pb", ".protobuf", ".binaryproto":
-		return proto.Unmarshal(data, message)
+		err = proto.Unmarshal(data, message)
 	case ".textproto":
-		return prototext.Unmarshal(data, message)
+		err = prototext.Unmarshal(data, message)
+	default:
+		return fmt.Errorf("%q: Unknown message format", path)
 	}
-	return fmt.Errorf("Unknown message format for %s", path)
+	if err != nil {
+		return fmt.Errorf("%q: %v", path, err)
+	}
+	return nil
 }
 
 // Call Func for any textproto files found in {root}/{subdir}.
 func WalkTextprotoFiles(root string, subdir string, Func fs.WalkDirFunc) error {
+	return walkTextprotoFiles(root, subdir, Func, false)
+}
+func WalkTextprotoFilesCheckName(root string, subdir string, Func fs.WalkDirFunc) error {
+	return walkTextprotoFiles(root, subdir, Func, true)
+}
+func walkTextprotoFiles(root string, subdir string, Func fs.WalkDirFunc, checkname bool) error {
 	path := filepath.Join(root, subdir)
 	if _, err := os.Stat(path); err != nil {
 		// Missing subdirs are not an error.
@@ -223,8 +208,12 @@ func WalkTextprotoFiles(root string, subdir string, Func fs.WalkDirFunc) error {
 		if err != nil {
 			return err
 		}
-		if strings.HasSuffix(d.Name(), ".textproto") && d.Type().IsRegular() {
-			return Func(path, d, err)
+		if d.Type().IsRegular() {
+			if strings.HasSuffix(d.Name(), ".textproto") {
+				return Func(path, d, err)
+			} else if checkname && strings.HasPrefix(d.Name(), "RELEASE_") {
+				return fmt.Errorf("%s lacks .textproto suffix", path)
+			}
 		}
 		return nil
 	})
@@ -336,7 +325,7 @@ func GetDefaultMapPaths(queryMaps bool) (defaultMapPaths StringList, err error) 
 	prodMaps = strings.TrimSpace(prodMaps)
 	productReleaseConfigMaps = &prodMaps
 	if len(prodMaps) > 0 {
-		defaultMapPaths = append(defaultMapPaths, strings.Split(prodMaps, " ")...)
+		defaultMapPaths = append(defaultMapPaths, strings.Fields(prodMaps)...)
 	}
 	return
 }

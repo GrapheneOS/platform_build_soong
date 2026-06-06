@@ -15,7 +15,8 @@
 package android
 
 func init() {
-	InitRegistrationContext.RegisterParallelSingletonType("owners_zip_singleton", ownersZipSingletonFactory)
+	InitRegistrationContext.RegisterParallelSingletonType("owners_zip_singleton", ownersZipSingletonFactory).
+		AddToolDeps("soong_zip")
 }
 
 func ownersZipSingletonFactory() Singleton {
@@ -29,7 +30,7 @@ func (s *ownersZipSingleton) GenerateBuildActions(ctx SingletonContext) {
 	out := PathForOutput(ctx, "owners.zip")
 	dep := PathForOutput(ctx, "owners.zip.d")
 
-	builder := NewRuleBuilder(pctx, ctx)
+	builder := NewRuleBuilder(pctx, ctx).SandboxDisabled()
 	builder.Command().BuiltTool("soong_zip").
 		FlagWithOutput("-o ", out).
 		FlagWithInput("-l ", fileListFile)

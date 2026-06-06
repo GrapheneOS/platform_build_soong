@@ -1,0 +1,52 @@
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+python_defaults {
+    name: "build_sdk_lib_defaults",
+    srcs: [
+        "api/*.py",
+        "interface/*.py",
+    ],
+    libs: [
+        "soong_build_error_proto_py",
+        "soong_build_progress_proto_py",
+    ],
+    data: [
+        "settings.json",
+    ],
+    enable_mypy: true,
+}
+
+python_library_host {
+    name: "build_sdk_lib",
+    defaults: [
+        "build_sdk_lib_defaults",
+    ],
+}
+
+python_binary_host {
+    name: "build_sdk_bin",
+    defaults: [
+        "build_sdk_lib_defaults",
+    ],
+    main: "interface/cli.py",
+}
+
+python_test_host {
+    name: "build_sdk_lib_test",
+    main: "tests/test_main.py",
+    srcs: [
+        "tests/*.py",
+    ],
+    libs: [
+        "build_sdk_lib",
+    ],
+    data: [
+        ":build_sdk_bin",
+    ],
+    test_options: {
+        unit_test: true,
+    },
+    enable_mypy: true,
+}

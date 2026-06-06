@@ -90,6 +90,12 @@ type hiddenAPISingletonPathsStruct struct {
 	// checks and filter out bridge methods that are part of the public API. The latter relies on the
 	// propagation of visibility across the inheritance hierarchy.
 	stubFlags android.OutputPath
+
+	// The path to the CSV file that contains the flagged APIs.
+	//
+	// It is created by the Class2NonSdkList tool which processes the .class files in the boot jars
+	// looking for FlaggedApi annotations.
+	flaggedApis android.OutputPath
 }
 
 var hiddenAPISingletonPathsKey = android.NewOnceKey("hiddenAPISingletonPathsKey")
@@ -104,10 +110,11 @@ func hiddenAPISingletonPaths(ctx android.PathContext) hiddenAPISingletonPathsStr
 		// hiddenapi directory in the resulting APK.
 		hiddenapiDir := android.PathForOutput(ctx, "hiddenapi")
 		return hiddenAPISingletonPathsStruct{
-			flags:     hiddenapiDir.Join(ctx, "hiddenapi-flags.csv"),
-			index:     hiddenapiDir.Join(ctx, "hiddenapi-index.csv"),
-			metadata:  hiddenapiDir.Join(ctx, "hiddenapi-unsupported.csv"),
-			stubFlags: hiddenapiDir.Join(ctx, "hiddenapi-stub-flags.txt"),
+			flags:       hiddenapiDir.Join(ctx, "hiddenapi-flags.csv"),
+			index:       hiddenapiDir.Join(ctx, "hiddenapi-index.csv"),
+			metadata:    hiddenapiDir.Join(ctx, "hiddenapi-unsupported.csv"),
+			stubFlags:   hiddenapiDir.Join(ctx, "hiddenapi-stub-flags.txt"),
+			flaggedApis: hiddenapiDir.Join(ctx, "hiddenapi-flagged-apis.csv"),
 		}
 	}).(hiddenAPISingletonPathsStruct)
 }
@@ -188,7 +195,7 @@ func prebuiltFlagsRule(ctx android.SingletonContext) {
 	inputPath := android.PathForSource(ctx, ctx.Config().PrebuiltHiddenApiDir(ctx), "hiddenapi-flags.csv")
 
 	ctx.Build(pctx, android.BuildParams{
-		Rule:   android.Cp,
+		Rule:   android.CpRule,
 		Output: outputPath,
 		Input:  inputPath,
 	})
@@ -199,7 +206,7 @@ func prebuiltIndexRule(ctx android.SingletonContext) {
 	inputPath := android.PathForSource(ctx, ctx.Config().PrebuiltHiddenApiDir(ctx), "hiddenapi-index.csv")
 
 	ctx.Build(pctx, android.BuildParams{
-		Rule:   android.Cp,
+		Rule:   android.CpRule,
 		Output: outputPath,
 		Input:  inputPath,
 	})
@@ -224,11 +231,11 @@ func commitChangeForRestat(rule *android.RuleBuilder, tempPath, outputPath andro
 	rule.Command().
 		Text("(").
 		Text("if").
-		Text("cmp -s").Input(tempPath).Output(outputPath).Text(";").
+		BuiltTool("cmp").Text("-s").Input(tempPath).Output(outputPath).Text(";").
 		Text("then").
-		Text("rm").Input(tempPath).Text(";").
+		BuiltTool("rm").Input(tempPath).Text(";").
 		Text("else").
-		Text("mv").Input(tempPath).Output(outputPath).Text(";").
+		BuiltTool("mv").Input(tempPath).Output(outputPath).Text(";").
 		Text("fi").
 		Text(")")
 }

@@ -72,6 +72,14 @@ python_test_host {
 }
 
 python_binary_host {
+    name: "merge_task_profiles",
+    main: "merge_task_profiles.py",
+    srcs: [
+        "merge_task_profiles.py",
+    ],
+}
+
+python_binary_host {
     name: "jsonmodify",
     main: "jsonmodify.py",
     srcs: [
@@ -283,6 +291,23 @@ python_test_host {
 }
 
 python_binary_host {
+    name: "modify_preinstall_allowlist",
+    main: "modify_preinstall_allowlist.py",
+    srcs: [
+        "modify_preinstall_allowlist.py",
+    ],
+}
+
+python_test_host {
+    name: "modify_preinstall_allowlist_test",
+    main: "modify_preinstall_allowlist_test.py",
+    srcs: [
+        "modify_preinstall_allowlist_test.py",
+        "modify_preinstall_allowlist.py",
+    ],
+}
+
+python_binary_host {
     name: "aconfig-to-metalava-flags",
     main: "aconfig-to-metalava-flags.py",
     srcs: ["aconfig-to-metalava-flags.py"],
@@ -312,14 +337,40 @@ python_binary_host {
 }
 
 python_binary_host {
-    name: "rustc_linker",
-    main: "rustc_linker.py",
+    name: "soong_help",
+    main: "soong_help.py",
     srcs: [
-        "rustc_linker.py",
+        "soong_help.py",
+    ],
+    libs: [
+        "soong_docs_pb2",
     ],
 }
 
-sh_binary_host {
-    name: "rustc_wrapper",
-    src: "rustc_wrapper.sh",
+python_binary_host {
+    name: "soong_text_file_processor",
+    main: "text_file_processor.py",
+    srcs: [
+        "text_file_processor.py",
+    ],
+}
+
+python_binary_host {
+    name: "merge_sysconfig",
+    main: "merge_sysconfig.py",
+    srcs: [
+        "merge_sysconfig.py",
+    ],
+}
+
+python_test_host {
+    name: "merge_sysconfig_test",
+    main: "merge_sysconfig_test.py",
+    srcs: [
+        "merge_sysconfig_test.py",
+        "merge_sysconfig.py",
+    ],
+    test_options: {
+        unit_test: true,
+    },
 }

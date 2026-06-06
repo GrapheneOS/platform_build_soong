@@ -14,8 +14,7 @@
 package java
 
 import (
-	"fmt"
-	"io"
+	"path/filepath"
 	"strings"
 
 	"github.com/google/blueprint"
@@ -23,13 +22,14 @@ import (
 	"github.com/google/blueprint/proptools"
 
 	"android/soong/android"
+	"android/soong/java/config"
 )
 
 // OpenJDK 9 introduces the concept of "system modules", which replace the bootclasspath.  This
 // file will produce the rules necessary to convert each unique set of bootclasspath jars into
 // system modules in a runtime image using the jmod and jlink tools.
 
-//go:generate go run ../../blueprint/gobtools/codegen/gob_gen.go
+//go:generate go run ../../blueprint/gobtools/codegen
 
 func init() {
 	RegisterSystemModulesBuildComponents(android.InitRegistrationContext)
@@ -52,31 +52,38 @@ func RegisterSystemModulesBuildComponents(ctx android.RegistrationContext) {
 
 var (
 	jarsTosystemModules = pctx.AndroidStaticRule("jarsTosystemModules", blueprint.RuleParams{
-		Command: `rm -rf ${outDir} ${workDir} && mkdir -p ${workDir}/jmod && ` +
-			`${moduleInfoJavaPath} java.base $in > ${workDir}/module-info.java && ` +
-			`${config.JavacCmd} --system=none --patch-module=java.base=${classpath} ${workDir}/module-info.java && ` +
-			`${config.SoongZipCmd} -jar -o ${workDir}/classes.jar -C ${workDir} -f ${workDir}/module-info.class && ` +
-			`${config.MergeZipsCmd} -j ${workDir}/module.jar ${workDir}/classes.jar $in && ` +
+		Command2: blueprint.NewCommand(
+			android.Rm, ` -rf ${outDir} ${workDir} && `,
+			android.Mkdir, ` -p ${workDir}/jmod && `,
+			`${moduleInfoJavaPath} java.base $in > ${workDir}/module-info.java && `,
+			config.JavacCmdTool, ` --system=none --patch-module=java.base=${classpath} ${workDir}/module-info.java && `,
+			android.SoongZip, ` -jar -o ${workDir}/classes.jar -C ${workDir} -f ${workDir}/module-info.class && `,
+			android.MergeZips, ` -j ${workDir}/module.jar ${workDir}/classes.jar $in && `,
 			// Note: The version of the java.base module created must match the version
 			// of the jlink tool which consumes it.
 			// Use LINUX-OTHER to be compatible with JDK 21+ (b/294137077)
-			`${config.JmodCmd} create --module-version ${config.JlinkVersion} --target-platform LINUX-OTHER ` +
-			`  --class-path ${workDir}/module.jar ${workDir}/jmod/java.base.jmod && ` +
-			`${config.JlinkCmd} --module-path ${workDir}/jmod --add-modules java.base --output ${outDir} ` +
+			`${config.JmodCmd} create --module-version ${config.JlinkVersion} --target-platform LINUX-OTHER `,
+			`  --class-path ${workDir}/module.jar ${workDir}/jmod/java.base.jmod && `,
 			// Note: The system-modules jlink plugin is disabled because (a) it is not
 			// useful on Android, and (b) it causes errors with later versions of jlink
 			// when the jdk.internal.module is absent from java.base (as it is here).
-			`  --disable-plugin system-modules && ` +
-			`rm -rf ${workDir} && ` +
-			`cp ${config.JrtFsJar} ${outDir}/lib/`,
+			`${config.JlinkCmd} --module-path ${workDir}/jmod --add-modules java.base --output ${outDir} `,
+			`  --disable-plugin system-modules && `,
+			android.Rm, ` -rf ${workDir} && `,
+			android.Cp, ` ${config.JrtFsJar} ${outDir}/lib/`,
+		),
 		CommandDeps: []string{
 			"${moduleInfoJavaPath}",
-			"${config.JavacCmd}",
-			"${config.SoongZipCmd}",
-			"${config.MergeZipsCmd}",
 			"${config.JmodCmd}",
 			"${config.JlinkCmd}",
 			"${config.JrtFsJar}",
+		},
+		CommandDepsTools: []blueprint.HostTool{
+			android.Echo,
+			android.Grep,
+			android.Sed,
+			android.Sort,
+			android.ZipInfo,
 		},
 	},
 		"classpath", "outDir", "workDir")
@@ -97,11 +104,22 @@ func TransformJarsToSystemModules(ctx android.ModuleContext, jars android.Paths)
 		android.PathForModuleOut(ctx, "system/release"),
 	}
 
+	// Dynamic shared libraries required by jarsTosystemModules to execute inside the sandbox.
+	jarsTosystemModulesImplicitsDir := filepath.Join("prebuilts/build-tools", ctx.Config().PrebuiltOS(), "lib64")
+	jarsTosystemModulesImplicitsPhony := ctx.CreateNinjaPhonyOnce("jarsTosystemModulesImplicits", []string{
+		filepath.Join(jarsTosystemModulesImplicitsDir, "libbase.so"),
+		filepath.Join(jarsTosystemModulesImplicitsDir, "libc++.so"),
+		filepath.Join(jarsTosystemModulesImplicitsDir, "liblog.so"),
+		filepath.Join(jarsTosystemModulesImplicitsDir, "libziparchive.so"),
+		filepath.Join(jarsTosystemModulesImplicitsDir, "libz-host.so"),
+	})
+
 	ctx.Build(pctx, android.BuildParams{
 		Rule:        jarsTosystemModules,
 		Description: "system modules",
 		Outputs:     outputs,
 		Inputs:      jars,
+		Implicit:    jarsTosystemModulesImplicitsPhony,
 		Args: map[string]string{
 			"classpath": strings.Join(jars.Strings(), ":"),
 			"workDir":   workDir.String(),
@@ -178,6 +196,22 @@ func (system *SystemModules) commonBuildActions(ctx android.ModuleContext) *Syst
 
 	system.outputDir, system.outputDeps = TransformJarsToSystemModules(ctx, jars)
 
+	zipFileName := ctx.ModuleName() + ".zip"
+	zipOutputFile := android.PathForModuleOut(ctx, zipFileName)
+
+	rule := android.NewRuleBuilder(pctx, ctx)
+	cmd := rule.Command()
+	cmd.BuiltTool("soong_zip")
+	cmd.FlagWithOutput("-o ", zipOutputFile)
+	// Set the base directory for the paths within the zip to the root of the jlink output
+	cmd.Flag("-C " + system.outputDir.String())
+	// Add all files and directories recursively from the jlink output directory
+	cmd.Flag("-D " + system.outputDir.String())
+	cmd.Implicits(system.outputDeps)
+
+	rule.Build("zip_system_module", "Zipping System Module "+ctx.ModuleName())
+	ctx.SetOutputFiles(android.Paths{zipOutputFile}, ".zip")
+
 	return &SystemModulesProviderInfo{
 		HeaderJars:                     jars,
 		OutputDir:                      system.outputDir,
@@ -185,6 +219,10 @@ func (system *SystemModules) commonBuildActions(ctx android.ModuleContext) *Syst
 		TransitiveStaticLibsHeaderJars: depset.New(depset.PREORDER, nil, transitiveStaticLibsHeaderJars),
 		Libs:                           system.properties.Libs,
 	}
+}
+
+func (system *SystemModules) DepsMutator(ctx android.BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("soong_zip")
 }
 
 // ComponentDepsMutator is called before prebuilt modules without a corresponding source module are
@@ -197,28 +235,19 @@ func (system *SystemModules) ComponentDepsMutator(ctx android.BottomUpMutatorCon
 	ctx.AddVariationDependencies(nil, systemModulesLibsTag, system.properties.Libs...)
 }
 
-func (system *SystemModules) AndroidMk() android.AndroidMkData {
-	return android.AndroidMkData{
-		Custom: func(w io.Writer, name, prefix, moduleDir string, data android.AndroidMkData) {
-			fmt.Fprintln(w)
-
-			makevar := "SOONG_SYSTEM_MODULES_" + name
-			fmt.Fprintln(w, makevar, ":=$=", system.outputDir.String())
-			fmt.Fprintln(w)
-
-			makevar = "SOONG_SYSTEM_MODULES_LIBS_" + name
-			fmt.Fprintln(w, makevar, ":=$=", strings.Join(system.properties.Libs, " "))
-			fmt.Fprintln(w)
-
-			makevar = "SOONG_SYSTEM_MODULES_DEPS_" + name
-			fmt.Fprintln(w, makevar, ":=$=", strings.Join(system.outputDeps.Strings(), " "))
-			fmt.Fprintln(w)
-
-			fmt.Fprintln(w, name+":", "$("+makevar+")")
-			fmt.Fprintln(w, ".PHONY:", name)
-			// TODO(b/151177513): Licenses: Doesn't go through base_rules. May have to generate meta_lic and meta_module here.
-		},
+func (system *SystemModules) PrepareAndroidMKProviderInfo(config android.Config) *android.AndroidMkProviderInfo {
+	info := &android.AndroidMkProviderInfo{}
+	info.PrimaryInfo = android.AndroidMkInfo{
+		Class:      "SYSTEM_MODULES",
+		Include:    "$(BUILD_SYSTEM)/soong_system_modules.mk",
+		OutputFile: android.OptionalPathForPath(system.outputDir),
 	}
+	info.PrimaryInfo.SetPath("LOCAL_SOONG_SYSTEM_MODULES_DIR", system.outputDir)
+	info.PrimaryInfo.AddStrings("LOCAL_SOONG_SYSTEM_MODULES_LIBS", system.properties.Libs...)
+	info.PrimaryInfo.AddPaths("LOCAL_SOONG_SYSTEM_MODULES_DEPS", system.outputDeps)
+	// TODO(b/151177513): Licenses: Doesn't go through base_rules. May have to generate meta_lic and meta_module here.
+
+	return info
 }
 
 // A prebuilt version of java_system_modules. It does not import the
@@ -279,7 +308,14 @@ func (system *systemModulesImport) Prebuilt() *android.Prebuilt {
 // modules.
 func (system *systemModulesImport) ComponentDepsMutator(ctx android.BottomUpMutatorContext) {
 	for _, lib := range system.properties.Libs {
-		ctx.AddVariationDependencies(nil, systemModulesLibsTag, android.PrebuiltNameFromSource(lib))
+		prebuiltName := android.PrebuiltNameFromSource(lib)
+		if ctx.OtherModuleExists(prebuiltName) {
+			ctx.AddVariationDependencies(nil, systemModulesLibsTag, prebuiltName)
+		} else {
+			// This can happen during the rerun of mutators for passive module, in which
+			// case the prebuilt module has already been renamed by prebuilt_rename mutator,
+			ctx.AddVariationDependencies(nil, systemModulesLibsTag, lib)
+		}
 	}
 }
 

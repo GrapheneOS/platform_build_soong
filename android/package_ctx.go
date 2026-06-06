@@ -16,18 +16,41 @@ package android
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/proptools"
 
 	"android/soong/remoteexec"
+	"android/soong/ui/build/paths"
 )
 
 // PackageContext is a wrapper for blueprint.PackageContext that adds
 // some android-specific helper functions.
 type PackageContext struct {
 	blueprint.PackageContext
+}
+
+// aosp_selinux_flags is a singleton type module that imports build time flags
+// for sepolicy, we need add it by default here since it is not declared as
+// a soong dependency.
+var mandatoryTargets = []string{"soong_build", "aosp_selinux_flags"}
+
+var mandatoryTargetsFinalized = false
+
+// AddMandatoryTargets adds a target name to the list of targets that are
+// always created during partial analysis.
+func AddMandatoryTargets(targets ...string) {
+	if mandatoryTargetsFinalized {
+		panic("AddMandatoryTargets called after finalization")
+	}
+	mandatoryTargets = append(mandatoryTargets, targets...)
+}
+
+func MandatoryTargets() []string {
+	mandatoryTargetsFinalized = true
+	return mandatoryTargets
 }
 
 func NewPackageContext(pkgPath string) PackageContext {
@@ -124,8 +147,8 @@ func (p PackageContext) RuleFunc(name string,
 		if len(ctx.errors) > 0 {
 			return params, ctx.errors[0]
 		}
-		if ctx.Config().UseRemoteBuild() && params.Pool == nil {
-			// When USE_RBE=true is set and the rule is not supported by
+		if ctx.Config().REWrapperRemoteBuild() && params.Pool == nil {
+			// When USE_REWRAPPER=true is set and the rule is not supported by
 			// RBE, restrict jobs to the local parallelism value
 			params.Pool = localPool
 		}
@@ -185,6 +208,7 @@ func (p PackageContext) SourcePathVariableWithEnvOverride(name, path, env string
 // package's initialization - either from the init() function or as part of a
 // package-scoped variable's initialization.
 func (p PackageContext) HostBinToolVariable(name, path string) blueprint.Variable {
+	AddMandatoryTargets(path)
 	return p.VariableFunc(name, func(ctx PackageVarContext) string {
 		return proptools.NinjaAndShellEscape(ctx.Config().HostToolPath(ctx, path).String())
 	})
@@ -259,9 +283,9 @@ func (p PackageContext) AndroidRemoteStaticRule(name string, supports RemoteRule
 
 	return p.PackageContext.RuleFunc(name, func(config interface{}) (blueprint.RuleParams, error) {
 		ctx := &configErrorWrapper{p, config.(Config), nil}
-		if ctx.Config().UseRBE() && !supports.RBE {
-			// When USE_RBE=true is set and the rule is not supported by RBE, restrict jobs to the
-			// local parallelism value
+		if ctx.Config().UseREWrapper() && !supports.RBE {
+			// When USE_REWRAPPER=true is set and the rule is not supported by RBE,
+			// restrict jobs to the local parallelism value
 			params.Pool = localPool
 		}
 
@@ -304,4 +328,88 @@ func (p PackageContext) StaticVariableWithEnvOverride(name, envVar, defaultVal s
 	return p.VariableFunc(name, func(ctx PackageVarContext) string {
 		return ctx.Config().GetenvWithDefault(envVar, defaultVal)
 	})
+}
+
+func (p PackageContext) HostToolFunc(f func(PathContext) blueprint.HostToolParams) blueprint.HostTool {
+	return p.PackageContext.HostToolFunc(func(config interface{}) (blueprint.HostToolParams, error) {
+		ctx := &configErrorWrapper{p, config.(Config), nil}
+		params := f(ctx)
+		if len(ctx.errors) > 0 {
+			return params, ctx.errors[0]
+		}
+		return params, nil
+	})
+}
+
+// hostToolParams is a private helper that returns the standard built-from-source HostToolParams.
+func (p PackageContext) hostToolParams(name string) func(ctx PathContext) blueprint.HostToolParams {
+	return func(ctx PathContext) blueprint.HostToolParams {
+		return blueprint.HostToolParams{
+			Name:       name,
+			Value:      ctx.Config().HostToolPath(ctx, name).String(),
+			Deps:       []string{PathForPhony(ctx, "hostTool-"+name+"-deps").String()},
+			OrderOnlys: []string{PathForPhony(ctx, "hostTool-"+name+"-orderonly-deps").String()},
+		}
+	}
+}
+
+func (p PackageContext) HostTool(name string) blueprint.HostTool {
+	AddMandatoryTargets(name)
+	return p.HostToolFunc(p.hostToolParams(name))
+}
+
+// HostToolWithBuildToolsPrebuilt is the corollary to hostBinToolVariableWithBuildToolsPrebuilt.
+// It returns a HostTool that points to a prebuilt in prebuilts/build-tools if AlwaysUsePrebuiltSdks is true,
+// or the standard built host tool otherwise.
+func (p PackageContext) HostToolWithBuildToolsPrebuilt(name string, prebuiltDeps []string) blueprint.HostTool {
+	return p.HostToolFunc(func(ctx PathContext) blueprint.HostToolParams {
+		if ctx.Config().AlwaysUsePrebuiltSdks() {
+			toolDir := filepath.Join("prebuilts/build-tools", ctx.Config().PrebuiltOS())
+			toolPath := filepath.Join(toolDir, "bin", name)
+			deps := []string{toolPath}
+			for _, dep := range prebuiltDeps {
+				deps = append(deps, filepath.Join(toolDir, dep))
+			}
+			return blueprint.HostToolParams{
+				Name:  name,
+				Value: toolPath,
+				Deps:  deps,
+			}
+		}
+		return p.hostToolParams(name)(ctx)
+	})
+}
+
+var pathInterposerToolDeps = func(ctx PathContext, name string) Paths {
+	return Paths{
+		PathForArbitraryOutput(ctx, ".path", name),
+		PathForArbitraryOutput(ctx, ".path_interposer"),
+	}
+}
+
+var pathInterposerToolOrderOnlys = func(ctx PathContext, name string) Paths {
+	return Paths{
+		PathForArbitraryOutput(ctx, ".path_interposer_origpath"),
+	}
+}
+
+func (p PackageContext) PathInterposerTool(name string) blueprint.HostTool {
+	return p.HostToolFunc(func(ctx PathContext) blueprint.HostToolParams {
+		return blueprint.HostToolParams{
+			Name:       name,
+			Value:      PathForArbitraryOutput(ctx, ".path", name).String(),
+			Deps:       pathInterposerToolDeps(ctx, name).Strings(),
+			OrderOnlys: pathInterposerToolOrderOnlys(ctx, name).Strings(),
+		}
+	})
+}
+
+func isPathInterposerTool(toolName string) bool {
+	if toolName != "diff" {
+		// Diff is the only remaining path interposer tool we need, and it
+		// will be removed as well once some bugs are fixed in the toybox version.
+		return false
+	}
+	val, ok := paths.Configuration[toolName]
+	return ok && InList(val, []paths.PathConfig{paths.Allowed, paths.LinuxOnlyPrebuilt})
 }

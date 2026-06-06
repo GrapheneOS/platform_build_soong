@@ -32,17 +32,28 @@ type BinaryCompilerProperties struct {
 	// Static executables currently only support for bionic targets. Non-bionic targets will not produce a fully static
 	// binary, but will still implicitly imply prefer_rlib true.
 	Static_executable *bool `android:"arch_variant"`
+
+	// install symlinks to the binary.  Symlink names will have the suffix and the binary
+	// extension (if any) appended
+	Symlinks []string `android:"arch_variant"`
+
+	// append to the name of the output
+	Suffix *string `android:"arch_variant"`
 }
 
 type binaryInterface interface {
 	binary() bool
 	staticallyLinked() bool
 	testBinary() bool
+	symlinkList() []string
 }
 
 type binaryDecorator struct {
 	*baseCompiler
 	stripper Stripper
+
+	// Names of symlinks to be installed for use in LOCAL_MODULE_SYMLINKS
+	symlinks []string
 
 	Properties BinaryCompilerProperties
 }
@@ -68,6 +79,7 @@ func NewRustBinary(hod android.HostOrDeviceSupported) (*Module, *binaryDecorator
 	}
 
 	module.compiler = binary
+	module.SetCreateAllSupportedOsVariants(proptools.BoolPtr(true))
 
 	return module, binary
 }
@@ -96,14 +108,14 @@ func (binary *binaryDecorator) compilerFlags(ctx ModuleContext, flags Flags) Fla
 	if ctx.toolchain().Bionic() {
 		// no-undefined-version breaks dylib compilation since __rust_*alloc* functions aren't defined,
 		// but we can apply this to binaries.
-		flags.LinkFlags = append(flags.LinkFlags,
+		flags.LinkFlags = flags.LinkFlags.AppendNoDeps(
 			"-Wl,--gc-sections",
 			"-Wl,-z,nocopyreloc",
 			"-Wl,--no-undefined-version")
 	}
 
 	if Bool(binary.Properties.Static_executable) {
-		flags.LinkFlags = append(flags.LinkFlags, "-static")
+		flags.LinkFlags = flags.LinkFlags.AppendNoDeps("-static")
 		flags.RustFlags = append(flags.RustFlags, "-C relocation-model=static")
 	}
 
@@ -162,22 +174,23 @@ func (binary *binaryDecorator) compile(ctx ModuleContext, flags Flags, deps Path
 
 	// Ensure link dirs are not duplicated
 	deps.linkDirs = android.FirstUniqueStrings(deps.linkDirs)
+	deps.linkDirsDeps = android.FirstUniquePaths(deps.linkDirsDeps)
 
 	flags.RustFlags = append(flags.RustFlags, deps.depFlags...)
-	flags.LinkFlags = append(flags.LinkFlags, deps.depLinkFlags...)
-	flags.LinkFlags = append(flags.LinkFlags, deps.rustLibObjects...)
-	flags.LinkFlags = append(flags.LinkFlags, deps.staticLibObjects...)
-	flags.LinkFlags = append(flags.LinkFlags, deps.wholeStaticLibObjects...)
+	flags.LinkFlags = flags.LinkFlags.AppendNoDeps(deps.depLinkFlags...)
+	flags.LinkFlags = flags.LinkFlags.AppendNoDeps(deps.rustLibObjects...)
+	flags.LinkFlags = flags.LinkFlags.AppendNoDeps(deps.staticLibObjects...)
+	flags.LinkFlags = flags.LinkFlags.AppendNoDeps(deps.wholeStaticLibObjects...)
 
 	if ctx.Windows() {
 		for _, lib := range deps.sharedLibObjects {
 			// Windows uses the .lib import library at link-time and at runtime
 			// uses the .dll library, so we need to make sure we're passing the
 			// import library to the linker.
-			flags.LinkFlags = append(flags.LinkFlags, pathtools.ReplaceExtension(lib, "lib"))
+			flags.LinkFlags = flags.LinkFlags.AppendNoDeps(pathtools.ReplaceExtension(lib, "lib"))
 		}
 	} else {
-		flags.LinkFlags = append(flags.LinkFlags, deps.sharedLibObjects...)
+		flags.LinkFlags = flags.LinkFlags.AppendNoDeps(deps.sharedLibObjects...)
 	}
 
 	if binary.stripper.NeedsStrip(ctx) {
@@ -188,8 +201,10 @@ func (binary *binaryDecorator) compile(ctx ModuleContext, flags Flags, deps Path
 		binary.strippedOutputFile = android.OptionalPathForPath(strippedOutputFile)
 	}
 	binary.unstrippedOutputFile = outputFile
+	checkJsonFile := android.PathForModuleOut(ctx, outputFile.Base()+".checkJson")
+	binary.checkJsonFile = android.OptionalPathForPath(checkJsonFile)
 
-	ret.kytheFile = TransformSrcToBinary(ctx, crateRootPath, deps, flags, outputFile).kytheFile
+	ret.kytheFile = TransformSrcToBinary(ctx, crateRootPath, deps, flags, outputFile, checkJsonFile).kytheFile
 	return ret
 }
 
@@ -215,6 +230,14 @@ func (binary *binaryDecorator) binary() bool {
 	return true
 }
 
+func (binary *binaryDecorator) install(ctx ModuleContext) {
+	for _, symlink := range binary.symlinks {
+		ctx.InstallSymlink(binary.baseCompiler.installDir(ctx), symlink,
+			binary.baseCompiler.path)
+	}
+	binary.baseCompiler.install(ctx)
+}
+
 func (binary *binaryDecorator) staticallyLinked() bool {
 	return Bool(binary.Properties.Static_executable)
 }
@@ -226,4 +249,15 @@ func (binary *binaryDecorator) testBinary() bool {
 func (binary *binaryDecorator) moduleInfoJSON(ctx ModuleContext, moduleInfoJSON *android.ModuleInfoJSON) {
 	binary.baseCompiler.moduleInfoJSON(ctx, moduleInfoJSON)
 	moduleInfoJSON.Class = []string{"EXECUTABLES"}
+}
+
+func (binary *binaryDecorator) setSymlinkList(ctx ModuleContext) {
+	for _, symlink := range binary.Properties.Symlinks {
+		binary.symlinks = append(binary.symlinks,
+			symlink+String(binary.Properties.Suffix)+ctx.toolchain().ExecutableSuffix())
+	}
+}
+
+func (binary *binaryDecorator) symlinkList() []string {
+	return binary.symlinks
 }

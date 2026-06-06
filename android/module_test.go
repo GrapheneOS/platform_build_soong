@@ -15,8 +15,10 @@
 package android
 
 import (
+	"fmt"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -204,7 +206,7 @@ type depsModule struct {
 func (m *depsModule) GenerateAndroidBuildActions(ctx ModuleContext) {
 	outputFile := PathForModuleOut(ctx, ctx.ModuleName())
 	ctx.Build(pctx, BuildParams{
-		Rule:   Touch,
+		Rule:   TouchRule,
 		Output: outputFile,
 	})
 	installFile := ctx.InstallFile(PathForModuleInstall(ctx), ctx.ModuleName(), outputFile)
@@ -1124,4 +1126,162 @@ func TestInvalidModuleName(t *testing.T) {
 	prepareForModuleTests.
 		ExtendWithErrorHandler(FixtureExpectsOneErrorPattern(`should use a valid name`)).
 		RunTestWithBp(t, bp)
+}
+
+type requiredModule struct {
+	ModuleBase
+}
+
+func (m *requiredModule) GenerateAndroidBuildActions(ctx ModuleContext) {}
+
+func requiredModuleFactory() Module {
+	m := &requiredModule{}
+	InitAndroidArchModule(m, HostAndDeviceDefault, MultilibCommon)
+	return m
+}
+
+var prepareForRequiredModuleTests = GroupFixturePreparers(FixtureRegisterWithContext(func(ctx RegistrationContext) {
+	ctx.RegisterModuleType("required_module", requiredModuleFactory)
+}),
+	PrepareForTestWithArchMutator,
+	PrepareForTestWithOverrides,
+)
+
+func TestInvalidRequiredModuleName(t *testing.T) {
+	tests := []struct {
+		name       string
+		moduleName string
+		wantError  string
+	}{
+		{
+			name:       "invalid module name",
+			moduleName: "bar baz",
+			wantError:  `\QAndroid.bp:4:14: module "foo" variant \E"[^"]+"\Q: required: "bar baz" is not a valid module name\E`,
+		},
+		{
+			name:       "invalid module name with colon",
+			moduleName: ":bar",
+			wantError:  `\QAndroid.bp:4:14: module "foo" variant \E"[^"]+"\Q: required: ":bar" is not a valid module name, did you mean "bar"?\E`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			bp := fmt.Sprintf(`
+				required_module {
+					name: "foo",
+					required: [%q],
+				}
+			`, tt.moduleName)
+			t.Logf("bp:\n%s", bp)
+
+			prepareForRequiredModuleTests.
+				ExtendWithErrorHandler(FixtureExpectsAtLeastOneErrorMatchingPattern(tt.wantError)).
+				RunTestWithBp(t, bp)
+		})
+	}
+}
+
+type runtimeHostToolModule struct {
+	ModuleBase
+	outputFile InstallPath
+}
+
+func (m *runtimeHostToolModule) GenerateAndroidBuildActions(ctx ModuleContext) {
+	out := PathForModuleOut(ctx, ctx.ModuleName())
+	WriteFileRule(ctx, out, "")
+	m.outputFile = ctx.InstallFile(PathForModuleInstall(ctx, "bin"), ctx.ModuleName(), out)
+}
+
+func (m *runtimeHostToolModule) HostToolPath() OptionalPath {
+	return OptionalPathForPath(m.outputFile)
+}
+
+func runtimeHostToolModuleFactory() Module {
+	m := &runtimeHostToolModule{}
+	m.base().commonProperties.NamespaceExportedToMake = true
+	InitAndroidArchModule(m, HostSupported, MultilibCommon)
+	return m
+}
+
+type deviceModule struct {
+	ModuleBase
+	outputFile ModuleOutPath
+}
+
+func (m *deviceModule) DepsMutator(ctx BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("bar")
+}
+
+func (m *deviceModule) GenerateAndroidBuildActions(ctx ModuleContext) {
+	m.outputFile = PathForModuleOut(ctx, ctx.ModuleName())
+	rule := NewRuleBuilder(pctx, ctx)
+	cmd := rule.Command()
+	cmd.BuiltTool("bar")
+	cmd.Output(m.outputFile)
+	rule.Build("bar", "bar")
+}
+
+func deviceModuleFactory() Module {
+	m := &deviceModule{}
+	InitAndroidArchModule(m, DeviceSupported, MultilibCommon)
+	return m
+}
+
+func TestRuntimeHostToolDeps(t *testing.T) {
+	prepare := GroupFixturePreparers(
+		PrepareForTestWithArchMutator,
+		FixtureRegisterWithContext(func(ctx RegistrationContext) {
+			ctx.RegisterModuleType("runtime_host_tool_module", runtimeHostToolModuleFactory)
+			ctx.RegisterModuleType("device_module", deviceModuleFactory)
+		}),
+	)
+
+	bp := `
+		runtime_host_tool_module {
+			name: "foo",
+		}
+
+		runtime_host_tool_module {
+			name: "bar",
+			runtime_host_tool_deps: [
+				"cp",
+				"bash",
+				"foo",
+			],
+		}
+
+		device_module {
+			name: "baz",
+		}
+	`
+
+	result := prepare.RunTestWithBp(t, bp)
+
+	baz := result.ModuleForTests(t, "baz", "android_common")
+
+	commandDeps := baz.Rule("bar").RuleParams.CommandDeps
+
+	ctx := PathContextForTesting(result.TestContext.Config())
+
+	getTestInstallPath := func(path Path) string {
+		normalizedPath := NormalizePathForTesting(path)
+		normalizedPath = strings.TrimPrefix(normalizedPath, "../")
+		return filepath.Join("out", normalizedPath)
+	}
+
+	// Check that the command deps contain toybox symlink and the binary
+	toyboxDeps := toyboxToolDeps(ctx, "cp")
+	for _, toyboxDep := range toyboxDeps {
+		AssertStringListContains(t, "command deps expected to contain toybox symlink", commandDeps, toyboxDep.String())
+	}
+
+	// Check that the command deps do not contain path interposer tool (used to be used for bash, but no longer is)
+	AssertStringListDoesNotContain(t, "command deps expected to not contain path interposer tool", commandDeps, "out/.path_interposer")
+
+	// Check that the command deps contain the host tool
+	AssertStringListContains(t, "command deps expected to contain host tool", commandDeps, getTestInstallPath(PathForHostInstall(ctx, "bin", "bar")))
+
+	// Check that the command deps contain the runtime host dependency of the host tool
+	AssertStringListContains(t, "command deps expected to contain runtime host dependency", commandDeps, getTestInstallPath(PathForHostInstall(ctx, "bin", "foo")))
 }

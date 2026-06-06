@@ -109,10 +109,10 @@ func (c *ccdepsGeneratorSingleton) GenerateBuildActions(ctx android.SingletonCon
 
 	// This is necessary to satisfy the dangling rules check as this file is written by Soong rather than a rule.
 	ctx.Build(pctx, android.BuildParams{
-		Rule:   android.Touch,
+		Rule:   android.TouchRule,
 		Output: ccfpath,
 	})
-	ctx.DistForGoal("general-tests", c.outputPath)
+	ctx.DistForGoals([]string{"general-tests", "module-info"}, c.outputPath)
 }
 
 func parseCompilerCCParameters(ctx android.SingletonContext, params []string) ccParameters {

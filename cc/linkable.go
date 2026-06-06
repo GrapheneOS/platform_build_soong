@@ -8,7 +8,7 @@ import (
 	"github.com/google/blueprint/depset"
 )
 
-//go:generate go run ../../blueprint/gobtools/codegen/gob_gen.go
+//go:generate go run ../../blueprint/gobtools/codegen
 
 // PlatformSanitizeable is an interface for sanitizing platform modules.
 type PlatformSanitizeable interface {
@@ -58,6 +58,9 @@ type PlatformSanitizeable interface {
 
 	// ForceDisableSanitizers sets the ForceDisable sanitize property
 	ForceDisableSanitizers()
+
+	// IsSanitizerProductionSafe returns true if non-production sanitizer variants are disabled (true if no sanitizers enabled).
+	IsSanitizerProductionSafe() bool
 }
 
 // SantizableDependencyTagChecker functions check whether or not a dependency
@@ -79,17 +82,38 @@ type VersionedLinkableInterface interface {
 	// HasStubsVariants true if this module is a stub or has a sibling variant
 	// that is a stub.
 	HasStubsVariants() bool
+	StubsSymbolFile() *string
 
 	// SetStl sets the stl property for CC modules. Does not panic if for other module types.
 	SetStl(string)
-	SetSdkVersion(string)
+	SetSdkVersion(*string)
 	SetMinSdkVersion(version string)
+	SetSdkAndPlatformVariantVisibleToMake()
+	SetSdkVariant()
 	ApexSdkVersion() android.ApiLevel
 	ImplementationModuleNameForMake() string
+	SetVendorIsLlndk()
+	LlndkFilename() string
 
 	// RustApexExclude returns ApexExclude() for Rust modules; always returns false for all non-Rust modules.
 	// TODO(b/362509506): remove this once all apex_exclude uses are switched to stubs.
 	RustApexExclude() bool
+
+	// LLNK/Source ABI functions
+	LlndkSymbolFile() *string
+	OverrideExportIncludeDirs() []string
+	ExportedIncludes(ctx android.ModuleContext) android.Paths
+	ExportedSystemIncludes(ctx android.ModuleContext) android.Paths
+	ExportHeadersAsSystem() *bool
+	ShouldCreateSourceAbiDump() bool
+	ExportedIncludeDirsForAbiCheck(ctx android.ModuleContext) []string
+	GetHeaderAbiCheckerProperties() HeaderAbiCheckerProperties
+	SymbolFileForAbiCheck(ctx android.ModuleContext) *string
+	SetSAbiDiff(sAbiDiff android.Paths)
+	SAbiDiff() android.Paths
+	IsImplementationForLLNDKPublic() bool
+	SetShouldCreateSourceAbiDump()
+	SabiProperties() *SAbiProperties
 }
 
 // LinkableInterface is an interface for a type of module that is linkable in a C++ library.
@@ -97,7 +121,11 @@ type LinkableInterface interface {
 	android.Module
 
 	Module() android.Module
+
+	// CcLibrary indicates if this module is a library (of any type)
 	CcLibrary() bool
+
+	// Does this module expose a CC Library Interface
 	CcLibraryInterface() bool
 
 	// RustLibraryInterface returns true if this is a Rust library module
@@ -107,7 +135,7 @@ type LinkableInterface interface {
 	CrateName() string
 
 	// DepFlags returns a slice of Rustc string flags, panics if not a Rust library
-	ExportedCrateLinkDirs() []string
+	ExportedCrateLinkDirs() ([]string, android.Paths)
 
 	// BaseModuleName returns the android.ModuleBase.BaseModuleName() value for this module.
 	BaseModuleName() string
@@ -153,6 +181,9 @@ type LinkableInterface interface {
 	InVendorRamdisk() bool
 	OnlyInVendorRamdisk() bool
 
+	InOtaRecoveryRamdisk() bool
+	OnlyInOtaRecoveryRamdisk() bool
+
 	InRecovery() bool
 	OnlyInRecovery() bool
 
@@ -172,6 +203,9 @@ type LinkableInterface interface {
 	// NeedsLlndkVariants returns true if this module has LLNDK stubs or provides LLNDK headers.
 	NeedsLlndkVariants() bool
 
+	// HasLlndkStubs returns true if module provides LLNDK stubs
+	HasLlndkStubs() bool
+
 	// NeedsVendorPublicLibraryVariants returns true if this module has vendor public library stubs.
 	NeedsVendorPublicLibraryVariants() bool
 
@@ -188,6 +222,7 @@ type LinkableInterface interface {
 
 	IsVendorPublicLibrary() bool
 	IsVndkPrebuiltLibrary() bool
+	IsVndkPrebuiltLibraryEnabled() bool
 	HasVendorVariant() bool
 	HasProductVariant() bool
 	HasNonSystemVariants() bool
@@ -200,7 +235,7 @@ type LinkableInterface interface {
 	SubName() string
 
 	SdkVersion() string
-	MinSdkVersion() string
+	MinSdkVersion(ctx android.ConfigurableEvaluatorContext) string
 	AlwaysSdk() bool
 	IsSdkVariant() bool
 	Multilib() string
@@ -273,6 +308,15 @@ type LinkableInterface interface {
 	// FuzzModule returns the fuzz.FuzzModule associated with the module.
 	FuzzModuleStruct() fuzz.FuzzModule
 	IsCrt() bool
+
+	// Xom returns the Xom *bool property value, nil if not explicitly set.
+	Xom() *bool
+
+	TargetBundle() string
+
+	IsSnapshotPrebuilt() bool
+	IsCoverageVariant() bool
+	IsNDKStubLibrary() bool
 }
 
 var (
@@ -297,6 +341,8 @@ func GetImageVariantType(c LinkableInterface) ImageVariantType {
 		return ramdiskImageVariant
 	} else if c.InVendorRamdisk() {
 		return vendorRamdiskImageVariant
+	} else if c.InOtaRecoveryRamdisk() {
+		return otaRecoveryRamdiskImageVariant
 	} else if c.InRecovery() {
 		return recoveryImageVariant
 	} else {
@@ -323,6 +369,11 @@ func StaticDepTag(wholeStatic bool) blueprint.DependencyTag {
 	return libraryDependencyTag{Kind: staticLibraryDependency, wholeStatic: wholeStatic}
 }
 
+// NdkSharedLibDepTag returns the dependency tag for NDK sharedlibs
+func NdkSharedLibDepTag(version string) blueprint.DependencyTag {
+	return libraryDependencyTag{Kind: sharedLibraryDependency, ndk: true, makeSuffix: "." + version}
+}
+
 // IsWholeStaticLib whether a dependency tag is a whole static library dependency.
 func IsWholeStaticLib(depTag blueprint.DependencyTag) bool {
 	if tag, ok := depTag.(libraryDependencyTag); ok {
@@ -334,6 +385,18 @@ func IsWholeStaticLib(depTag blueprint.DependencyTag) bool {
 // HeaderDepTag returns the dependency tag for any C++ "header-only" libraries.
 func HeaderDepTag() blueprint.DependencyTag {
 	return libraryDependencyTag{Kind: headerLibraryDependency}
+}
+
+func ReexportedHeaderDepTag() blueprint.DependencyTag {
+	return libraryDependencyTag{Kind: headerLibraryDependency, reexportFlags: true}
+}
+
+// IsReexportedHeader returns whether a dependency tag is a re-exported header library dependency.
+func IsReexportedHeader(depTag blueprint.DependencyTag) bool {
+	if tag, ok := depTag.(libraryDependencyTag); ok && tag.Kind == headerLibraryDependency {
+		return tag.reexportFlags
+	}
+	return false
 }
 
 // SharedLibraryInfo is a provider to propagate information about a shared C++ library.
@@ -348,6 +411,10 @@ type SharedLibraryInfo struct {
 
 	// should be obtained from static analogue
 	TransitiveStaticLibrariesForOrdering depset.DepSet[android.Path]
+
+	// ImplFromApex is true if the library is provided by an APEX. If this is a stub variant,
+	// it means the implementation of the library is in an APEX.
+	ImplFromApex bool
 }
 
 var SharedLibraryInfoProvider = blueprint.NewProvider[SharedLibraryInfo]()
@@ -389,10 +456,19 @@ type StaticLibraryInfo struct {
 	// WholeStaticLibsFromPrebuilts.
 	WholeStaticLibsFromPrebuilts android.Paths
 
+	// True if this static variant should only be used for bundling.
+	PrivateToBundle bool
+
 	// This isn't the actual transitive DepSet, shared library dependencies have been
 	// converted into static library analogues.  It is only used to order the static
 	// library dependencies that were specified for the current module.
 	TransitiveStaticLibrariesForOrdering depset.DepSet[android.Path]
+
+	// Transitive whole static libraries (.a) merged into this library or its dependencies.
+	TransitiveWholeStaticLibs depset.DepSet[android.Path]
+
+	// Transitive actual static libraries (.a) linked by this library or its dependencies.
+	TransitiveStaticLibs depset.DepSet[android.Path]
 }
 
 var StaticLibraryInfoProvider = blueprint.NewProvider[StaticLibraryInfo]()

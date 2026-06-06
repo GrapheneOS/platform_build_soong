@@ -16,6 +16,7 @@ package java
 
 import (
 	"android/soong/aconfig"
+	"reflect"
 	"runtime"
 	"testing"
 
@@ -27,6 +28,7 @@ var prepareRavenwoodRuntime = android.GroupFixturePreparers(
 	android.FixtureRegisterWithContext(func(ctx android.RegistrationContext) {
 		RegisterRavenwoodBuildComponents(ctx)
 	}),
+	android.PrepareForTestWithHostTools("aconfig-to-metalava-flags", "record-finalized-flags"),
 	android.FixtureAddTextFile("ravenwood/Android.bp", `
 		all_aconfig_declarations {
 			name: "all_aconfig_declarations",
@@ -79,6 +81,30 @@ var prepareRavenwoodRuntime = android.GroupFixturePreparers(
 			name: "Font.ttf",
 			src: "Font.ttf",
 		}
+		java_library {
+			name: "sub1-1",
+		}
+		java_library {
+			name: "sub2-1",
+		}
+		java_library {
+			name: "sub2-2",
+		}
+		android_ravenwood_libgroup {
+			name: "ravenwood-runtime.sub1",
+			libs: [
+				"sub1-1",
+			],
+			install_name: "ravenwood-runtime",
+		}
+		android_ravenwood_libgroup {
+			name: "ravenwood-runtime.sub2",
+			libs: [
+				"sub2-1",
+				"sub2-2",
+			],
+			install_name: "ravenwood-runtime",
+		}
 		android_ravenwood_libgroup {
 			name: "ravenwood-runtime",
 			libs: [
@@ -91,10 +117,18 @@ var prepareRavenwoodRuntime = android.GroupFixturePreparers(
 				"ravenwood-runtime-jni2",
 			],
 			data: [
-				":app1",
+				{
+					path: "ravenwood-data",
+					srcs: [":app1"],
+				},
+				{
+					path: "fonts",
+					srcs: [":Font.ttf"],
+				},
 			],
-			fonts: [
-				":Font.ttf"
+			subruntimes: [
+				"ravenwood-runtime.sub1",
+				"ravenwood-runtime.sub2",
 			],
 		}
 		android_ravenwood_libgroup {
@@ -125,11 +159,14 @@ func TestRavenwoodRuntime(t *testing.T) {
 	CheckModuleHasDependency(t, ctx.TestContext, "ravenwood-runtime", "android_common", "framework-minus-apex.ravenwood")
 	CheckModuleHasDependency(t, ctx.TestContext, "ravenwood-runtime", "android_common", "framework-services.ravenwood")
 	CheckModuleHasDependency(t, ctx.TestContext, "ravenwood-runtime", "android_common", "ravenwood-runtime-jni")
+	CheckModuleHasDependency(t, ctx.TestContext, "ravenwood-runtime", "android_common", "sub1-1")
+	CheckModuleHasDependency(t, ctx.TestContext, "ravenwood-runtime", "android_common", "sub2-1")
+	CheckModuleHasDependency(t, ctx.TestContext, "ravenwood-runtime", "android_common", "sub2-2")
 	CheckModuleHasDependency(t, ctx.TestContext, "ravenwood-utils", "android_common", "framework-rules.ravenwood")
 
 	// Verify that we've emitted artifacts in expected location
 	runtime := ctx.ModuleForTests(t, "ravenwood-runtime", "android_common")
-	runtime.Output(installPathPrefix + "/ravenwood-runtime/framework-minus-apex.ravenwood.jar")
+	runtimeOutput := runtime.Output(installPathPrefix + "/ravenwood-runtime/framework-minus-apex.ravenwood.jar")
 	runtime.Output(installPathPrefix + "/ravenwood-runtime/framework-services.ravenwood.jar")
 	runtime.Output(installPathPrefix + "/ravenwood-runtime/runtime-extra.jar")
 	runtime.Output(installPathPrefix + "/ravenwood-runtime/lib64/ravenwood-runtime-jni1.so")
@@ -144,6 +181,20 @@ func TestRavenwoodRuntime(t *testing.T) {
 	runtime.Output(installPathPrefix + "/ravenwood-runtime/aconfig/metadata/aconfig/maps/all_aconfig_declarations.flag.map")
 	runtime.Output(installPathPrefix + "/ravenwood-runtime/aconfig/metadata/aconfig/boot/all_aconfig_declarations.flag.info")
 	runtime.Output(installPathPrefix + "/ravenwood-runtime/aconfig/metadata/aconfig/boot/all_aconfig_declarations.val")
+
+	// Check the output files from the subruntimes.
+	sub1 := ctx.ModuleForTests(t, "ravenwood-runtime.sub1", "android_common")
+	sub1.Output(installPathPrefix + "/ravenwood-runtime/sub1-1.jar")
+
+	sub2 := ctx.ModuleForTests(t, "ravenwood-runtime.sub2", "android_common")
+	sub2.Output(installPathPrefix + "/ravenwood-runtime/sub2-1.jar")
+	sub2.Output(installPathPrefix + "/ravenwood-runtime/sub2-2.jar")
+
+	// Make sure the ravenwood-runtime output files implicitly depend on output of subruntimes.
+	OrderOnly := runtimeOutput.OrderOnly.Strings()
+	android.AssertStringListContains(t, "OrderOnly", OrderOnly, installPathPrefix+"/ravenwood-runtime/sub1-1.jar")
+	android.AssertStringListContains(t, "OrderOnly", OrderOnly, installPathPrefix+"/ravenwood-runtime/sub2-1.jar")
+	android.AssertStringListContains(t, "OrderOnly", OrderOnly, installPathPrefix+"/ravenwood-runtime/sub2-1.jar")
 
 	utils := ctx.ModuleForTests(t, "ravenwood-utils", "android_common")
 	utils.Output(installPathPrefix + "/ravenwood-utils/framework-rules.ravenwood.jar")
@@ -181,6 +232,16 @@ func TestRavenwoodTest(t *testing.T) {
 			srcs: ["jni.cpp"],
 			stem: "libpink",
 		}
+		android_app {
+			name: "app_with_srcs_import",
+			sdk_version: "current",
+			srcs: ["AppImport.java"],
+		}
+		android_app {
+			name: "app_with_srcs_inst",
+			sdk_version: "current",
+			srcs: ["AppInst.java"],
+		}
 		java_defaults {
 			name: "ravenwood-test-defaults",
 			jni_libs: ["jni-lib2"],
@@ -199,15 +260,25 @@ func TestRavenwoodTest(t *testing.T) {
 			],
 			build_resources: true,
 			manifest: "AndroidManifest.xml",
-			target_resource_apk: "app2",
 			sdk_version: "test_current",
 			target_sdk_version: "34",
 			package_name: "a.b.c",
-			target_package_name: "x.y.z",
+			instrumentation_for: "app_with_srcs_inst",
+			import: {
+				name: "app_with_srcs_import",
+				include_resources: false,
+			},
+			instrumentation_target_package: "x.y.z",
 			instrumentation_class: "androidx.test.runner.AndroidJUnitRunner",
 		}
 		android_ravenwood_test {
 			name: "ravenwood-test-empty",
+		}
+		android_ravenwood_test {
+			name: "ravenwood-test-import",
+			import: {
+				name: "app1",
+			},
 		}
 	`)
 
@@ -239,8 +310,25 @@ func TestRavenwoodTest(t *testing.T) {
 	module.Output(installPathPrefix + "/ravenwood-test/data/file1.txt")
 	module.Output(installPathPrefix + "/ravenwood-test/data2/sub/file2")
 
+	// Check the IDE info
+	dpInfo := getIdeInfo(ctx, module.Module())
+	checkString(t, "dpInfo.RavenTargetSdkVersion", dpInfo.Ravenwood.TargetSdkVersion, "34")
+	checkString(t, "dpInfo.RavenTargetPackageName", dpInfo.Ravenwood.TargetPackageName, "x.y.z")
+	checkStrings(t, "dpInfo.RavenData", dpInfo.Ravenwood.Data, []string{"data/file1.txt", "data2/sub/file2"})
+	checkInt64Ptr(t, "dpInfo.RavenTargetSdkVersionInt", dpInfo.Ravenwood.TargetSdkVersionInt, 34)
+
+	// IDE info merge check
+	android.AssertStringListContains(t, "dpInfo.Srcs", dpInfo.Srcs, "Test.java")
+	android.AssertStringListContains(t, "dpInfo.Srcs", dpInfo.Srcs, "AppImport.java")
+	android.AssertStringListContains(t, "dpInfo.Srcs", dpInfo.Srcs, "AppInst.java")
+
+	// Now check the "ravenwood-test-empty" module
 	module = ctx.ModuleForTests(t, "ravenwood-test-empty", "android_common")
 	module.Output(installPathPrefix + "/ravenwood-test-empty/ravenwood.properties")
+
+	module = ctx.ModuleForTests(t, "ravenwood-test-import", "android_common")
+	module.Output(installPathPrefix + "/ravenwood-test-import/ravenwood.properties")
+	module.Output(installPathPrefix + "/ravenwood-test-import/ravenwood-res-apks/ravenwood-res.apk")
 
 	// ravenwood-runtime*.so are included in the runtime, so it shouldn't be emitted.
 	for _, o := range module.AllOutputs() {
@@ -260,10 +348,32 @@ func TestRavenwoodTest(t *testing.T) {
 	expectedTestOnlyModules := []string{
 		"ravenwood-test",
 		"ravenwood-test-empty",
+		"ravenwood-test-import",
 	}
 	expectedTopLevelTests := []string{
 		"ravenwood-test",
 		"ravenwood-test-empty",
+		"ravenwood-test-import",
 	}
 	assertTestOnlyAndTopLevel(t, ctx, expectedTestOnlyModules, expectedTopLevelTests)
+}
+
+func checkString(t *testing.T, msg string, a, b string) {
+	if a != b {
+		t.Errorf("%s = %v, want %v", msg, a, b)
+	}
+}
+
+func checkStrings(t *testing.T, msg string, a, b []string) {
+	if !reflect.DeepEqual(a, b) {
+		t.Errorf("%s = %v, want %v", msg, a, b)
+	}
+}
+
+func checkInt64Ptr(t *testing.T, msg string, a *int64, b int64) {
+	if a == nil {
+		t.Errorf("%s = %v, want %v", msg, a, b)
+	} else if *a != b {
+		t.Errorf("%s = %v, want %v", msg, *a, b)
+	}
 }

@@ -32,6 +32,7 @@ import (
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/bootstrap"
 	"github.com/google/blueprint/pathtools"
+	"github.com/google/blueprint/prebuiltos"
 	"github.com/google/blueprint/proptools"
 
 	"android/soong/android/soongconfig"
@@ -56,14 +57,14 @@ const FutureApiLevelInt = 10000
 // The differentiation is necessary to enable different validation rules for these two possible values.
 var PrivateApiLevel = ApiLevel{
 	value:     "current",             // The value is current since aidl expects `current` as the default (TestAidlFlagsWithMinSdkVersion)
-	number:    FutureApiLevelInt + 1, // This is used to differentiate it from FutureApiLevel
+	major:     FutureApiLevelInt + 1, // This is used to differentiate it from FutureApiLevel
 	isPreview: true,
 }
 
 // FutureApiLevel represents unreleased API levels.
 var FutureApiLevel = ApiLevel{
 	value:     "current",
-	number:    FutureApiLevelInt,
+	major:     FutureApiLevelInt,
 	isPreview: true,
 }
 
@@ -91,6 +92,8 @@ type CmdArgs struct {
 	BuildFromSourceStub bool
 
 	EnsureAllowlistIntegrity bool
+
+	Checkbuild bool
 }
 
 // Build modes that soong_build can run as.
@@ -120,6 +123,10 @@ func (c Config) tempDir() string {
 
 func (c Config) OutDir() string {
 	return c.outDir
+}
+
+func (c Config) DeviceConfig() DeviceConfig {
+	return DeviceConfig{c.deviceConfig}
 }
 
 func (c Config) RunGoTests() bool {
@@ -175,6 +182,10 @@ func (c Config) CoverageSuffix() string {
 		return "coverage."
 	}
 	return ""
+}
+
+func (c Config) IsActionSandboxedBuild() bool {
+	return c.Getenv("SOONG_ACTION_SANDBOXING") == "nsjail"
 }
 
 // MaxPageSizeSupported returns the max page size supported by the device. This
@@ -251,8 +262,8 @@ func (c Config) ReleaseBuildClangVersion(defaultVersion string) string {
 	return defaultVersion
 }
 
-func (c Config) ReleaseBuildClangShortVersion(defaultVersion string) string {
-	if val, exists := c.GetBuildFlag("RELEASE_BUILD_CLANG_SHORT_VERSION"); exists && val != "" {
+func (c Config) ReleaseBuildCppStdVersion(defaultVersion string) string {
+	if val, exists := c.GetBuildFlag("RELEASE_BUILD_CPP_STD_VERSION"); exists && val != "" {
 		return val
 	}
 	return defaultVersion
@@ -297,24 +308,12 @@ func (c Config) ReleaseCreateAconfigStorageFile() bool {
 	return c.config.productVariables.GetBuildFlagBool("RELEASE_CREATE_ACONFIG_STORAGE_FILE")
 }
 
-func (c Config) ReleaseUseSystemFeatureBuildFlags() bool {
-	return c.config.productVariables.GetBuildFlagBool("RELEASE_USE_SYSTEM_FEATURE_BUILD_FLAGS")
-}
-
-func (c Config) ReleaseUseSystemFeatureXmlForUnavailableFeatures() bool {
-	return c.config.productVariables.GetBuildFlagBool("RELEASE_USE_SYSTEM_FEATURE_XML_FOR_UNAVAILABLE_FEATURES")
-}
-
-func (c Config) ReleaseRustUseArmTargetArchVariant() bool {
-	return c.config.productVariables.GetBuildFlagBool("RELEASE_RUST_USE_ARM_TARGET_ARCH_VARIANT")
-}
-
-func (c Config) ReleaseUseSparseEncoding() bool {
-	return c.config.productVariables.GetBuildFlagBool("RELEASE_SOONG_SPARSE_ENCODING")
-}
-
 func (c Config) ReleaseUseUncompressedFonts() bool {
 	return c.config.productVariables.GetBuildFlagBool("RELEASE_SOONG_UNCOMPRESSED_FONTS")
+}
+
+func (c Config) ReleaseUseFnoCommonFor3pCode() bool {
+	return c.config.productVariables.GetBuildFlagBool("RELEASE_SOONG_FNO_COMMON_FOR_3P_CODE")
 }
 
 func (c Config) ReleaseAconfigStorageVersion() string {
@@ -326,17 +325,16 @@ func (c Config) ReleaseAconfigStorageVersion() string {
 	}
 }
 
-// TODO: b/414412266 Remove this flag after feature released.
-func (c Config) ReleaseJarjarFlagsInFramework() bool {
-	return c.config.productVariables.GetBuildFlagBool("RELEASE_JARJAR_FLAGS_IN_FRAMEWORK")
-}
-
 func (c Config) ReleaseMainlineBetaNamespaceConfig() string {
 	if val, exists := c.GetBuildFlag("RELEASE_MAINLINE_BETA_NAMESPACE_CONFIG"); exists {
 		return val
 	} else {
 		return ""
 	}
+}
+
+func (c Config) ReleaseRemoveBetaFlagsFromAconfigFlagsPb() bool {
+	return c.GetBuildFlagBool("RELEASE_REMOVE_BETA_FLAGS_FROM_ACONFIG_FLAGS_PB")
 }
 
 // A DeviceConfig object represents the configuration for a particular device
@@ -352,7 +350,7 @@ type VendorConfig soongconfig.SoongConfig
 // envDeps must be a singleton. non-generic and generic configurations share a single
 // instance of envDeps.
 type envDeps struct {
-	envLock   sync.Mutex
+	envLock   sync.RWMutex
 	envDeps   map[string]string
 	envFrozen bool
 }
@@ -377,8 +375,11 @@ type config struct {
 	Targets                  map[OsType][]Target
 	BuildOSTarget            Target // the Target for tools run on the build machine
 	BuildOSCommonTarget      Target // the Target for common (java) tools run on the build machine
+	BuildOS32Target          Target // the Target for 32-bit host, if configured
+	BuildOSHas32Target       bool   // true if the a 32-bit host is configured
 	AndroidCommonTarget      Target // the Target for common modules for the Android device
 	AndroidFirstDeviceTarget Target // the first Target for modules for the Android device
+	AndroidLFITarget         Target
 
 	// Flags for Partial Compile, derived from SOONG_PARTIAL_COMPILE.
 	partialCompileFlags partialCompileFlags
@@ -425,6 +426,8 @@ type config struct {
 	// built from the source Java files, not the signature text files.
 	buildFromSourceStub bool
 
+	sandboxMetrics *blueprint.SandboxMetrics
+
 	// If ensureAllowlistIntegrity is true, then the presence of any allowlisted
 	// modules that aren't mixed-built for at least one variant will cause a build
 	// failure
@@ -444,10 +447,16 @@ type config struct {
 	// modulesForTests stores the list of modules that exist during Soong tests.  It is nil
 	// when not running Soong tests.
 	modulesForTests *modulesForTests
+
+	buildUUIDFile string
+
+	checkbuild bool
 }
 
 type partialCompileFlags struct {
-	// Whether to use d8 instead of r8
+	// Whether to use d8 instead of r8.
+	// Known issue (b/428178183): Super Partition overflow is probable when
+	// many outputs are built with this flag.
 	Use_d8 bool
 
 	// Whether to disable stub validation for partial compile builds.
@@ -473,12 +482,12 @@ type partialCompileFlags struct {
 	// Add others as needed.
 }
 
-// These are the flags when `SOONG_PARTIAL_COMPILE=default`.
-var defaultPartialCompileFlags = partialCompileFlags{}
+// These are the flags when `SOONG_PARTIAL_COMPILE=false`.
+var falsePartialCompileFlags = partialCompileFlags{}
 
 // These are the flags when `SOONG_PARTIAL_COMPILE=true`.
-var enabledPartialCompileFlags = partialCompileFlags{
-	Use_d8:                         true,
+var truePartialCompileFlags = partialCompileFlags{
+	Use_d8:                         false,
 	Disable_stub_validation:        true,
 	Enable_inc_kotlin:              true,
 	Enable_inc_javac:               true,
@@ -488,15 +497,17 @@ var enabledPartialCompileFlags = partialCompileFlags{
 }
 
 // These are the flags when `SOONG_PARTIAL_COMPILE=all`.
-var allPartialCompileFlags = partialCompileFlags{
-	Use_d8:                         true,
-	Disable_stub_validation:        true,
-	Enable_inc_javac:               true,
-	Enable_inc_kotlin:              true,
-	Enable_inc_d8:                  true,
-	Enable_inc_kotlin_java_dep:     true,
-	Enable_inc_d8_outside_platform: true,
-}
+// Include everything from `SOONG_PARTIAL_COMPILE=true`, and flags
+// that have known issues.
+var allPartialCompileFlags = func() (flags partialCompileFlags) {
+	flags = truePartialCompileFlags
+	// b/428178183
+	flags.Use_d8 = true
+	return
+}()
+
+// These are the flags when `SOONG_PARTIAL_COMPILE=default`.
+var defaultPartialCompileFlags = truePartialCompileFlags
 
 type deviceConfig struct {
 	config *config
@@ -552,7 +563,6 @@ func (c *config) parsePartialCompileFlags(isEngBuild bool) (partialCompileFlags,
 		default:
 			panic(fmt.Errorf("Invalid state %v in parsePartialCompileFlags.makeVal", state))
 		}
-		return false
 	}
 	for _, tok := range tokens {
 		var state string
@@ -573,11 +583,11 @@ func (c *config) parsePartialCompileFlags(isEngBuild bool) (partialCompileFlags,
 		switch tok {
 		// Big toggle switches.
 		case "false":
-			ret = partialCompileFlags{}
+			ret = falsePartialCompileFlags
 		case "default":
 			ret = defaultPartialCompileFlags
 		case "true":
-			ret = enabledPartialCompileFlags
+			ret = truePartialCompileFlags
 		case "all":
 			ret = allPartialCompileFlags
 
@@ -770,9 +780,9 @@ func initConfig(cmdArgs CmdArgs, availableEnv map[string]string) (*config, error
 		buildFromSourceStub: cmdArgs.BuildFromSourceStub,
 
 		katiEnabled: cmdArgs.KatiEnabled,
+
+		checkbuild: cmdArgs.Checkbuild,
 	}
-	variant, ok := os.LookupEnv("TARGET_BUILD_VARIANT")
-	isEngBuild := !ok || variant == "eng"
 
 	newConfig.deviceConfig = &deviceConfig{
 		config: newConfig,
@@ -809,7 +819,7 @@ func initConfig(cmdArgs CmdArgs, availableEnv map[string]string) (*config, error
 		return &config{}, err
 	}
 
-	newConfig.partialCompileFlags, err = newConfig.parsePartialCompileFlags(isEngBuild)
+	newConfig.partialCompileFlags, err = newConfig.parsePartialCompileFlags(newConfig.Eng())
 	if err != nil {
 		return &config{}, err
 	}
@@ -844,13 +854,21 @@ func initConfig(cmdArgs CmdArgs, availableEnv map[string]string) (*config, error
 	newConfig.Targets = targets
 
 	// Compilation targets for host tools.
-	newConfig.BuildOSTarget = newConfig.Targets[newConfig.BuildOS][0]
-	newConfig.BuildOSCommonTarget = getCommonTargets(newConfig.Targets[newConfig.BuildOS])[0]
+	hostTargets := newConfig.Targets[newConfig.BuildOS]
+	newConfig.BuildOSTarget = hostTargets[0]
+	newConfig.BuildOSCommonTarget = getCommonTargets(hostTargets)[0]
+	host32Targets, _ := decodeMultilibTargets("32", hostTargets, false)
+	if len(host32Targets) > 0 {
+		newConfig.BuildOS32Target = host32Targets[0]
+		newConfig.BuildOSHas32Target = true
+	}
 
 	// Compilation targets for Android.
 	if len(newConfig.Targets[Android]) > 0 {
 		newConfig.AndroidCommonTarget = getCommonTargets(newConfig.Targets[Android])[0]
 		newConfig.AndroidFirstDeviceTarget = FirstTarget(newConfig.Targets[Android], "lib64", "lib32")[0]
+		newConfig.AndroidLFITarget = newConfig.AndroidFirstDeviceTarget
+		newConfig.AndroidLFITarget.LFI = true
 	}
 
 	setBuildMode := func(arg string, mode SoongBuildMode) {
@@ -867,6 +885,15 @@ func initConfig(cmdArgs CmdArgs, availableEnv map[string]string) (*config, error
 	newConfig.productVariables.Build_from_text_stub = boolPtr(newConfig.BuildFromTextStub())
 
 	newConfig.deviceNameToInstall = newConfig.productVariables.DeviceName
+
+	targetProduct := String(newConfig.productVariables.DeviceProduct)
+	buildUUIDFileSuffix := ""
+	if targetProduct != "" {
+		buildUUIDFileSuffix = "-" + targetProduct
+	}
+	newConfig.buildUUIDFile = "build_uuid" + buildUUIDFileSuffix + ".txt"
+
+	newConfig.sandboxMetrics = &blueprint.SandboxMetrics{}
 
 	return newConfig, err
 }
@@ -992,6 +1019,79 @@ func (c *config) HostToolPath(ctx PathContext, tool string) Path {
 	return path
 }
 
+// DepsPathsFromHostTool returns the paths of the host tool and its dependencies and order-only dependencies.
+// The first Paths is for the host tool and its dependencies, and the second Paths is for order-only dependencies.
+func (c *config) DepsPathsFromHostTool(ctx PathContext, tool blueprint.HostTool) (paths Paths, orderOnlyPaths Paths, err error) {
+	toolName, err := tool.Name(ctx.Config())
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to get host tool name: %v", err)
+	}
+
+	getPath := func(path string) (Path, error) {
+		if relPath, err := filepath.Rel(ctx.Config().OutDir(), path); err == nil && !strings.HasPrefix(relPath, "../") {
+			return PathForArbitraryOutput(ctx, relPath), nil
+		}
+		// "-deps" phony path is incompatible with rule builders due to sbox.
+		// This should not be added to the return value. Instead, the host tool should be
+		// added as a module dependency and handled by HostToolAndDepsPathsFromHostToolName.
+		if strings.HasSuffix(path, "-deps") {
+			return nil, fmt.Errorf("host tool %q should be added as a module dependency using AddHostToolDependencies", toolName)
+		}
+		return PathForSource(ctx, path), nil
+	}
+
+	_, deps, orderOnlys, _ := tool.GetValueAndDeps(ctx.Config())
+
+	for _, dep := range deps {
+		path, err := getPath(dep)
+		if err != nil {
+			return nil, nil, err
+		}
+		paths = append(paths, path)
+	}
+	for _, orderOnly := range orderOnlys {
+		path, err := getPath(orderOnly)
+		if err != nil {
+			return nil, nil, err
+		}
+		orderOnlyPaths = append(orderOnlyPaths, path)
+	}
+	return paths, orderOnlyPaths, nil
+}
+
+// DepsPathsFromHostToolName returns the paths of the host tool and its dependencies and order-only dependencies.
+// The first Paths is for the host tool and its dependencies, and the second Paths is for order-only dependencies.
+// found is true if the tool was found.
+func (c *config) DepsPathsFromHostToolName(ctx ModuleContext, toolName string) (paths Paths, orderOnlyPaths Paths, found bool) {
+	// 1. Check if the tool is a "special" tool, toybox or other prebuilt
+	if tool, ok := getSpecialHostTool(toolName); ok {
+		deps, orderOnlys, err := c.DepsPathsFromHostTool(ctx, tool)
+		if err != nil {
+			ctx.ModuleErrorf("%s", err)
+			return nil, nil, false
+		}
+		return deps, orderOnlys, true
+	}
+
+	// 2. Check if the tool is a path interposer tool
+	if isPathInterposerTool(toolName) {
+		return pathInterposerToolDeps(ctx, toolName), pathInterposerToolOrderOnlys(ctx, toolName), true
+	}
+
+	// 3. Check if the tool is a host tool
+	ctx.VisitDirectDepsProxyWithTag(HostToolDepTag, func(dep ModuleProxy) {
+		if dep.Name() == toolName {
+			commonModuleInfo := OtherModuleProviderOrDefault(ctx, dep, CommonModuleInfoProvider)
+			paths = append(paths, InstallPaths(commonModuleInfo.InstallFiles.TransitiveInstallFiles.ToList()).Paths()...)
+			paths = append(paths, commonModuleInfo.RuntimeHostToolDeps...)
+			orderOnlyPaths = append(orderOnlyPaths, commonModuleInfo.RuntimeHostToolOrderOnlys...)
+			found = true
+		}
+	})
+
+	return paths, orderOnlyPaths, found
+}
+
 func (c *config) HostJNIToolPath(ctx PathContext, lib string) Path {
 	ext := ".so"
 	if runtime.GOOS == "darwin" {
@@ -1011,26 +1111,22 @@ func (c *config) HostCcSharedLibPath(ctx PathContext, lib string) Path {
 	if ctx.Config().BuildArch.Multilib == "lib64" {
 		libDir = "lib64"
 	}
-	return pathForInstall(ctx, ctx.Config().BuildOS, ctx.Config().BuildArch, libDir, lib+".so")
+	ext := ".so"
+	if runtime.GOOS == "darwin" {
+		ext = ".dylib"
+	}
+	return pathForInstall(ctx, ctx.Config().BuildOS, ctx.Config().BuildArch, libDir, lib+ext)
 }
 
 // PrebuiltOS returns the name of the host OS used in prebuilts directories.
 func (c *config) PrebuiltOS() string {
-	switch runtime.GOOS {
-	case "linux":
-		switch runtime.GOARCH {
-		case "amd64":
-			return "linux-x86"
-		case "arm64":
-			return "linux-arm64"
-		default:
-			panic(fmt.Errorf("Unknown GOARCH %s", runtime.GOARCH))
-		}
-	case "darwin":
-		return "darwin-x86"
-	default:
-		panic(fmt.Errorf("Unknown GOOS %s", runtime.GOOS))
-	}
+	return prebuiltos.PrebuiltOS()
+}
+
+// PrebuiltOSIsMusl returns true if the value returned by PrebuiltOS is used in
+// paths that contain prebuilts that were built against the hermetic musl libc.
+func (c *config) PrebuiltOSIsMusl() bool {
+	return c.UseHostMusl() && c.BuildArch != X86_64
 }
 
 // GoRoot returns the path to the root directory of the Go toolchain.
@@ -1042,6 +1138,14 @@ func (c *config) GoRoot() string {
 // checked-in tools, like Kati, Ninja or Toybox, for the current host OS.
 func (c *config) PrebuiltBuildTool(ctx PathContext, tool string) Path {
 	return PathForSource(ctx, "prebuilts/build-tools", c.PrebuiltOS(), "bin", tool)
+}
+
+// PrebuiltBuildToolLibs returns the paths to libraries needed by tools in the prebuilts directory.
+func (c *config) PrebuiltBuildToolLibs(ctx PathContext) Paths {
+	if c.PrebuiltOSIsMusl() {
+		return Paths{PathForSource(ctx, "prebuilts/build-tools", c.PrebuiltOS(), "lib64", "libc_musl.so")}
+	}
+	return nil
 }
 
 // CpPreserveSymlinksFlags returns the host-specific flag for the cp(1) command
@@ -1060,6 +1164,16 @@ func (c *config) CpPreserveSymlinksFlags() string {
 func (c *config) Getenv(key string) string {
 	var val string
 	var exists bool
+	c.envDeps.envLock.RLock()
+	if c.envDeps.envDeps != nil {
+		val, exists = c.envDeps.envDeps[key]
+	}
+	c.envDeps.envLock.RUnlock()
+
+	if exists {
+		return val
+	}
+
 	c.envDeps.envLock.Lock()
 	defer c.envDeps.envLock.Unlock()
 	if c.envDeps.envDeps == nil {
@@ -1093,8 +1207,8 @@ func (c *config) IsEnvFalse(key string) bool {
 	return value == "0" || value == "n" || value == "no" || value == "off" || value == "false"
 }
 
-func (c *config) TargetsJava21() bool {
-	return c.productVariables.GetBuildFlagBool("RELEASE_TARGET_JAVA_21")
+func (c *config) BuildWithJdk25() bool {
+	return c.productVariables.GetBuildFlagBool("RELEASE_BUILD_WITH_JDK_25")
 }
 
 // EnvDeps returns the environment variables this build depends on. The first
@@ -1133,6 +1247,12 @@ func (c *config) BuildFingerprintFile(ctx PathContext) Path {
 	return PathForArbitraryOutput(ctx, "target", "product", *c.deviceNameToInstall, String(c.productVariables.BuildFingerprintFile))
 }
 
+// BuildSystemFingerprintFile returns the path to a text file containing
+// metadata representing the current build's fingerprint for the system image.
+func (c *config) BuildSystemFingerprintFile(ctx PathContext) Path {
+	return PathForArbitraryOutput(ctx, "target", "product", *c.deviceNameToInstall, String(c.productVariables.BuildSystemFingerprintFile))
+}
+
 // BuildNumberFile returns the path to a text file containing metadata
 // representing the current build's number.
 //
@@ -1142,6 +1262,12 @@ func (c *config) BuildFingerprintFile(ctx PathContext) Path {
 // rebuild on every incremental build when the build number changes.
 func (c *config) BuildNumberFile(ctx PathContext) Path {
 	return PathForOutput(ctx, String(c.productVariables.BuildNumberFile))
+}
+
+// BuildUUIDFile returns the path to a text file containing metadata
+// representing the current build's UUID.
+func (c *config) BuildUUIDFile(ctx PathContext) Path {
+	return PathForOutput(ctx, c.buildUUIDFile)
 }
 
 // BuildHostnameFile returns the path to a text file containing metadata
@@ -1229,6 +1355,10 @@ func (c *config) PlatformSdkVersionFull() string {
 	return proptools.StringDefault(c.productVariables.Platform_sdk_version_full, "")
 }
 
+func (c *config) PlatformProspectiveSdkVersionFull() string {
+	return proptools.StringDefault(c.productVariables.Platform_prospective_sdk_version_full, "")
+}
+
 func (c *config) RawPlatformSdkVersion() *int {
 	return c.productVariables.Platform_sdk_version
 }
@@ -1242,7 +1372,11 @@ func (c *config) PlatformSdkCodename() string {
 }
 
 func (c *config) PlatformSdkExtensionVersion() int {
-	return *c.productVariables.Platform_sdk_extension_version
+	version := 1
+	if c.productVariables.Platform_sdk_extension_version != nil {
+		version = *c.productVariables.Platform_sdk_extension_version
+	}
+	return version
 }
 
 func (c *config) PlatformBaseSdkExtensionVersion() int {
@@ -1278,7 +1412,8 @@ func (c *config) PlatformVersionKnownCodenames() string {
 }
 
 func (c *config) MinSupportedSdkVersion() ApiLevel {
-	return UncheckedFinalApiLevel(21)
+	// As of NDK r31 in 2026, the NDK doesn't support anything lower than 23.
+	return UncheckedFinalApiLevel(23)
 }
 
 func (c *config) FinalApiLevels() []ApiLevel {
@@ -1299,7 +1434,7 @@ func (c *config) PreviewApiLevels() []ApiLevel {
 
 		levels = append(levels, ApiLevel{
 			value:     codename,
-			number:    i,
+			major:     i,
 			isPreview: true,
 		})
 		i++
@@ -1345,6 +1480,11 @@ func (c *config) DefaultAppTargetSdk(ctx EarlyModuleContext) ApiLevel {
 		panic("Platform_sdk_codename should not be REL when Platform_sdk_final is true")
 	}
 	return ApiLevelOrPanic(ctx, codename)
+}
+
+// This file is written by soong_ui, and sourced by rules that need a value for `SOONG_USE_PARTIAL_COMPILE`.
+func (c *config) UsePartialCompileFile(ctx PathContext) Path {
+	return PathForOutput(ctx, "use_partial_compile-"+*c.deviceNameToInstall+".sh")
 }
 
 func (c *config) PartialCompileFlags() partialCompileFlags {
@@ -1461,6 +1601,15 @@ func (c *config) MainlineBluetoothSepolicyDevCertificatesDir(ctx ModuleContext) 
 	return c.DefaultAppCertificateDir(ctx)
 }
 
+// Certificate for the Nfc module sepolicy context
+func (c *config) MainlineNfcSepolicyDevCertificatesDir(ctx ModuleContext) SourcePath {
+	cert := String(c.productVariables.MainlineNfcSepolicyDevCertificates)
+	if cert != "" {
+		return PathForSource(ctx, cert)
+	}
+	return c.DefaultAppCertificateDir(ctx)
+}
+
 // AllowMissingDependencies configures Blueprint/Soong to not fail when modules
 // are configured to depend on non-existent modules. Note that this does not
 // affect missing input dependencies at the Ninja level.
@@ -1548,6 +1697,18 @@ func (c *config) DisableScudo() bool {
 	return Bool(c.productVariables.DisableScudo)
 }
 
+func (c *config) EnableXOM() bool {
+	// Use the Build Flag value if ENABLE_XOM is not set,
+	// otherwise use the value in product variables.
+	if c.productVariables.EnableXOM == nil {
+		return c.GetBuildFlagBool("RELEASE_BUILD_EXECUTE_ONLY_MEMORY")
+	} else if Bool(c.productVariables.EnableXOM) {
+		return true
+	} else {
+		return false
+	}
+}
+
 func (c *config) Android64() bool {
 	for _, t := range c.Targets[Android] {
 		if t.Arch.ArchType.Multilib == "lib64" {
@@ -1566,20 +1727,20 @@ func (c *config) UseRBE() bool {
 	return Bool(c.productVariables.UseRBE)
 }
 
-func (c *config) UseRBEJAVAC() bool {
-	return Bool(c.productVariables.UseRBEJAVAC)
+func (c *config) UseREWrapper() bool {
+	return Bool(c.productVariables.UseREWrapper)
 }
 
-func (c *config) UseRBER8() bool {
-	return Bool(c.productVariables.UseRBER8)
+// Return the container image used for RBE.
+//
+// This is found in build/make/core/rbe.mk, if not overridden elsewhere.
+func (c *config) RBEContainerImage() string {
+	return String(c.productVariables.RBEContainerImage)
 }
 
-func (c *config) UseRBED8() bool {
-	return Bool(c.productVariables.UseRBED8)
-}
-
-func (c *config) UseRemoteBuild() bool {
-	return c.UseRBE()
+// Return true if we are using rewrapper **and** RBE.
+func (c *config) REWrapperRemoteBuild() bool {
+	return c.UseRBE() && c.UseREWrapper()
 }
 
 func (c *config) RunErrorProne() bool {
@@ -1778,10 +1939,6 @@ func (c *config) VendorApiLevelFrozen() bool {
 	return c.productVariables.GetBuildFlagBool("RELEASE_BOARD_API_LEVEL_FROZEN")
 }
 
-func (c *config) katiPackageMkDir() string {
-	return filepath.Join(c.soongOutDir, "kati_packaging"+c.katiSuffix)
-}
-
 func (c *config) DisableNoticeXmlGeneration() bool {
 	return c.IsEnvTrue("DISABLE_NOTICE_XML_GENERATION")
 }
@@ -1811,6 +1968,20 @@ func (c *deviceConfig) RecoveryPath() string {
 		return *c.config.productVariables.RecoveryPath
 	}
 	return "recovery"
+}
+
+func (c *deviceConfig) OtaRecoveryRamdiskPath() string {
+	if c.config.productVariables.OtaRecoveryRamdiskPath != nil {
+		return *c.config.productVariables.OtaRecoveryRamdiskPath
+	}
+	return "ota_recovery_ramdisk"
+}
+
+func (c *deviceConfig) OtaRecoveryDlkmPath() string {
+	if c.config.productVariables.OtaRecoveryDlkmPath != nil {
+		return *c.config.productVariables.OtaRecoveryDlkmPath
+	}
+	return "ota_recovery_dlkm"
 }
 
 func (c *deviceConfig) VendorPath() string {
@@ -1910,6 +2081,38 @@ func (c *deviceConfig) BuildingUserdataImage() bool {
 
 func (c *deviceConfig) BuildingRecoveryImage() bool {
 	return proptools.Bool(c.config.productVariables.BuildingRecoveryImage)
+}
+
+func (c *deviceConfig) BuildingOtaRecoveryImage() bool {
+	return proptools.Bool(c.config.productVariables.BuildingOtaRecoveryImage)
+}
+
+func (c *deviceConfig) OtaRecoveryKernelModules() []string {
+	return c.config.productVariables.OtaRecoveryKernelModules
+}
+
+func (c *deviceConfig) OtaRecoveryRamdiskKernelLoadModules() []string {
+	return c.config.productVariables.BoardOtaRecoveryRamdiskKernelLoadModules
+}
+
+func (c *deviceConfig) BoardOtaRecoveryKernelCmdline() []string {
+	return c.config.productVariables.BoardOtaRecoveryKernelCmdline
+}
+
+func (c *deviceConfig) BoardOtaRecoveryFirmwareList() []string {
+	return c.config.productVariables.BoardOtaRecoveryFirmwareList
+}
+
+func (c *deviceConfig) BoardOtaRecoveryExtraFirmware() []string {
+	return c.config.productVariables.BoardOtaRecoveryExtraFirmware
+}
+
+func (c *deviceConfig) BoardUsesPvmfwImage() bool {
+	return c.config.productVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardUsesPvmfwImage
+}
+
+func (c *deviceConfig) BoardPrebuiltDtboImage() string {
+	return c.config.productVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardPrebuiltDtboImage
 }
 
 func (c *deviceConfig) BtConfigIncludeDir() string {
@@ -2116,6 +2319,13 @@ func (c *config) HWASanEnabledForPath(path string) bool {
 	return HasAnyPrefix(path, c.productVariables.HWASanIncludePaths) && !c.HWASanDisabledForPath(path)
 }
 
+func (c *config) XOMDisabledForPath(path string) bool {
+	if c.productVariables.XOMExcludePaths == nil {
+		return false
+	}
+	return HasAnyPrefix(path, c.productVariables.XOMExcludePaths)
+}
+
 func (c *config) VendorConfig(name string) VendorConfig {
 	return soongconfig.Config(c.productVariables.VendorVars[name])
 }
@@ -2138,6 +2348,25 @@ func (c *config) ApexCompressionEnabled() bool {
 
 func (c *config) DefaultApexPayloadType() string {
 	return StringDefault(c.productVariables.DefaultApexPayloadType, "ext4")
+}
+
+func (c *config) ForceApexPayloadType() string {
+	return String(c.productVariables.ForceApexPayloadType)
+}
+
+func (c *config) DefaultApexPayloadErofsCompressor() string {
+	return String(c.productVariables.DefaultApexPayloadErofsCompressor)
+}
+
+func (c *config) DefaultApexPayloadErofsCompressHints(ctx PathContext) Path {
+	if String(c.productVariables.DefaultApexPayloadErofsCompressHints) == "" {
+		return nil
+	}
+	return PathForSource(ctx, *c.productVariables.DefaultApexPayloadErofsCompressHints)
+}
+
+func (c *config) DefaultApexPayloadErofsPclusterSize() int64 {
+	return c.productVariables.DefaultApexPayloadErofsPclusterSize
 }
 
 func (c *config) UseSoongSystemImage() bool {
@@ -2187,10 +2416,6 @@ func (c *config) ProductPrivateSepolicyDirs() []string {
 	return c.productVariables.ProductPrivateSepolicyDirs
 }
 
-func (c *config) TargetMultitreeUpdateMeta() bool {
-	return c.productVariables.MultitreeUpdateMeta
-}
-
 func (c *deviceConfig) DeviceArch() string {
 	return String(c.config.productVariables.DeviceArch)
 }
@@ -2221,6 +2446,10 @@ func (c *deviceConfig) BoardKernelModuleInterfaceVersions() []string {
 
 func (c *deviceConfig) BoardMoveRecoveryResourcesToVendorBoot() bool {
 	return Bool(c.config.productVariables.BoardMoveRecoveryResourcesToVendorBoot)
+}
+
+func (c *deviceConfig) BoardIncludeRecoveryRamdiskInVendorBoot() bool {
+	return Bool(c.config.productVariables.BoardIncludeRecoveryRamdiskInVendorBoot)
 }
 
 func (c *deviceConfig) PlatformSepolicyVersion() string {
@@ -2312,6 +2541,10 @@ func (c *deviceConfig) BuildDebugfsRestrictionsEnabled() bool {
 	return c.config.productVariables.BuildDebugfsRestrictionsEnabled
 }
 
+func (c *deviceConfig) RestrictsAshmemUsage() bool {
+	return c.config.productVariables.RestrictsAshmemUsage
+}
+
 func (c *deviceConfig) BuildBrokenVendorPropertyNamespace() bool {
 	return c.config.productVariables.BuildBrokenVendorPropertyNamespace
 }
@@ -2385,7 +2618,8 @@ func (c *config) RBEWrapper() string {
 
 // UseHostMusl returns true if the host target has been configured to build against musl libc.
 func (c *config) UseHostMusl() bool {
-	return Bool(c.productVariables.HostMusl)
+	const forceHostMusl = (runtime.GOOS == "linux" && runtime.GOARCH == "arm64")
+	return forceHostMusl || Bool(c.productVariables.HostMusl)
 }
 
 func (c *config) JavaCoverageEnabled() bool {
@@ -2394,6 +2628,10 @@ func (c *config) JavaCoverageEnabled() bool {
 
 func (c *deviceConfig) BuildFromSourceStub() bool {
 	return Bool(c.config.productVariables.BuildFromSourceStub)
+}
+
+func (c *config) DroidstubsFromSourceStub() bool {
+	return Bool(c.productVariables.DroidstubsFromSourceStub)
 }
 
 func (c *config) BuildFromTextStub() bool {
@@ -2427,24 +2665,28 @@ func (c *config) UseOptimizedResourceShrinkingByDefault() bool {
 	return c.productVariables.GetBuildFlagBool("RELEASE_USE_OPTIMIZED_RESOURCE_SHRINKING_BY_DEFAULT")
 }
 
-func (c *config) UseR8FullModeByDefault() bool {
-	return c.productVariables.GetBuildFlagBool("RELEASE_R8_FULL_MODE_BY_DEFAULT")
+func (c *config) ReleaseR8ShrinkResourcesByDefault() bool {
+	return c.productVariables.GetBuildFlagBool("RELEASE_R8_SHRINK_RESOURCES_BY_DEFAULT")
 }
 
-func (c *config) UseR8OnlyRuntimeVisibleAnnotations() bool {
-	return c.productVariables.GetBuildFlagBool("RELEASE_R8_ONLY_RUNTIME_VISIBLE_ANNOTATIONS")
+func (c *config) EnableAppOptimizationByDefault() bool {
+	return c.productVariables.GetBuildFlagBool("RELEASE_R8_OPTIMIZE_BY_DEFAULT")
 }
 
-func (c *config) UseR8StoreStoreFenceConstructorInlining() bool {
-	return c.productVariables.GetBuildFlagBool("RELEASE_R8_STORE_STORE_FENCE_CONSTRUCTOR_INLINING")
-}
-
-func (c *config) UseR8GlobalCheckNotNullFlags() bool {
-	return c.productVariables.GetBuildFlagBool("RELEASE_R8_GLOBAL_CHECK_NOT_NULL_FLAGS")
+func (c *config) UseR8MinimizedSyntheticNames() bool {
+	return c.productVariables.GetBuildFlagBool("RELEASE_R8_MINIMIZE_SYNTHETIC_NAMES")
 }
 
 func (c *config) UseDexV41() bool {
 	return c.productVariables.GetBuildFlagBool("RELEASE_USE_DEX_V41")
+}
+
+func (c *config) OmitR8GlobalEnumKeeps() bool {
+	return c.productVariables.GetBuildFlagBool("RELEASE_R8_OMIT_GLOBAL_ENUM_KEEPS")
+}
+
+func (c *config) GetCheckbuild() bool {
+	return c.checkbuild
 }
 
 var (
@@ -2485,6 +2727,7 @@ var (
 		"RELEASE_APEX_CONTRIBUTIONS_TZDATA":                  "com.android.tzdata",
 		"RELEASE_APEX_CONTRIBUTIONS_UPROBESTATS":             "com.android.uprobestats",
 		"RELEASE_APEX_CONTRIBUTIONS_UWB":                     "com.android.uwb",
+		"RELEASE_APEX_CONTRIBUTIONS_WEBAPP":                  "com.android.webapp",
 		"RELEASE_APEX_CONTRIBUTIONS_WIFI":                    "com.android.wifi",
 	}
 )
@@ -2535,8 +2778,7 @@ func (c *config) UseDebugArt() bool {
 		return Bool(c.productVariables.ArtTargetIncludeDebugBuild)
 	}
 
-	// Default to the debug apex for eng builds.
-	return Bool(c.productVariables.Eng)
+	return false
 }
 
 func (c *config) SystemPropFiles(ctx PathContext) Paths {
@@ -2633,4 +2875,34 @@ func (c *config) SELinuxTrebleLabelingTrackingListFile(ctx PathContext) Path {
 
 func (c *config) BuildOTAPackage() bool {
 	return Bool(c.productVariables.BuildOTAPackage)
+}
+
+func (c *config) UseBuildTimeDexopt() bool {
+	return Bool(c.productVariables.UseBuildTimeDexopt)
+}
+
+func (c *config) ProductSystemPrebuiltModule() string {
+	return String(c.productVariables.ProductSystemPrebuiltModule)
+}
+
+func (c *config) ProductSystemExtPrebuiltModule() string {
+	return String(c.productVariables.ProductSystemExtPrebuiltModule)
+}
+
+func (c *config) ProductDex2oatPrebuiltModule() string {
+	return String(c.productVariables.ProductDex2oatPrebuiltModule)
+}
+
+// This is a limited form of reading files at analysis time, that just lets you check
+// that a file has specific contents. Useful for keeping files in the source tree in
+// sync with soong.
+func (c *config) DoesFileHaveContents(ctx PathContext, path string, contents string) (bool, error) {
+	data, err := os.ReadFile(absolutePath(path))
+	if err != nil {
+		return false, err
+	}
+	ctx.AddNinjaFileDeps(path)
+	dataString := string(data)
+	// Be lenient about trailing newlines
+	return strings.TrimSuffix(dataString, "\n") == strings.TrimSuffix(contents, "\n"), nil
 }

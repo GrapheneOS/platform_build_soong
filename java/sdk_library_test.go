@@ -182,11 +182,11 @@ func TestJavaSdkLibrary(t *testing.T) {
 
 	fooImplDexJar := result.ModuleForTests(t, "foo.impl", "android_common").Rule("d8")
 	// tests if kotlinc generated files are NOT excluded from output of foo.impl.
-	android.AssertStringDoesNotContain(t, "foo.impl dex", fooImplDexJar.BuildParams.Args["mergeZipsFlags"], "-stripFile META-INF/**/*.kotlin_module")
+	android.AssertStringDoesNotContain(t, "foo.impl dex", fooImplDexJar.BuildParams.Args["mergeZipsFlags"], `-stripFile "META-INF/**/*.kotlin_module"`)
 
 	barImplDexJar := result.ModuleForTests(t, "bar.impl", "android_common").Rule("d8")
 	// tests if kotlinc generated files are excluded from output of bar.impl.
-	android.AssertStringDoesContain(t, "bar.impl dex", barImplDexJar.BuildParams.Args["mergeZipsFlags"], "-stripFile META-INF/**/*.kotlin_module")
+	android.AssertStringDoesContain(t, "bar.impl dex", barImplDexJar.BuildParams.Args["mergeZipsFlags"], `-stripFile "META-INF/**/*.kotlin_module"`)
 }
 
 func TestJavaSdkLibrary_UpdatableLibrary(t *testing.T) {
@@ -611,7 +611,7 @@ func TestJavaSdkLibraryImport_AccessOutputFiles_Invalid(t *testing.T) {
 	t.Run("stubs.source", func(t *testing.T) {
 		t.Parallel()
 		prepareForJavaTest.
-			ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(`module "foo" is not a SourceFileProducer or having valid output file for tag ".public.stubs.source"`)).
+			ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(`module "foo" is not a SourceFileProducer or have a valid output file for tag ".public.stubs.source"`)).
 			RunTestWithBp(t, bp+`
 				java_library {
 					name: "bar",
@@ -627,7 +627,7 @@ func TestJavaSdkLibraryImport_AccessOutputFiles_Invalid(t *testing.T) {
 	t.Run("api.txt", func(t *testing.T) {
 		t.Parallel()
 		prepareForJavaTest.
-			ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(`module "foo" is not a SourceFileProducer or having valid output file for tag ".public.api.txt"`)).
+			ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(`module "foo" is not a SourceFileProducer or have a valid output file for tag ".public.api.txt"`)).
 			RunTestWithBp(t, bp+`
 				java_library {
 					name: "bar",
@@ -642,7 +642,7 @@ func TestJavaSdkLibraryImport_AccessOutputFiles_Invalid(t *testing.T) {
 	t.Run("removed-api.txt", func(t *testing.T) {
 		t.Parallel()
 		prepareForJavaTest.
-			ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(`module "foo" is not a SourceFileProducer or having valid output file for tag ".public.removed-api.txt"`)).
+			ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(`module "foo" is not a SourceFileProducer or have a valid output file for tag ".public.removed-api.txt"`)).
 			RunTestWithBp(t, bp+`
 				java_library {
 					name: "bar",
@@ -1431,14 +1431,14 @@ func TestStaticDepStubLibrariesVisibility(t *testing.T) {
 					java_library {
 						name: "bar",
 						srcs: ["A.java"],
-						libs: ["foo.stubs.from-source"],
+						libs: ["foo.stubs.from-text"],
 					}
 					`),
 				"dir/A.java": nil,
 			},
 		).ExtendWithErrorHandler(
 			android.FixtureExpectsAtLeastOneErrorMatchingPattern(
-				`module "bar" variant "android_common": depends on //.:foo.stubs.from-source which is not visible to this module`)),
+				`module "bar" variant "android_common": depends on //.:foo.stubs.from-text which is not visible to this module`)),
 	).RunTestWithBp(t, `
 		java_sdk_library {
 			name: "foo",
@@ -1817,4 +1817,32 @@ func TestSdkLibDirectDependencyWithPrebuiltSdk(t *testing.T) {
 			sdk_version: "system_33",
 		}
 	`)
+}
+
+func TestJavaSdkLibrary_Proguard(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		prepareForJavaTest,
+		PrepareForTestWithJavaSdkLibraryFiles,
+		FixtureWithLastReleaseApis("foo"),
+	).RunTestWithBp(t, `
+		java_sdk_library {
+			name: "foo",
+			srcs: ["a.java"],
+			public: {
+				enabled: true,
+			},
+			optimize: {
+				enabled: true,
+			},
+		}
+	`)
+
+	foo := result.ModuleForTests(t, "foo", "android_common").Module()
+	proguardInfos, _ := android.OtherModuleProvider(result, foo, ProguardProvider)
+	android.AssertIntEquals(t, "Expected 1 ProguardInfo output", 1, len(proguardInfos))
+	android.AssertStringEquals(t, "Proguard info should reflect library name",
+		proguardInfos[0].ModuleName, "foo")
+	android.AssertStringDoesContain(t, "Proguard dict should come from impl library",
+		proguardInfos[0].ProguardDictionary.String(), "foo.impl")
 }

@@ -26,6 +26,8 @@ import (
 	"android/soong/android"
 )
 
+//go:generate go run ../../blueprint/gobtools/codegen
+
 // Build rules and utilities to generate individual packages/modules/common/proto/classpaths.proto
 // config files based on build configuration to embed into /system and /apex on a device.
 //
@@ -52,6 +54,11 @@ type classpathFragmentProperties struct {
 	// or platform_systemserverclasspath. This is useful for non-updatable APEX boot jars, to keep
 	// them as part of dexopt on device. Defaults to true.
 	Generate_classpaths_proto *bool
+
+	// If not blank, the minimum SDK version that the fragment will be included in. This is mostly
+	// relevant when other fragments depend on this one through the `fragments` property, to prune
+	// those dependencies in SDKs where this fragment doesn't exist.
+	Min_sdk_version proptools.Configurable[string] `android:"replace_instead_of_append"`
 }
 
 // classpathFragment interface is implemented by a module that contributes jars to a *CLASSPATH
@@ -60,11 +67,19 @@ type classpathFragment interface {
 	android.Module
 
 	classpathFragmentBase() *ClasspathFragmentBase
+
+	// MinSdkVersion returns the value of the min_sdk_version property.
+	MinSdkVersion(ctx android.MinSdkVersionFromValueContext) android.ApiLevel
+
+	// ConfigurableEvaluator returns the ConfigurableEvaluator for the module.
+	ConfigurableEvaluator(ctx android.ConfigurableEvaluatorContext) proptools.ConfigurableEvaluator
 }
 
 // ClasspathFragmentBase is meant to be embedded in any module types that implement classpathFragment;
 // such modules are expected to call initClasspathFragment().
 type ClasspathFragmentBase struct {
+	android.ModuleBase
+
 	properties classpathFragmentProperties
 
 	classpathType classpathType
@@ -75,6 +90,38 @@ type ClasspathFragmentBase struct {
 
 func (c *ClasspathFragmentBase) classpathFragmentBase() *ClasspathFragmentBase {
 	return c
+}
+
+func (c *ClasspathFragmentBase) DepsMutator(ctx android.BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("conv_classpaths_proto")
+}
+
+func (c *ClasspathFragmentBase) MinSdkVersion(ctx android.MinSdkVersionFromValueContext) android.ApiLevel {
+	minSdkVersion := c.properties.Min_sdk_version.Get(c.ConfigurableEvaluator(ctx))
+	if minSdkVersion.IsPresent() {
+		return android.ApiLevelFrom(ctx, minSdkVersion.Get())
+	}
+	return android.MinApiLevel
+}
+
+func (c *ClasspathFragmentBase) MinSdkVersionSupported(ctx android.BaseModuleContext) android.ApiLevel {
+	// Return MinApiLevel since fragments should be allowed to have newer min_sdk_version's than their
+	// APEX'es because they may be added to existing modules to add classpath jars on newer platform
+	// releases.
+	return android.MinApiLevel
+}
+
+func (c *ClasspathFragmentBase) checkMinSdkVersionConstraint(ctx android.ModuleContext) {
+	apexInfo, _ := android.ModuleProvider(ctx, android.ApexInfoProvider)
+	if !apexInfo.IsForPlatform() && !apexInfo.MinSdkVersion.IsCurrent() {
+		fragmentMinSdk := c.properties.Min_sdk_version.Get(c.ConfigurableEvaluator(ctx))
+		if fragmentMinSdk.IsPresent() {
+			apiLevel := android.ApiLevelFrom(ctx, fragmentMinSdk.Get())
+			if apiLevel.LessThan(apexInfo.MinSdkVersion) {
+				ctx.ModuleErrorf("fragment min_sdk_version %v lower than its APEX (%v)", apiLevel, apexInfo.MinSdkVersion)
+			}
+		}
+	}
 }
 
 // Initializes ClasspathFragmentBase struct. Must be called by all modules that include ClasspathFragmentBase.
@@ -212,23 +259,21 @@ func writeClasspathsTextproto(ctx android.ModuleContext, output android.Writable
 	android.WriteFileRule(ctx, output, content.String())
 }
 
-// Returns AndroidMkEntries objects to install generated classpath.proto.
+// Returns AndroidMkInfo objects to install generated classpath.proto.
 // Do not use this to install into APEXes as the injection of the generated files happen separately for APEXes.
-func (c *ClasspathFragmentBase) androidMkEntries() []android.AndroidMkEntries {
-	return []android.AndroidMkEntries{{
+func (c *ClasspathFragmentBase) androidMkInfo() android.AndroidMkInfo {
+	info := android.AndroidMkInfo{
 		Class:      "ETC",
 		OutputFile: android.OptionalPathForPath(c.outputFilepath),
-		ExtraEntries: []android.AndroidMkExtraEntriesFunc{
-			func(ctx android.AndroidMkExtraEntriesContext, entries *android.AndroidMkEntries) {
-				entries.SetString("LOCAL_MODULE_PATH", c.installDirPath.String())
-				entries.SetString("LOCAL_INSTALLED_MODULE_STEM", c.outputFilepath.Base())
-			},
-		},
-	}}
+	}
+	info.SetString("LOCAL_MODULE_PATH", c.installDirPath.String())
+	info.SetString("LOCAL_INSTALLED_MODULE_STEM", c.outputFilepath.Base())
+	return info
 }
 
 var ClasspathFragmentProtoContentInfoProvider = blueprint.NewProvider[ClasspathFragmentProtoContentInfo]()
 
+// @auto-generate: gob
 type ClasspathFragmentProtoContentInfo struct {
 	// Whether the classpaths.proto config is generated for the fragment.
 	ClasspathFragmentProtoGenerated bool
@@ -249,6 +294,6 @@ type ClasspathFragmentProtoContentInfo struct {
 	// use android.InstallPath#Rel().
 	//
 	// This is only relevant for APEX modules as they perform their own installation; while regular
-	// system files are installed via ClasspathFragmentBase#androidMkEntries().
+	// system files are installed via ClasspathFragmentBase#androidMkInfo().
 	ClasspathFragmentProtoInstallDir android.InstallPath
 }

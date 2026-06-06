@@ -18,7 +18,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/google/blueprint"
 )
@@ -41,6 +40,23 @@ type SingletonContext interface {
 	ModuleVariantsFromName(referer ModuleProxy, name string) []ModuleProxy
 
 	otherModuleProvider(module ModuleOrProxy, provider blueprint.AnyProviderKey) (any, bool)
+
+	// setSingletonProvider sets the value for a provider for the current singleton.
+	// It panics if not called during the appropriate GenerateBuildActions pass for
+	// the provider, if the provider is not registered as a singleton provider, if the value
+	// is not of the appropriate type, or if the value has already been set. The value should not
+	// be modified after being passed to setSingletonProvider.
+	//
+	// This method shouldn't be used directly, prefer the type-safe android.SetProvider instead.
+	setSingletonProvider(provider blueprint.AnyProviderKey, value any)
+
+	// otherSingletonProvider returns the value, if any, for the provider for a singleton. If the value for the
+	// provider was not set it returns the zero value of the type of the provider, which means the
+	// return value can always be type-asserted to the type of the provider. The return value should
+	// always be considered read-only. It panics if called before the appropriate
+	// GenerateBuildActions completes for the provider on the singleton, or if the provider is not
+	// registered as a singleton provider.
+	otherSingletonProvider(singleton blueprint.SingletonProxy, provider blueprint.AnyProviderKey) (any, bool)
 
 	ModuleErrorf(module ModuleOrProxy, format string, args ...interface{})
 	Errorf(format string, args ...interface{})
@@ -81,6 +97,8 @@ type SingletonContext interface {
 	VisitAllModuleVariants(module Module, visit func(Module))
 
 	VisitAllModuleVariantProxies(module ModuleProxy, visit func(proxy ModuleProxy))
+
+	VisitAllSingletons(visit func(singleton blueprint.SingletonProxy))
 
 	PrimaryModule(module Module) Module
 
@@ -133,9 +151,24 @@ type SingletonContext interface {
 	OtherModuleDependencyTag(module ModuleOrProxy) blueprint.DependencyTag
 
 	GetIncrementalAnalysis() bool
+	GetIncrementalEnabled() bool
 
 	// OtherModuleNamespace returns the namespace of the module.
 	OtherModuleNamespace(module ModuleOrProxy) *Namespace
+
+	// GetModuleProxy returns a module with the given name and variations, from the root namespace.
+	// It may return a nil ModuleProxy if the module doesn't exist.
+	GetModuleProxy(moduleName string, variant []blueprint.Variation) ModuleProxy
+
+	// AddToolDependencies registers dependencies on module names. These dependencies are only used
+	// to ensure the modules are active during partial analysis, and do not create a formal build-time
+	// edge in Ninja.
+	AddToolDependencies(tools ...string)
+
+	// addSubninja adds a ninja file to include with subninja. This should
+	// only ever be used inside bootstrap or the android package to handle
+	// phony, dist or glob rules.
+	addSubninja(file string)
 }
 
 type singletonAdaptor struct {
@@ -146,9 +179,24 @@ type singletonAdaptor struct {
 }
 
 var _ testBuildProvider = (*singletonAdaptor)(nil)
+var _ blueprint.Singleton = (*singletonAdaptor)(nil)
+
+type incrementalSingleton interface {
+	IncrementalSupported() bool
+}
+
+func (s *singletonAdaptor) IncrementalSupported() bool {
+	if im, ok := s.Singleton.(incrementalSingleton); ok {
+		return im.IncrementalSupported()
+	}
+	return true
+}
 
 func (s *singletonAdaptor) GenerateBuildActions(ctx blueprint.SingletonContext) {
-	sctx := &singletonContextAdaptor{SingletonContext: ctx}
+	sctx := &singletonContextAdaptor{
+		SingletonContext: ctx,
+		phonies:          make(phonyMap),
+	}
 	if sctx.Config().captureBuild {
 		sctx.ruleParams = make(map[blueprint.Rule]blueprint.RuleParams)
 	}
@@ -159,10 +207,13 @@ func (s *singletonAdaptor) GenerateBuildActions(ctx blueprint.SingletonContext) 
 	s.ruleParams = sctx.ruleParams
 
 	if len(sctx.dists) > 0 {
-		dists := getSingletonDists(sctx.Config())
-		dists.lock.Lock()
-		defer dists.lock.Unlock()
-		dists.dists = append(dists.dists, sctx.dists...)
+		SetSingletonProvider(sctx, SingletonDistInfoProvider, DistInfo{
+			Dists: sctx.dists,
+		})
+	}
+
+	if len(sctx.phonies) > 0 {
+		SetSingletonProvider(sctx, SingletonPhonyProvider, PhonyInfo{sctx.phonies})
 	}
 }
 
@@ -172,19 +223,6 @@ func (s *singletonAdaptor) BuildParamsForTests() []BuildParams {
 
 func (s *singletonAdaptor) RuleParamsForTests() map[blueprint.Rule]blueprint.RuleParams {
 	return s.ruleParams
-}
-
-var singletonDistsKey = NewOnceKey("singletonDistsKey")
-
-type singletonDistsAndLock struct {
-	dists []dist
-	lock  sync.Mutex
-}
-
-func getSingletonDists(config Config) *singletonDistsAndLock {
-	return config.Once(singletonDistsKey, func() interface{} {
-		return &singletonDistsAndLock{}
-	}).(*singletonDistsAndLock)
 }
 
 type Singleton interface {
@@ -197,6 +235,7 @@ type singletonContextAdaptor struct {
 	buildParams []BuildParams
 	ruleParams  map[blueprint.Rule]blueprint.RuleParams
 	dists       []dist
+	phonies     phonyMap
 }
 
 func (s *singletonContextAdaptor) blueprintSingletonContext() blueprint.SingletonContext {
@@ -216,10 +255,10 @@ func (s *singletonContextAdaptor) Variable(pctx PackageContext, name, value stri
 }
 
 func (s *singletonContextAdaptor) Rule(pctx PackageContext, name string, params blueprint.RuleParams, argNames ...string) blueprint.Rule {
-	if s.Config().UseRemoteBuild() {
+	if s.Config().REWrapperRemoteBuild() {
 		if params.Pool == nil {
-			// When USE_RBE=true is set and the rule is not supported by RBE, restrict
-			// jobs to the local parallelism value
+			// When USE_REWRAPPER=true is set and the rule is not supported by RBE,
+			// restrict jobs to the local parallelism value
 			params.Pool = localPool
 		} else if params.Pool == remotePool {
 			// remotePool is a fake pool used to identify rule that are supported for remoting. If the rule's
@@ -244,7 +283,7 @@ func (s *singletonContextAdaptor) Build(pctx PackageContext, params BuildParams)
 }
 
 func (s *singletonContextAdaptor) Phony(name string, deps ...Path) {
-	addSingletonPhony(s.Config(), name, deps...)
+	s.phonies[name] = append(s.phonies[name], deps...)
 }
 
 func (s *singletonContextAdaptor) SetOutDir(pctx PackageContext, value string) {
@@ -357,6 +396,10 @@ func (s *singletonContextAdaptor) VisitAllModuleVariantProxies(module ModuleProx
 	s.SingletonContext.VisitAllModuleVariantProxies(module.ModuleProxy, visitProxyAdaptor(visit))
 }
 
+func (s *singletonContextAdaptor) VisitAllSingletons(visit func(singleton blueprint.SingletonProxy)) {
+	s.SingletonContext.VisitAllSingletons(visit)
+}
+
 func (s *singletonContextAdaptor) PrimaryModule(module Module) Module {
 	return s.SingletonContext.PrimaryModule(module).(Module)
 }
@@ -400,6 +443,14 @@ func (s *singletonContextAdaptor) ModuleVariantsFromName(referer ModuleProxy, na
 
 func (s *singletonContextAdaptor) otherModuleProvider(module ModuleOrProxy, provider blueprint.AnyProviderKey) (any, bool) {
 	return s.SingletonContext.ModuleProvider(module, provider)
+}
+
+func (s *singletonContextAdaptor) setSingletonProvider(provider blueprint.AnyProviderKey, value any) {
+	s.SingletonContext.SetSingletonProvider(provider, value)
+}
+
+func (s *singletonContextAdaptor) otherSingletonProvider(singleton blueprint.SingletonProxy, provider blueprint.AnyProviderKey) (any, bool) {
+	return s.SingletonContext.OtherSingletonProvider(singleton, provider)
 }
 
 func (s *singletonContextAdaptor) OtherModulePropertyErrorf(module ModuleOrProxy, property string, format string, args ...interface{}) {
@@ -451,6 +502,35 @@ func (s *singletonContextAdaptor) GetIncrementalAnalysis() bool {
 	return s.SingletonContext.GetIncrementalAnalysis()
 }
 
+func (s *singletonContextAdaptor) GetIncrementalEnabled() bool {
+	return s.SingletonContext.GetIncrementalEnabled()
+}
+
 func (s *singletonContextAdaptor) OtherModuleNamespace(module ModuleOrProxy) *Namespace {
 	return s.SingletonContext.OtherModuleNamespace(module).(*Namespace)
+}
+
+func (s *singletonContextAdaptor) GetModuleProxy(moduleName string, variant []blueprint.Variation) ModuleProxy {
+	return ModuleProxy{s.SingletonContext.GetModuleProxy(moduleName, variant)}
+}
+
+func (s *singletonContextAdaptor) AddToolDependencies(tools ...string) {
+	s.SingletonContext.AddToolDependencies(tools...)
+}
+
+func (s *singletonContextAdaptor) addSubninja(file string) {
+	s.SingletonContext.AddSubninja(file)
+}
+
+func SetSingletonProvider[K any](ctx SingletonContext, provider blueprint.ProviderKey[K], value K) {
+	ctx.setSingletonProvider(provider, value)
+}
+
+func OtherSingletonProvider[K any](ctx SingletonContext, singleton blueprint.SingletonProxy, provider blueprint.ProviderKey[K]) (K, bool) {
+	value, ok := ctx.otherSingletonProvider(singleton, provider)
+	if !ok {
+		var k K
+		return k, false
+	}
+	return value.(K), ok
 }

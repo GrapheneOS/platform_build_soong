@@ -3,7 +3,8 @@ package dexpreopt
 import "android/soong/android"
 
 func init() {
-	android.InitRegistrationContext.RegisterParallelSingletonType("dexpreopt_tools_zip_singleton", dexpreoptToolsZipSingletonFactory)
+	android.InitRegistrationContext.RegisterParallelSingletonType("dexpreopt_tools_zip_singleton", dexpreoptToolsZipSingletonFactory).
+		AddToolDeps("soong_zip", "symlink_resolver")
 }
 
 func dexpreoptToolsZipSingletonFactory() android.Singleton {
@@ -41,7 +42,7 @@ func (s *dexpreoptToolsZipSingleton) GenerateBuildActions(ctx android.SingletonC
 	}
 
 	out := android.PathForOutput(ctx, "dexpreopt_tools.zip")
-	builder := android.NewRuleBuilder(pctx, ctx)
+	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
 
 	cmd := builder.Command().BuiltTool("soong_zip").
 		Flag("-d").
@@ -54,7 +55,7 @@ func (s *dexpreoptToolsZipSingleton) GenerateBuildActions(ctx android.SingletonC
 
 	// This reads through a symlink to include the file it points to. This isn't great for
 	// build reproducibility, will need to be revisited later.
-	cmd.Textf("-f $(realpath %s)", config.Dex2oat)
+	cmd.Text("-f $(").BuiltTool("symlink_resolver").Input(config.Dex2oat).Text(")")
 
 	builder.Build("dexpreopt_tools_zip", "building dexpreopt_tools.zip")
 

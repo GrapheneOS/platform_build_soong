@@ -25,10 +25,13 @@ import (
 	"github.com/google/blueprint/proptools"
 )
 
+//go:generate go run ../../blueprint/gobtools/codegen
+
 func init() {
 	RegisterRobolectricBuildComponents(android.InitRegistrationContext)
 }
 
+// @auto-generate: gob
 type RobolectricRuntimesInfo struct {
 	Runtimes []android.InstallPath
 }
@@ -138,6 +141,8 @@ func (r *robolectricTest) DepsMutator(ctx android.BottomUpMutatorContext) {
 	for _, lib := range r.robolectricProperties.Jni_libs.GetOrDefault(ctx, nil) {
 		ctx.AddVariationDependencies(ctx.Config().BuildOSTarget.Variations(), jniLibTag, lib)
 	}
+
+	ctx.AddHostToolDependencies("soong_zip")
 }
 
 func (r *robolectricTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
@@ -165,7 +170,7 @@ func (r *robolectricTest) GenerateAndroidBuildActions(ctx android.ModuleContext)
 		DeviceTemplate:          "${RobolectricTestConfigTemplate}",
 		HostTemplate:            "${RobolectricTestConfigTemplate}",
 	})
-	r.data = android.PathsForModuleSrc(ctx, r.testProperties.Data)
+	r.data = android.PathsForModuleSrc(ctx, r.testProperties.Data.GetOrDefault(ctx, nil))
 	r.data = append(r.data, android.PathsForModuleSrc(ctx, r.testProperties.Device_common_data)...)
 	r.data = append(r.data, android.PathsForModuleSrc(ctx, r.testProperties.Device_first_data)...)
 	r.data = append(r.data, android.PathsForModuleSrc(ctx, r.testProperties.Device_first_prefer32_data)...)
@@ -287,7 +292,7 @@ func (r *robolectricTest) GenerateAndroidBuildActions(ctx android.ModuleContext)
 		TestSuites: r.TestSuites(),
 	})
 
-	android.SetProvider(ctx, android.TestOnlyProviderKey, android.TestModuleInformation{
+	ctx.SetTestModuleInfo(&android.TestModuleInformation{
 		TestOnly:       Bool(r.sourceProperties.Test_only),
 		TopLevelTarget: r.sourceProperties.Top_level_test_target,
 	})
@@ -299,12 +304,12 @@ func generateSameDirRoboTestConfigJar(ctx android.ModuleContext, outputFile andr
 	outputDir := outputFile.InSameDir(ctx)
 	configFile := outputDir.Join(ctx, "com/android/tools/test_config.properties")
 	rule.Temporary(configFile)
-	rule.Command().Text("rm -f").Output(outputFile).Output(configFile)
-	rule.Command().Textf("mkdir -p $(dirname %s)", configFile.String())
+	rule.Command().BuiltTool("rm").Text("-f").Output(outputFile).Output(configFile)
+	rule.Command().BuiltTool("mkdir").Text("-p $(").BuiltTool("dirname").Textf("%s)", configFile.String())
 	rule.Command().
 		Text("(").
-		Textf(`echo "android_merged_manifest=%s-AndroidManifest.xml" &&`, ctx.ModuleName()).
-		Textf(`echo "android_resource_apk=%s.apk"`, ctx.ModuleName()).
+		BuiltTool("echo").Textf(`"android_merged_manifest=%s-AndroidManifest.xml" &&`, ctx.ModuleName()).
+		BuiltTool("echo").Textf(`"android_resource_apk=%s.apk"`, ctx.ModuleName()).
 		Text(") >>").Output(configFile)
 	rule.Command().
 		BuiltTool("soong_zip").
@@ -315,18 +320,20 @@ func generateSameDirRoboTestConfigJar(ctx android.ModuleContext, outputFile andr
 	rule.Build("generate_test_config_samedir", "generate test_config.properties")
 }
 
-func (r *robolectricTest) AndroidMkEntries() []android.AndroidMkEntries {
-	entriesList := r.Library.AndroidMkEntries()
-	entries := &entriesList[0]
-	entries.ExtraEntries = append(entries.ExtraEntries,
-		func(ctx android.AndroidMkExtraEntriesContext, entries *android.AndroidMkEntries) {
-			entries.SetBool("LOCAL_UNINSTALLABLE_MODULE", true)
-			entries.AddStrings("LOCAL_COMPATIBILITY_SUITE", "robolectric-tests")
-			if r.testConfig != nil {
-				entries.SetPath("LOCAL_FULL_TEST_CONFIG", r.testConfig)
-			}
-		})
-	return entriesList
+func (r *robolectricTest) PrepareAndroidMKProviderInfo(config android.Config) *android.AndroidMkProviderInfo {
+	info := r.Library.prepareAndroidMKProviderInfo(config)
+
+	if info.PrimaryInfo.OutputFile.Valid() {
+		info.PrimaryInfo.SetBool("LOCAL_UNINSTALLABLE_MODULE", true)
+		info.PrimaryInfo.AddStrings("LOCAL_COMPATIBILITY_SUITE", "robolectric-tests")
+		if r.testConfig != nil {
+			info.PrimaryInfo.SetPath("LOCAL_FULL_TEST_CONFIG", r.testConfig)
+		}
+	}
+
+	r.addHostDexAndroidMkInfo(info)
+
+	return info
 }
 
 // An android_robolectric_test module compiles tests against the Robolectric framework that can run on the local host

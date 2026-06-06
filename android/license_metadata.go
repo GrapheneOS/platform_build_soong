@@ -23,28 +23,29 @@ import (
 	"github.com/google/blueprint/proptools"
 )
 
-//go:generate go run ../../blueprint/gobtools/codegen/gob_gen.go
+//go:generate go run ../../blueprint/gobtools/codegen
 
 var (
 	_ = pctx.HostBinToolVariable("licenseMetadataCmd", "build_license_metadata")
 
 	licenseMetadataRule = pctx.AndroidStaticRule("licenseMetadataRule", blueprint.RuleParams{
-		Command:        "${licenseMetadataCmd} -o $out @${out}.rsp",
-		CommandDeps:    []string{"${licenseMetadataCmd}"},
-		Rspfile:        "${out}.rsp",
-		RspfileContent: "${args}",
+		Command:         "${licenseMetadataCmd} -o $out @${out}.rsp",
+		CommandDeps:     []string{"${licenseMetadataCmd}"},
+		Rspfile:         "${out}.rsp",
+		RspfileContent:  "${args}",
+		SandboxDisabled: true,
 	}, "args")
 )
 
-func buildLicenseMetadata(ctx *moduleContext, licenseMetadataFile WritablePath, testSuiteInstalls []FilePair) {
+func buildLicenseMetadata(ctx *moduleContext, licenseMetadataFile WritablePath, testSuiteInstalls []FilePair) *LicenseMetadataInfo {
 	base := ctx.Module().base()
 
 	if !base.Enabled(ctx) {
-		return
+		return nil
 	}
 
 	if exemptFromRequiredApplicableLicensesProperty(ctx.Module()) {
-		return
+		return nil
 	}
 
 	var outputFiles Paths
@@ -67,7 +68,8 @@ func buildLicenseMetadata(ctx *moduleContext, licenseMetadataFile WritablePath, 
 	var allDepMetadataDepSets []depset.DepSet[Path]
 
 	ctx.VisitDirectDepsProxy(func(dep ModuleProxy) {
-		if !OtherModulePointerProviderOrDefault(ctx, dep, CommonModuleInfoProvider).Enabled {
+		commonInfo := OtherModulePointerProviderOrDefault(ctx, dep, CommonModuleInfoProvider)
+		if !commonInfo.Enabled {
 			return
 		}
 
@@ -80,8 +82,13 @@ func buildLicenseMetadata(ctx *moduleContext, licenseMetadataFile WritablePath, 
 		if ctx.OtherModuleDependencyTag(dep) == RequiredDepTag {
 			return
 		}
+		// Host tool dependencies are used in soong rule builders, and have not been tracked
+		// historically when building meta_lic.
+		if ctx.OtherModuleDependencyTag(dep) == HostToolDepTag {
+			return
+		}
 
-		if info, ok := OtherModuleProvider(ctx, dep, LicenseMetadataProvider); ok {
+		if info := commonInfo.LicenseMetadata; info != nil {
 			allDepMetadataFiles = append(allDepMetadataFiles, info.LicenseMetadataPath)
 			if isContainer || isInstallDepNeeded(ctx, dep) {
 				allDepMetadataDepSets = append(allDepMetadataDepSets, info.LicenseMetadataDepSet)
@@ -91,7 +98,7 @@ func buildLicenseMetadata(ctx *moduleContext, licenseMetadataFile WritablePath, 
 
 			allDepMetadataArgs = append(allDepMetadataArgs, info.LicenseMetadataPath.String()+depAnnotations)
 
-			if depInstallFiles := OtherModuleProviderOrDefault(ctx, dep, InstallFilesProvider).InstallFiles; len(depInstallFiles) > 0 {
+			if depInstallFiles := GetInstallFilesCommon(commonInfo).InstallFiles; len(depInstallFiles) > 0 {
 				allDepOutputFiles = append(allDepOutputFiles, depInstallFiles.Paths()...)
 			} else if depOutputFiles, err := outputFilesForModule(ctx, dep, ""); err == nil {
 				depOutputFiles = PathsIfNonNil(depOutputFiles...)
@@ -182,10 +189,10 @@ func buildLicenseMetadata(ctx *moduleContext, licenseMetadataFile WritablePath, 
 		},
 	})
 
-	SetProvider(ctx, LicenseMetadataProvider, &LicenseMetadataInfo{
+	return &LicenseMetadataInfo{
 		LicenseMetadataPath:   licenseMetadataFile,
 		LicenseMetadataDepSet: depset.New(depset.TOPOLOGICAL, Paths{licenseMetadataFile}, allDepMetadataDepSets),
-	})
+	}
 }
 
 func isContainerFromFileExtensions(installPaths InstallPaths, builtPaths Paths) bool {
@@ -205,9 +212,6 @@ func isContainerFromFileExtensions(installPaths InstallPaths, builtPaths Paths) 
 
 	return false
 }
-
-// LicenseMetadataProvider is used to propagate license metadata paths between modules.
-var LicenseMetadataProvider = blueprint.NewProvider[*LicenseMetadataInfo]()
 
 // LicenseMetadataInfo stores the license metadata path for a module.
 // @auto-generate: gob

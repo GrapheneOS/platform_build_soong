@@ -17,6 +17,7 @@ package android
 import (
 	"fmt"
 	"reflect"
+	"slices"
 
 	"github.com/google/blueprint"
 )
@@ -65,24 +66,64 @@ type singleton struct {
 	// True if this should be registered as a parallel singleton.
 	parallel bool
 
+	// True if this singleton supports partial analysis.
+	supportsPartial bool
+
+	// TODO: decide which one to keep between supportsPartial and skipPartial.
+	// True if this singleton should be skipped during partial analysis.
+	skipPartial bool
+
+	// Tool modules this singleton depends on.
+	toolDeps []string
+
 	name    string
 	factory SingletonFactory
 }
 
-func newSingleton(name string, factory SingletonFactory, parallel bool) singleton {
-	return singleton{parallel: parallel, name: name, factory: factory}
+func newSingleton(name string, factory SingletonFactory, parallel bool) *singleton {
+	return &singleton{parallel: parallel, name: name, factory: factory}
 }
 
-func (s singleton) componentName() string {
+func (s *singleton) componentName() string {
 	return s.name
 }
 
-func (s singleton) register(ctx *Context) {
+func (s *singleton) register(ctx *Context) {
 	adaptor := SingletonFactoryAdaptor(ctx, s.factory)
-	ctx.RegisterSingletonType(s.name, adaptor, s.parallel)
+	handle := ctx.RegisterSingletonType(s.name, adaptor, s.parallel)
+	if s.supportsPartial {
+		handle.SupportsPartial()
+	}
+	if s.skipPartial {
+		handle.SkipPartial()
+	}
+	if len(s.toolDeps) > 0 {
+		handle.AddToolDeps(s.toolDeps...)
+	}
 }
 
-var _ sortableComponent = singleton{}
+type SingletonHandle interface {
+	SupportsPartial() SingletonHandle
+	SkipPartial() SingletonHandle
+	AddToolDeps(tools ...string) SingletonHandle
+}
+
+func (s *singleton) SupportsPartial() SingletonHandle {
+	s.supportsPartial = true
+	return s
+}
+
+func (s *singleton) SkipPartial() SingletonHandle {
+	s.skipPartial = true
+	return s
+}
+
+func (s *singleton) AddToolDeps(tools ...string) SingletonHandle {
+	s.toolDeps = append(s.toolDeps, tools...)
+	return s
+}
+
+var _ sortableComponent = &singleton{}
 
 var singletons sortableComponents
 
@@ -98,6 +139,8 @@ type mutator struct {
 	mutatesDependencies     bool
 	mutatesGlobalState      bool
 	neverFar                bool
+	prePartial              bool
+	skipRerunOnDemand       bool
 }
 
 var _ sortableComponent = &mutator{}
@@ -142,16 +185,18 @@ func RegisterModuleTypeForDocs(name string, factory reflect.Value) {
 	moduleTypeByFactory[factory] = name
 }
 
-func registerSingletonType(name string, factory SingletonFactory, parallel bool) {
-	singletons = append(singletons, newSingleton(name, factory, parallel))
+func registerSingletonType(name string, factory SingletonFactory, parallel bool) SingletonHandle {
+	s := newSingleton(name, factory, parallel)
+	singletons = append(singletons, s)
+	return s
 }
 
-func RegisterSingletonType(name string, factory SingletonFactory) {
-	registerSingletonType(name, factory, false)
+func RegisterSingletonType(name string, factory SingletonFactory) SingletonHandle {
+	return registerSingletonType(name, factory, false)
 }
 
-func RegisterParallelSingletonType(name string, factory SingletonFactory) {
-	registerSingletonType(name, factory, true)
+func RegisterParallelSingletonType(name string, factory SingletonFactory) SingletonHandle {
+	return registerSingletonType(name, factory, true)
 }
 
 type Context struct {
@@ -167,17 +212,31 @@ func NewContext(config Config) *Context {
 	return ctx
 }
 
+var cipdOnlyModeAllowedModuleTypes = []string{
+	"cipd_package",
+	// Blueprint modules are needed to build soong / regenerate the ninja file
+	"blueprint_go_binary",
+	"bootstrap_go_package",
+}
+
+var cipdOnlyModeAllowedSingletonTypes = []string{
+	"cipd_manifest",
+}
+
 // Register the pipeline of singletons, module types, and mutators for
 // generating build.ninja and other files for Kati, from Android.bp files.
-func (ctx *Context) Register() {
+func (ctx *Context) Register(cipdOnly bool) {
 	for _, t := range moduleTypes {
+		if cipdOnly && !slices.Contains(cipdOnlyModeAllowedModuleTypes, t.name) {
+			continue
+		}
 		t.register(ctx)
 	}
 
 	mutators := collateGloballyRegisteredMutators()
 	mutators.registerAll(ctx)
 
-	singletons := collateGloballyRegisteredSingletons()
+	singletons := collateGloballyRegisteredSingletons(cipdOnly)
 	singletons.registerAll(ctx)
 }
 
@@ -189,24 +248,32 @@ func (ctx *Context) registerSingletonMakeVarsProvider(makevars SingletonMakeVars
 	registerSingletonMakeVarsProvider(ctx.config, makevars)
 }
 
-func collateGloballyRegisteredSingletons() sortableComponents {
-	allSingletons := append(sortableComponents(nil), singletons...)
+func collateGloballyRegisteredSingletons(cipdOnly bool) sortableComponents {
+	var allSingletons sortableComponents
+	if !cipdOnly {
+		allSingletons = append(allSingletons, singletons...)
+	} else {
+		for _, singleton := range singletons {
+			if slices.Contains(cipdOnlyModeAllowedSingletonTypes, singleton.componentName()) {
+				allSingletons = append(allSingletons, singleton)
+			}
+		}
+		// Also register the following hardcoded singletons in cipd-only mode because they're needed
+		// for things cipd uses: phonies, dists, and WriteFileRule()
+	}
 	allSingletons = append(allSingletons,
-		// Soong only androidmk is registered later than other singletons in order to collect
-		// dist contributions from other singletons. This singleton is registered just before
-		// phony so that its phony rules can be collected by the phony singleton.
-		singleton{parallel: false, name: "soongonlyandroidmk", factory: soongOnlyAndroidMkSingletonFactory},
-
 		// Register phony just before makevars so it can write out its phony rules as Make rules
-		singleton{parallel: false, name: "phony", factory: phonySingletonFactory},
+		&singleton{parallel: false, name: "phony", factory: phonySingletonFactory},
 
 		// Register makevars after other singletons so they can export values through makevars
-		singleton{parallel: false, name: "makevars", factory: makeVarsSingletonFunc},
+		&singleton{parallel: false, name: "makevars", factory: makeVarsSingletonFunc},
 
 		// Register rawfiles and ninjadeps last so that they can track all used environment variables and
 		// Ninja file dependencies stored in the config.
-		singleton{parallel: false, name: "rawfiles", factory: rawFilesSingletonFactory},
-		singleton{parallel: false, name: "ninjadeps", factory: ninjaDepsSingletonFactory},
+		&singleton{parallel: false, name: "rawfiles", factory: rawFilesSingletonFactory},
+		&singleton{parallel: false, name: "ninjadeps", factory: ninjaDepsSingletonFactory},
+
+		&singleton{parallel: false, name: "soong_metrics", factory: soongMetricsSingletonFactory},
 	)
 
 	return allSingletons
@@ -234,10 +301,9 @@ func ModuleTypeByFactory() map[reflect.Value]string {
 // and test environments.
 type RegistrationContext interface {
 	RegisterModuleType(name string, factory ModuleFactory)
-	RegisterSingletonModuleType(name string, factory SingletonModuleFactory)
-	RegisterParallelSingletonModuleType(name string, factory SingletonModuleFactory)
-	RegisterParallelSingletonType(name string, factory SingletonFactory)
-	RegisterSingletonType(name string, factory SingletonFactory)
+	RegisterParallelSingletonType(name string, factory SingletonFactory) SingletonHandle
+	RegisterSingletonType(name string, factory SingletonFactory) SingletonHandle
+	PrePartialMutators(f RegisterMutatorFunc)
 	PreArchMutators(f RegisterMutatorFunc)
 
 	// Register pre arch mutators that are hard coded into mutator.go.
@@ -290,23 +356,6 @@ func (ctx *initRegistrationContext) RegisterModuleType(name string, factory Modu
 	RegisterModuleTypeForDocs(name, reflect.ValueOf(factory))
 }
 
-func (ctx *initRegistrationContext) RegisterSingletonModuleType(name string, factory SingletonModuleFactory) {
-	ctx.registerSingletonModuleType(name, factory, false)
-}
-func (ctx *initRegistrationContext) RegisterParallelSingletonModuleType(name string, factory SingletonModuleFactory) {
-	ctx.registerSingletonModuleType(name, factory, true)
-}
-
-func (ctx *initRegistrationContext) registerSingletonModuleType(name string, factory SingletonModuleFactory, parallel bool) {
-	s, m := SingletonModuleFactoryAdaptor(name, factory)
-	ctx.registerSingletonType(name, s, parallel)
-	ctx.RegisterModuleType(name, m)
-	// Overwrite moduleTypesForDocs with the original factory instead of the lambda returned by
-	// SingletonModuleFactoryAdaptor so that docs can find the module type documentation on the
-	// factory method.
-	RegisterModuleTypeForDocs(name, reflect.ValueOf(factory))
-}
-
 func (ctx *initRegistrationContext) registerSingletonType(name string, factory SingletonFactory, parallel bool) {
 	if _, present := ctx.singletonTypes[name]; present {
 		panic(fmt.Sprintf("singleton type %q is already registered", name))
@@ -315,12 +364,16 @@ func (ctx *initRegistrationContext) registerSingletonType(name string, factory S
 	registerSingletonType(name, factory, parallel)
 }
 
-func (ctx *initRegistrationContext) RegisterSingletonType(name string, factory SingletonFactory) {
-	ctx.registerSingletonType(name, factory, false)
+func (ctx *initRegistrationContext) RegisterSingletonType(name string, factory SingletonFactory) SingletonHandle {
+	return RegisterSingletonType(name, factory)
 }
 
-func (ctx *initRegistrationContext) RegisterParallelSingletonType(name string, factory SingletonFactory) {
-	ctx.registerSingletonType(name, factory, true)
+func (ctx *initRegistrationContext) RegisterParallelSingletonType(name string, factory SingletonFactory) SingletonHandle {
+	return RegisterParallelSingletonType(name, factory)
+}
+
+func (ctx *initRegistrationContext) PrePartialMutators(f RegisterMutatorFunc) {
+	PrePartialMutators(f)
 }
 
 func (ctx *initRegistrationContext) PreArchMutators(f RegisterMutatorFunc) {

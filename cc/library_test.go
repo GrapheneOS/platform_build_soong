@@ -28,6 +28,7 @@ func TestLibraryReuse(t *testing.T) {
 		cc_library {
 			name: "libfoo",
 			srcs: ["foo.c", "baz.o"],
+			split_all_variants: true,
 		}`)
 
 		libfooShared := ctx.ModuleForTests(t, "libfoo", "android_arm_armv7-a-neon_shared").Rule("ld")
@@ -57,6 +58,7 @@ func TestLibraryReuse(t *testing.T) {
 			static: {
 				srcs: ["bar.c"]
 			},
+			split_all_variants: true,
 		}`)
 
 		libfooShared := ctx.ModuleForTests(t, "libfoo", "android_arm_armv7-a-neon_shared").Rule("ld")
@@ -83,6 +85,7 @@ func TestLibraryReuse(t *testing.T) {
 			shared: {
 				srcs: ["bar.c"]
 			},
+			split_all_variants: true,
 		}`)
 
 		libfooShared := ctx.ModuleForTests(t, "libfoo", "android_arm_armv7-a-neon_shared").Rule("ld")
@@ -109,6 +112,7 @@ func TestLibraryReuse(t *testing.T) {
 			static: {
 				cflags: ["-DFOO"],
 			},
+			split_all_variants: true,
 		}`)
 
 		libfooShared := ctx.ModuleForTests(t, "libfoo", "android_arm_armv7-a-neon_shared").Rule("ld")
@@ -135,6 +139,7 @@ func TestLibraryReuse(t *testing.T) {
 			shared: {
 				cflags: ["-DFOO"],
 			},
+			split_all_variants: true,
 		}`)
 
 		libfooShared := ctx.ModuleForTests(t, "libfoo", "android_arm_armv7-a-neon_shared").Rule("ld")
@@ -166,6 +171,7 @@ func TestLibraryReuse(t *testing.T) {
 					"bar.c",
 				],
 			},
+			split_all_variants: true,
 		}`)
 
 		libfooShared := ctx.ModuleForTests(t, "libfoo", "android_arm_armv7-a-neon_shared").Rule("ld")
@@ -201,11 +207,14 @@ func TestStubsVersions(t *testing.T) {
 			},
 		}
 	`
-	config := TestConfig(t.TempDir(), android.Android, nil, bp, nil)
-	config.TestProductVariables.Platform_version_active_codenames = []string{"R"}
-	ctx := testCcWithConfig(t, config)
+	result := android.GroupFixturePreparers(
+		prepareForCcTest,
+		android.FixtureModifyConfig(func(config android.Config) {
+			config.TestProductVariables.Platform_version_active_codenames = []string{"R"}
+		}),
+	).RunTestWithBp(t, bp)
 
-	variants := ctx.ModuleVariantsForTests("libfoo")
+	variants := result.ModuleVariantsForTests("libfoo")
 	for _, expectedVer := range []string{"29", "R", "current"} {
 		expectedVariant := "android_arm_armv7-a-neon_shared_" + expectedVer
 		if !inList(expectedVariant, variants) {
@@ -225,9 +234,14 @@ func TestStubsVersions_NotSorted(t *testing.T) {
 			},
 		}
 	`
-	config := TestConfig(t.TempDir(), android.Android, nil, bp, nil)
-	config.TestProductVariables.Platform_version_active_codenames = []string{"R"}
-	testCcErrorWithConfig(t, `"libfoo" .*: versions: not sorted`, config)
+	android.GroupFixturePreparers(
+		prepareForCcTest,
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.Platform_version_active_codenames = []string{"R"}
+		}),
+	).
+		ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(`"libfoo" .*: versions: not sorted`)).
+		RunTestWithBp(t, bp)
 }
 
 func TestStubsVersions_ParseError(t *testing.T) {
@@ -242,7 +256,9 @@ func TestStubsVersions_ParseError(t *testing.T) {
 		}
 	`
 
-	testCcError(t, `"libfoo" .*: versions: "X" could not be parsed as an integer and is not a recognized codename`, bp)
+	prepareForCcTest.
+		ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(`"libfoo" .*: versions: "X" could not be parsed as an integer and is not a recognized codename`)).
+		RunTestWithBp(t, bp)
 }
 
 func TestLibraryVersionScript(t *testing.T) {
@@ -252,6 +268,7 @@ func TestLibraryVersionScript(t *testing.T) {
 			name: "libfoo",
 			srcs: ["foo.c"],
 			version_script: "foo.map.txt",
+			split_all_variants: true,
 		}`)
 
 	libfoo := result.ModuleForTests(t, "libfoo", "android_arm64_armv8-a_shared").Rule("ld")
@@ -270,6 +287,7 @@ func TestLibraryDynamicList(t *testing.T) {
 			name: "libfoo",
 			srcs: ["foo.c"],
 			dynamic_list: "foo.dynamic.txt",
+			split_all_variants: true,
 		}`)
 
 	libfoo := result.ModuleForTests(t, "libfoo", "android_arm64_armv8-a_shared").Rule("ld")

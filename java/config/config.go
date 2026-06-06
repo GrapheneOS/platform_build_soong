@@ -15,14 +15,18 @@
 package config
 
 import (
+	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
-
-	_ "github.com/google/blueprint/bootstrap"
 
 	"android/soong/android"
 	"android/soong/remoteexec"
+
+	"github.com/google/blueprint"
 )
 
 var (
@@ -58,6 +62,7 @@ var (
 
 var (
 	JavacVmFlags    = strings.Join(javacVmFlagsList, " ")
+	MetalavaVmFlags = strings.Join(metalavaVmFlagsList, " ")
 	javaVmFlagsList = []string{
 		`-XX:OnError="cat hs_err_pid%p.log"`,
 		"-XX:CICompilerCount=6",
@@ -70,6 +75,13 @@ var (
 		"-J-XX:+TieredCompilation",
 		"-J-XX:TieredStopAtLevel=1",
 	}
+	metalavaVmFlagsList = []string{
+		`-J-XX:OnError="cat hs_err_pid%p.log"`,
+		"-J-XX:CICompilerCount=6",
+		"-J-XX:+UseDynamicNumberOfGCThreads",
+		"-J-XX:+TieredCompilation",
+		"-J-XX:ReservedCodeCacheSize=128m",
+	}
 	dexerJavaVmFlagsList = []string{
 		`-JXX:OnError="cat hs_err_pid%p.log"`,
 		"-JXX:CICompilerCount=6",
@@ -78,8 +90,6 @@ var (
 )
 
 func init() {
-	pctx.Import("github.com/google/blueprint/bootstrap")
-
 	pctx.StaticVariable("JavacHeapSize", "4096M")
 	pctx.StaticVariable("JavacHeapFlags", "-J-Xmx${JavacHeapSize}")
 
@@ -99,14 +109,12 @@ func init() {
 	}, dexerJavaVmFlagsList...), " "))
 
 	pctx.VariableFunc("R8Flags", func(ctx android.PackageVarContext) string {
-		r8flags := append([]string{
+		r8flags := []string{
 			"-JXmx4096M",
 			"-JDcom.android.tools.r8.emitRecordAnnotationsInDex",
 			"-JDcom.android.tools.r8.emitPermittedSubclassesAnnotationsInDex",
-		}, dexerJavaVmFlagsList...)
-		if r8DumpDir := ctx.Config().Getenv("R8_DUMP_DIRECTORY"); r8DumpDir != "" {
-			r8flags = append(r8flags, "-JDcom.android.tools.r8.dumpinputtodirectory="+r8DumpDir)
 		}
+		r8flags = append(r8flags, dexerJavaVmFlagsList...)
 		return strings.Join(r8flags, " ")
 
 	})
@@ -132,9 +140,13 @@ func init() {
 
 	pctx.StaticVariable("JavaVmFlags", strings.Join(javaVmFlagsList, " "))
 	pctx.StaticVariable("JavacVmFlags", strings.Join(javacVmFlagsList, " "))
+	pctx.StaticVariable("MetalavaVmFlags", strings.Join(metalavaVmFlagsList, " "))
 
 	pctx.VariableConfigMethod("hostPrebuiltTag", android.Config.PrebuiltOS)
 
+	pctx.VariableFunc("UsePartialCompileFile", func(ctx android.PackageVarContext) string {
+		return ctx.Config().UsePartialCompileFile(ctx).String()
+	})
 	pctx.VariableFunc("JavaHome", func(ctx android.PackageVarContext) string {
 		// This is set up and guaranteed by soong_ui
 		return ctx.Config().Getenv("ANDROID_JAVA_HOME")
@@ -143,12 +155,14 @@ func init() {
 		if override := ctx.Config().Getenv("OVERRIDE_JLINK_VERSION_NUMBER"); override != "" {
 			return override
 		}
+		if ctx.Config().BuildWithJdk25() {
+			return "25"
+		}
 		return "21"
 	})
 
 	pctx.SourcePathVariable("JavaToolchain", "${JavaHome}/bin")
-	pctx.SourcePathVariableWithEnvOverride("JavacCmd",
-		"${JavaToolchain}/javac", "ALTERNATE_JAVAC")
+	pctx.SourcePathVariable("JavacCmd", "${JavaToolchain}/javac")
 	pctx.SourcePathVariable("JavaCmd", "${JavaToolchain}/java")
 	pctx.SourcePathVariable("JarCmd", "${JavaToolchain}/jar")
 	pctx.SourcePathVariable("JavadocCmd", "${JavaToolchain}/javadoc")
@@ -168,7 +182,6 @@ func init() {
 	pctx.HostBinToolVariable("DependencyMapperJavacCmd", "dependency-mapper")
 
 	pctx.SourcePathVariable("JarArgsCmd", "build/soong/scripts/jar-args.sh")
-	pctx.SourcePathVariable("PackageCheckCmd", "build/soong/scripts/package-check.sh")
 	pctx.HostBinToolVariable("ExtractJarPackagesCmd", "extract_jar_packages")
 	pctx.HostBinToolVariable("SoongZipCmd", "soong_zip")
 	pctx.HostBinToolVariable("MergeZipsCmd", "merge_zips")
@@ -232,6 +245,18 @@ func init() {
 	// TODO(ccross): this should come from the signapk dependencies, but we don't have any way
 	// to express host JNI dependencies yet.
 	hostJNIToolVariableWithSdkToolsPrebuilt("SignapkJniLibrary", "libconscrypt_openjdk_jni")
+
+	pctx.VariableFunc("ResourceProcessorBusyBoxSuppressJDKWarnings", func(ctx android.PackageVarContext) string {
+		suppressWarningsFlags := []string{}
+
+		if ctx.Config().BuildWithJdk25() {
+			suppressWarningsFlags = append(suppressWarningsFlags,
+				// deprecated sun.misc.Unsafe::objectFieldOffset
+				"--sun-misc-unsafe-memory-access=allow", // b/447118055
+			)
+		}
+		return strings.Join(suppressWarningsFlags, " ")
+	})
 }
 
 func hostBinToolVariableWithSdkToolsPrebuilt(name, tool string) {
@@ -278,6 +303,122 @@ func hostBinToolVariableWithBuildToolsPrebuilt(name, tool string) {
 	})
 }
 
+var javaRemoteToolchainInputs = []string{
+	"lib/libjli.so",
+	"lib/jrt-fs.jar",
+	"lib/jvm.cfg",
+	"lib/server/libjvm.so",
+	"lib/libverify.so",
+	"lib/libjava.so",
+	"lib/libzip.so",
+	"lib/libjimage.so",
+	"lib/modules",
+	"lib/libnio.so",
+	"lib/libjimage.so",
+	"lib/libnet.so",
+	"lib/tzdb.dat",
+	"lib/libawt.so",
+	"lib/libawt_headless.so",
+	"lib/libjavajpeg.so",
+	"lib/liblcms.so",
+	"lib/libmanagement.so",
+	"lib/libmanagement_ext.so",
+	"conf/security/java.security",
+}
+
+var javacRemoteToolchainInputs = []string{
+	"lib/libjli.so",
+	"lib/jvm.cfg",
+	"lib/server/libjvm.so",
+	"lib/libverify.so",
+	"lib/libjava.so",
+	"lib/libzip.so",
+	"lib/libjimage.so",
+	"lib/modules",
+	"lib/libnio.so",
+	"lib/libjimage.so",
+	"lib/libnet.so",
+	"lib/tzdb.dat",
+	"conf/security/java.security",
+}
+
+var javadocRemoteToolchainInputs = []string{
+	"lib/libjli.so",
+	"lib/jvm.cfg",
+	"lib/server/libjvm.so",
+	"lib/libverify.so",
+	"lib/libjava.so",
+	"lib/libzip.so",
+	"lib/libjimage.so",
+	"lib/modules",
+	"lib/libnio.so",
+	"lib/libnet.so",
+	"lib/tzdb.dat",
+	"conf/security/java.security",
+}
+
+var javaHostToolMuslLib = []string{"lib/libc_musl.so"}
+
+// The contents of the <file>_remote_toolchain_inputs files that were historically
+// used for specifying extra deps to rewrapper, folded into soong.
+var javaHostToolRemoteToolchainInputs = map[string][]string{
+	"prebuilts/jdk/jdk21/linux-x86/bin/java":    javaRemoteToolchainInputs,
+	"prebuilts/jdk/jdk21/linux-x86/bin/javac":   javacRemoteToolchainInputs,
+	"prebuilts/jdk/jdk21/linux-x86/bin/javadoc": javadocRemoteToolchainInputs,
+
+	"prebuilts/jdk/jdk25/linux-x86/bin/java":    javaRemoteToolchainInputs,
+	"prebuilts/jdk/jdk25/linux-x86/bin/javac":   javacRemoteToolchainInputs,
+	"prebuilts/jdk/jdk25/linux-x86/bin/javadoc": javadocRemoteToolchainInputs,
+
+	"prebuilts/jdk/jdk25/linux-arm64/bin/java":    slices.Concat(javaRemoteToolchainInputs, javaHostToolMuslLib),
+	"prebuilts/jdk/jdk25/linux-arm64/bin/javac":   slices.Concat(javacRemoteToolchainInputs, javaHostToolMuslLib),
+	"prebuilts/jdk/jdk25/linux-arm64/bin/javadoc": slices.Concat(javadocRemoteToolchainInputs, javaHostToolMuslLib),
+}
+
+var JavaCmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.HostToolParams {
+	return createJavaHostTool(ctx, "java", JavaHomeString(ctx))
+})
+
+var JavacCmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.HostToolParams {
+	return createJavaHostTool(ctx, "javac", JavaHomeString(ctx))
+})
+
+var JavadocCmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.HostToolParams {
+	return createJavaHostTool(ctx, "javadoc", JavaHomeString(ctx))
+})
+
+var Java21CmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.HostToolParams {
+	return createJavaHostTool(ctx, "java", "prebuilts/jdk/jdk21/linux-x86")
+})
+
+func createJavaHostTool(ctx android.PathContext, name string, jh string) blueprint.HostToolParams {
+	result := filepath.Join(jh, "bin/"+name)
+	var depsPaths []string
+	depsPaths = append(depsPaths, result)
+	deps, ok := javaHostToolRemoteToolchainInputs[result]
+	// TODO: The darwin tools probably need to specify remote inputs too
+	if ok {
+		var expectedContents strings.Builder
+		for _, dep := range deps {
+			expectedContents.WriteString("../" + dep)
+			expectedContents.WriteString("\n")
+			depsPaths = append(depsPaths, filepath.Join(jh, dep))
+		}
+		remoteToolchainInputsFile := filepath.Join(jh, "bin/"+name+"_remote_toolchain_inputs")
+		same, err := ctx.Config().DoesFileHaveContents(ctx, remoteToolchainInputsFile, expectedContents.String())
+		// Allow nonexistent files for the build tools branch
+		if !errors.Is(err, os.ErrNotExist) && (!same || err != nil) {
+			panic(fmt.Errorf("%s does not match expected contents\n", remoteToolchainInputsFile))
+		}
+	}
+
+	return blueprint.HostToolParams{
+		Name:  name,
+		Value: result,
+		Deps:  depsPaths,
+	}
+}
+
 // JavaCmd returns a SourcePath object with the path to the java command.
 func JavaCmd(ctx android.PathContext) android.SourcePath {
 	return javaTool(ctx, "java")
@@ -289,29 +430,29 @@ func JavadocCmd(ctx android.PathContext) android.SourcePath {
 }
 
 func javaTool(ctx android.PathContext, tool string) android.SourcePath {
-	type javaToolKey string
-
-	key := android.NewCustomOnceKey(javaToolKey(tool))
-
-	return ctx.Config().OnceSourcePath(key, func() android.SourcePath {
-		return javaToolchain(ctx).Join(ctx, tool)
-	})
-
+	return JavaToolchain(ctx).Join(ctx, tool)
 }
 
 var javaToolchainKey = android.NewOnceKey("javaToolchain")
 
-func javaToolchain(ctx android.PathContext) android.SourcePath {
-	return ctx.Config().OnceSourcePath(javaToolchainKey, func() android.SourcePath {
-		return javaHome(ctx).Join(ctx, "bin")
-	})
+func JavaToolchain(ctx android.PathContext) android.SourcePath {
+	return javaHome(ctx).Join(ctx, "bin")
 }
 
 var javaHomeKey = android.NewOnceKey("javaHome")
 
-func javaHome(ctx android.PathContext) android.SourcePath {
-	return ctx.Config().OnceSourcePath(javaHomeKey, func() android.SourcePath {
+func JavaHomeString(ctx android.PathContext) string {
+	path := ctx.Config().Once(javaHomeKey, func() interface{} {
 		// This is set up and guaranteed by soong_ui
-		return android.PathForSource(ctx, ctx.Config().Getenv("ANDROID_JAVA_HOME"))
-	})
+		return ctx.Config().Getenv("ANDROID_JAVA_HOME")
+	}).(string)
+	return path
+}
+
+func JavaToolchainString(ctx android.PathContext) string {
+	return filepath.Join(JavaHomeString(ctx), "bin")
+}
+
+func javaHome(ctx android.PathContext) android.SourcePath {
+	return android.PathForSource(ctx, JavaHomeString(ctx))
 }

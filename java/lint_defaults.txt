@@ -33,6 +33,8 @@
 --disable_check ServiceCast
 --disable_check SoonBlockedPrivateApi
 --disable_check SuspiciousImport
+# TODO(b/495789580): Re-enable ThreadConstraint
+--disable_check ThreadConstraint
 --disable_check UnusedResources
 --disable_check ViewConstructor
 # Disable NewApi checks for the platform since platform is the one that implements
@@ -60,6 +62,7 @@
 --warning_check ExtraTranslation                   # 21276 occurences in 27 modules
 --warning_check FontValidationError                # 4 occurences in 1 modules
 --warning_check FullBackupContent                  # 16 occurences in 1 modules
+--warning_check GestureBackNavigation
 --warning_check GetContentDescriptionOverride      # 3 occurences in 2 modules
 --warning_check HalfFloat                          # 31 occurences in 1 modules
 --warning_check HardcodedDebugMode                 # 99 occurences in 95 modules

@@ -25,9 +25,7 @@ import (
 	"android/soong/android"
 )
 
-func init() {
-	android.RegisterModuleType("bootimg", BootimgFactory)
-}
+//go:generate go run ../../blueprint/gobtools/codegen
 
 type bootimg struct {
 	android.ModuleBase
@@ -50,6 +48,10 @@ type BootimgProperties struct {
 
 	// Filesystem module that is used as ramdisk
 	Ramdisk_module *string
+
+	// Filesystem module that is used as --vendor_ramdisk_fragment for mkbootimg
+	// Only supported for vendor_boot partition type.
+	Ramdisk_fragment_modules []string
 
 	// Path to the device tree blob (DTB) prebuilt file to add to this boot image
 	Dtb_prebuilt *string `android:"arch_variant,path"`
@@ -79,7 +81,7 @@ type CommonBootimgProperties struct {
 
 	// The size of the partition on the device. It will be a build error if this built partition
 	// image exceeds this size.
-	Partition_size *int64
+	Partition_size proptools.Configurable[int64] `android:"replace_instead_of_append"`
 
 	// When set to true, sign the image with avbtool. Default is false.
 	Use_avb *bool
@@ -182,12 +184,17 @@ type bootimgDep struct {
 }
 
 var bootimgRamdiskDep = bootimgDep{kind: "ramdisk"}
+var bootimgRamdiskFragmentDep = bootimgDep{kind: "ramdisk_fragment"}
 
 func (b *bootimg) DepsMutator(ctx android.BottomUpMutatorContext) {
 	ramdisk := proptools.String(b.properties.Ramdisk_module)
 	if ramdisk != "" {
 		ctx.AddDependency(ctx.Module(), bootimgRamdiskDep, ramdisk)
 	}
+	for _, fragment := range b.properties.Ramdisk_fragment_modules {
+		ctx.AddDependency(ctx.Module(), bootimgRamdiskFragmentDep, fragment)
+	}
+	ctx.AddHostToolDependencies("mkbootimg", "avbtool", "verity_utils", "avb_openssl")
 }
 
 func (b *bootimg) installFileName() string {
@@ -202,6 +209,9 @@ func (b *bootimg) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	b.bootImageType = toBootImageType(ctx, proptools.StringDefault(b.commonProperties.Boot_image_type, "boot"))
 	if b.bootImageType == unsupported {
 		return
+	}
+	if !b.bootImageType.isVendorBoot() && len(b.properties.Ramdisk_fragment_modules) > 0 {
+		ctx.PropertyErrorf("ramdisk_fragment_modules", "Ramdisk_fragment_modules is only supported for vendor_boot partition type.")
 	}
 
 	kernelProp := b.properties.Kernel_prebuilt.GetOrDefault(ctx, "")
@@ -303,6 +313,7 @@ func (b *bootimg) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 var BootimgInfoProvider = blueprint.NewProvider[BootimgInfo]()
 
+// @auto-generate: gob
 type BootimgInfo struct {
 	Type                bootImageType
 	Cmdline             []string
@@ -315,6 +326,26 @@ type BootimgInfo struct {
 	HeaderVersion       string
 	IsPrebuilt          bool
 }
+
+// @auto-generate: gob
+type ramdiskFragmentInfo struct {
+	// Path to the vendor ramdisk fragment.
+	// Will be used as --vendor_ramdisk_fragment
+	Output android.Path
+
+	// Name of the ramdisk fragment.
+	// Will be used as --ramdisk_name
+	Ramdisk_name string
+
+	// The root staging directory of the filesystem.
+	RootDir android.Path
+}
+
+// @auto-generate: gob
+type ramdiskFragmentsInfo []ramdiskFragmentInfo
+
+var ramdiskFragmentInfoProvider = blueprint.NewProvider[ramdiskFragmentInfo]()
+var ramdiskFragmentsInfoProvider = blueprint.NewProvider[ramdiskFragmentsInfo]()
 
 func (b *bootimg) getKernelPath(ctx android.ModuleContext) android.Path {
 	var kernelPath android.Path
@@ -382,15 +413,18 @@ func (b *bootimg) buildBootImage(ctx android.ModuleContext, kernel android.Path)
 		ctx.PropertyErrorf("header_version", "%q is not a number", headerVersion)
 		return output
 	}
-	if verNum < 3 {
-		ctx.PropertyErrorf("header_version", "must be 3 or higher for vendor_boot")
-		return output
+	if b.bootImageType.isVendorBoot() {
+		if verNum < 3 {
+			ctx.PropertyErrorf("header_version", "must be 3 or higher for vendor_boot")
+			return output
+		}
 	}
+
 	cmd.FlagWithArg("--header_version ", headerVersion)
 
 	ramdiskName := proptools.String(b.properties.Ramdisk_module)
 	if ramdiskName != "" {
-		ramdisk := ctx.GetDirectDepWithTag(ramdiskName, bootimgRamdiskDep)
+		ramdisk := ctx.GetDirectDepProxyWithTag(ramdiskName, bootimgRamdiskDep)
 		if fsInfo, ok := android.OtherModuleProvider(ctx, ramdisk, FilesystemProvider); ok {
 			flag := "--ramdisk "
 			if b.bootImageType.isVendorBoot() || b.bootImageType.isVendorKernelBoot() {
@@ -416,6 +450,23 @@ func (b *bootimg) buildBootImage(ctx android.ModuleContext, kernel android.Path)
 		cmd.FlagWithInput("--vendor_bootconfig ", android.PathForModuleSrc(ctx, bootconfig))
 	}
 
+	var rfi ramdiskFragmentsInfo
+	for _, fragment := range b.properties.Ramdisk_fragment_modules {
+		fragmentModule := ctx.GetDirectDepProxyWithTag(fragment, bootimgRamdiskFragmentDep)
+		if info, exists := android.OtherModuleProvider(ctx, fragmentModule, ramdiskFragmentInfoProvider); exists {
+			if info.Ramdisk_name != "16K" {
+				// mkbootimg only accepts {none,platform,recovery,dlkm} or an integer for --ramdisk_type.
+				// "16K" is not a valid type and cannot be parsed as an integer, so we skip it.
+				cmd.FlagWithArg("--ramdisk_type ", strings.ToUpper(info.Ramdisk_name))
+			}
+			cmd.FlagWithArg("--ramdisk_name ", info.Ramdisk_name)
+			cmd.FlagWithInput("--vendor_ramdisk_fragment ", info.Output)
+			rfi = append(rfi, info)
+		} else {
+			ctx.ModuleErrorf("%s does not set RamdiskFragmentInfo", fragment)
+		}
+	}
+
 	// Output flag for boot.img and init_boot.img
 	flag := "--output "
 	if b.bootImageType.isVendorBoot() || b.bootImageType.isVendorKernelBoot() {
@@ -423,9 +474,11 @@ func (b *bootimg) buildBootImage(ctx android.ModuleContext, kernel android.Path)
 	}
 	cmd.FlagWithOutput(flag, output)
 
-	if b.commonProperties.Partition_size != nil {
-		assertMaxImageSize(builder, output, *b.commonProperties.Partition_size, proptools.Bool(b.commonProperties.Use_avb))
+	if s := b.commonProperties.Partition_size.Get(ctx); s.IsPresent() {
+		assertMaxImageSize(builder, output, s.Get(), proptools.Bool(b.commonProperties.Use_avb))
 	}
+
+	android.SetProvider(ctx, ramdiskFragmentsInfoProvider, rfi)
 
 	builder.Build("build_bootimg", fmt.Sprintf("Creating %s", b.BaseModuleName()))
 	return output
@@ -434,13 +487,14 @@ func (b *bootimg) buildBootImage(ctx android.ModuleContext, kernel android.Path)
 func (b *bootimg) addAvbFooter(ctx android.ModuleContext, unsignedImage android.Path, kernel android.Path) android.Path {
 	output := android.PathForModuleOut(ctx, b.installFileName())
 	builder := android.NewRuleBuilder(pctx, ctx)
-	builder.Command().Text("cp").Input(unsignedImage).Output(output)
+	builder.Command().BuiltTool("cp").Input(unsignedImage).Output(output)
 	cmd := builder.Command().BuiltTool("avbtool").
 		Text("add_hash_footer").
-		FlagWithInput("--image ", output)
+		FlagWithInput("--image ", output).
+		ImplicitBuiltTool("avb_openssl")
 
-	if b.commonProperties.Partition_size != nil {
-		cmd.FlagWithArg("--partition_size ", strconv.FormatInt(*b.commonProperties.Partition_size, 10))
+	if s := b.commonProperties.Partition_size.Get(ctx); s.IsPresent() {
+		cmd.FlagWithArg("--partition_size ", strconv.FormatInt(s.Get(), 10))
 	} else {
 		cmd.Flag("--dynamic_partition_size")
 	}
@@ -453,9 +507,15 @@ func (b *bootimg) addAvbFooter(ctx android.ModuleContext, unsignedImage android.
 	if kernel != nil {
 		cmd.Textf(`--salt $(sha256sum "%s" | cut -d " " -f 1)`, kernel.String())
 		cmd.Implicit(kernel)
+		cmd.ImplicitBuiltTool("sha256sum")
+		cmd.ImplicitBuiltTool("cut")
 	} else {
-		cmd.Textf(`--salt $(sha256sum "%s" "%s" | cut -d " " -f 1 | tr -d '\n')`, ctx.Config().BuildNumberFile(ctx), ctx.Config().Getenv("BUILD_DATETIME_FILE"))
+		cmd.Textf(`--salt $(sha256sum "%s" "%s" | cut -d " " -f 1 | tr -d '\n')`, ctx.Config().BuildNumberFile(ctx), ctx.Config().BuildDateFile(ctx))
 		cmd.OrderOnly(ctx.Config().BuildNumberFile(ctx))
+		cmd.OrderOnly(ctx.Config().BuildDateFile(ctx))
+		cmd.ImplicitBuiltTool("sha256sum")
+		cmd.ImplicitBuiltTool("cut")
+		cmd.ImplicitBuiltTool("tr")
 	}
 
 	cmd.FlagWithArg("--partition_name ", b.bootImageType.String())
@@ -477,6 +537,7 @@ func (b *bootimg) addAvbFooter(ctx android.ModuleContext, unsignedImage android.
 	fingerprintFile := ctx.Config().BuildFingerprintFile(ctx)
 	cmd.FlagWithArg("--prop ", fmt.Sprintf("com.android.build.%s.fingerprint:$(cat %s)", b.bootImageType.String(), fingerprintFile.String()))
 	cmd.Implicit(fingerprintFile)
+	cmd.ImplicitBuiltTool("cat")
 
 	if b.commonProperties.Security_patch != nil {
 		cmd.FlagWithArg("--prop ", proptools.NinjaAndShellEscape(fmt.Sprintf(
@@ -496,11 +557,12 @@ func (b *bootimg) signImage(ctx android.ModuleContext, unsignedImage android.Pat
 
 	output := android.PathForModuleOut(ctx, b.installFileName())
 	builder := android.NewRuleBuilder(pctx, ctx)
-	builder.Command().Text("cp").Input(unsignedImage).Output(output)
+	builder.Command().BuiltTool("cp").Input(unsignedImage).Output(output)
 	builder.Command().BuiltTool("verity_utils").
 		Input(propFile).
 		Implicits(toolDeps).
-		Output(output)
+		Output(output).
+		ImplicitBuiltTool("du")
 
 	builder.Build("sign_bootimg", fmt.Sprintf("Signing %s", b.BaseModuleName()))
 	return output
@@ -519,6 +581,7 @@ func (b *bootimg) buildPropFile(ctx android.ModuleContext) (android.Path, androi
 
 	addStr("avb_hash_enable", "true")
 	addPath("avb_avbtool", ctx.Config().HostToolPath(ctx, "avbtool"))
+	deps = append(deps, ctx.Config().HostToolPath(ctx, "avb_openssl"))
 	algorithm := proptools.StringDefault(b.commonProperties.Avb_algorithm, "SHA256_RSA4096")
 	addStr("avb_algorithm", algorithm)
 	key := android.PathForModuleSrc(ctx, proptools.String(b.commonProperties.Avb_private_key))
@@ -576,8 +639,8 @@ func (b *bootimg) buildPropFileForMiscInfo(ctx android.ModuleContext) android.Pa
 		addStr("avb_"+bootImgType+"_key_path", android.PathForModuleSrc(ctx, proptools.String(b.commonProperties.Avb_private_key)).String())
 		addStr("avb_"+bootImgType+"_rollback_index_location", strconv.Itoa(proptools.Int(b.commonProperties.Avb_rollback_index_location)))
 	}
-	if b.commonProperties.Partition_size != nil {
-		addStr(bootImgType+"_size", strconv.FormatInt(*b.commonProperties.Partition_size, 10))
+	if s := b.commonProperties.Partition_size.Get(ctx); s.IsPresent() {
+		addStr(bootImgType+"_size", strconv.FormatInt(s.Get(), 10))
 	}
 	if bootImgType != "boot" {
 		addStr(bootImgType, "true")
@@ -660,6 +723,10 @@ func PrebuiltBootimgFactory() android.Module {
 	return module
 }
 
+func (b *prebuiltBootImg) DepsMutator(ctx android.BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("avbtool", "unpack_bootimg", "avb_openssl")
+}
+
 func (b *prebuiltBootImg) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	b.bootImageType = toBootImageType(ctx, proptools.StringDefault(b.commonProperties.Boot_image_type, "boot"))
 	if b.bootImageType == unsupported {
@@ -717,7 +784,7 @@ func (b *prebuiltBootImg) signWithAvb(ctx android.ModuleContext, src android.Pat
 	kernel := unpackDir.Join(ctx, "kernel")
 
 	builder := android.NewRuleBuilder(pctx, ctx)
-	builder.Command().Text("cp").Input(src).Output(signed)
+	builder.Command().BuiltTool("cp").Input(src).Output(signed)
 
 	builder.Command().
 		BuiltTool("unpack_bootimg").
@@ -730,10 +797,13 @@ func (b *prebuiltBootImg) signWithAvb(ctx android.ModuleContext, src android.Pat
 		Flag("add_hash_footer").
 		FlagWithArg("--image ", signed.String()).
 		Textf(`--salt $(sha256sum "%s" | cut -d " " -f 1)`, unpackDir.Join(ctx, "kernel")).
-		FlagWithArg("--partition_name ", b.bootImageType.String())
+		FlagWithArg("--partition_name ", b.bootImageType.String()).
+		ImplicitBuiltTool("avb_openssl")
+	cmd.ImplicitBuiltTool("sha256sum")
+	cmd.ImplicitBuiltTool("cut")
 
-	if b.commonProperties.Partition_size != nil {
-		cmd.FlagWithArg("--partition_size ", strconv.FormatInt(*b.commonProperties.Partition_size, 10))
+	if s := b.commonProperties.Partition_size.Get(ctx); s.IsPresent() {
+		cmd.FlagWithArg("--partition_size ", strconv.FormatInt(s.Get(), 10))
 	} else {
 		cmd.Flag("--dynamic_partition_size")
 	}
@@ -755,6 +825,7 @@ func (b *prebuiltBootImg) signWithAvb(ctx android.ModuleContext, src android.Pat
 	fingerprintFile := ctx.Config().BuildFingerprintFile(ctx)
 	cmd.FlagWithArg("--prop ", fmt.Sprintf("com.android.build.%s.fingerprint:$(cat %s)", b.bootImageType.String(), fingerprintFile.String()))
 	cmd.Implicit(fingerprintFile)
+	cmd.ImplicitBuiltTool("cat")
 
 	if b.commonProperties.Security_patch != nil {
 		cmd.FlagWithArg("--prop ", proptools.NinjaAndShellEscape(fmt.Sprintf(
@@ -783,8 +854,8 @@ func (b *prebuiltBootImg) buildPropFileForMiscInfo(ctx android.ModuleContext) an
 		addStr("avb_"+bootImgType+"_key_path", android.PathForModuleSrc(ctx, proptools.String(b.commonProperties.Avb_private_key)).String())
 		addStr("avb_"+bootImgType+"_rollback_index_location", strconv.Itoa(proptools.Int(b.commonProperties.Avb_rollback_index_location)))
 	}
-	if b.commonProperties.Partition_size != nil {
-		addStr(bootImgType+"_size", strconv.FormatInt(*b.commonProperties.Partition_size, 10))
+	if s := b.commonProperties.Partition_size.Get(ctx); s.IsPresent() {
+		addStr(bootImgType+"_size", strconv.FormatInt(s.Get(), 10))
 	}
 	addStr("boot_images", bootImgType+".img")
 

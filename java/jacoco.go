@@ -29,22 +29,24 @@ import (
 	"android/soong/java/config"
 )
 
+//go:generate go run ../../blueprint/gobtools/codegen
+
 func init() {
-	android.InitRegistrationContext.RegisterParallelSingletonType("device_tests_jacoco_zip", deviceTestsJacocoZipSingletonFactory)
+	android.InitRegistrationContext.RegisterParallelSingletonType("device_tests_jacoco_zip", deviceTestsJacocoZipSingletonFactory).AddToolDeps("soong_zip")
 }
 
 var (
 	jacoco = pctx.AndroidStaticRule("jacoco", blueprint.RuleParams{
-		Command: `rm -rf $tmpDir && mkdir -p $tmpDir && ` +
-			`${config.Zip2ZipCmd} -i $in -o $strippedJar $stripSpec && ` +
-			`${config.JavaCmd} ${config.JavaVmFlags} -jar ${config.JacocoCLIJar} ` +
-			`  instrument --quiet --dest $tmpDir $strippedJar && ` +
-			`${config.MergeZipsCmd} --ignore-duplicates -j $out $tmpJar $in`,
+		Command2: blueprint.NewCommand(
+			android.Rm, ` -rf $tmpDir && `,
+			android.Mkdir, ` -p $tmpDir && `,
+			android.Zip2zip, ` -i $in -o $strippedJar $stripSpec && `,
+			config.JavaCmdTool, ` ${config.JavaVmFlags} -jar ${config.JacocoCLIJar} `,
+			`  instrument --quiet --dest $tmpDir $strippedJar && `,
+			android.MergeZips, ` --ignore-duplicates -j $out $tmpJar $in`,
+		),
 		CommandDeps: []string{
-			"${config.Zip2ZipCmd}",
-			"${config.JavaCmd}",
 			"${config.JacocoCLIJar}",
-			"${config.MergeZipsCmd}",
 		},
 	},
 		"strippedJar", "stripSpec", "tmpDir", "tmpJar")
@@ -173,13 +175,17 @@ func jacocoFilterToSpec(filter string) (string, error) {
 	return spec, nil
 }
 
+// @auto-generate: gob
 type JacocoInfo struct {
 	ReportClassesFile android.Path
 	Class             string
 	ModuleName        string
 }
 
-var ApexJacocoInfoProvider = blueprint.NewProvider[[]JacocoInfo]()
+// @auto-generate: gob
+type JacocoInfos []JacocoInfo
+
+var ApexJacocoInfoProvider = blueprint.NewProvider[JacocoInfos]()
 
 type BuildJacocoZipContext interface {
 	android.BuilderContext
@@ -216,7 +222,7 @@ func BuildJacocoZipWithPotentialDeviceTests(ctx android.ModuleContext, modules [
 	jacocoZipWithoutDeviceTests := android.PathForModuleOut(ctx, "temp-jacoco-report-classes-all-without-device-tests.jar")
 	BuildJacocoZip(ctx, modules, jacocoZipWithoutDeviceTests)
 	ctx.Build(pctx, android.BuildParams{
-		Rule:   android.MergeZips,
+		Rule:   android.MergeZipsRule,
 		Output: outputFile,
 		Inputs: []android.Path{
 			jacocoZipWithoutDeviceTests,

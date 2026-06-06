@@ -21,6 +21,8 @@ import (
 	"android/soong/android"
 )
 
+//go:generate go run ../../blueprint/gobtools/codegen
+
 var androidResourceIgnoreFilenames = []string{
 	".svn",
 	".git",
@@ -34,9 +36,69 @@ var androidResourceIgnoreFilenames = []string{
 }
 
 // androidResourceGlob returns the list of files in the given directory, using the standard
-// exclusion patterns for Android resources.
+// exclusion patterns for Android resources, automatically traversing symbolic links safely.
 func androidResourceGlob(ctx android.EarlyModuleContext, dir android.Path) android.Paths {
-	return ctx.GlobFiles(filepath.Join(dir.String(), "**/*"), androidResourceIgnoreFilenames)
+	return androidResourceGlobInternal(ctx, dir, make(map[string]bool))
+}
+
+func isPathEnclosed(ctx android.EarlyModuleContext, path string) bool {
+	rel, err := filepath.Rel(ctx.ModuleDir(), path)
+	return err == nil && !strings.HasPrefix(rel, "..")
+}
+
+// Directory symlinks inside resource folders are resolved programmatically at the
+// Soong layer rather than using the core Blueprint globbing engine.
+//
+// This is done to bridge a critical dilemma:
+//  1. AAPT2 infers configuration qualifiers (e.g. locale and carrier codes) strictly from
+//     the parent directory names. Thus, Soong MUST feed AAPT2 the virtual paths matching the
+//     symlinks (e.g. "res/values-pt-rBR/strings.xml") to build correct localized packages.
+//  2. Under hermetic sandboxed builds (nsjail/Siso), virtual symlink paths will dangle and
+//     crash the compile command if the target physical files are not explicitly mounted.
+//
+// By calling ctx.AddNinjaFileDeps on the resolved physical target files, we ensure Siso/Ninja
+// monitors them for incremental changes and mounts them safely inside the sandbox container
+// while allowing AAPT2 to continue compiling with correct virtual path qualifiers.
+func androidResourceGlobInternal(ctx android.EarlyModuleContext, dir android.Path, visited map[string]bool) android.Paths {
+	rawFiles := ctx.GlobFiles(filepath.Join(dir.String(), "**/*"), androidResourceIgnoreFilenames)
+	files := make(android.Paths, 0, len(rawFiles))
+	for _, f := range rawFiles {
+		if ctx.IsSymlink(f) {
+			linkTarget := ctx.Readlink(f)
+			resolvedPath := filepath.Join(filepath.Dir(f.String()), linkTarget)
+			targetPath := android.PathForSource(ctx, resolvedPath)
+
+			// Enforce Enclosure (no bypassing visibility checks)
+			if !isPathEnclosed(ctx, targetPath.String()) {
+				ctx.ModuleErrorf("symlink target %q escapes package boundaries", targetPath.String())
+				continue
+			}
+
+			// Loop Protection
+			if visited[resolvedPath] {
+				ctx.ModuleErrorf("circular symlink loop detected at %q", f.String())
+				continue
+			}
+			visited[resolvedPath] = true
+
+			// Recursively glob inside the target physical directory
+			targetFiles := androidResourceGlobInternal(ctx, targetPath, visited)
+			delete(visited, resolvedPath)
+
+			// Map back to virtual paths to preserve qualifiers for AAPT2
+			for _, tf := range targetFiles {
+				relPath := strings.TrimPrefix(tf.String(), targetPath.String()+"/")
+				virtualPath := android.PathForSource(ctx, filepath.Join(f.String(), relPath))
+				files = append(files, virtualPath)
+
+				// Register physical targets in Soong so they are mounted in sandbox
+				ctx.AddNinjaFileDeps(tf.String())
+			}
+			continue
+		}
+		files = append(files, f)
+	}
+	return files
 }
 
 type overlayType int
@@ -46,6 +108,7 @@ const (
 	product
 )
 
+// @auto-generate: gob
 type rroDir struct {
 	path        android.Path
 	overlayType overlayType

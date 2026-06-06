@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"android/soong/android"
+	"android/soong/java/config"
 
 	"github.com/google/blueprint"
 )
@@ -32,30 +33,52 @@ type KotlinCompileData struct {
 	diffFile         android.OutputPath
 }
 
-const inputDeltaCmd = `${config.FindInputDeltaCmd} --target "$out" ` +
-	`--inputs_file "$out.rsp" --new_state "$newStateFile" --prior_state "$priorStateFile" > $sourceDeltaFile`
+const inputDeltaCmd = `${config.FindInputDeltaCmd} ` +
+	`--target "$out" ` +
+	`--inputs_file "$out.rsp" ` +
+	`--new_state "$newStateFile" ` +
+	`--prior_state "$priorStateFile" ` +
+	`--inspect $srcJars ` +
+	`--version 2 ` +
+	`> $sourceDeltaFile`
 
-const nonIncKotlinCmd = `rm -rf "$classesDir" "$headerClassesDir" "$srcJarDir" "$kotlinBuildFile" "$emptyDir" && ` +
-	`mkdir -p "$classesDir" "$headerClassesDir" "$srcJarDir" "$emptyDir" && ` +
-	`${config.ZipSyncCmd} -d $srcJarDir -l $srcJarDir/list -f "*.java" -f "*.kt" $srcJars && ` +
-	`${config.GenKotlinBuildFileCmd} --classpath "$classpath" $friendPathsArg --name "$name"` +
-	` --out_dir "$classesDir" --srcs "$out.rsp" --srcs "$srcJarDir/list"` +
-	` $commonSrcFilesArg --out "$kotlinBuildFile" && ` +
-	`${config.KotlincCmd} ${config.KotlincGlobalFlags} ` +
-	` ${config.KotlincSuppressJDK9Warnings} ${config.JavacHeapFlags} ` +
-	` $kotlincFlags -jvm-target $kotlinJvmTarget $composePluginFlag $kotlincPluginFlags -Xbuild-file=$kotlinBuildFile ` +
-	` -kotlin-home $emptyDir ` +
-	` -Xplugin=${config.KotlinAbiGenPluginJar} ` +
-	` -P plugin:org.jetbrains.kotlin.jvm.abi:outputDir=$headerClassesDir && ` +
-	`${config.SoongZipCmd} -jar $jarArgs -o $out -C $classesDir -D $classesDir -write_if_changed && ` +
-	`${config.SoongZipCmd} -jar $jarArgs -o $headerJar -C $headerClassesDir -D $headerClassesDir -write_if_changed && ` +
-	`rm -rf "$srcJarDir" "$classesDir" "$headerClassesDir" `
+func concat(args ...any) []any {
+	var result []any
+	for _, arg := range args {
+		if slice, ok := arg.([]any); ok {
+			result = append(result, slice...)
+		} else {
+			result = append(result, arg)
+		}
+	}
+	return result
+}
 
-const moveDeltaStateFile = `mv $newStateFile $priorStateFile && rm $sourceDeltaFile`
+var kotlinZipSyncCmd = concat(android.Mkdir, ` -p $srcJarDir && `,
+	`${config.ZipSyncCmd} -d $srcJarDir -l $srcJarDir/list -f "*.java" -f "*.kt" $srcJars`)
+
+var nonIncKotlinCmd = concat(android.Rm, ` -rf "$classesDir" "$headerClassesDir" "$srcJarDir" "$kotlinBuildFile" "$emptyDir" && `,
+	android.Mkdir, ` -p "$classesDir" "$headerClassesDir" "$emptyDir" && `,
+	kotlinZipSyncCmd, ` && `+
+		`${config.GenKotlinBuildFileCmd} --classpath "$classpath" $friendPathsArg --name "$name"`+
+		` --out_dir "$classesDir" --srcs "$out.rsp" --srcs "$srcJarDir/list"`+
+		` $commonSrcFilesArg --out "$kotlinBuildFile" && `+
+		`PATH=${config.JavaToolchain}:$$PATH `+
+		`${config.KotlincCmd} ${config.KotlincGlobalFlags} `+
+		` ${config.KotlincSuppressJDK9Warnings} ${config.KotlincHeapFlags} `+
+		` $kotlincFlags -jvm-target $kotlinJvmTarget $composePluginFlag $kotlincPluginFlags -Xbuild-file=$kotlinBuildFile `+
+		` -kotlin-home $emptyDir `+
+		` -Xplugin=${config.KotlinAbiGenPluginJar} `+
+		` -P plugin:org.jetbrains.kotlin.jvm.abi:outputDir=$headerClassesDir && `+
+		`${config.SoongZipCmd} -jar $jarArgs -o $out -C $classesDir -D $classesDir -write_if_changed && `+
+		`${config.SoongZipCmd} -jar $jarArgs -o $headerJar -C $headerClassesDir -D $headerClassesDir -write_if_changed && `,
+	android.Rm, ` -rf "$srcJarDir" "$classesDir" "$headerClassesDir" `)
+
+var moveDeltaStateFile = concat(android.Mv, ` $newStateFile $priorStateFile && `, android.Rm, ` $sourceDeltaFile`)
 
 var kotlinc = pctx.AndroidRemoteStaticRule("kotlinc", android.RemoteRuleSupports{},
 	blueprint.RuleParams{
-		Command: inputDeltaCmd + ` && ` + nonIncKotlinCmd + ` && ` + moveDeltaStateFile,
+		Command2: blueprint.NewCommand(concat(inputDeltaCmd, ` && `, nonIncKotlinCmd, ` && `, moveDeltaStateFile)...),
 		CommandDeps: []string{
 			"${config.FindInputDeltaCmd}",
 			"${config.KotlincCmd}",
@@ -70,58 +93,84 @@ var kotlinc = pctx.AndroidRemoteStaticRule("kotlinc", android.RemoteRuleSupports
 			"${config.GenKotlinBuildFileCmd}",
 			"${config.SoongZipCmd}",
 			"${config.ZipSyncCmd}",
+			"${config.KotlinXCoroutinesJar}",
+			"${config.KotlinAnnotationsJvmJar}",
+			"${config.KotlinStdlibJdk7Jar}",
+			"${config.KotlinStdlibJdk8Jar}",
+		},
+		CommandDepsTools: []blueprint.HostTool{
+			android.Bash,
+			android.Dirname,
+			android.Uname,
+			config.JavaCmdTool,
 		},
 		Rspfile:        "$out.rsp",
 		RspfileContent: `$in`,
 		Restat:         true,
+		Remote:         blueprint.RemoteEnabled,
+		RemotePlatform: blueprint.RemotePlatformJava16,
 	},
 	"kotlincFlags", "composePluginFlag", "kotlincPluginFlags", "classpath", "srcJars", "commonSrcFilesArg", "srcJarDir",
 	"classesDir", "headerClassesDir", "headerJar", "kotlinJvmTarget", "kotlinBuildFile", "emptyDir",
 	"newStateFile", "priorStateFile", "sourceDeltaFile", "name", "jarArgs", "friendPathsArg")
 
+var kotlinJarSnapshotTool = pctx.HostTool("kotlin-jar-snapshotter")
+
 var kotlinJarSnapshot = pctx.AndroidRemoteStaticRule("kotlin-jar-snapshot", android.RemoteRuleSupports{},
 	blueprint.RuleParams{
-		Command: `${config.KotlinJarSnapshotterBinary} -jar="$in"`,
-		CommandDeps: []string{
-			"${config.KotlinJarSnapshotterBinary}",
-		},
+		Command2: blueprint.NewCommand(
+			`PATH=${config.JavaToolchain}:$$PATH `,
+			kotlinJarSnapshotTool, ` -jar="$in"`,
+		),
 		Restat: true,
 	},
 )
 
 var kotlinIncremental = pctx.AndroidRemoteStaticRule("kotlin-incremental", android.RemoteRuleSupports{},
 	blueprint.RuleParams{
-		Command: // Incremental
+		Command2: blueprint.NewCommand(concat( // Incremental
+			inputDeltaCmd+` && `+
+				`. ${config.UsePartialCompileFile} && `+
+				`if [ "$$SOONG_USE_PARTIAL_COMPILE" = "true" ]; then `+
+				`rm -rf "$srcJarDir" "$kotlinBuildFile" "$emptyDir" && `+
+				`mkdir -p "$headerClassesDir" "$emptyDir" && `,
+			kotlinZipSyncCmd, ` && `+
+				`${config.GenKotlinBuildFileCmd} --classpath "$classpath" $friendPathsArg --name "$name"`+
+				` --out_dir "$classesDir" --srcs "$out.rsp" --srcs "$srcJarDir/list"`+
+				` $commonSrcFilesArg --out "$kotlinBuildFile" && `+
+				`${config.KotlinIncrementalClientBinary} ${config.KotlincGlobalFlags} `+
+				` ${config.KotlincSuppressJDK9Warnings} ${config.KotlincHeapFlags} `+
+				` $kotlincFlags $composeEmbeddablePluginFlag $kotlincPluginFlags `+
+				` -jvm-target $kotlinJvmTarget -build-file=$kotlinBuildFile `+
+				` -source-delta-file=$sourceDeltaFile`+
+				` -kotlin-home=$emptyDir `+
+				` -root-dir=$incrementalRootDir`+
+				` -src-jars-dir=$srcJarDir`+
+				` -output-dir=$outputDir`+
+				` -build-dir=$buildDir `+
+				` -working-dir=$workDir `+
+				` -Xplugin=${config.KotlinAbiGenPluginJar} `+
+				` -P plugin:org.jetbrains.kotlin.jvm.abi:outputDir=$headerClassesDir && `+
+				// abi-gen doesn't delete headers for deleted source files.
+				// To compensate, we diff the classesDir with the headerClassesDir and delete any
+				// header files that should no longer be there.
+				` EXISTING_CLASSES=$$(mktemp -p $classesDir) && `+
+				` EXISTING_HEADER_CLASSES=$$(mktemp -p $headerClassesDir) && `+
+				` (cd "$classesDir" && find . -type f | sort) > $$EXISTING_CLASSES && `+
+				` (cd "$headerClassesDir" && find . -type f | sort) > $$EXISTING_HEADER_CLASSES && `+
+				` comm -13 "$$EXISTING_CLASSES" "$$EXISTING_HEADER_CLASSES" `+
+				`   | while read -r filename; do rm "$headerClassesDir/$$filename"; done && `+
+				` rm $$EXISTING_CLASSES && rm -f $$EXISTING_HEADER_CLASSES && `+
+				`${config.SoongZipCmd} -jar $jarArgs -o $out -C $classesDir -D $classesDir -write_if_changed && `+
+				`${config.SoongZipCmd} -jar $jarArgs -o $headerJar -C $headerClassesDir -D $headerClassesDir -write_if_changed && `+
+				`rm -rf "$srcJarDir" ; `+
 
-		inputDeltaCmd + ` && ` +
-			`if [ "$$SOONG_USE_PARTIAL_COMPILE" = "true" ]; then ` +
-			`rm -rf "$srcJarDir" "$kotlinBuildFile" "$emptyDir" && ` +
-			`mkdir -p "$headerClassesDir" "$srcJarDir" "$emptyDir" && ` +
-			`${config.ZipSyncCmd} -d $srcJarDir -l $srcJarDir/list -f "*.java" -f "*.kt" $srcJars && ` +
-			`${config.GenKotlinBuildFileCmd} --classpath "$classpath" $friendPathsArg --name "$name"` +
-			` --out_dir "$classesDir" --srcs "$out.rsp" --srcs "$srcJarDir/list"` +
-			` $commonSrcFilesArg --out "$kotlinBuildFile" && ` +
-			`${config.KotlinIncrementalClientBinary} ${config.KotlincGlobalFlags} ` +
-			` ${config.KotlincSuppressJDK9Warnings} ${config.JavacHeapFlags} ` +
-			` $kotlincFlags $composeEmbeddablePluginFlag $kotlincPluginFlags ` +
-			` -jvm-target $kotlinJvmTarget -build-file=$kotlinBuildFile ` +
-			` -source-delta-file=$sourceDeltaFile` +
-			` -kotlin-home=$emptyDir ` +
-			` -root-dir=$incrementalRootDir` +
-			` -output-dir=$outputDir` +
-			` -build-dir=$buildDir ` +
-			` -working-dir=$workDir ` +
-			` -Xplugin=${config.KotlinAbiGenPluginJar} ` +
-			` -P plugin:org.jetbrains.kotlin.jvm.abi:outputDir=$headerClassesDir && ` +
-			`${config.SoongZipCmd} -jar $jarArgs -o $out -C $classesDir -D $classesDir -write_if_changed && ` +
-			`${config.SoongZipCmd} -jar $jarArgs -o $headerJar -C $headerClassesDir -D $headerClassesDir -write_if_changed && ` +
-			`rm -rf "$srcJarDir" ; ` +
-
-			// Else non incremental
-			`else ` +
-			nonIncKotlinCmd + ` ; ` +
-			`fi && ` +
+				// Else non incremental
+				`else `,
+			nonIncKotlinCmd, ` ; `+
+				`fi && `,
 			moveDeltaStateFile,
+		)...),
 		CommandDeps: []string{
 			"${config.FindInputDeltaCmd}",
 			"${config.KotlincCmd}",
@@ -136,11 +185,13 @@ var kotlinIncremental = pctx.AndroidRemoteStaticRule("kotlin-incremental", andro
 			"${config.KotlinAbiGenPluginJar}",
 			"${config.GenKotlinBuildFileCmd}",
 			"${config.SoongZipCmd}",
+			"${config.UsePartialCompileFile}",
 			"${config.ZipSyncCmd}",
 		},
-		Rspfile:        "$out.rsp",
-		RspfileContent: `$in`,
-		Restat:         true,
+		Rspfile:         "$out.rsp",
+		RspfileContent:  `$in`,
+		Restat:          true,
+		SandboxDisabled: true,
 	},
 	"kotlincFlags", "composeEmbeddablePluginFlag", "composePluginFlag", "kotlincPluginFlags", "classpath", "srcJars", "commonSrcFilesArg", "srcJarDir", "incrementalRootDir",
 	"classesDir", "headerClassesDir", "headerJar", "kotlinJvmTarget", "kotlinBuildFile", "emptyDir",
@@ -148,22 +199,24 @@ var kotlinIncremental = pctx.AndroidRemoteStaticRule("kotlin-incremental", andro
 
 var kotlinKytheExtract = pctx.AndroidStaticRule("kotlinKythe",
 	blueprint.RuleParams{
-		Command: `rm -rf "$srcJarDir" && mkdir -p "$srcJarDir" && ` +
-			`${config.ZipSyncCmd} -d $srcJarDir -l $srcJarDir/list -f "*.java" -f "*.kt" $srcJars && ` +
-			`${config.KotlinKytheExtractor} -corpus ${kytheCorpus} --srcs @$out.rsp --srcs @"$srcJarDir/list" $commonSrcFilesList --cp @$classpath -o $out --kotlin_out $outJar ` +
-			// wrap the additional kotlin args.
-			// Skip Xbuild file, pass the cp explicitly.
-			// Skip header jars, those should not have an effect on kythe results.
-			` --args '${config.KotlincGlobalFlags} ` +
-			` ${config.KotlincSuppressJDK9Warnings} ${config.JavacHeapFlags} ` +
-			` $kotlincFlags $friendPathsArg $kotlincPluginFlags -jvm-target $kotlinJvmTarget ` +
-			`${config.KotlincKytheGlobalFlags}'`,
+		Command2: blueprint.NewCommand(concat(`rm -rf "$srcJarDir" && `,
+			kotlinZipSyncCmd, ` && `+
+				`${config.KotlinKytheExtractor} -corpus ${kytheCorpus} --srcs @$out.rsp --srcs @"$srcJarDir/list" $commonSrcFilesList --cp @$classpath -o $out --kotlin_out $outJar `+
+				// wrap the additional kotlin args.
+				// Skip Xbuild file, pass the cp explicitly.
+				// Skip header jars, those should not have an effect on kythe results.
+				` --args '${config.KotlincGlobalFlags} `+
+				` ${config.KotlincSuppressJDK9Warnings} ${config.JavacHeapFlags} `+
+				` $kotlincFlags $friendPathsArg $kotlincPluginFlags -jvm-target $kotlinJvmTarget `+
+				`${config.KotlincKytheGlobalFlags}'`,
+		)...),
 		CommandDeps: []string{
 			"${config.KotlinKytheExtractor}",
 			"${config.ZipSyncCmd}",
 		},
-		Rspfile:        "$out.rsp",
-		RspfileContent: "$in",
+		Rspfile:         "$out.rsp",
+		RspfileContent:  "$in",
+		SandboxDisabled: true,
 	},
 	"classpath", "kotlincFlags", "kotlincPluginFlags", "commonSrcFilesList", "kotlinJvmTarget", "outJar",
 	"srcJars", "srcJarDir", "friendPathsArg",
@@ -171,7 +224,8 @@ var kotlinKytheExtract = pctx.AndroidStaticRule("kotlinKythe",
 
 var kotlinIncrementalClean = pctx.AndroidStaticRule("kotlin-partialcompileclean",
 	blueprint.RuleParams{
-		Command: `rm -rf "$cpSnapshot" "$outDir" "$buildDir" "$workDir"`,
+		Command2: blueprint.NewCommand(
+			android.Rm, ` -rf "$cpSnapshot" "$outDir" "$buildDir" "$workDir"`),
 	},
 	"cpSnapshot", "outDir", "buildDir", "workDir",
 )
@@ -182,11 +236,7 @@ func kotlinCommonSrcsList(ctx android.ModuleContext, commonSrcFiles android.Path
 		// we can't use the rsp file because it is already being used for srcs.
 		// Insert a second rule to write out the list of resources to a file.
 		commonSrcsList := android.PathForModuleOut(ctx, "kotlinc_common_srcs.list")
-		rule := android.NewRuleBuilder(pctx, ctx)
-		rule.Command().Text("cp").
-			FlagWithRspFileInputList("", commonSrcsList.ReplaceExtension(ctx, "rsp"), commonSrcFiles).
-			Output(commonSrcsList)
-		rule.Build("kotlin_common_srcs_list", "kotlin common_srcs list")
+		android.WriteRspFileRule(ctx, commonSrcsList, commonSrcFiles)
 		return android.OptionalPathForPath(commonSrcsList)
 	}
 	return android.OptionalPath{}
@@ -217,7 +267,6 @@ func (j *Module) kotlinCompile(ctx android.ModuleContext, outputFile, headerOutp
 	var orderOnlyDeps android.Paths
 	deps = append(deps, flags.kotlincClasspath...)
 	deps = append(deps, flags.kotlincDeps...)
-	deps = append(deps, srcJars...)
 	deps = append(deps, commonSrcFiles...)
 
 	kotlinName := filepath.Join(ctx.ModuleDir(), ctx.ModuleSubDir(), ctx.ModuleName())
@@ -246,8 +295,38 @@ func (j *Module) kotlinCompile(ctx android.ModuleContext, outputFile, headerOutp
 	android.WriteFileRule(ctx, classpathRspFile, strings.Join(flags.kotlincClasspath.Strings(), " "))
 	deps = append(deps, classpathRspFile)
 
-	if incremental {
+	if flags.strictDepsLevel != "" {
+		var allowedDepsStrings []string
+		allowedDepsStrings = append(allowedDepsStrings, flags.allowedDirectDeps...)
 
+		// For Kotlin, the StrictDeps plugin itself might trigger false-positives for standard types (like kotlin.Unit)
+		// if the embeddable compiler resolves them through the plugin's own jar. We add the plugin jars
+		// to the allowed list to bypass this, which is not a problem for Java's javac-based plugin.
+		allowedDepsStrings = append(allowedDepsStrings, flags.kotlinStrictDepsPluginJars.Strings()...)
+
+		rspFile := android.PathForModuleOut(ctx, "strict_deps.rsp")
+		android.WriteFileRule(ctx, rspFile, strings.Join(allowedDepsStrings, "\n"))
+		deps = append(deps, rspFile)
+
+		// Exempt active Annotation Processors (e.g., AutoValue, Dagger).
+		// When a processor class name is passed to the exemptions list, the plugin
+		// automatically ignores all violations in files annotated with @Generated
+		// by that processor. This allows ignoring generated scaffolding without
+		// manual whitelisting of the generated file names.
+		exemptionsFile := rspFile.ReplaceExtension(ctx, "exemptions.rsp")
+		android.WriteFileRule(ctx, exemptionsFile, strings.Join(flags.strictDepsProcessors, "\n"))
+		deps = append(deps, exemptionsFile)
+
+		for _, pluginJar := range flags.kotlinStrictDepsPluginJars {
+			flags.kotlincFlags += " -Xplugin=" + pluginJar.String()
+			deps = append(deps, pluginJar)
+		}
+		flags.kotlincFlags += " -P plugin:com.android.strictdeps:rsp=" + rspFile.String()
+		flags.kotlincFlags += " -P plugin:com.android.strictdeps:level=" + flags.strictDepsLevel
+		flags.kotlincFlags += " -P plugin:com.android.strictdeps:exempt=" + exemptionsFile.String()
+	}
+
+	if incremental {
 		var snapshotDeps android.Paths
 		// Check that we have a snapshot.bin for each jar, and include them as needed.
 		for _, dep := range deps.FilterByExt(".jar") {
@@ -277,6 +356,10 @@ func (j *Module) kotlinCompile(ctx android.ModuleContext, outputFile, headerOutp
 
 		deps = append(deps, snapshotDeps...)
 	}
+	// Don't add srcJars as deps until after checking for snapshots.
+	// Taking kotlin snapshots of sources doesn't make sense, as they aren't depended upon as
+	// libraries. Their contents are inspected by find_input_delta directly.
+	deps = append(deps, srcJars...)
 
 	var jarArgs string
 	if manifest.Valid() {
@@ -290,6 +373,7 @@ func (j *Module) kotlinCompile(ctx android.ModuleContext, outputFile, headerOutp
 	outputDir := "classes"
 	buildDir := "build"
 	workDir := "work"
+	srcJarDir := "srcJars"
 	args := map[string]string{
 		"classpath":          classpathRspFile.String(),
 		"friendPathsArg":     flags.kotlincFriendPathsArg,
@@ -300,7 +384,7 @@ func (j *Module) kotlinCompile(ctx android.ModuleContext, outputFile, headerOutp
 		"classesDir":         android.PathForModuleOut(ctx, "kotlinc", outputDir).String(),
 		"headerClassesDir":   android.PathForModuleOut(ctx, "kotlinc", "header_classes").String(),
 		"headerJar":          headerOutputFile.String(),
-		"srcJarDir":          android.PathForModuleOut(ctx, "kotlinc", "srcJars").String(),
+		"srcJarDir":          android.PathForModuleOut(ctx, "kotlinc", srcJarDir).String(),
 		"kotlinBuildFile":    android.PathForModuleOut(ctx, "kotlinc-build.xml").String(),
 		"emptyDir":           android.PathForModuleOut(ctx, "kotlinc", "empty").String(),
 		"kotlinJvmTarget":    flags.javaVersion.StringForKotlinc(),
@@ -351,7 +435,7 @@ func (j *Module) kotlinCompile(ctx android.ModuleContext, outputFile, headerOutp
 	ctx.Phony("partialcompileclean", cleanPhonyPath)
 
 	// Emit kythe xref rule
-	if (ctx.Config().EmitXrefRules()) && ctx.Module() == ctx.PrimaryModule() {
+	if (ctx.Config().EmitXrefRules()) && ctx.IsPrimaryModule() {
 		extractionFile := outputFile.ReplaceExtension(ctx, "kzip")
 		args := map[string]string{
 			"classpath":          classpathRspFile.String(),
@@ -420,30 +504,106 @@ func getAssociateJars(ctx android.ModuleContext, associates []string) android.Pa
 	return associateJars
 }
 
+var kspIncrementalClean = pctx.AndroidStaticRule("ksp-partialcompileclean",
+	blueprint.RuleParams{
+		Command2: blueprint.NewCommand(android.Rm, ` -rf "$kspDir/out/caches"`),
+	},
+	"kspDir")
+
+var kspProcessingRule = pctx.AndroidRemoteStaticRule("ksp", android.RemoteRuleSupports{},
+	blueprint.RuleParams{
+		Command2: blueprint.NewCommand(concat(`mkdir -p "$kspDir/out/java" "$kspDir/out/caches" "$kspDir/out/classes" "$kspDir/out/kotlin" "$kspDir/out/resources" && `,
+			kotlinZipSyncCmd, ` && `+
+				`PATH=${config.JavaToolchain}:$$PATH `+
+				`${config.KotlinKspClientBinary} `+
+				` -jvm-target=$kotlinJvmTarget `+
+				` -project-base-dir=. `+
+				` -module-name=$name `+
+				` -source-roots=@$out.rsp:@$srcJarDir/list `+
+				` -src-jars-dir=$srcJarDir`+
+				` -libraries=@$classpath `+
+				` -friends=$friendArg `+
+				` -common-src-roots=$commonSrcRootArg `+
+				` -output-base-dir=$kspDir/out `+
+				` -java-output-dir=$kspDir/out/java `+
+				` -caches-dir=$kspDir/out/caches `+
+				` -class-output-dir=$kspDir/out/classes `+
+				` -kotlin-output-dir=$kspDir/out/kotlin `+
+				` -resource-output-dir=$kspDir/out/resources `+
+				` -language-version=2.2 `+
+				` -api-version=2.2 `+
+				` -processor-options=$processorOptions `+
+				` $kspProcessorPath `+
+				`&& `+
+				`${config.SoongZipCmd} -jar -write_if_changed -o $out -C $kspDir/out/java -D $kspDir/out/java && `+
+				`${config.SoongZipCmd} -jar -write_if_changed -o $kotlinSrcJarOutputFile -C $kspDir/out/kotlin -D $kspDir/out/kotlin && `+
+				`${config.SoongZipCmd} -jar -write_if_changed -o $resJarOutputFile -C $kspDir/out/resources -D $kspDir/out/resources && `+
+				`${config.SoongZipCmd} -jar -write_if_changed -o $classJarOutputFile -C $kspDir/out/classes -D $kspDir/out/classes`,
+		)...),
+		CommandDeps: []string{
+			"${config.GenKotlinBuildFileCmd}",
+			"${config.KotlincCmd}",
+			"${config.KotlinCompilerJar}",
+			"${config.KotlinKspClientBinary}",
+			"${config.KotlinKspClientJar}",
+			"${config.KotlinPreloaderJar}",
+			"${config.KotlinReflectJar}",
+			"${config.KotlinScriptRuntimeJar}",
+			"${config.KotlinStdlibJar}",
+			"${config.KotlinTrove4jJar}",
+			"${config.KotlinAnnotationJar}",
+			"${config.KotlinXCoroutinesJar}",
+			"${config.KotlinAnnotationsJvmJar}",
+			"${config.KotlinStdlibJdk7Jar}",
+			"${config.KotlinStdlibJdk8Jar}",
+			"${config.SoongZipCmd}",
+			"${config.ZipSyncCmd}",
+		},
+		CommandDepsTools: []blueprint.HostTool{
+			android.Mkdir,
+			android.Rm,
+			android.Dirname,
+			android.Basename,
+			android.Expr,
+			android.Bash,
+			config.JavaCmdTool,
+		},
+		Rspfile:        "$out.rsp",
+		RspfileContent: `$in`,
+		Restat:         true,
+	},
+	"kotlincFlags", "kspProcessorPath", "kotlinJvmTarget",
+	"classpath", "fcp", "srcJars", "commonSrcFilesArg", "srcJarDir", "kspDir",
+	"kotlinBuildFile", "name", "friendPathsArg", "friendArg", "processorOptions",
+	"commonSrcRootArg", "kotlinSrcJarOutputFile", "resJarOutputFile", "classJarOutputFile")
+
 var kaptStubs = pctx.AndroidRemoteStaticRule("kaptStubs", android.RemoteRuleSupports{},
 	blueprint.RuleParams{
-		Command: `rm -rf "$srcJarDir" "$kotlinBuildFile" "$kaptDir" && ` +
-			`mkdir -p "$srcJarDir" "$kaptDir/sources" "$kaptDir/classes" && ` +
-			`${config.ZipSyncCmd} -d $srcJarDir -l $srcJarDir/list -f "*.java" $srcJars && ` +
-			`${config.FindInputDeltaCmd} --template '' --target "$out" --inputs_file "$out.rsp" && ` +
-			`${config.GenKotlinBuildFileCmd} --classpath "$classpath" $friendPathsArg --name "$name"` +
-			` --srcs "$out.rsp" --srcs "$srcJarDir/list"` +
-			` $commonSrcFilesArg --out "$kotlinBuildFile" && ` +
-			`${config.KotlincCmd} ${config.KotlincGlobalFlags} ` +
-			`${config.KaptSuppressJDK9Warnings} ${config.KotlincSuppressJDK9Warnings} ` +
-			`${config.JavacHeapFlags} $kotlincFlags ` +
-			`-Xplugin=${config.KotlinKaptJar} ` +
-			`-P plugin:org.jetbrains.kotlin.kapt3:sources=$kaptDir/sources ` +
-			`-P plugin:org.jetbrains.kotlin.kapt3:classes=$kaptDir/classes ` +
-			`-P plugin:org.jetbrains.kotlin.kapt3:stubs=$kaptDir/stubs ` +
-			`-P plugin:org.jetbrains.kotlin.kapt3:correctErrorTypes=true ` +
-			`-P plugin:org.jetbrains.kotlin.kapt3:aptMode=stubs ` +
-			`-P plugin:org.jetbrains.kotlin.kapt3:javacArguments=$encodedJavacFlags ` +
-			`$kaptProcessorPath ` +
-			`$kaptProcessor ` +
-			`-Xbuild-file=$kotlinBuildFile && ` +
-			`${config.SoongZipCmd} -jar -write_if_changed -o $out -C $kaptDir/stubs -D $kaptDir/stubs && ` +
-			`rm -rf "$srcJarDir"`,
+		Command2: blueprint.NewCommand(concat(
+			`rm -rf "$srcJarDir" "$kotlinBuildFile" "$kaptDir" && `+
+				`mkdir -p "$kaptDir/sources" "$kaptDir/classes" && `,
+			kotlinZipSyncCmd,
+			` && ${config.FindInputDeltaCmd} --template '' --target "$out"`+
+				` --inputs_file "$out.rsp" && `+
+				`${config.GenKotlinBuildFileCmd} --classpath "$classpath"`+
+				` $friendPathsArg --name "$name" --srcs "$out.rsp" --srcs `+
+				` "$srcJarDir/list" $commonSrcFilesArg --out "$kotlinBuildFile" && `+
+				`PATH=${config.JavaToolchain}:$$PATH `+
+				`${config.KotlincCmd} ${config.KotlincGlobalFlags}`+
+				` ${config.KaptSuppressJDK9Warnings}`+
+				` ${config.KotlincSuppressJDK9Warnings} ${config.JavacHeapFlags}`+
+				` $kotlincFlags -Xplugin=${config.KotlinKaptJar}`+
+				` -P plugin:org.jetbrains.kotlin.kapt3:sources=$kaptDir/sources`+
+				` -P plugin:org.jetbrains.kotlin.kapt3:classes=$kaptDir/classes`+
+				` -P plugin:org.jetbrains.kotlin.kapt3:stubs=$kaptDir/stubs`+
+				` -P plugin:org.jetbrains.kotlin.kapt3:correctErrorTypes=true`+
+				` -P plugin:org.jetbrains.kotlin.kapt3:aptMode=stubs`+
+				` -P plugin:org.jetbrains.kotlin.kapt3:javacArguments=$encodedJavacFlags`+
+				` $kaptProcessorPath $kaptProcessor -Xbuild-file=$kotlinBuildFile && `+
+				`${config.SoongZipCmd} -jar -write_if_changed -o $out`+
+				` -C $kaptDir/stubs -D $kaptDir/stubs && `+
+				`rm -rf "$srcJarDir"`,
+		)...),
 		CommandDeps: []string{
 			"${config.FindInputDeltaCmd}",
 			"${config.KotlincCmd}",
@@ -452,14 +612,112 @@ var kaptStubs = pctx.AndroidRemoteStaticRule("kaptStubs", android.RemoteRuleSupp
 			"${config.GenKotlinBuildFileCmd}",
 			"${config.SoongZipCmd}",
 			"${config.ZipSyncCmd}",
+			"${config.KotlinCompilerJar}",
+			"${config.KotlinPreloaderJar}",
+			"${config.KotlinReflectJar}",
+			"${config.KotlinScriptRuntimeJar}",
+			"${config.KotlinStdlibJar}",
+			"${config.KotlinTrove4jJar}",
+			"${config.KotlinAnnotationJar}",
+			"${config.KotlinXCoroutinesJar}",
+			"${config.KotlinAnnotationsJvmJar}",
+			"${config.KotlinStdlibJdk7Jar}",
+			"${config.KotlinStdlibJdk8Jar}",
+		},
+		CommandDepsTools: []blueprint.HostTool{
+			android.Rm,
+			android.Mkdir,
+			android.Dirname,
+			android.Uname,
+			android.Bash,
+			config.JavaCmdTool,
 		},
 		Rspfile:        "$out.rsp",
 		RspfileContent: `$in`,
 		Restat:         true,
+		Remote:         blueprint.RemoteEnabled,
 	},
 	"kotlincFlags", "encodedJavacFlags", "kaptProcessorPath", "kaptProcessor",
 	"classpath", "srcJars", "commonSrcFilesArg", "srcJarDir", "kaptDir",
 	"kotlinBuildFile", "name", "classesJarOut", "friendPathsArg")
+
+func (j *Module) kotlinKsp(ctx android.ModuleContext, javaSrcJarOutputFile, kotlinSrcJarOutputFile,
+	resJarOutputFile, classJarOutputFile android.WritablePath, processorFlags []string,
+	srcFiles, commonSrcFiles, srcJars android.Paths,
+	flags javaBuilderFlags) {
+
+	srcFiles = append(android.Paths(nil), srcFiles...)
+
+	var deps android.Paths
+	deps = append(deps, flags.kotlincClasspath...)
+	deps = append(deps, flags.kotlincDeps...)
+	deps = append(deps, srcJars...)
+	deps = append(deps, flags.processorPath...)
+	deps = append(deps, commonSrcFiles...)
+
+	commonSrcsList := kotlinCommonSrcsList(ctx, commonSrcFiles)
+	commonSrcFilesArg := ""
+	commonSrcRootArg := ""
+	if commonSrcsList.Valid() {
+		deps = append(deps, commonSrcsList.Path())
+		commonSrcFilesArg = "--common_srcs " + commonSrcsList.String()
+		commonSrcRootArg = strings.Join(commonSrcFiles.Strings(), ":")
+	}
+
+	kspName := filepath.Join(ctx.ModuleDir(), ctx.ModuleSubDir(), ctx.ModuleName(), "ksp")
+	kspName = strings.ReplaceAll(kspName, "/", "__")
+
+	classpathRspFile := android.PathForModuleOut(ctx, "ksp", "classpath.rsp")
+	android.WriteFileRule(ctx, classpathRspFile, strings.Join(flags.kotlincClasspath.Strings(), "\n"))
+	deps = append(deps, classpathRspFile)
+	associateJars := getAssociateJars(ctx, j.properties.Associates)
+	friendArg := ""
+	if len(associateJars) > 0 {
+		friendArg = strings.Join(associateJars.Strings(), ":")
+	}
+
+	kspDir := android.PathForModuleOut(ctx, "ksp")
+	ctx.Build(pctx, android.BuildParams{
+		Rule:            kspProcessingRule,
+		Description:     "ksp annotation processing",
+		Output:          javaSrcJarOutputFile,
+		ImplicitOutputs: android.WritablePaths{kotlinSrcJarOutputFile, resJarOutputFile, classJarOutputFile},
+		Inputs:          append(srcFiles, srcJars...),
+		Implicits:       deps,
+		Args: map[string]string{
+			"classpath":              classpathRspFile.String(),
+			"fcp":                    flags.kotlincClasspath.FormJavaClassPath(""),
+			"friendPathsArg":         flags.kotlincFriendPathsArg,
+			"friendArg":              friendArg,
+			"kotlincFlags":           flags.kotlincFlags,
+			"kotlinJvmTarget":        flags.javaVersion.StringForKotlinc(),
+			"commonSrcFilesArg":      commonSrcFilesArg,
+			"commonSrcRootArg":       commonSrcRootArg,
+			"srcJars":                strings.Join(srcJars.Strings(), " "),
+			"srcJarDir":              kspDir.Join(ctx, "srcJars").String(),
+			"processorOptions":       strings.Join(processorFlags, ":"),
+			"kspProcessorPath":       strings.Join(flags.processorPath.Strings(), " "),
+			"kspDir":                 kspDir.String(),
+			"name":                   kspName,
+			"kotlinSrcJarOutputFile": kotlinSrcJarOutputFile.String(),
+			"resJarOutputFile":       resJarOutputFile.String(),
+			"classJarOutputFile":     classJarOutputFile.String(),
+		},
+	})
+
+	cleanPhonyPath := android.PathForModuleOut(ctx, "partialcompileclean", kspName)
+	ctx.Build(pctx, android.BuildParams{
+		Rule:        kspIncrementalClean,
+		Description: "ksp-partialcompileclean",
+		Output:      cleanPhonyPath,
+		Inputs:      android.Paths{},
+		Args: map[string]string{
+			"kspDir": kspDir.String(),
+		},
+		PhonyOutput: true,
+	})
+	ctx.Phony("partialcompileclean", cleanPhonyPath)
+}
 
 // kotlinKapt performs Kotlin-compatible annotation processing.  It takes .kt and .java sources and srcjars, and runs
 // annotation processors over all of them, producing a srcjar of generated code in outputFile.  The srcjar should be

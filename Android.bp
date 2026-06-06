@@ -177,6 +177,43 @@ rust_defaults {
     defaults_visibility: ["//visibility:public"],
 }
 
+// Equivalent to rust_baremetal_defaults, but applied to the no_std variant only
+rust_defaults {
+    name: "rust_baremetal_nostd_defaults",
+    arch: {
+        arm64: {
+            no_std: {
+                flags: [
+                    // There is no Rust flag that says "use baseline instruction set",
+                    // so we disable SVE specifically. This can be extended with more
+                    // problematic target features from rust/config/arm64_device.go
+                    // as needed.
+                    "-C target-feature=-sve2",
+                ],
+            },
+        },
+    },
+    defaults_visibility: ["//visibility:public"],
+}
+
+// Dependencies of Tradefed need to be pinned to an earlier Java version
+// to support old branches. See b/267831518 for details.
+java_defaults {
+    name: "tradefed_dependency_defaults",
+    java_version: "11",
+    defaults_visibility: ["//visibility:public"],
+}
+
+// Dependencies of ErrorProne need to disable ErrorProne checking, otherwise
+// there would be a circular dependency.
+java_defaults {
+    name: "error_prone_dependency_defaults",
+    errorprone: {
+        enabled: false,
+    },
+    defaults_visibility: ["//visibility:public"],
+}
+
 product_config {
     name: "product_config",
     visibility: [
@@ -198,12 +235,13 @@ build_prop {
             "sdk",
         ],
     },
-    // Currently, only microdroid, Ravenwood, and cf system image can refer to system-build.prop
+    // Currently, only microdroid, Ravenwood, cf system image, and sdk-repo*.zip can refer to system-build.prop
     visibility: [
         "//build/soong/fsgen",
         "//packages/modules/Virtualization/build/microdroid",
         "//frameworks/base/ravenwood",
         "//visibility:any_system_partition",
+        "//development/build",
     ],
 }
 
@@ -291,6 +329,16 @@ build_prop {
         dest: "build.prop-ramdisk",
     },
     visibility: ["//visibility:private"],
+}
+
+build_prop {
+    name: "ota_recovery-build.prop",
+    stem: "prop.default",
+    product_config: ":product_config",
+    ota_recovery_ramdisk: true,
+    visibility: [
+        "//vendor:__subpackages__",
+    ],
 }
 
 all_apex_certs {

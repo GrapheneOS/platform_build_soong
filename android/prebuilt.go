@@ -23,11 +23,13 @@ import (
 	"github.com/google/blueprint/proptools"
 )
 
+//go:generate go run ../../blueprint/gobtools/codegen
+
 // This file implements common functionality for handling modules that may exist as prebuilts,
 // source, or both.
 
 func RegisterPrebuiltMutators(ctx RegistrationContext) {
-	ctx.PreArchMutators(RegisterPrebuiltsPreArchMutators)
+	ctx.PrePartialMutators(RegisterPrebuiltsPreArchMutators)
 	ctx.PreDepsMutators(RegisterPrebuiltsPreDepsMutators)
 	ctx.PostDepsMutators(RegisterPrebuiltsPostDepsMutators)
 }
@@ -164,13 +166,21 @@ func SingleSourcePathFromSupplier(ctx ModuleContext, srcsSupplier PrebuiltSrcsSu
 		srcs := srcsSupplier(ctx, ctx.Module())
 
 		if len(srcs) == 0 {
-			ctx.PropertyErrorf(srcsPropertyName, "missing prebuilt source file")
-			return nil
+			if ctx.Config().AllowMissingDependencies() {
+				ctx.AddMissingDependencies([]string{"missing_prebuilt_source_file"})
+			} else {
+				ctx.PropertyErrorf(srcsPropertyName, "missing prebuilt source file")
+			}
+			return PathForModuleSrc(ctx, "missing_prebuilt_source_file")
 		}
 
 		if len(srcs) > 1 {
-			ctx.PropertyErrorf(srcsPropertyName, "multiple prebuilt source files")
-			return nil
+			if ctx.Config().AllowMissingDependencies() {
+				ctx.AddMissingDependencies([]string{"multiple_prebuilt_source_files"})
+			} else {
+				ctx.PropertyErrorf(srcsPropertyName, "multiple prebuilt source files")
+			}
+			return PathForModuleSrc(ctx, "multiple_prebuilt_source_files")
 		}
 
 		// Return the singleton source after expanding any filegroup in the
@@ -178,8 +188,12 @@ func SingleSourcePathFromSupplier(ctx ModuleContext, srcsSupplier PrebuiltSrcsSu
 		src := srcs[0]
 		return PathForModuleSrc(ctx, src)
 	} else {
-		ctx.ModuleErrorf("prebuilt source was not set")
-		return nil
+		if ctx.Config().AllowMissingDependencies() {
+			ctx.AddMissingDependencies([]string{"prebuilt_source_was_not_set"})
+		} else {
+			ctx.ModuleErrorf("prebuilt source was not set")
+		}
+		return PathForModuleSrc(ctx, "prebuilt_source_was_not_set")
 	}
 }
 
@@ -190,6 +204,16 @@ func SingleSourcePathFromSupplier(ctx ModuleContext, srcsSupplier PrebuiltSrcsSu
 // more modules like this.
 func (p *Prebuilt) SingleSourcePath(ctx ModuleContext) Path {
 	return SingleSourcePathFromSupplier(ctx, p.srcsSupplier, p.srcsPropertyName)
+}
+
+func (p *Prebuilt) SingleSource(ctx ModuleContext) string {
+	if p.srcsSupplier != nil {
+		srcs := p.srcsSupplier(ctx, ctx.Module())
+		if len(srcs) > 0 {
+			return srcs[0]
+		}
+	}
+	return ""
 }
 
 func (p *Prebuilt) UsePrebuilt() bool {
@@ -393,56 +417,6 @@ func GetEmbeddedPrebuilt(module Module) *Prebuilt {
 	return nil
 }
 
-// PrebuiltGetPreferred returns the module that is preferred for the given
-// module. That is either the module itself or the prebuilt counterpart that has
-// taken its place. The given module must be a direct dependency of the current
-// context module, and it must be the source module if both source and prebuilt
-// exist.
-//
-// This function is for use on dependencies after PrebuiltPostDepsMutator has
-// run - any dependency that is registered before that will already reference
-// the right module. This function is only safe to call after all TransitionMutators
-// have run, e.g. in GenerateAndroidBuildActions.
-func PrebuiltGetPreferred(ctx BaseModuleContext, module ModuleProxy) ModuleProxy {
-	if info, ok := OtherModuleProvider(ctx, module, PrebuiltInfoProvider); ok {
-		if !info.ReplacedByPrebuilt {
-			return module
-		}
-		if info.IsPrebuilt {
-			// If we're given a prebuilt then assume there's no source module around.
-			return module
-		}
-	}
-
-	sourceModDepFound := false
-	var prebuiltMod ModuleProxy
-
-	ctx.WalkDepsProxy(func(child, parent ModuleProxy) bool {
-		if !prebuiltMod.IsNil() {
-			return false
-		}
-		if EqualModules(parent, ctx.Module()) {
-			// First level: Only recurse if the module is found as a direct dependency.
-			sourceModDepFound = EqualModules(child, module)
-			return sourceModDepFound
-		}
-		// Second level: Follow PrebuiltDepTag to the prebuilt.
-		if t := ctx.OtherModuleDependencyTag(child); t == PrebuiltDepTag {
-			prebuiltMod = child
-		}
-		return false
-	})
-
-	if prebuiltMod.IsNil() {
-		if !sourceModDepFound {
-			panic(fmt.Errorf("Failed to find source module as a direct dependency: %s", module))
-		} else {
-			panic(fmt.Errorf("Failed to find prebuilt for source module: %s", module))
-		}
-	}
-	return prebuiltMod
-}
-
 func RegisterPrebuiltsPreArchMutators(ctx RegisterMutatorsContext) {
 	ctx.BottomUp("prebuilt_rename", PrebuiltRenameMutator).UsesRename()
 }
@@ -533,7 +507,7 @@ func PrebuiltSelectModuleMutator(ctx BottomUpMutatorContext) {
 		}
 		// Propagate the provider received from `all_apex_contributions`
 		// to the source module
-		ctx.VisitDirectDepsWithTag(AcDepTag, func(am Module) {
+		ctx.VisitDirectDepsProxyWithTag(AcDepTag, func(am ModuleProxy) {
 			psi, _ := OtherModuleProvider(ctx, am, PrebuiltSelectionInfoProvider)
 			SetProvider(ctx, PrebuiltSelectionInfoProvider, psi)
 		})
@@ -541,12 +515,12 @@ func PrebuiltSelectModuleMutator(ctx BottomUpMutatorContext) {
 	} else if s, ok := ctx.Module().(Module); ok {
 		// Use `all_apex_contributions` for source vs prebuilt selection.
 		psi := PrebuiltSelectionInfoMap{}
-		ctx.VisitDirectDepsWithTag(PrebuiltDepTag, func(am Module) {
+		ctx.VisitDirectDepsProxyWithTag(PrebuiltDepTag, func(am ModuleProxy) {
 			// The value of psi gets overwritten with the provider from the last visited prebuilt.
 			// But all prebuilts have the same value of the provider, so this should be idempontent.
 			psi, _ = OtherModuleProvider(ctx, am, PrebuiltSelectionInfoProvider)
 		})
-		ctx.VisitDirectDepsWithTag(PrebuiltDepTag, func(prebuiltModule Module) {
+		ctx.visitDirectDepsWithTag(PrebuiltDepTag, func(prebuiltModule Module) {
 			p := GetEmbeddedPrebuilt(prebuiltModule)
 			if p.usePrebuilt(ctx, s, prebuiltModule) {
 				// skip the check when the source module is `override_X` because it's only a placeholder
@@ -568,7 +542,7 @@ func PrebuiltSelectModuleMutator(ctx BottomUpMutatorContext) {
 		// Add source
 		allModules := []Module{s}
 		// Add each prebuilt
-		ctx.VisitDirectDepsWithTag(PrebuiltDepTag, func(prebuiltModule Module) {
+		ctx.visitDirectDepsWithTag(PrebuiltDepTag, func(prebuiltModule Module) {
 			allModules = append(allModules, prebuiltModule)
 		})
 		hideUnflaggedModules(ctx, psi, allModules)
@@ -587,12 +561,14 @@ func PrebuiltSelectModuleMutator(ctx BottomUpMutatorContext) {
 
 var PrebuiltInfoProvider = blueprint.NewMutatorProvider[PrebuiltInfo]("prebuilt_provider")
 
+// @auto-generate: gob
 type PrebuiltInfo struct {
 	IsPrebuilt           bool
 	PrebuiltSourceExists bool
 	UsePrebuilt          bool
 	// Whether the module has been replaced by a prebuilt
 	ReplacedByPrebuilt bool
+	PartitionTag       string
 }
 
 // prebuiltProviderMutator sets the PrebuiltInfoProvider.
@@ -605,6 +581,7 @@ func prebuiltProviderMutator(ctx BottomUpMutatorContext) {
 		info.IsPrebuilt = true
 		info.PrebuiltSourceExists = p.Prebuilt().SourceExists()
 		info.UsePrebuilt = p.Prebuilt().UsePrebuilt()
+		info.PartitionTag = p.PartitionTag(ctx.DeviceConfig())
 	}
 	info.ReplacedByPrebuilt = m.IsReplacedByPrebuilt()
 	SetProvider(ctx, PrebuiltInfoProvider, info)
@@ -680,12 +657,13 @@ func PrebuiltPostDepsMutator(ctx BottomUpMutatorContext) {
 
 		if p.properties.UsePrebuilt {
 			if p.properties.SourceExists {
+				// TODO(b/519241068): Revisit this to better handle the case where SourceExists doesn't reflect the reality in some cases.
 				ctx.ReplaceDependenciesIf(name, func(from blueprint.Module, tag blueprint.DependencyTag, to blueprint.Module) bool {
 					if t, ok := tag.(ReplaceSourceWithPrebuilt); ok {
 						return t.ReplaceSourceWithPrebuilt()
 					}
 					return true
-				})
+				}, true)
 			}
 		} else {
 			m.HideFromMake()
@@ -771,7 +749,7 @@ func (p *Prebuilt) usePrebuilt(ctx BaseModuleContext, source Module, prebuilt Mo
 		// This is a source module, visit any of its prebuilts to get the info
 		psiDepTag = PrebuiltDepTag
 	}
-	ctx.VisitDirectDepsWithTag(psiDepTag, func(am Module) {
+	ctx.VisitDirectDepsProxyWithTag(psiDepTag, func(am ModuleProxy) {
 		psi, _ = OtherModuleProvider(ctx, am, PrebuiltSelectionInfoProvider)
 	})
 

@@ -15,97 +15,149 @@
 package android
 
 import (
-	"fmt"
+	"io"
+	"runtime"
+	"sort"
 	"strings"
 	"sync"
 
 	"github.com/google/blueprint"
+
+	"android/soong/shared"
 )
 
-//go:generate go run ../../blueprint/gobtools/codegen/gob_gen.go
-
-var phonyMapOnceKey = NewOnceKey("phony")
+//go:generate go run ../../blueprint/gobtools/codegen
 
 type phonyMap map[string]Paths
 
-var phonyMapLock sync.Mutex
-
 // @auto-generate: gob
-type ModulePhonyInfo struct {
-	Phonies map[string]Paths
+type PhonyInfo struct {
+	Phonies phonyMap
 }
 
-var ModulePhonyProvider = blueprint.NewProvider[ModulePhonyInfo]()
-
-func getSingletonPhonyMap(config Config) phonyMap {
-	return config.Once(phonyMapOnceKey, func() interface{} {
-		return make(phonyMap)
-	}).(phonyMap)
-}
-
-func addSingletonPhony(config Config, name string, deps ...Path) {
-	if name == "" {
-		panic("Phony name cannot be the empty string")
-	}
-	phonyMap := getSingletonPhonyMap(config)
-	phonyMapLock.Lock()
-	defer phonyMapLock.Unlock()
-	phonyMap[name] = append(phonyMap[name], deps...)
-}
+var SingletonPhonyProvider = blueprint.NewSingletonProvider[PhonyInfo]()
 
 type phonySingleton struct {
 	phonyMap  phonyMap
 	phonyList []string
+
+	soongDist
 }
 
 var _ SingletonMakeVarsProvider = (*phonySingleton)(nil)
 
 func (p *phonySingleton) GenerateBuildActions(ctx SingletonContext) {
-	p.phonyMap = getSingletonPhonyMap(ctx.Config())
+	p.phonyMap = make(phonyMap)
 	ctx.VisitAllModuleProxies(func(m ModuleProxy) {
-		if info, ok := OtherModuleProvider(ctx, m, ModulePhonyProvider); ok {
+		if info, ok := OtherModuleProvider(ctx, m, CommonModuleInfoProvider); ok && info.Phonies != nil {
+			for k, v := range info.Phonies.Phonies {
+				p.phonyMap[k] = append(p.phonyMap[k], v...)
+			}
+		}
+	})
+
+	ctx.VisitAllSingletons(func(s blueprint.SingletonProxy) {
+		if info, ok := OtherSingletonProvider(ctx, s, SingletonPhonyProvider); ok {
 			for k, v := range info.Phonies {
 				p.phonyMap[k] = append(p.phonyMap[k], v...)
 			}
 		}
 	})
 
-	p.phonyList = SortedKeys(p.phonyMap)
-	for _, phony := range p.phonyList {
-		p.phonyMap[phony] = SortedUniquePaths(p.phonyMap[phony])
+	if !ctx.Config().KatiEnabled() {
+		p.soongDist.collectDists(ctx)
+		// Every dist goal gets an extra dependency on an extra phony with a __dist suffix.  On builds without dist
+		// enabled the phony will have no dependencies, on builds with dist enabled the phony will depend on all
+		// the copy rules for that goal.
+		p.soongDist.addDistsToPhonyMap(ctx, p.phonyMap)
+
+		// Define well-known goals and their dependency graph that they've
+		// traditionally had in make builds.
+		addPhony := func(target string, deps ...Path) {
+			p.phonyMap[target] = append(p.phonyMap[target], deps...)
+		}
+		addPhony("droid", PathForPhony(ctx, "droid_targets"))
+		addPhony("droid_targets", PathForPhony(ctx, "droidcore"), PathForPhony(ctx, "dist_files"))
+		addPhony("droidcore", PathForPhony(ctx, "droidcore-unbundled"))
+		addPhony("dist_files")
+		addPhony("droidcore-unbundled")
+	}
+
+	// We will sort phonyList in parallel with other stuff later, but for now copy it into
+	// a slice in series so that we don't read and write to phonyMap concurrently.
+	p.phonyList = make([]string, 0, len(p.phonyMap))
+	for phony := range p.phonyMap {
+		p.phonyList = append(p.phonyList, phony)
+	}
+
+	type phonyDef struct {
+		name string
+		deps Paths
+	}
+
+	sortChan := make(chan phonyDef, len(p.phonyMap))
+	resultsChan := make(chan phonyDef)
+	var wg sync.WaitGroup
+
+	// Sorting the phony deps in parallel saves about 2 seconds. Nothing runs in parallel with
+	// the phony singleton so it's time off of wall clock.
+	for i := 0; i < 2*runtime.NumCPU(); i++ {
+		wg.Go(func() {
+			for toSort := range sortChan {
+				toSort.deps = SortedUniquePaths(toSort.deps)
+				resultsChan <- toSort
+			}
+		})
+	}
+
+	go func() {
+		sort.Strings(p.phonyList)
+		wg.Wait()
+		close(resultsChan)
+	}()
+
+	for phony, deps := range p.phonyMap {
+		sortChan <- phonyDef{
+			name: phony,
+			deps: deps,
+		}
+	}
+	close(sortChan)
+
+	for result := range resultsChan {
+		p.phonyMap[result.name] = result.deps
 	}
 
 	if !ctx.Config().KatiEnabled() {
-		// In soong-only builds, the phonies can conflict with dist targets that will
-		// be generated in the packaging step. Instead of emitting a blueprint/ninja phony directly,
-		// create a makefile that defines the phonies that will be included in the packaging step.
-		// Make will dedup the phonies there.
-		phonyFileSize := 0
-		for _, phony := range p.phonyList {
-			phonyFileSize += 2*len(phony) + 11
-			for _, dep := range p.phonyMap[phony] {
-				phonyFileSize += len(dep.String()) + 1
+		// The filename suffix style used by soong (".$TARGET_PRODUCT") is not available here, fake it
+		// using katiSuffix ("-$TARGET_PRODUCT").
+		suffix := "." + strings.TrimPrefix(ctx.Config().katiSuffix, "-")
+		soongPhonyNinja := PathForOutput(ctx, "build"+suffix+".phony.ninja")
+		soongDistFile := PathForOutput(ctx, "build"+suffix+".dist.ninja")
+		soongNoDistFile := PathForOutput(ctx, "build"+suffix+".nodist.ninja")
+		ctx.addSubninja(soongPhonyNinja.String())
+		ctx.addSubninja(PathForOutput(ctx).String() + "/build" + suffix + ".$dist.ninja")
+
+		wg := shared.WaitGroupWithErrorCollector{}
+
+		wg.Go(func() error {
+			f, err := openBufferedFile(absolutePath(soongPhonyNinja.String()))
+			if err != nil {
+				return err
 			}
+			defer f.Close()
+			return p.writeSoongPhonyNinja(f)
+		})
+
+		wg.GoWithMultipleErrors(func() []error {
+			return p.soongDist.writeNinjaFiles(soongDistFile, soongNoDistFile, ctx.Config().REWrapperRemoteBuild())
+		})
+
+		wg.Wait()
+
+		for _, err := range wg.Errors() {
+			ctx.Errorf("%s", err)
 		}
-		var buildPhonyFileContents strings.Builder
-		buildPhonyFileContents.Grow(phonyFileSize)
-		for _, phony := range p.phonyList {
-			buildPhonyFileContents.WriteString(".PHONY: ")
-			buildPhonyFileContents.WriteString(phony)
-			buildPhonyFileContents.WriteString("\n")
-			buildPhonyFileContents.WriteString(phony)
-			buildPhonyFileContents.WriteString(":")
-			for _, dep := range p.phonyMap[phony] {
-				buildPhonyFileContents.WriteString(" ")
-				buildPhonyFileContents.WriteString(dep.String())
-			}
-			buildPhonyFileContents.WriteString("\n")
-		}
-		if buildPhonyFileContents.Len() != phonyFileSize {
-			panic(fmt.Sprintf("phonyFileSize calculation incorrect, expected %d, actual len: %d", phonyFileSize, buildPhonyFileContents.Len()))
-		}
-		buildPhonyFile := PathForOutput(ctx, "soong_phony_targets.mk")
-		writeValueIfChanged(ctx, absolutePath(buildPhonyFile.String()), buildPhonyFileContents.String())
 	}
 }
 
@@ -117,4 +169,33 @@ func (p phonySingleton) MakeVars(ctx MakeVarsContext) {
 
 func phonySingletonFactory() Singleton {
 	return &phonySingleton{}
+}
+
+func (p *phonySingleton) IncrementalSupported() bool {
+	return true
+}
+
+// writeSoongPhonyNinja writes a ninja file containing phony rules for each phony target requested in Soong-only builds.
+func (p *phonySingleton) writeSoongPhonyNinja(w io.StringWriter) error {
+	var err error
+	write := func(s string) {
+		if err == nil {
+			_, err = w.WriteString(s)
+		}
+	}
+	for _, phony := range p.phonyList {
+		write("build ")
+		write(phony)
+		write(": phony")
+		for _, dep := range p.phonyMap[phony] {
+			write(" ")
+			write(dep.String())
+		}
+		write("\n")
+		write(" phony_output = true\n")
+	}
+
+	write("default droid\n")
+
+	return err
 }

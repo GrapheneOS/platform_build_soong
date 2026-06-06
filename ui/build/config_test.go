@@ -89,7 +89,7 @@ func TestConfigParseArgsJK(t *testing.T) {
 				t.Fatal(err)
 			})
 
-			env := Environment([]string{})
+			env := Environment{environ: []string{}}
 			c := &configImpl{
 				environ:   &env,
 				parallel:  -1,
@@ -165,16 +165,16 @@ func TestConfigParseArgsVars(t *testing.T) {
 				t.Fatal(err)
 			})
 
-			e := Environment(tc.env)
+			e := Environment{environ: tc.env}
 			c := &configImpl{
 				environ: &e,
 			}
 			c.parseArgs(ctx, tc.args)
 
-			if !reflect.DeepEqual([]string(*c.environ), tc.expectedEnv) {
+			if !reflect.DeepEqual(c.environ.Environ(), tc.expectedEnv) {
 				t.Errorf("for env=%q args=%q, environment:\nwant: %q\n got: %q\n",
 					tc.env, tc.args,
-					tc.expectedEnv, []string(*c.environ))
+					tc.expectedEnv, c.environ.Environ())
 			}
 			if !reflect.DeepEqual(c.arguments, tc.remaining) {
 				t.Errorf("for env=%q args=%q, remaining arguments:\nwant: %q\n got: %q\n",
@@ -1019,7 +1019,7 @@ func TestBuildConfig(t *testing.T) {
 	}{
 		{
 			name:    "none set",
-			environ: Environment{},
+			environ: Environment{environ: []string{}},
 			expectedBuildConfig: &smpb.BuildConfig{
 				UseRbe:                proto.Bool(false),
 				NinjaWeightListSource: smpb.BuildConfig_NOT_USED.Enum(),
@@ -1027,7 +1027,7 @@ func TestBuildConfig(t *testing.T) {
 		},
 		{
 			name:    "partial compile not used",
-			environ: Environment{"SOONG_USE_PARTIAL_COMPILE=", "SOONG_PARTIAL_COMPILE=true"},
+			environ: Environment{environ: []string{"SOONG_USE_PARTIAL_COMPILE=", "SOONG_PARTIAL_COMPILE=true"}},
 			expectedBuildConfig: &smpb.BuildConfig{
 				UseRbe: proto.Bool(false),
 				SoongEnvVars: &smpb.SoongEnvVars{
@@ -1039,7 +1039,7 @@ func TestBuildConfig(t *testing.T) {
 		},
 		{
 			name:    "partial compile",
-			environ: Environment{"SOONG_USE_PARTIAL_COMPILE=true", "SOONG_PARTIAL_COMPILE=true"},
+			environ: Environment{environ: []string{"SOONG_USE_PARTIAL_COMPILE=true", "SOONG_PARTIAL_COMPILE=true"}},
 			expectedBuildConfig: &smpb.BuildConfig{
 				UseRbe: proto.Bool(false),
 				SoongEnvVars: &smpb.SoongEnvVars{
@@ -1052,7 +1052,7 @@ func TestBuildConfig(t *testing.T) {
 		{
 			// RBE is only supported on linux.
 			name:    "use rbe",
-			environ: Environment{"USE_RBE=1"},
+			environ: Environment{environ: []string{"USE_RBE=1"}},
 			expectedBuildConfig: &smpb.BuildConfig{
 				UseRbe:                proto.Bool(runtime.GOOS == "linux"),
 				NinjaWeightListSource: smpb.BuildConfig_NOT_USED.Enum(),
@@ -1086,12 +1086,12 @@ func TestGetMetricsUploaderApp(t *testing.T) {
 		expected    string
 	}{{
 		description: "Uploader binary exist",
-		environ:     Environment{"METRICS_UPLOADER=" + metricsUploaderPath},
+		environ:     Environment{environ: []string{"METRICS_UPLOADER=" + metricsUploaderPath}},
 		createFiles: true,
 		expected:    metricsUploaderPath,
 	}, {
 		description: "Uploader binary not exist",
-		environ:     Environment{"METRICS_UPLOADER=" + metricsUploaderPath},
+		environ:     Environment{environ: []string{"METRICS_UPLOADER=" + metricsUploaderPath}},
 		createFiles: false,
 		expected:    "",
 	}, {

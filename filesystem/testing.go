@@ -21,8 +21,11 @@ import (
 	"android/soong/phony"
 )
 
-var PrepareForTestWithFilesystemBuildComponents = android.FixtureRegisterWithContext(registerBuildComponents)
-var prepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
+var PrepareForTestWithFilesystemBuildComponents = android.GroupFixturePreparers(
+	android.FixtureRegisterWithContext(registerBuildComponents),
+	android.PrepareForTestWithHostTools("conv_linker_config", "avbtool", "aapt2", "apksigner", "soong_zip", "sbox", "mkbootimg", "verity_utils", "avb_openssl", "unpack_bootimg", "sefcontext_compile"),
+)
+var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 	android.FixtureRegisterWithContext(func(ctx android.RegistrationContext) {
 		ctx.RegisterModuleType("android_device", AndroidDeviceFactory)
 		ctx.RegisterModuleType("build_prop", android.BuildPropFactory)
@@ -31,7 +34,17 @@ var prepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 	cc.PrepareForTestWithCcBuildComponents,
 	cc.PrepareForTestWithCcDefaultModules,
 	etc.PrepareForTestWithPrebuiltEtc,
+	android.PrepareForTestWithHostTools(
+		"merge_zips",
+		"soong_zip",
+		"symbols_map",
+		"check_partition_sizes",
+	),
 	android.SetBuildDateFileEnvVarForTests(),
+	android.PrepareForTestWithHostTools(
+		"gen_build_prop",
+		"post_process_props",
+	),
 	android.FixtureMergeMockFs(android.MockFS{
 		"images/Android.bp": []byte(`
 			android_filesystem {
@@ -73,6 +86,9 @@ var prepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 				stl: "none",
 				system_shared_libs: [],
 			}
+			phony {
+				name: "precompiled_sepolicy_without_vendor",
+			}
 		`),
 		"prop/Android.bp": []byte(`
             build_prop {
@@ -80,5 +96,6 @@ var prepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
                 stem: "build.prop",
             }
 		`),
+		"build/make/target/product/security/test_key": nil,
 	}),
 )

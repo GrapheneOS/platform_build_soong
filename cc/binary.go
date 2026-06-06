@@ -20,6 +20,7 @@ import (
 	"android/soong/android"
 
 	"github.com/google/blueprint"
+	"github.com/google/blueprint/proptools"
 )
 
 type BinaryLinkerProperties struct {
@@ -54,6 +55,14 @@ type BinaryLinkerProperties struct {
 
 	// Inject boringssl hash into the shared library.  This is only intended for use by external/boringssl.
 	Inject_bssl_hash *bool `android:"arch_variant"`
+
+	Static struct {
+		Static_libs proptools.Configurable[[]string] `android:"arch_variant"`
+	} `android:"arch_variant"`
+	Shared struct {
+		Static_libs proptools.Configurable[[]string] `android:"arch_variant"`
+		Shared_libs proptools.Configurable[[]string] `android:"arch_variant"`
+	} `android:"arch_variant"`
 }
 
 func init() {
@@ -157,7 +166,19 @@ func (binary *binaryDecorator) linkerDeps(ctx DepsContext, deps Deps) Deps {
 	}
 
 	if binary.static() {
+		// Add static libraries that are specific to static binaries.
+		deps.StaticLibs = append(deps.StaticLibs, binary.Properties.Static.Static_libs.GetOrDefault(ctx, nil)...)
+		// Convert SystemSharedLibs to static libraries for static binaries.
 		deps.StaticLibs = append(deps.StaticLibs, deps.SystemSharedLibs...)
+	} else {
+		// Add static and shared libraries that are specific to shared binaries.
+		deps.StaticLibs = append(deps.StaticLibs, binary.Properties.Shared.Static_libs.GetOrDefault(ctx, nil)...)
+		deps.SharedLibs = append(deps.SharedLibs, binary.Properties.Shared.Shared_libs.GetOrDefault(ctx, nil)...)
+	}
+
+	if ctx.inOtaRecoveryRamdisk() {
+		deps.StaticLibs = removeListFromList(deps.StaticLibs, binary.baseLinker.Properties.Target.Ota_recovery_ramdisk.Exclude_static_libs)
+		deps.SharedLibs = removeListFromList(deps.SharedLibs, binary.baseLinker.Properties.Target.Ota_recovery_ramdisk.Exclude_shared_libs)
 	}
 
 	if ctx.toolchain().Bionic() {
@@ -208,6 +229,7 @@ func newBinary(hod android.HostOrDeviceSupported) (*Module, *binaryDecorator) {
 	module.sdkMemberTypes = []android.SdkMemberType{
 		ccBinarySdkMemberType,
 	}
+	module.SetCreateAllSupportedOsVariants(proptools.BoolPtr(true))
 	return module, binary
 }
 
@@ -284,7 +306,13 @@ func (binary *binaryDecorator) linkerFlags(ctx ModuleContext, flags Flags) Flags
 				} else {
 					switch ctx.Os() {
 					case android.Android:
-						if ctx.bootstrap() && !ctx.inRecovery() && !ctx.inRamdisk() && !ctx.inVendorRamdisk() {
+						// Check if this module needs to use the bootstrap linker
+						useBootstrap := ctx.bootstrap() && !ctx.inRecovery() && !ctx.inRamdisk() && !ctx.inVendorRamdisk() && !ctx.inOtaRecoveryRamdisk()
+						if ctx.Config().GetBuildFlagBool("RELEASE_DEPRECATE_RUNTIME_APEX") {
+							useBootstrap = false
+						}
+
+						if useBootstrap {
 							flags.DynamicLinker = "/system/bin/bootstrap/linker"
 						} else {
 							flags.DynamicLinker = "/system/bin/linker"
@@ -317,7 +345,23 @@ func (binary *binaryDecorator) linkerFlags(ctx ModuleContext, flags Flags) Flags
 				"-Wl,-z,nocopyreloc",
 			)
 		}
-	} else { // not bionic
+	} else if ctx.isLFIVariation() {
+		if !binary.static() {
+			// Could be supported but android's requirements are only for static lfi libraries.
+			ctx.ModuleErrorf("Dynamic lfi binaries not supported, add static_executable: true")
+		}
+		if proptools.String(binary.baseLinker.Properties.Version_script) == "" {
+			ctx.ModuleErrorf("version_script property required to use LFI")
+		}
+		flags.Global.LdFlags = append(flags.Global.LdFlags, "-static-pie")
+		// --export-dynamic is needed so that --symbols-all in the lfi-bind command can find symbols
+		// specified by the linker script.
+		// instead of --export-dynamic, we could also try these flags to remove more dead code:
+		// -Wl,--export-dynamic-symbol-list=path/to/symbols.map.txt -Wl,--gc-sections
+		flags.Global.LdFlags = append(flags.Global.LdFlags, "-Wl,--export-dynamic")
+		flags.Global.LdFlags = append(flags.Global.LdFlags, "-nostdlib")
+		flags.Global.LdFlags = append(flags.Global.LdFlags, "-Wl,--dynamic-linker=PLACEHOLDER_TO_WORK_AROUND_CLANG_BUG")
+	} else { // not bionic or LFI
 		if binary.static() {
 			flags.Global.LdFlags = append(flags.Global.LdFlags, "-static")
 		}
@@ -338,6 +382,10 @@ func (binary *binaryDecorator) link(ctx ModuleContext,
 	fileName := binary.getStem(ctx) + flags.Toolchain.ExecutableSuffix()
 	outputFile := android.PathForModuleOut(ctx, fileName)
 	ret := outputFile
+
+	// Need to determine symlinks early since some targets (ie APEX) need this
+	// information but will not call 'install'
+	binary.setSymlinkList(ctx)
 
 	var linkerDeps android.Paths
 
@@ -365,6 +413,11 @@ func (binary *binaryDecorator) link(ctx ModuleContext,
 	}
 
 	binary.unstrippedOutputFile = outputFile
+
+	if ctx.isLFIEnabled() && ctx.isLFIVariation() {
+		lfiInfo := transformToLFISandboxedSources(ctx, outputFile)
+		android.SetProvider(ctx, lfiInfoProvider, lfiInfo)
+	}
 
 	if String(binary.Properties.Prefix_symbols) != "" {
 		afterPrefixSymbols := outputFile
@@ -439,10 +492,6 @@ func (binary *binaryDecorator) link(ctx ModuleContext,
 	objs.coverageFiles = append(objs.coverageFiles, deps.WholeStaticLibObjs.coverageFiles...)
 	binary.coverageOutputFile = transformCoverageFilesToZip(ctx, objs, binary.getStem(ctx))
 
-	// Need to determine symlinks early since some targets (ie APEX) need this
-	// information but will not call 'install'
-	binary.setSymlinkList(ctx)
-
 	return ret
 }
 
@@ -507,7 +556,7 @@ func (binary *binaryDecorator) install(ctx ModuleContext, file android.Path) {
 	translatedArch := ctx.Target().NativeBridge == android.NativeBridgeEnabled
 	if InstallToBootstrap(ctx.baseModuleName(), ctx.Config()) && !ctx.Host() && !ctx.isSdkVariant() &&
 		!translatedArch && ctx.apexVariationName() == "" && !ctx.inRamdisk() && !ctx.inRecovery() &&
-		!ctx.inVendorRamdisk() {
+		!ctx.inVendorRamdisk() && !ctx.inOtaRecoveryRamdisk() {
 
 		if ctx.Device() && isBionic(ctx.baseModuleName()) {
 			binary.installSymlinkToRuntimeApex(ctx, file)
@@ -559,8 +608,9 @@ func init() {
 
 var verifyHostBionic = pctx.AndroidStaticRule("verifyHostBionic",
 	blueprint.RuleParams{
-		Command:     "$verifyHostBionicCmd -i $in -l $linker && touch $out",
-		CommandDeps: []string{"$verifyHostBionicCmd"},
+		Command:         "$verifyHostBionicCmd -i $in -l $linker && touch $out",
+		CommandDeps:     []string{"$verifyHostBionicCmd"},
+		SandboxDisabled: true,
 	}, "linker")
 
 func (binary *binaryDecorator) verifyHostBionicLinker(ctx ModuleContext, in, linker android.Path, out android.WritablePath) {

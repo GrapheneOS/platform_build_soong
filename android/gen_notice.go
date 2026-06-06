@@ -23,13 +23,17 @@ import (
 	"github.com/google/blueprint/proptools"
 )
 
+//go:generate go run ../../blueprint/gobtools/codegen
+
 func init() {
 	RegisterGenNoticeBuildComponents(InitRegistrationContext)
 }
 
 // Register the gen_notice module type.
 func RegisterGenNoticeBuildComponents(ctx RegistrationContext) {
-	ctx.RegisterParallelSingletonType("gen_notice_build_rules", GenNoticeBuildRulesFactory)
+	ctx.RegisterParallelSingletonType("gen_notice_build_rules", GenNoticeBuildRulesFactory).
+		SkipPartial().
+		AddToolDeps("textnotice", "htmlnotice", "xmlnotice")
 	ctx.RegisterModuleType("gen_notice", GenNoticeFactory)
 }
 
@@ -115,6 +119,7 @@ type genNoticeModule struct {
 	missing []string
 }
 
+// @auto-generate: gob
 type GenNoticeInfo struct {
 	// For specifies the modules for which to generate a notice file.
 	For []string

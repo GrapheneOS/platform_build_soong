@@ -30,6 +30,7 @@ var archVariants = map[ArchType][]string{
 		"armv9-a",
 		"armv9-2a",
 		"armv9-3a",
+		"armv9-3a-nomops",
 		"armv9-4a",
 	},
 	X86: {
@@ -48,6 +49,7 @@ var archVariants = map[ArchType][]string{
 		"icelake",
 		"ivybridge",
 		"kabylake",
+		"pantherlake",
 		"sandybridge",
 		"silvermont",
 		"skylake",
@@ -68,6 +70,7 @@ var archVariants = map[ArchType][]string{
 		"icelake",
 		"ivybridge",
 		"kabylake",
+		"pantherlake",
 		"sandybridge",
 		"silvermont",
 		"skylake",
@@ -110,6 +113,7 @@ var cpuVariants = map[ArchType][]string{
 		"exynos-m1",
 		"exynos-m2",
 		"oryon",
+		"c1-pro",
 	},
 	X86:    {},
 	X86_64: {},
@@ -124,6 +128,7 @@ var archFeatures = map[ArchType][]string{
 	Arm64: {
 		"branchprot",
 		"dotprod",
+		"nomops",
 	},
 	X86: {
 		"ssse3",
@@ -283,6 +288,16 @@ var androidArchFeatureMap = map[ArchType]map[string][]string{
 			"popcnt",
 		},
 		"kabylake": {
+			"ssse3",
+			"sse4",
+			"sse4_1",
+			"sse4_2",
+			"avx",
+			"avx2",
+			"aes_ni",
+			"popcnt",
+		},
+		"pantherlake": {
 			"ssse3",
 			"sse4",
 			"sse4_1",
@@ -461,6 +476,16 @@ var androidArchFeatureMap = map[ArchType]map[string][]string{
 			"popcnt",
 		},
 		"kabylake": {
+			"ssse3",
+			"sse4",
+			"sse4_1",
+			"sse4_2",
+			"avx",
+			"avx2",
+			"aes_ni",
+			"popcnt",
+		},
+		"pantherlake": {
 			"ssse3",
 			"sse4",
 			"sse4_1",

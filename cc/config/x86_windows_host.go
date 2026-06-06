@@ -21,6 +21,11 @@ import (
 	"android/soong/android"
 )
 
+const (
+	windowsGccTriple  = "x86_64-w64-mingw32"
+	windowsGccVersion = "4.8"
+)
+
 var (
 	windowsCflags = []string{
 		"-DUSE_MINGW",
@@ -72,6 +77,10 @@ var (
 
 		"-Wl,--Xlink=-Brepro", // Enable deterministic build
 
+		// ntdll has a broken implementation of wcstombs that causes b/439152273.
+		// ucrt provides an implementation of wcstombs that is not broken,
+		// make sure to include ucrt before ntdll.
+		"-lucrt",
 		// Additional libraries required for generated static rustlibs
 		"-lssp",
 		"-ladvapi32",
@@ -84,30 +93,6 @@ var (
 
 	windowsX8664Cflags = []string{
 		"-m64",
-	}
-
-	windowsX86Ldflags = []string{
-		"-m32",
-		"-Wl,--large-address-aware",
-		"-L${WindowsGccRoot}/${WindowsGccTriple}/lib32",
-		"-static-libgcc",
-
-		"-B${WindowsGccRoot}/${WindowsGccTriple}/bin",
-		"-B${WindowsGccRoot}/lib/gcc/${WindowsGccTriple}/4.8.3/32",
-		"-L${WindowsGccRoot}/lib/gcc/${WindowsGccTriple}/4.8.3/32",
-		"-B${WindowsGccRoot}/${WindowsGccTriple}/lib32",
-	}
-
-	windowsX8664Ldflags = []string{
-		"-m64",
-		"-L${WindowsGccRoot}/${WindowsGccTriple}/lib64",
-		"-Wl,--high-entropy-va",
-		"-static-libgcc",
-
-		"-B${WindowsGccRoot}/${WindowsGccTriple}/bin",
-		"-B${WindowsGccRoot}/lib/gcc/${WindowsGccTriple}/4.8.3",
-		"-L${WindowsGccRoot}/lib/gcc/${WindowsGccTriple}/4.8.3",
-		"-B${WindowsGccRoot}/${WindowsGccTriple}/lib64",
 	}
 
 	windowsAvailableLibraries = addPrefix([]string{
@@ -124,17 +109,64 @@ var (
 		"powrprof",
 		"psapi",
 		"pthread",
+		"ucrt",
 		"userenv",
 		"uuid",
 		"version",
 		"ws2_32",
+		"winusb",
+		"setupapi",
+		"user32",
+		"cfgmgr32",
 		"windowscodecs",
 	}, "-l")
 )
 
-const (
-	windowsGccVersion = "4.8"
-)
+func WindowsX86Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
+	windowsGccRoot := WindowsGccRoot(ctx.Config())
+	depsPhony := ctx.CreateNinjaPhonyOnce("windowsX86LdFlagsDeps", []string{
+		filepath.Join(windowsGccRoot, windowsGccTriple, "bin", "*"),
+		filepath.Join(windowsGccRoot, "lib/gcc", windowsGccTriple, "4.8.3", "32", "*"),
+		filepath.Join(windowsGccRoot, windowsGccTriple, "lib32", "*"),
+	})
+	return FlagsWithDeps{
+		Flags: strings.Join([]string{
+			"-m32",
+			"-Wl,--large-address-aware",
+			"-L${config.WindowsGccRoot}/${config.WindowsGccTriple}/lib32",
+			"-static-libgcc",
+
+			"-B${config.WindowsGccRoot}/${config.WindowsGccTriple}/bin",
+			"-B${config.WindowsGccRoot}/lib/gcc/${config.WindowsGccTriple}/4.8.3/32",
+			"-L${config.WindowsGccRoot}/lib/gcc/${config.WindowsGccTriple}/4.8.3/32",
+			"-B${config.WindowsGccRoot}/${config.WindowsGccTriple}/lib32",
+		}, " "),
+		Deps: android.Paths{depsPhony},
+	}
+}
+
+func WindowsX8664Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
+	windowsGccRoot := WindowsGccRoot(ctx.Config())
+	depsPhony := ctx.CreateNinjaPhonyOnce("windowsX8664LdFlagsDeps", []string{
+		filepath.Join(windowsGccRoot, windowsGccTriple, "bin", "*"),
+		filepath.Join(windowsGccRoot, "lib/gcc", windowsGccTriple, "4.8.3", "*"),
+		filepath.Join(windowsGccRoot, windowsGccTriple, "lib64", "*"),
+	})
+	return FlagsWithDeps{
+		Flags: strings.Join([]string{
+			"-m64",
+			"-L${config.WindowsGccRoot}/${config.WindowsGccTriple}/lib64",
+			"-Wl,--high-entropy-va",
+			"-static-libgcc",
+
+			"-B${config.WindowsGccRoot}/${config.WindowsGccTriple}/bin",
+			"-B${config.WindowsGccRoot}/lib/gcc/${config.WindowsGccTriple}/4.8.3",
+			"-L${config.WindowsGccRoot}/lib/gcc/${config.WindowsGccTriple}/4.8.3",
+			"-B${config.WindowsGccRoot}/${config.WindowsGccTriple}/lib64",
+		}, " "),
+		Deps: android.Paths{depsPhony},
+	}
+}
 
 func init() {
 	pctx.StaticVariable("WindowsGccVersion", windowsGccVersion)
@@ -150,8 +182,6 @@ func init() {
 
 	pctx.StaticVariable("WindowsX86Cflags", strings.Join(windowsX86Cflags, " "))
 	pctx.StaticVariable("WindowsX8664Cflags", strings.Join(windowsX8664Cflags, " "))
-	pctx.StaticVariable("WindowsX86Ldflags", strings.Join(windowsX86Ldflags, " "))
-	pctx.StaticVariable("WindowsX8664Ldflags", strings.Join(windowsX8664Ldflags, " "))
 	pctx.StaticVariable("WindowsX86Cppflags", strings.Join(windowsX86Cppflags, " "))
 	pctx.StaticVariable("WindowsX8664Cppflags", strings.Join(windowsX8664Cppflags, " "))
 
@@ -189,8 +219,10 @@ func (t *toolchainWindows) ToolchainCflags() string {
 	return "-B" + filepath.Join("${config.WindowsGccRoot}", "${config.WindowsGccTriple}", "bin")
 }
 
-func (t *toolchainWindows) ToolchainLdflags() string {
-	return "-B" + filepath.Join("${config.WindowsGccRoot}", "${config.WindowsGccTriple}", "bin")
+func (t *toolchainWindows) ToolchainLdflags() FlagsWithDeps {
+	return FlagsWithDeps{
+		Flags: "-B" + filepath.Join("${config.WindowsGccRoot}", "${config.WindowsGccTriple}", "bin"),
+	}
 }
 
 func (t *toolchainWindows) IncludeFlags() string {
@@ -221,12 +253,18 @@ func (t *toolchainWindowsX8664) Cppflags() string {
 	return "${config.WindowsCppflags} ${config.WindowsX8664Cppflags}"
 }
 
-func (t *toolchainWindowsX86) Ldflags() string {
-	return "${config.WindowsLdflags} ${config.WindowsX86Ldflags}"
+func (t *toolchainWindowsX86) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
+	preflags := FlagsWithDeps{
+		Flags: "${config.WindowsLdflags}",
+	}
+	return preflags.Append(WindowsX86Ldflags(ctx))
 }
 
-func (t *toolchainWindowsX8664) Ldflags() string {
-	return "${config.WindowsLdflags} ${config.WindowsX8664Ldflags}"
+func (t *toolchainWindowsX8664) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
+	preflags := FlagsWithDeps{
+		Flags: "${config.WindowsLdflags}",
+	}
+	return preflags.Append(WindowsX8664Ldflags(ctx))
 }
 
 func (t *toolchainWindowsX86) YasmFlags() string {
@@ -267,4 +305,8 @@ func windowsX8664ToolchainFactory(arch android.Arch) Toolchain {
 func init() {
 	registerToolchainFactory(android.Windows, android.X86, windowsX86ToolchainFactory)
 	registerToolchainFactory(android.Windows, android.X86_64, windowsX8664ToolchainFactory)
+}
+
+func WindowsGccRoot(config android.Config) string {
+	return "prebuilts/gcc/" + config.PrebuiltOS() + "/host/x86_64-w64-mingw32-" + windowsGccVersion
 }

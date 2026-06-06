@@ -51,11 +51,16 @@ func init() {
 }
 
 type VariantLibraryProperties struct {
-	Enabled  *bool                            `android:"arch_variant"`
-	Srcs     proptools.Configurable[[]string] `android:"path,arch_variant"`
-	Features proptools.Configurable[[]string] `android:"arch_variant"`
-	Rustlibs proptools.Configurable[[]string] `android:"arch_variant"`
-	Cfgs     proptools.Configurable[[]string] `android:"arch_variant"`
+	Enabled           *bool                            `android:"arch_variant"`
+	Srcs              proptools.Configurable[[]string] `android:"path,arch_variant"`
+	Features          proptools.Configurable[[]string] `android:"arch_variant"`
+	Rustlibs          proptools.Configurable[[]string] `android:"arch_variant"`
+	Static_libs       proptools.Configurable[[]string] `android:"arch_variant"`
+	Whole_static_libs proptools.Configurable[[]string] `android:"arch_variant"`
+	Shared_libs       proptools.Configurable[[]string] `android:"arch_variant"`
+	Cfgs              proptools.Configurable[[]string] `android:"arch_variant"`
+	Flags             []string                         `android:"arch_variant"`
+	Apex_available    []string                         `android:"arch_variant"`
 }
 
 type LibraryCompilerProperties struct {
@@ -94,6 +99,29 @@ type LibraryCompilerProperties struct {
 	// Generate stubs to make this library accessible to APEXes.
 	// Can only be set for modules producing shared libraries.
 	Stubs cc.StubsProperties `android:"arch_variant"`
+
+	// list of header libraries to re-export include directories from.
+	Export_header_lib_headers proptools.Configurable[[]string] `android:"arch_variant,variant_prepend"`
+
+	// If this is an LLNDK library, properties to describe the LLNDK stubs.
+	Llndk cc.LlndkLibraryProperties `android:"arch_variant"`
+
+	Target struct {
+		Vendor, Product struct {
+			// Disable stubs for vendor/product variants
+			// This is a workaround to keep `stubs` only for "core" variant (not product/vendor).
+			// It would be nice if we could put `stubs` into a `target: { core: {} }`
+			// block but it's not supported in soong yet. This could be removed/simplified once we have
+			// a better syntax.
+			No_stubs bool
+		}
+	}
+
+	// Properties for ABI compatibility checker
+	Header_abi_checker cc.HeaderAbiCheckerProperties
+
+	// Headers for LLNDK / Source ABI checking
+	Abi_header_files proptools.Configurable[[]string] `android:"path,arch_variant"`
 }
 
 type LibraryMutatedProperties struct {
@@ -256,6 +284,36 @@ func (library *libraryDecorator) apexExclude() bool {
 	return Bool(library.Properties.Apex_exclude)
 }
 
+func (library *libraryDecorator) apexAvailable() []string {
+	var list []string
+
+	if library.static() {
+		list = library.Properties.Static.Apex_available
+	} else if library.shared() {
+		list = library.Properties.Shared.Apex_available
+	} else if library.rlib() {
+		// rust_ffi_static modules are actually rlibs.
+		// This is safe to combine here because we wouldn't
+		// expect rust_ffi modules to try to set rlib-specific
+		// variant properties as they are expected to produce
+		// static variants. Likewise, rust_library modules would
+		// expect to produce rlib variants, and wouldn't set
+		// specific properties.
+		if len(library.Properties.Rlib.Apex_available) != 0 {
+			if len(library.Properties.Static.Apex_available) != 0 {
+				panic(fmt.Errorf("static-specific and rlib-specific apex_available variants should not be set at the same time."))
+			}
+			list = library.Properties.Rlib.Apex_available
+		} else {
+			list = append(list, library.Properties.Static.Apex_available...)
+		}
+	} else if library.dylib() {
+		list = library.Properties.Dylib.Apex_available
+	}
+
+	return list
+}
+
 func (library *libraryDecorator) buildRlib() bool {
 	return library.MutatedProperties.BuildRlib && BoolDefault(library.Properties.Rlib.Enabled, true)
 }
@@ -295,6 +353,8 @@ func (library *libraryDecorator) rlibStd() bool {
 }
 
 func (library *libraryDecorator) setRlibStd() {
+	library.forceStdlibs()
+	library.MutatedProperties.VariantIsNoStd = false
 	library.MutatedProperties.VariantIsStaticStd = true
 }
 
@@ -304,6 +364,8 @@ func (library *libraryDecorator) setNoStd() {
 }
 
 func (library *libraryDecorator) setDylibStd() {
+	library.forceStdlibs()
+	library.MutatedProperties.VariantIsNoStd = false
 	library.MutatedProperties.VariantIsStaticStd = false
 }
 
@@ -353,8 +415,7 @@ var _ exportedFlagsProducer = (*libraryDecorator)(nil)
 var _ cc.VersionedInterface = (*libraryDecorator)(nil)
 
 func (library *libraryDecorator) HasLLNDKStubs() bool {
-	// Rust LLNDK is currently unsupported
-	return false
+	return String(library.Properties.Llndk.Symbol_file) != ""
 }
 
 func (library *libraryDecorator) HasVendorPublicLibrary() bool {
@@ -363,8 +424,7 @@ func (library *libraryDecorator) HasVendorPublicLibrary() bool {
 }
 
 func (library *libraryDecorator) HasLLNDKHeaders() bool {
-	// Rust LLNDK is currently unsupported
-	return false
+	return Bool(library.Properties.Llndk.Llndk_headers)
 }
 
 func (library *libraryDecorator) HasStubsVariants() bool {
@@ -408,8 +468,7 @@ func (library *libraryDecorator) ImplementationModuleName(name string) string {
 }
 
 func (library *libraryDecorator) IsLLNDKMovedToApex() bool {
-	// Rust does not support LLNDK.
-	return false
+	return Bool(library.Properties.Llndk.Moved_to_apex)
 }
 
 func (library *libraryDecorator) StubsVersion() string {
@@ -417,8 +476,12 @@ func (library *libraryDecorator) StubsVersion() string {
 }
 
 // stubsVersions implements cc.VersionedInterface.
-func (library *libraryDecorator) StubsVersions(ctx android.BaseModuleContext) []string {
+func (library *libraryDecorator) StubsVersions(ctx cc.VersionedInterfaceContext) []string {
 	if !library.HasStubsVariants() {
+		return nil
+	}
+
+	if library.HasLLNDKStubs() && ctx.Module().(*Module).InVendorOrProduct() {
 		return nil
 	}
 
@@ -514,6 +577,10 @@ func CheckRustLibraryProperties(mctx android.DefaultableHookContext) {
 
 			mctx.PropertyErrorf("stubs", "stubs properties can only be set for rust_ffi or rust_ffi_shared modules")
 		}
+
+		if lib.libraryProperties().Llndk.Symbol_file != nil {
+			mctx.PropertyErrorf("llndk", "llndk properties can only be set for rust_ffi or rust_ffi_shared modules")
+		}
 	}
 }
 
@@ -590,6 +657,8 @@ func (library *libraryDecorator) compilerProps() []any {
 func (library *libraryDecorator) compilerDeps(ctx DepsContext, deps Deps) Deps {
 	deps = library.baseCompiler.compilerDeps(ctx, deps)
 
+	deps.ExportedHeaderLibs = append(deps.ExportedHeaderLibs, library.Properties.Export_header_lib_headers.GetOrDefault(ctx, nil)...)
+
 	if library.dylib() || library.shared() {
 		if ctx.toolchain().Bionic() {
 			deps = bionicDeps(ctx, deps, false)
@@ -601,7 +670,15 @@ func (library *libraryDecorator) compilerDeps(ctx DepsContext, deps Deps) Deps {
 			deps.CrtEnd = []string{"libc_musl_crtend_so"}
 		}
 	}
-
+	if library.HasLLNDKStubs() {
+		deps.LlndkHeaderLibs = append(deps.LlndkHeaderLibs, library.Properties.Llndk.Export_llndk_headers...)
+	}
+	if ctx.Module().(*Module).IsLlndk() {
+		deps.ExportedHeaderLibs = append(deps.ExportedHeaderLibs, library.Properties.Llndk.Export_llndk_headers...)
+		if Bool(library.Properties.Llndk.Export_headers_as_system) {
+			ctx.PropertyErrorf("llndk.export_headers_as_system", "Rust modules do not support exporting headers as system")
+		}
+	}
 	return deps
 }
 
@@ -631,6 +708,11 @@ func (library *libraryDecorator) cfgFlags(ctx ModuleContext, flags Flags) Flags 
 // Common flags applied to all libraries irrespective of properties or variant should be included here
 func CommonLibraryCompilerFlags(ctx android.ModuleContext, flags Flags) Flags {
 	flags.RustFlags = append(flags.RustFlags, "-C metadata="+ctx.ModuleName())
+	if mod, ok := ctx.Module().(*Module); ok {
+		if lib, ok := mod.compiler.(*libraryDecorator); ok {
+			flags.RustFlags = append(flags.RustFlags, "-C metadata="+lib.stdLinkage(ctx.Device()).variationName())
+		}
+	}
 
 	return flags
 }
@@ -649,19 +731,48 @@ func (library *libraryDecorator) compilerFlags(ctx ModuleContext, flags Flags) F
 
 	if library.shared() {
 		if ctx.Darwin() {
-			flags.LinkFlags = append(
-				flags.LinkFlags,
+			flags.LinkFlags = flags.LinkFlags.AppendNoDeps(
 				"-dynamic_lib",
 				"-install_name @rpath/"+library.sharedLibFilename(ctx),
 			)
 		} else {
 			if !ctx.Windows() {
-				flags.LinkFlags = append(flags.LinkFlags, "-Wl,-soname="+library.sharedLibFilename(ctx))
+				flags.LinkFlags = flags.LinkFlags.AppendNoDeps("-Wl,-soname=" + library.sharedLibFilename(ctx))
 			}
 		}
 	}
 
 	return flags
+}
+
+func (library *libraryDecorator) createSourceAbiDump(ctx ModuleContext, deps PathDeps, fileName string, outputFile android.Path) android.Paths {
+	exportedIncludeDirs := ctx.RustModule().ExportedIncludeDirsForAbiCheck(ctx)
+	exportedIncludeDirs = append(exportedIncludeDirs, deps.LlndkIncludeDirs.Strings()...)
+	exportedIncludeDirs = android.FirstUniqueStrings(exportedIncludeDirs)
+	exportedHeaderFlags := android.JoinWithPrefix(exportedIncludeDirs, "-I")
+
+	// Add system include flags as well
+	exportedHeaderFlags = strings.Join([]string{exportedHeaderFlags,
+		android.JoinWithPrefix(deps.LlndkSystemIncludeDirs.Strings(), "-isystem ")}, " ")
+
+	ccFlags := library.getApiStubsCcFlags(ctx)
+	sAbiDumpFiles := android.Paths{}
+
+	for _, header := range android.PathsForModuleSrc(ctx, library.Properties.Abi_header_files.GetOrDefault(ctx, nil)) {
+		// The dump file isn't an object, but we can repurpose this to ensure headers with the same names but
+		// different relative paths don't collide.
+		dumpFile := android.ObjPathWithExt(ctx, "abi_check", header, "sdump")
+		TransformHeaderToAbiDump(ctx, header, exportedHeaderFlags, ccFlags, deps.depGeneratedHeaders, nil, dumpFile)
+		sAbiDumpFiles = append(sAbiDumpFiles, dumpFile)
+	}
+
+	if ctx.RustModule().Shared() || ctx.RustModule().Dylib() {
+		// Unlike CC, we produce sAbiDumpFiles for Rlibs, but we don't need them linked unless they're
+		// in a shared dependency.
+		cc.LinkSAbiDumpFiles(ctx, deps.LlndkIncludeDirs, deps.LlndkSystemIncludeDirs,
+			sAbiDumpFiles, fileName, outputFile)
+	}
+	return sAbiDumpFiles
 }
 
 func (library *libraryDecorator) compile(ctx ModuleContext, flags Flags, deps PathDeps) buildOutput {
@@ -677,8 +788,11 @@ func (library *libraryDecorator) compile(ctx ModuleContext, flags Flags, deps Pa
 		deps.srcProviderFiles = append(deps.srcProviderFiles, library.sourceProvider.Srcs()...)
 	}
 
+	library.includeDirs = append(library.includeDirs, deps.reexportedHeaderLibHeaders...)
+
 	// Ensure link dirs are not duplicated
 	deps.linkDirs = android.FirstUniqueStrings(deps.linkDirs)
+	deps.linkDirsDeps = android.FirstUniquePaths(deps.linkDirsDeps)
 
 	// Calculate output filename
 	if library.rlib() {
@@ -707,22 +821,24 @@ func (library *libraryDecorator) compile(ctx ModuleContext, flags Flags, deps Pa
 		library.strippedOutputFile = android.OptionalPathForPath(strippedOutputFile)
 	}
 	library.unstrippedOutputFile = outputFile
+	checkJsonFile := android.PathForModuleOut(ctx, outputFile.Base()+".checkJson")
+	library.checkJsonFile = android.OptionalPathForPath(checkJsonFile)
 
 	flags.RustFlags = append(flags.RustFlags, deps.depFlags...)
-	flags.LinkFlags = append(flags.LinkFlags, deps.depLinkFlags...)
-	flags.LinkFlags = append(flags.LinkFlags, deps.rustLibObjects...)
-	flags.LinkFlags = append(flags.LinkFlags, deps.staticLibObjects...)
-	flags.LinkFlags = append(flags.LinkFlags, deps.wholeStaticLibObjects...)
+	flags.LinkFlags = flags.LinkFlags.AppendNoDeps(deps.depLinkFlags...)
+	flags.LinkFlags = flags.LinkFlags.AppendNoDeps(deps.rustLibObjects...)
+	flags.LinkFlags = flags.LinkFlags.AppendNoDeps(deps.staticLibObjects...)
+	flags.LinkFlags = flags.LinkFlags.AppendNoDeps(deps.wholeStaticLibObjects...)
 
 	if ctx.Windows() {
 		for _, lib := range deps.sharedLibObjects {
 			// Windows uses the .lib import library at link-time and at runtime
 			// uses the .dll library, so we need to make sure we're passing the
 			// import library to the linker.
-			flags.LinkFlags = append(flags.LinkFlags, pathtools.ReplaceExtension(lib, "lib"))
+			flags.LinkFlags = flags.LinkFlags.AppendNoDeps(pathtools.ReplaceExtension(lib, "lib"))
 		}
 	} else {
-		flags.LinkFlags = append(flags.LinkFlags, deps.sharedLibObjects...)
+		flags.LinkFlags = flags.LinkFlags.AppendNoDeps(deps.sharedLibObjects...)
 	}
 
 	if String(library.Properties.Version_script) != "" {
@@ -745,8 +861,12 @@ func (library *libraryDecorator) compile(ctx ModuleContext, flags Flags, deps Pa
 	if String(library.Properties.Extra_exported_symbols) != "" {
 		// Passing a second version script (rustc calculates and emits a
 		// default version script) will concatenate the first version script.
-		flags.LinkFlags = append(flags.LinkFlags, "-Wl,--version-script="+android.PathForModuleSrc(ctx, String(library.Properties.Extra_exported_symbols)).String())
-		deps.LinkerDeps = append(deps.LinkerDeps, android.PathForModuleSrc(ctx, String(library.Properties.Extra_exported_symbols)))
+		versionScript := android.PathForModuleSrc(ctx, String(library.Properties.Extra_exported_symbols))
+		newFlags := cc_config.FlagsWithDeps{
+			Flags: "-Wl,--version-script=" + versionScript.String(),
+			Deps:  []android.Path{versionScript},
+		}
+		flags.LinkFlags = flags.LinkFlags.Append(newFlags)
 	}
 
 	if library.dylib() {
@@ -758,23 +878,47 @@ func (library *libraryDecorator) compile(ctx ModuleContext, flags Flags, deps Pa
 	}
 
 	// Call the appropriate builder for this library type
-	if library.stubs() {
+	if ctx.IsLlndk() {
+		// Get the matching SDK version for the vendor API level.
+		version, err := android.GetSdkVersionForVendorApiLevel(ctx.Config().VendorApiLevel())
+		if err != nil {
+			panic(err)
+		}
+
+		llndkFlag := "--llndk"
+		// This is the vendor variant of an LLNDK library, build the LLNDK stubs.
+		ccFlags := library.getApiStubsCcFlags(ctx)
+
+		nativeAbiResult := cc.ParseNativeAbiDefinition(ctx,
+			String(library.Properties.Llndk.Symbol_file),
+			cc.NativeClampedApiLevel(ctx, version), llndkFlag)
+		stubObjs := cc.CompileStubLibrary(ctx, ccFlags, nativeAbiResult.StubSrc, ctx.RustModule().getSharedFlags())
+		if !Bool(library.Properties.Llndk.Unversioned) {
+			library.versionScriptPath = android.OptionalPathForPath(
+				nativeAbiResult.VersionScript)
+		}
+		cc.BuildRustStubs(ctx, outputFile, stubObjs, ccFlags)
+	} else if library.stubs() {
 		ccFlags := library.getApiStubsCcFlags(ctx)
 		stubObjs := library.compileModuleLibApiStubs(ctx, ccFlags)
 		cc.BuildRustStubs(ctx, outputFile, stubObjs, ccFlags)
 	} else if library.rlib() {
-		ret.kytheFile = TransformSrctoRlib(ctx, crateRootPath, deps, flags, outputFile).kytheFile
+		ret.kytheFile = TransformSrctoRlib(ctx, crateRootPath, deps, flags, outputFile, checkJsonFile).kytheFile
 	} else if library.dylib() {
-		ret.kytheFile = TransformSrctoDylib(ctx, crateRootPath, deps, flags, outputFile).kytheFile
+		ret.kytheFile = TransformSrctoDylib(ctx, crateRootPath, deps, flags, outputFile, checkJsonFile).kytheFile
 	} else if library.static() {
-		ret.kytheFile = TransformSrctoStatic(ctx, crateRootPath, deps, flags, outputFile).kytheFile
+		ret.kytheFile = TransformSrctoStatic(ctx, crateRootPath, deps, flags, outputFile, checkJsonFile).kytheFile
 	} else if library.shared() {
-		ret.kytheFile = TransformSrctoShared(ctx, crateRootPath, deps, flags, outputFile).kytheFile
+		ret.kytheFile = TransformSrctoShared(ctx, crateRootPath, deps, flags, outputFile, checkJsonFile).kytheFile
+	}
+
+	if ctx.RustModule().ShouldCreateSourceAbiDump() {
+		ret.sAbiDumpFiles = append(ret.sAbiDumpFiles, library.createSourceAbiDump(ctx, deps, fileName, outputFile)...)
 	}
 
 	// rlibs and dylibs propagate their shared, whole static, and rustlib dependencies
 	if library.rlib() || library.dylib() {
-		library.exportLinkDirs(deps.linkDirs...)
+		library.exportLinkDirs(deps.linkDirs, deps.linkDirsDeps)
 		library.exportRustLibs(deps.rustLibObjects...)
 		library.exportSharedLibs(deps.sharedLibObjects...)
 		library.exportWholeStaticLibs(deps.wholeStaticLibObjects...)
@@ -786,13 +930,25 @@ func (library *libraryDecorator) compile(ctx ModuleContext, flags Flags, deps Pa
 	}
 	// Since we have FFI rlibs, we need to collect their includes as well
 	if library.static() || library.shared() || library.rlib() || library.stubs() {
-		ccExporter := cc.FlagExporterInfo{
-			IncludeDirs: android.FirstUniquePaths(library.includeDirs),
+		ccExporter := cc.FlagExporterInfo{}
+
+		if ctx.IsLlndk() {
+			if library.Properties.Llndk.Override_export_include_dirs != nil {
+				ccExporter.IncludeDirs = append(ccExporter.IncludeDirs, android.PathsForModuleSrc(ctx, library.Properties.Llndk.Override_export_include_dirs)...)
+			} else {
+				ccExporter.IncludeDirs = android.FirstUniquePaths(library.includeDirs)
+			}
+			ccExporter.IncludeDirs = append(ccExporter.IncludeDirs, deps.reexportedLlndkIncludeDirs...)
+			ccExporter.SystemIncludeDirs = append(ccExporter.SystemIncludeDirs, deps.reexportedLlndkSystemIncludeDirs...)
+		} else {
+			ccExporter.IncludeDirs = android.FirstUniquePaths(library.includeDirs)
 		}
+
 		if library.rlib() {
 			ccExporter.RustRlibDeps = append(ccExporter.RustRlibDeps, deps.reexportedCcRlibDeps...)
 			ccExporter.RustRlibDeps = append(ccExporter.RustRlibDeps, deps.reexportedWholeCcRlibDeps...)
 		}
+
 		android.SetProvider(ctx, cc.FlagExporterInfoProvider, ccExporter)
 	}
 
@@ -848,19 +1004,20 @@ func (library *libraryDecorator) crateRootPath(ctx ModuleContext) android.Path {
 
 func (library *libraryDecorator) getApiStubsCcFlags(ctx ModuleContext) cc.Flags {
 	ccFlags := cc.Flags{}
-	toolchain := cc_config.FindToolchain(ctx.Os(), ctx.Arch())
+	toolchain := cc_config.FindToolchain(ctx.Os(), ctx.Arch(), false)
 
 	platformSdkVersion := ""
 	if ctx.Device() {
 		platformSdkVersion = ctx.Config().PlatformSdkVersion().String()
 	}
-	minSdkVersion := cc.MinSdkVersion(ctx.RustModule(), cc.CtxIsForPlatform(ctx), ctx.Device(), platformSdkVersion)
+	minSdkVersion := cc.MinSdkVersion(ctx, ctx.RustModule(), cc.CtxIsForPlatform(ctx), ctx.Device(), platformSdkVersion)
 
 	// Collect common CC compilation flags
 	ccFlags = cc.CommonLinkerFlags(ctx, ccFlags, toolchain, false)
 	ccFlags = cc.CommonLibraryLinkerFlags(ctx, ccFlags, toolchain, library.getStem(ctx))
 	ccFlags = cc.AddStubLibraryCompilerFlags(ccFlags)
-	ccFlags = cc.AddTargetFlags(ctx, ccFlags, toolchain, minSdkVersion, false)
+	ccFlags = cc.AddTargetFlags(ctx, ccFlags, toolchain, minSdkVersion, false, false)
+	ccFlags = cc.AddStubLibraryLinkerFlags(ctx, ccFlags)
 
 	return ccFlags
 }
@@ -877,7 +1034,7 @@ func (library *libraryDecorator) compileModuleLibApiStubs(ctx ModuleContext, ccF
 		BaseModuleName: mod.BaseModuleName(),
 		ModuleName:     ctx.ModuleName(),
 	}
-	flag := cc.GetApiStubsFlags(apiParams)
+	flag := cc.GetApiStubsFlags(ctx, apiParams)
 
 	nativeAbiResult := cc.ParseNativeAbiDefinition(ctx, symbolFile,
 		android.ApiLevelOrPanic(ctx, library.MutatedProperties.StubsVersion), flag)
@@ -900,7 +1057,7 @@ func (library *libraryDecorator) rustdoc(ctx ModuleContext, flags Flags,
 	// (https://doc.rust-lang.org/rustdoc/advanced-features.html#cfgdoc-documenting-platform-specific-or-feature-specific-information),
 	// so we generate the rustdoc for only the primary module so that we have a
 	// single set of docs to refer to.
-	if ctx.Module() != ctx.PrimaryModule() {
+	if !ctx.IsPrimaryModule() {
 		return android.OptionalPath{}
 	}
 
@@ -966,7 +1123,7 @@ func validateLibraryStem(ctx BaseModuleContext, filename string, crate_name stri
 
 type libraryTransitionMutator struct{}
 
-func (libraryTransitionMutator) Split(ctx android.BaseModuleContext) []string {
+func (libraryTransitionMutator) split(ctx android.BaseModuleContext) []string {
 	m, ok := ctx.Module().(*Module)
 	if !ok || m.compiler == nil {
 		return []string{""}
@@ -1001,6 +1158,23 @@ func (libraryTransitionMutator) Split(ctx android.BaseModuleContext) []string {
 	}
 
 	return variants
+}
+
+func (l libraryTransitionMutator) Split(ctx android.BaseModuleContext) []string {
+	allSplits := l.split(ctx)
+	if ctx.Config().GetBuildFlagBool("RELEASE_SOONG_RUST_VARIANT_ON_DEMAND") {
+		return allSplits[0:1]
+	} else {
+		return allSplits
+	}
+}
+func (l libraryTransitionMutator) SplitOnDemand(ctx android.BaseModuleContext) []string {
+	allSplits := l.split(ctx)
+	if len(allSplits) <= 1 || !ctx.Config().GetBuildFlagBool("RELEASE_SOONG_RUST_VARIANT_ON_DEMAND") {
+		return nil
+	} else {
+		return allSplits[1:]
+	}
 }
 
 func (libraryTransitionMutator) OutgoingTransition(ctx android.OutgoingTransitionContext, sourceVariation string) string {
@@ -1084,12 +1258,17 @@ func (libraryTransitionMutator) Mutate(ctx android.BottomUpMutatorContext, varia
 
 type libstdTransitionMutator struct{}
 
-func (libstdTransitionMutator) Split(ctx android.BaseModuleContext) []string {
+func (libstdTransitionMutator) split(ctx android.BaseModuleContext) []string {
 	if m, ok := ctx.Module().(*Module); ok && m.compiler != nil && !m.compiler.Disabled() {
 		// Only create a variant if a library is actually being built.
 		if library, ok := m.compiler.(libraryInterface); ok {
+			if ctx.Host() {
+				// Host builds don't have libcore available today
+				library.setRlibStd()
+			}
 			if library.sysroot() {
 				// Sysroot libraries have a trivial stdlinkage
+				library.setNoStd()
 				return []string{""}
 			}
 			if m.compiler.noStdlibs() {
@@ -1101,7 +1280,7 @@ func (libstdTransitionMutator) Split(ctx android.BaseModuleContext) []string {
 					return []string{"rlib-std"}
 				}
 				if library.buildNoStd() {
-					return []string{"rlib-std", "dylib-std", "rlib-core"}
+					return []string{"rlib-core", "rlib-std", "dylib-std"}
 				} else {
 					return []string{"rlib-std", "dylib-std"}
 				}
@@ -1109,6 +1288,24 @@ func (libstdTransitionMutator) Split(ctx android.BaseModuleContext) []string {
 		}
 	}
 	return []string{""}
+}
+
+func (l libstdTransitionMutator) Split(ctx android.BaseModuleContext) []string {
+	allSplits := l.split(ctx)
+	if ctx.Config().GetBuildFlagBool("RELEASE_SOONG_RUST_VARIANT_ON_DEMAND") {
+		return allSplits[0:1]
+	} else {
+		return allSplits
+	}
+}
+
+func (l libstdTransitionMutator) SplitOnDemand(ctx android.BaseModuleContext) []string {
+	allSplits := l.split(ctx)
+	if len(allSplits) <= 1 || !ctx.Config().GetBuildFlagBool("RELEASE_SOONG_RUST_VARIANT_ON_DEMAND") {
+		return nil
+	} else {
+		return allSplits[1:]
+	}
 }
 
 func (libstdTransitionMutator) OutgoingTransition(ctx android.OutgoingTransitionContext, sourceVariation string) string {
@@ -1128,7 +1325,10 @@ func (libstdTransitionMutator) IncomingTransition(ctx android.IncomingTransition
 				if incomingVariation != "" {
 					return incomingVariation
 				}
-				if m.compiler.noStdlibs() {
+				if ctx.Host() {
+					// Hosts do not produce dylib variants, so there's only one std option.
+					return "rlib-std"
+				} else if m.compiler.noStdlibs() || (ctx.Device() && library.buildNoStd()) {
 					return "rlib-core"
 				} else {
 					return "rlib-std"
@@ -1180,6 +1380,7 @@ func (library *libraryDecorator) variantProperties() *VariantLibraryProperties {
 
 func (library *libraryDecorator) begin(ctx BaseModuleContext) {
 	library.baseCompiler.begin(ctx)
+
 	if overrides := library.variantProperties(); overrides != nil {
 		if err := proptools.ExtendMatchingProperties(ctx.Module().GetProperties(), overrides, nil, proptools.OrderReplace); err != nil {
 			panic(fmt.Errorf("unable to apply overrides: %v", err))

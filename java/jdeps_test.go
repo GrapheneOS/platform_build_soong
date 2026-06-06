@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"android/soong/android"
+	"android/soong/cc"
 )
 
 func TestCollectJavaLibraryPropertiesAddLibsDeps(t *testing.T) {
@@ -33,7 +34,7 @@ func TestCollectJavaLibraryPropertiesAddLibsDeps(t *testing.T) {
 		}
 	`)
 	module := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*Library)
-	dpInfo, _ := android.OtherModuleProvider(ctx, module, android.IdeInfoProviderKey)
+	dpInfo := getIdeInfo(ctx, module)
 
 	for _, expected := range []string{"Foo", "Bar"} {
 		if !android.InList(expected, dpInfo.Deps) {
@@ -54,7 +55,7 @@ func TestCollectJavaLibraryPropertiesAddStaticLibsDeps(t *testing.T) {
 		}
 	`)
 	module := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*Library)
-	dpInfo, _ := android.OtherModuleProvider(ctx, module, android.IdeInfoProviderKey)
+	dpInfo := getIdeInfo(ctx, module)
 
 	for _, expected := range []string{"Foo", "Bar"} {
 		if !android.InList(expected, dpInfo.Deps) {
@@ -73,7 +74,7 @@ func TestCollectJavaLibraryPropertiesAddScrs(t *testing.T) {
 		}
 	`)
 	module := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*Library)
-	dpInfo, _ := android.OtherModuleProvider(ctx, module, android.IdeInfoProviderKey)
+	dpInfo := getIdeInfo(ctx, module)
 
 	expected := []string{"Foo.java", "Bar.java"}
 	if !reflect.DeepEqual(dpInfo.Srcs, expected) {
@@ -93,11 +94,79 @@ func TestCollectJavaLibraryPropertiesAddAidlIncludeDirs(t *testing.T) {
 		}
 	`)
 	module := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*Library)
-	dpInfo, _ := android.OtherModuleProvider(ctx, module, android.IdeInfoProviderKey)
+	dpInfo := getIdeInfo(ctx, module)
 
 	expected := []string{"Foo", "Bar"}
 	if !reflect.DeepEqual(dpInfo.Aidl_include_dirs, expected) {
 		t.Errorf("Library.IDEInfo() Aidl_include_dirs = %v, want %v", dpInfo.Aidl_include_dirs, expected)
+	}
+}
+
+func TestCollectJavaLibraryPropertiesAddAidlSrcs(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t,
+		`
+		filegroup {
+			name: "my_aidl_files",
+			srcs: ["Foo.aidl", "Bar.aidl"],
+		}
+
+		java_library {
+			name: "javalib",
+			srcs: [":my_aidl_files", "Baz.java"],
+		}
+	`)
+	module := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*Library)
+	dpInfo := getIdeInfo(ctx, module)
+
+	expected := []string{"Foo.aidl", "Bar.aidl"}
+	if dpInfo.Aidl == nil {
+		t.Fatalf("Library.IDEInfo() Aidl is nil")
+	}
+	if !reflect.DeepEqual(dpInfo.Aidl.Srcs, expected) {
+		t.Errorf("Library.IDEInfo() Aidl.Srcs = %v, want %v", dpInfo.Aidl.Srcs, expected)
+	}
+}
+
+func TestCollectJavaLibraryPropertiesAddProtoInfo(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t,
+		`
+		filegroup {
+			name: "my_proto_files",
+			srcs: ["Foo.proto", "Bar.proto"],
+		}
+
+		java_library {
+			name: "javalib",
+			srcs: [":my_proto_files", "Baz.java"],
+			proto: {
+				type: "lite",
+				canonical_path_from_root: false,
+				local_include_dirs: ["proto"],
+			},
+		}
+	`)
+	module := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*Library)
+	dpInfo := getIdeInfo(ctx, module)
+
+	if dpInfo.Proto == nil {
+		t.Fatal("Library.IDEInfo() Proto is nil")
+	}
+
+	android.AssertStringEquals(t, "Library.IDEInfo() Proto.Type equal to", "lite", dpInfo.Proto.Type)
+	if dpInfo.Proto.CanonicalPathFromRoot == nil || *dpInfo.Proto.CanonicalPathFromRoot {
+		t.Errorf("Library.IDEInfo() Proto.CanonicalPathFromRoot = %v, want %v", dpInfo.Proto.CanonicalPathFromRoot, false)
+	}
+
+	expectedSrcs := []string{"Foo.proto", "Bar.proto"}
+	if !reflect.DeepEqual(dpInfo.Proto.Srcs, expectedSrcs) {
+		t.Errorf("Library.IDEInfo() Proto.Srcs = %v, want %v", dpInfo.Proto.Srcs, expectedSrcs)
+	}
+
+	expectedLocalIncludes := []string{"proto"}
+	if !reflect.DeepEqual(dpInfo.Proto.LocalIncludeDirs, expectedLocalIncludes) {
+		t.Errorf("Library.IDEInfo() Proto.LocalIncludeDirs = %v, want %v", dpInfo.Proto.LocalIncludeDirs, expectedLocalIncludes)
 	}
 }
 
@@ -112,7 +181,7 @@ func TestCollectJavaLibraryWithJarJarRules(t *testing.T) {
 		}
 	`)
 	module := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*Library)
-	dpInfo, _ := android.OtherModuleProvider(ctx, module, android.IdeInfoProviderKey)
+	dpInfo := getIdeInfo(ctx, module)
 
 	android.AssertStringEquals(t, "IdeInfo.Srcs of repackaged library should not be empty", "foo.java", dpInfo.Srcs[0])
 	android.AssertStringEquals(t, "IdeInfo.Jar_rules of repackaged library should not be empty", "jarjar_rules.txt", dpInfo.Jarjar_rules[0])
@@ -136,7 +205,7 @@ func TestCollectJavaLibraryLinkingAgainstVersionedSdk(t *testing.T) {
 		}
 	`)
 	module := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*Library)
-	dpInfo, _ := android.OtherModuleProvider(ctx, module, android.IdeInfoProviderKey)
+	dpInfo := getIdeInfo(ctx, module)
 
 	android.AssertStringListContains(t, "IdeInfo.Deps should contain versioned sdk module", dpInfo.Deps, "sdk_public_29_android")
 }
@@ -172,10 +241,290 @@ func TestDoNotAddNoneSystemModulesToDeps(t *testing.T) {
 		}
 	`)
 	javalib := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*Library)
-	dpInfo, _ := android.OtherModuleProvider(ctx, javalib, android.IdeInfoProviderKey)
+	dpInfo := getIdeInfo(ctx, javalib)
 	android.AssertStringListDoesNotContain(t, "IdeInfo.Deps should contain not contain `none`", dpInfo.Deps, "none")
 
 	javalib_stubs := ctx.ModuleForTests(t, "javalib.stubs", "android_common").Module().(*ApiLibrary)
-	dpInfo, _ = android.OtherModuleProvider(ctx, javalib_stubs, android.IdeInfoProviderKey)
+	dpInfo = getIdeInfo(ctx, javalib_stubs)
 	android.AssertStringListDoesNotContain(t, "IdeInfo.Deps should contain not contain `none`", dpInfo.Deps, "none")
+}
+
+func TestCollectJavaLibraryPropertiesAddModuleType(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t, `java_library { name: "javalib" }`)
+	module := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*Library)
+	dpInfo := getIdeInfo(ctx, module)
+	android.AssertStringEquals(t, "IdeInfo.ModuleType should be equal to", "java_library", dpInfo.ModuleType)
+}
+
+func TestCollectJavaLibraryPropertiesAddManifest(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t, `
+		android_library { name: "androidlib", manifest: "lib/AndroidManifest.xml" }
+		android_app { name: "androidapp", manifest: "app/AndroidManifest.xml", sdk_version: "current" }
+	`)
+	module := ctx.ModuleForTests(t, "androidlib", "android_common").Module().(*AndroidLibrary)
+	dpInfo := getIdeInfo(ctx, module)
+	android.AssertStringEquals(t, "IdeInfo.Manifest should be equal to", "lib/AndroidManifest.xml", dpInfo.Manifest)
+
+	appModule := ctx.ModuleForTests(t, "androidapp", "android_common").Module().(*AndroidApp)
+	appDpInfo := getIdeInfo(ctx, appModule)
+	android.AssertStringEquals(t, "IdeInfo.Manifest should be equal to", "app/AndroidManifest.xml", appDpInfo.Manifest)
+}
+
+func TestCollectJavaLibraryPropertiesAddPackageName(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t, `
+		android_library { name: "androidlib", package_name: "com.foo.bar" }
+	`)
+	module := ctx.ModuleForTests(t, "androidlib", "android_common").Module().(*AndroidLibrary)
+	dpInfo := getIdeInfo(ctx, module)
+	android.AssertStringEquals(t, "IdeInfo.PackageName should be equal to", "com.foo.bar", dpInfo.PackageName)
+}
+
+func getIdeInfo(ctx android.OtherModuleProviderContext, module android.ModuleOrProxy) android.IdeInfo {
+	if info, ok := android.OtherModuleProvider(ctx, module, android.CommonModuleInfoProvider); ok && info.IdeInfo != nil {
+		return *info.IdeInfo
+	}
+	return android.IdeInfo{}
+}
+
+func TestCollectJavaImportPropertiesAddImportedJars(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t,
+		`
+		java_import {
+			name: "javalib",
+			jars: ["foo.jar", "bar.jar"],
+		}
+	`)
+	module := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*Import)
+	dpInfo := getIdeInfo(ctx, module)
+
+	expected := []string{"foo.jar", "bar.jar"}
+	if !reflect.DeepEqual(dpInfo.Imported_jars, expected) {
+		t.Errorf("Import.IDEInfo() Imported_jars = %v, want %v", dpInfo.Imported_jars, expected)
+	}
+}
+func TestCollectJavaAARImportPropertiesAddImportedAars(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t,
+		`
+		android_library_import {
+			name: "aar_import",
+			aars: ["foo.aar"],
+		}
+	`)
+	module := ctx.ModuleForTests(t, "aar_import", "android_common").Module().(*AARImport)
+	dpInfo := getIdeInfo(ctx, module)
+
+	expected := []string{"foo.aar"}
+	if !reflect.DeepEqual(dpInfo.Imported_aars, expected) {
+		t.Errorf("AARImport.IDEInfo() Imported_aars = %v, want %v", dpInfo.Imported_aars, expected)
+	}
+}
+
+func TestCollectJavaLibraryPropertiesAddAssociates(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t,
+		`
+			java_library {
+				name: "java_a",
+				srcs: ["a.java"],
+			}
+			java_library {
+				name: "java_b",
+				srcs: ["b.java"],
+				associates: ["java_a"],
+			}
+		`)
+	module := ctx.ModuleForTests(t, "java_b", "android_common").Module().(*Library)
+	dpInfo := getIdeInfo(ctx, module)
+
+	expected := []string{"java_a"}
+	if !reflect.DeepEqual(dpInfo.Associates, expected) {
+		t.Errorf("Library.IDEInfo() Associates = %v, want %v", dpInfo.Associates, expected)
+	}
+}
+
+func TestCollectJavaLibraryPropertiesAddKotlincFlags(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t,
+		`
+		java_library {
+			name: "javalib",
+			kotlincflags: ["-flag1", "-flag2"],
+		}
+	`)
+	module := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*Library)
+	dpInfo := getIdeInfo(ctx, module)
+
+	expectedKotlincFlags := []string{"-flag1", "-flag2"}
+	if !reflect.DeepEqual(dpInfo.Kotlincflags, expectedKotlincFlags) {
+		t.Errorf("Library.IDEInfo() Kotlincflags = %v, want %v", dpInfo.Kotlincflags, expectedKotlincFlags)
+	}
+}
+
+func TestCollectJavaLibraryPropertiesAddJavacFlags(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t,
+		`
+		java_library {
+			name: "javalib",
+			javacflags: ["-flag1", "-flag2"],
+		}
+	`)
+	module := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*Library)
+	dpInfo := getIdeInfo(ctx, module)
+
+	expectedJavacFlags := []string{"-flag1", "-flag2"}
+	if !reflect.DeepEqual(dpInfo.Javacflags, expectedJavacFlags) {
+		t.Errorf("Library.IDEInfo() Javacflags = %v, want %v", dpInfo.Javacflags, expectedJavacFlags)
+	}
+}
+
+func TestCollectJavaLibraryPropertiesAddAnnotationProcessorFlags(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t,
+		`
+		java_library {
+			name: "javalib",
+			annotation_processor_flags: ["-apflag1", "-apflag2"],
+		}
+	`)
+	module := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*Library)
+	dpInfo := getIdeInfo(ctx, module)
+
+	expectedAnnotationProcessorFlags := []string{"-apflag1", "-apflag2"}
+	if !reflect.DeepEqual(dpInfo.Annotation_processor_flags, expectedAnnotationProcessorFlags) {
+		t.Errorf("Library.IDEInfo() Annotation_processor_flags = %v, want %v", dpInfo.Annotation_processor_flags, expectedAnnotationProcessorFlags)
+	}
+}
+
+func TestCollectJavaLibraryPropertiesAddPlugins(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t,
+		`
+		java_plugin {
+			name: "plugin1",
+		}
+		java_plugin {
+			name: "plugin2",
+		}
+		java_library {
+			name: "javalib",
+			plugins: ["plugin1", "plugin2"],
+		}
+	`)
+	module := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*Library)
+	dpInfo := getIdeInfo(ctx, module)
+
+	expectedPlugins := []string{"plugin1", "plugin2"}
+	if !reflect.DeepEqual(dpInfo.Plugins, expectedPlugins) {
+		t.Errorf("Library.IDEInfo() Plugins = %v, want %v", dpInfo.Plugins, expectedPlugins)
+	}
+}
+
+func TestCollectJavaLibraryPropertiesDontMergeManifests(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t, `
+		android_library {
+			name: "javalib",
+			dont_merge_manifests: true,
+		}
+	`)
+	module := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*AndroidLibrary)
+	dpInfo := getIdeInfo(ctx, module)
+
+	if dpInfo.Dont_merge_manifests == nil || *dpInfo.Dont_merge_manifests != true {
+		t.Errorf("Library.IDEInfo() Dont_merge_manifests = %v, want true", dpInfo.Dont_merge_manifests)
+	}
+}
+
+func TestCollectJavaLibraryPropertiesAddAdditionalManifests(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t, `
+		android_library {
+		    name: "javalib",
+            additional_manifests: ["AndroidManifest.xml", "lib/AndroidManifest.xml"]
+        }
+	`)
+	module := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*AndroidLibrary)
+	dpInfo := getIdeInfo(ctx, module)
+	expected := []string{"AndroidManifest.xml", "lib/AndroidManifest.xml"}
+	if !reflect.DeepEqual(dpInfo.Additional_manifests, expected) {
+		t.Errorf("AndroidLibrary.IDEInfo() Additional_manifests = %v, want %v", dpInfo.Additional_manifests, expected)
+	}
+}
+
+func TestCollectJavaBinaryPropertiesAddJniLibs(t *testing.T) {
+	t.Parallel()
+	bp := cc.GatherRequiredDepsForTest(android.Android) + `
+		java_binary {
+			name: "myjavabin",
+			main_class: "com.android.MyJava",
+			jni_libs: ["libfoo", "libbar"],
+		}
+		cc_library_shared {
+			name: "libfoo",
+		}
+		cc_library_shared {
+			name: "libbar",
+		}
+	`
+	ctx, _ := testJava(t, bp)
+	module := ctx.ModuleForTests(t, "myjavabin", "android_common").Module().(*Binary)
+	dpInfo := getIdeInfo(ctx, module)
+
+	expected := []string{"libfoo", "libbar"}
+	if !reflect.DeepEqual(dpInfo.Jni_libs, expected) {
+		t.Errorf("Binary.IDEInfo() Jni_libs = %v, want %v", dpInfo.Jni_libs, expected)
+	}
+}
+
+func TestCollectJavaLibraryPropertiesAddStrictDeps(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t,
+		`
+		java_library {
+			name: "javalib",
+			srcs: ["foo.java"],
+			strict_deps: "error",
+		}
+
+		java_plugin {
+			name: "soong_java_strict_deps_plugin",
+			srcs: ["soong_java_strict_deps_plugin.java"],
+		}
+
+		kotlin_plugin {
+			name: "soong_kotlin_strict_deps_plugin",
+			srcs: ["soong_kotlin_strict_deps_plugin.java"],
+		}
+	`)
+	module := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*Library)
+	dpInfo := getIdeInfo(ctx, module)
+
+	android.AssertStringEquals(t, "Library.IDEInfo() Strict_deps equal to", "error", dpInfo.Strict_deps)
+}
+
+func TestCollectAndroidLibraryPropertiesAddJavaResourceDirs(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		PrepareForTestWithJavaDefaultModules,
+		android.FixtureAddFile("foo/values/strings.xml", nil),
+		android.FixtureAddFile("bar/values/strings.xml", nil),
+	).RunTestWithBp(t, `
+		android_library {
+			name: "androidlib",
+			java_resource_dirs: ["foo", "bar"],
+		}
+	`)
+	module := result.ModuleForTests(t, "androidlib", "android_common").Module().(*AndroidLibrary)
+	dpInfo := getIdeInfo(result.TestContext, module)
+
+	expected := []string{"foo", "bar"}
+	if !reflect.DeepEqual(dpInfo.Java_resource_dirs, expected) {
+		t.Errorf("AndroidLibrary.IDEInfo() Java_resource_dirs = %v, want %v", dpInfo.Java_resource_dirs, expected)
+	}
 }

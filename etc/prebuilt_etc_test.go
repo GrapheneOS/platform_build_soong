@@ -31,6 +31,7 @@ func TestMain(m *testing.M) {
 
 var prepareForPrebuiltEtcTest = android.GroupFixturePreparers(
 	android.PrepareForTestWithArchMutator,
+	android.PrepareForTestWithPrebuiltToybox,
 	PrepareForTestWithPrebuiltEtc,
 	android.FixtureMergeMockFs(android.MockFS{
 		"foo.conf": nil,
@@ -49,6 +50,7 @@ func TestPrebuiltEtcVariants(t *testing.T) {
 			name: "bar.conf",
 			src: "bar.conf",
 			recovery_available: true,
+			split_all_variants: true,
 		}
 		prebuilt_etc {
 			name: "baz.conf",
@@ -543,6 +545,53 @@ func TestPrebuiltFirmwareDirPath(t *testing.T) {
 			android.AssertPathRelativeToTopEquals(t, "install dir", tt.expectedPath, p.installDirPaths[0])
 		})
 	}
+}
+
+func TestPrebuiltFirmwareSrcZip(t *testing.T) {
+	result := android.GroupFixturePreparers(
+		prepareForPrebuiltEtcTest,
+		android.FixtureMergeMockFs(android.MockFS{
+			"foo.zip": nil,
+		}),
+	).RunTestWithBp(t, `
+		prebuilt_firmware {
+			name: "foo.conf",
+			src: "foo.conf",
+			src_zip: "foo.zip",
+		}
+	`)
+
+	p := result.Module("foo.conf", "android_arm64_armv8-a").(*PrebuiltEtc)
+	expected := "out/target/product/test_device/system/etc/firmware"
+	android.AssertPathRelativeToTopEquals(t, "install dir", expected, p.installDirPaths[0])
+
+	// Verify the install rule has the zip as an implicit dependency
+	m := result.ModuleForTests(t, "foo.conf", "android_arm64_armv8-a")
+	installRule := m.Output("out/target/product/test_device/system/etc/firmware/foo.conf")
+
+	// Implicits should contain the zip
+	var foundZip bool
+	for _, imp := range installRule.Implicits {
+		if imp.Base() == "foo.zip" {
+			foundZip = true
+			break
+		}
+	}
+	if !foundZip {
+		t.Errorf("expected foo.zip to be an implicit dependency of the install rule, but it wasn't. Implicits: %v", installRule.Implicits)
+	}
+}
+
+func TestPrebuiltEtcCannotUseSrcZip(t *testing.T) {
+	prepareForPrebuiltEtcTest.
+		ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern("unrecognized property \"src_zip\"")).
+		RunTestWithBp(t, `
+			prebuilt_etc {
+				name: "foo.conf",
+				src: "foo.conf",
+				src_zip: "foo.zip",
+			}
+		`)
 }
 
 func TestPrebuiltDSPDirPath(t *testing.T) {

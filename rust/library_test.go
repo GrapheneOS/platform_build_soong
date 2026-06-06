@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"android/soong/android"
+	"android/soong/cc"
 )
 
 // Test that variants are being generated correctly, and that crate-types are correct.
@@ -29,11 +30,13 @@ func TestLibraryVariants(t *testing.T) {
 			name: "libfoo",
 			srcs: ["foo.rs"],
 			crate_name: "foo",
+			split_all_variants: true,
 		}
 		rust_ffi {
 			name: "libfoo.ffi",
 			srcs: ["foo.rs"],
-			crate_name: "foo"
+			crate_name: "foo",
+			split_all_variants: true,
 		}
 		rust_ffi_static {
 			name: "libfoo.ffi_static",
@@ -198,6 +201,7 @@ func TestNativeDependencyOfRlib(t *testing.T) {
 			srcs: ["foo.rs"],
 			shared_libs: ["libshared_cc_dep"],
 			static_libs: ["libstatic_cc_dep"],
+			split_all_variants: true,
 		}
 		cc_library_shared {
 			name: "libshared_cc_dep",
@@ -265,6 +269,7 @@ func TestAutoDeps(t *testing.T) {
 				"libbar",
 				"librlib_only",
 			],
+			split_all_variants: true,
 		}
 		rust_ffi {
 			name: "libfoo.ffi",
@@ -274,6 +279,7 @@ func TestAutoDeps(t *testing.T) {
 				"libbar",
 				"librlib_only",
 			],
+			split_all_variants: true,
 		}
 		rust_ffi_static {
 			name: "libfoo.ffi.static",
@@ -351,12 +357,14 @@ func TestLibstdLinkage(t *testing.T) {
 			name: "libfoo",
 			srcs: ["foo.rs"],
 			crate_name: "foo",
+			split_all_variants: true,
 		}
 		rust_ffi {
 			name: "libbar",
 			srcs: ["foo.rs"],
 			crate_name: "bar",
 			rustlibs: ["libfoo"],
+			split_all_variants: true,
 		}
 		rust_ffi_static {
 			name: "libbar_static",
@@ -432,7 +440,6 @@ func TestRustFFIExportedIncludes(t *testing.T) {
 // define a rust_ffi module which can't be done in soong-cc to avoid the
 // circular dependency.
 func TestCCRustlibsForMake(t *testing.T) {
-	t.Parallel()
 	result := testRust(t, `
 		rust_ffi_static {
 			name: "libbar",
@@ -472,6 +479,7 @@ func TestRustVersionScript(t *testing.T) {
 		srcs: ["bar.rs"],
 		crate_name: "rs",
 		extra_exported_symbols: "librs.map.txt",
+		split_all_variants: true,
 	}
 	rust_ffi {
 		name: "libffi",
@@ -511,6 +519,7 @@ func TestRustVersionScriptPropertyErrors(t *testing.T) {
 			srcs: ["bar.rs"],
 			crate_name: "rs",
 			version_script: "libbar.map.txt",
+			split_all_variants: true,
 		}`)
 	testRustError(t, "version_script and extra_exported_symbols", `
 		rust_ffi {
@@ -519,6 +528,7 @@ func TestRustVersionScriptPropertyErrors(t *testing.T) {
 			crate_name: "rs",
 			version_script: "libbar.map.txt",
 			extra_exported_symbols: "libbar.map.txt",
+			split_all_variants: true,
 		}`)
 }
 
@@ -551,30 +561,6 @@ func TestStubsVersions(t *testing.T) {
 	}
 }
 
-func TestStubsVersions_NotSorted(t *testing.T) {
-	t.Parallel()
-	bp := `
-	rust_ffi_shared {
-		name: "libfoo",
-		crate_name: "foo",
-		srcs: ["foo.rs"],
-		stubs: {
-				versions: ["29", "current", "R"],
-			},
-		}
-	`
-	fixture := android.GroupFixturePreparers(
-		prepareForRustTest,
-		android.PrepareForTestWithVisibility,
-		rustMockedFiles.AddToFixture(),
-
-		android.FixtureModifyConfigAndContext(func(config android.Config, ctx *android.TestContext) {
-			config.TestProductVariables.Platform_version_active_codenames = []string{"R"}
-		}))
-
-	fixture.ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(`"libfoo" .*: versions: not sorted`)).RunTestWithBp(t, bp)
-}
-
 func TestStubsVersions_ParseError(t *testing.T) {
 	t.Parallel()
 	bp := `
@@ -596,7 +582,7 @@ func TestStubsVersions_ParseError(t *testing.T) {
 			config.TestProductVariables.Platform_version_active_codenames = []string{"R"}
 		}))
 
-	fixture.ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(`"libfoo" .*: versions: "X" could not be parsed as an integer and is not a recognized codename`)).RunTestWithBp(t, bp)
+	fixture.ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(`"libfoo" .*: versions: "X" could not be parsed as an integer and is not a recognized codename`)).RunTestWithBp(t, bp)
 }
 
 func TestVersionedStubs(t *testing.T) {
@@ -623,6 +609,7 @@ func TestVersionedStubs(t *testing.T) {
 		crate_name: "bar_rs",
 		srcs: ["bar.rs"],
 		shared_libs: ["libFoo#1"],
+		split_all_variants: true,
 	}
 	rust_ffi {
 		name: "libbar_ffi_rs",
@@ -857,8 +844,19 @@ func TestNoStdLib(t *testing.T) {
 
 func TestNoStdVariant(t *testing.T) {
 	ctx := testRust(t, `
+	rust_defaults {
+		name: "no_std_override",
+		arch: {
+			arm64: {
+				no_std: {
+					flags: ["-C target-feature=-sve2"],
+				}
+			},
+		},
+	}
 	rust_library_rlib {
 		name: "libmaybe_std",
+		defaults: ["no_std_override"],
 		srcs: ["foo.rs"],
 		crate_name: "maybe_std",
 		no_std: {
@@ -899,6 +897,11 @@ func TestNoStdVariant(t *testing.T) {
 		t.Errorf("unexpected dependency on libstd")
 	}
 
+	maybe_std_core_rustc := ctx.ModuleForTests(t, "libmaybe_std", "android_arm64_armv8-a_rlib_rlib-core").Rule("rustc")
+	if !strings.Contains(maybe_std_core_rustc.Args["rustcFlags"], "-C target-feature=-sve2") {
+		t.Errorf("Defaults did not correctly apply to no_std variant: %v", maybe_std_core_rustc.Args["rustcFlags"])
+	}
+
 	// The nostd library should select the nostd variant
 	no_std := ctx.ModuleForTests(t, "libno_std", "android_arm64_armv8-a_rlib_rlib-core").Module().(*Module)
 	if !android.InList("libmaybe_std.rlib-core", no_std.Properties.AndroidMkRlibs) {
@@ -934,6 +937,7 @@ func TestLibraryFeatureAndRustlibOverrides(t *testing.T) {
 				features: ["a", "b"],
 				rustlibs: ["libbar"],
 			},
+			split_all_variants: true,
 		}
 		rust_library {
 			name: "libbar",
@@ -965,3 +969,324 @@ func TestLibraryFeatureAndRustlibOverrides(t *testing.T) {
 }
 
 // TODO once we can enforce that rlib-core does not depend on rlib-std or dylib-std, test it
+
+func TestExportHeaderLibHeaders(t *testing.T) {
+	ctx := testRust(t, `
+		rust_ffi_shared {
+			name: "libfoo",
+			srcs: ["foo.rs"],
+			crate_name: "foo",
+			export_header_lib_headers: ["libbar_headers"],
+		}
+		cc_library_headers {
+			name: "libbar_headers",
+			export_include_dirs: ["bar_include"],
+		}
+		cc_library_shared {
+			name: "libcc",
+			srcs: ["foo.c"],
+			shared_libs: ["libfoo"],
+		}
+	`)
+
+	libcc := ctx.ModuleForTests(t, "libcc", "android_arm64_armv8-a_shared")
+	cFlags := libcc.Rule("cc").Args["cFlags"]
+	if !strings.Contains(cFlags, "-Ibar_include") {
+		t.Errorf("missing exported include dir from libfoo: %v", cFlags)
+	}
+}
+
+func TestLlndkLibrary(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(prepareForRustTest, rustMockedFiles.AddToFixture()).RunTestWithBp(t, `
+	rust_ffi_shared {
+		srcs: ["foo.rs"],
+		name: "libllndk",
+		crate_name: "llndk",
+		stubs: { versions: ["1", "2"] },
+		llndk: {
+			symbol_file: "libllndk.map.txt",
+		},
+		abi_header_files: ["include/foo.h"],
+		export_include_dirs: ["include"],
+		split_all_variants: true,
+	}
+
+	rust_ffi_shared {
+		srcs: ["foo.rs"],
+		name: "libllndk_with_external_headers",
+		crate_name: "llndk_with_external_headers",
+		stubs: { versions: ["1", "2"] },
+		llndk: {
+			symbol_file: "libllndk.map.txt",
+			export_llndk_headers: ["libexternal_llndk_headers"],
+		},
+		abi_header_files: ["include/foo.h"],
+		split_all_variants: true,
+	}
+
+	cc_library_headers {
+		name: "libexternal_llndk_headers",
+		export_include_dirs: ["include_llndk"],
+		export_system_include_dirs: ["include_system_llndk"],
+		llndk: {
+			symbol_file: "libllndk.map.txt",
+		},
+		vendor_available: true,
+	}
+
+	rust_ffi_shared {
+		srcs: ["foo.rs"],
+		name: "libllndk_with_override_headers",
+		crate_name: "llndk_with_override_headers",
+		stubs: { versions: ["1", "2"] },
+		llndk: {
+			symbol_file: "libllndk.map.txt",
+			override_export_include_dirs: ["include_llndk"],
+		},
+		abi_header_files: ["include/foo.h"],
+		export_include_dirs: ["include"],
+		split_all_variants: true,
+	}
+	`)
+	actual := result.ModuleVariantsForTests("libllndk")
+	for i := 0; i < len(actual); i++ {
+		if !strings.HasPrefix(actual[i], "android_vendor_") {
+			actual = append(actual[:i], actual[i+1:]...)
+			i--
+		}
+	}
+
+	// This list of variants differs from the one in the cc module.
+	expected := []string{
+		"android_vendor_arm64_armv8-a_shared",
+		"android_vendor_arm_armv7-a-neon_shared",
+	}
+
+	android.AssertArrayString(t, "variants for llndk stubs", expected, actual)
+
+	params := result.ModuleForTests(t, "libllndk", "android_vendor_arm_armv7-a-neon_shared").Description("generate stub")
+	android.AssertSame(t, "use Vendor API level for default stubs", "35", params.Args["apiLevel"])
+
+	checkExportedIncludeDirs := func(module, variant string, expectedSystemDirs []string, expectedDirs ...string) {
+		t.Helper()
+		m := result.ModuleForTests(t, module, variant).Module()
+		f, _ := android.OtherModuleProvider(result, m, cc.FlagExporterInfoProvider)
+		android.AssertPathsRelativeToTopEquals(t, "exported include dirs for "+module+"["+variant+"]",
+			expectedDirs, f.IncludeDirs)
+		android.AssertPathsRelativeToTopEquals(t, "exported include system dirs for "+module+"["+variant+"]",
+			expectedSystemDirs, f.SystemIncludeDirs)
+	}
+	checkExportedIncludeDirs("libllndk", sharedVendorVariant, nil, "include")
+	checkExportedIncludeDirs("libllndk_with_external_headers", sharedVendorVariant,
+		[]string{"include_system_llndk"}, "include_llndk")
+	checkExportedIncludeDirs("libllndk_with_override_headers", sharedVendorVariant, nil, "include_llndk")
+
+	checkAbiLinkerIncludeDirs := func(module string) {
+		t.Helper()
+		coreModule := result.ModuleForTests(t, module, "android_arm64_armv8-a_shared")
+		abiCheckFlags := ""
+		for _, output := range coreModule.AllOutputs() {
+			if strings.HasSuffix(output, ".sdump") {
+				abiCheckFlags = coreModule.Output(output).Args["exportDirs"]
+			}
+		}
+		vendorModule := result.ModuleForTests(t, module, sharedVendorVariant).Module()
+		vendorInfo, _ := android.OtherModuleProvider(result, vendorModule, cc.FlagExporterInfoProvider)
+
+		android.AssertStringEquals(t, module+" has different exported include dirs for vendor variant and ABI check",
+			strings.Join([]string{
+				android.JoinPathsWithPrefix(vendorInfo.IncludeDirs, "-I"),
+				android.JoinPathsWithPrefix(vendorInfo.SystemIncludeDirs, "-isystem ")}, " "),
+			abiCheckFlags)
+	}
+
+	checkAbiLinkerIncludeDirs("libllndk")
+	checkAbiLinkerIncludeDirs("libllndk_with_override_headers")
+	checkAbiLinkerIncludeDirs("libllndk_with_external_headers")
+}
+
+func TestLlndkHeaders(t *testing.T) {
+	ctx := testRust(t, `
+	rust_ffi_shared {
+		name: "libllndk",
+		crate_name: "llndk",
+		srcs: ["foo.rs"],
+		llndk: {
+			symbol_file: "libllndk.map.txt",
+			export_llndk_headers: ["libllndk_headers"],
+		}
+	}
+
+	cc_library_headers {
+		name: "libllndk_headers",
+		export_include_dirs: ["my_include"],
+		llndk: {
+			llndk_headers: true,
+		},
+	}
+
+	cc_library {
+		srcs: ["foo.c"],
+		name: "libvendor",
+		shared_libs: ["libllndk"],
+		vendor: true,
+		no_libcrt: true,
+		nocrt: true,
+	}
+	`)
+
+	// _static variant is used since _shared reuses *.o from the static variant
+	cc := ctx.ModuleForTests(t, "libvendor", "android_vendor_arm_armv7-a-neon_static").Rule("cc")
+	cflags := cc.Args["cFlags"]
+	if !strings.Contains(cflags, "-Imy_include") {
+		t.Errorf("cflags for libvendor must contain -Imy_include, but was %#v.", cflags)
+	}
+}
+
+// Ensure that non-rust_ffi_shared producing modules cannot declare llndk properties.
+func TestLlndkLibrary_NonSharedLib(t *testing.T) {
+	t.Parallel()
+	testRustError(t, "llndk properties can only be set for rust_ffi or rust_ffi_shared modules", `
+		rust_library {
+				srcs: ["foo.rs"],
+				name: "libllndk",
+				crate_name: "llndk",
+				llndk: {
+						symbol_file: "libllndk.map.txt",
+				},
+		}
+		`)
+
+	testRustError(t, "llndk properties can only be set for rust_ffi or rust_ffi_shared modules", `
+		rust_ffi_static {
+				srcs: ["foo.rs"],
+				name: "libllndk",
+				crate_name: "llndk",
+				llndk: {
+						symbol_file: "libllndk.map.txt",
+				},
+		}
+		`)
+
+}
+
+// Tests Rust inclusion in llndk.libraries.txt
+func TestLlndkLibrariesTxt(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		PrepareForIntegrationTestWithRust,
+	).RunTestWithBp(t, `
+		rust_ffi_shared {
+			name: "libllndk_rust",
+			crate_name: "llndk_rust",
+			srcs: ["foo.rs"],
+			llndk: {
+				symbol_file: "foo.map.txt",
+			},
+		}
+
+		rust_ffi_shared {
+			name: "libllndk_rust_stem",
+			crate_name: "llndk_rust_stem",
+			srcs: ["foo.rs"],
+			stem: "libllndk_rust_stem_ext",
+			llndk: {
+				symbol_file: "foo.map.txt",
+			},
+		}
+
+		llndk_libraries_txt {
+			name: "llndk.libraries.txt",
+		}
+	`)
+
+	// Check that libllndk_rust has a vendor variant
+	libllndk_rust := result.ModuleForTests(t, "libllndk_rust", "android_vendor_arm64_armv8-a_shared")
+	if libllndk_rust.Module() == nil {
+		t.Fatalf("libllndk_rust vendor variant not found")
+	}
+
+	llndkLibrariesTxt := result.SingletonForTests(t, "llndk_libraries_txt")
+	outputFile := llndkLibrariesTxt.Output(".intermediates/llndk.libraries.txt")
+	content := android.ContentFromFileRuleForTests(t, result.TestContext, outputFile)
+	android.AssertStringDoesContain(t, "llndk.libraries.txt content", content, "libllndk_rust.so")
+	android.AssertStringDoesContain(t, "llndk.libraries.txt content", content, "libllndk_rust_stem_ext.so")
+}
+
+func TestRustSabi(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		prepareForRustTest,
+		rustMockedFiles.AddToFixture(),
+	).RunTestWithBp(t, `
+		rust_ffi_shared {
+			name: "librust_sabi",
+			srcs: ["foo.rs"],
+			crate_name: "rust_sabi",
+			header_abi_checker: {
+				enabled: true,
+				symbol_file: "librust_sabi.map.txt",
+				exclude_symbol_versions: ["LIB_PRIVATE"],
+				ref_dump_dirs: ["abi-dumps"],
+			},
+
+			abi_header_files: ["include/foo.h"],
+			export_include_dirs: ["include"],
+		}
+	`)
+
+	librustSabi := result.ModuleForTests(t, "librust_sabi", "android_arm64_armv8-a_shared")
+
+	// Verify .sdump generation
+	sdump := librustSabi.Output("obj/abi_check/include/foo.sdump")
+	android.AssertStringDoesContain(t, "sdump input", sdump.Input.String(), "include/foo.h")
+
+	// Verify .lsdump (linked dump) generation
+	lsdump := librustSabi.Output("librust_sabi.so.lsdump")
+	android.AssertStringListContains(t, "lsdump inputs", lsdump.Inputs.Strings(), sdump.Output.String())
+
+	// Verify linker flags
+	linkerArgs := lsdump.Args["symbolFilter"]
+	android.AssertStringDoesContain(t, "linker flags", linkerArgs, "--exclude-symbol-version LIB_PRIVATE")
+}
+
+func TestRustSabiDumpPropagation(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		prepareForRustTest,
+		rustMockedFiles.AddToFixture(),
+	).RunTestWithBp(t, `
+		rust_ffi {
+			name: "libffi_static",
+			srcs: ["foo.rs"],
+			crate_name: "ffi_static",
+			header_abi_checker: {
+				enabled: true,
+				symbol_file: "librust_sabi.map.txt",
+				ref_dump_dirs: ["abi_check"]
+			},
+			abi_header_files: ["include/foo.h"],
+			export_include_dirs: ["include"],
+		}
+
+		cc_library_shared {
+			name: "libcc_shared",
+			srcs: ["foo.c"],
+			whole_static_libs: ["libffi_static"],
+			header_abi_checker: {
+				enabled: true,
+				symbol_file: "libcc_shared.map.txt",
+				ref_dump_dirs: ["abi_check"]
+			},
+		  use_whole_static_sabidumps: true,
+		}
+	`)
+
+	libccShared := result.ModuleForTests(t, "libcc_shared", "android_arm64_armv8-a_shared")
+
+	// Verify that the cc_library_shared's lsdump includes the sdump from the rust_ffi_static
+	lsdump := libccShared.Output("libcc_shared.so.lsdump")
+	android.AssertStringListContains(t, "lsdump inputs", lsdump.Inputs.Strings(),
+		"out/soong/.intermediates/libffi_static/android_arm64_armv8-a_rlib_rlib-std_sabi/obj/abi_check/include/foo.sdump")
+}

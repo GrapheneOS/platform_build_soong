@@ -14,7 +14,7 @@ import (
 
 var fileSepRegex = regexp.MustCompile("[^[:space:]]+")
 
-func GenerateIncrementalInput(jarFilePath, outputDir, packageOutputDir, dexTarget, deps string) {
+func GenerateIncrementalInput(jarFilePath, outputDir, packageOutputDir, dexTarget, deps string, tools []string) {
 	inputPcState := dexTarget + ".input.pc_state"
 	depsPcState := dexTarget + ".deps.pc_state"
 
@@ -22,10 +22,11 @@ func GenerateIncrementalInput(jarFilePath, outputDir, packageOutputDir, dexTarge
 	var chPackagePaths []string
 	includeAllPackages := false
 
-	addF, delF, chF := findInputDelta([]string{jarFilePath}, inputPcState, dexTarget, true)
+	version := ""
+	addF, delF, chF := findInputDelta(version, tools, []string{jarFilePath}, inputPcState, dexTarget, true)
 
 	depsList := readRspFile(deps)
-	addD, delD, chD := findInputDelta(depsList, depsPcState, dexTarget, false)
+	addD, delD, chD := findInputDelta(version, tools, depsList, depsPcState, dexTarget, false)
 
 	// If we are not doing a partial compile, we can just return all packages in the incremental list.
 	if !usePartialCompile() {
@@ -159,9 +160,9 @@ func writePackagePathsToRspFile(filePath string, packagePaths []string) {
 
 // Computes the diff of the inputs provided, saving the temp state in the
 // priorStateFile.
-func findInputDelta(inputs []string, priorStateFile, target string, inspect bool) ([]string, []string, []string) {
+func findInputDelta(version string, tools, inputs []string, priorStateFile, target string, inspect bool) ([]string, []string, []string) {
 	newStateFile := priorStateFile + ".new"
-	fileList, err := fid_lib.GenerateFileList(target, priorStateFile, newStateFile, inputs, inspect, fid_lib.OsFs)
+	fileList, err := fid_lib.GenerateFileList(target, priorStateFile, newStateFile, version, tools, inputs, inspect, fid_lib.OsFs)
 	if err != nil {
 		panic(err)
 	}
@@ -175,11 +176,15 @@ func flattenChanges(root *fid_lib.FileList) ([]string, []string, []string) {
 	var allChangedFiles []string
 
 	for _, addition := range root.Additions {
-		allAdditions = append(allAdditions, addition)
+		allAdditions = append(allAdditions, addition.Name)
+		recAdd, _, _ := flattenChanges(&addition)
+		allAdditions = append(allAdditions, recAdd...)
 	}
 
 	for _, del := range root.Deletions {
-		allDeletions = append(allDeletions, del)
+		allDeletions = append(allDeletions, del.Name)
+		_, recDel, _ := flattenChanges(&del)
+		allDeletions = append(allDeletions, recDel...)
 	}
 
 	for _, ch := range root.Changes {

@@ -49,8 +49,15 @@ type BaseLinkerProperties struct {
 	// list of modules that should only provide headers for this module.
 	Header_libs proptools.Configurable[[]string] `android:"arch_variant,variant_prepend"`
 
+	// List of lfi libs to statically link into this module. The lfi libs must be cc binaries
+	// with lfi: { enabled: true }.
+	//
+	// Lfi stands for Lightweight Fault Isolation and is a form of in-process sandboxing. The
+	// lfi libs each are run in their own sandbox.
+	Lfi_libs []string
+
 	// list of module-specific flags that will be used for all link steps
-	Ldflags []string `android:"arch_variant"`
+	Ldflags proptools.Configurable[[]string] `android:"arch_variant"`
 
 	// list of system libraries that will be dynamically linked to
 	// shared library and executable modules.  If unset, generally defaults to libc,
@@ -150,6 +157,10 @@ type BaseLinkerProperties struct {
 			// variant of the C/C++ module.
 			Static_libs []string
 
+			// list of header libs that only should be used to build the recovery variant
+			// of the C/C++ module.
+			Header_libs []string
+
 			// list of shared libs that should not be used to build
 			// the recovery variant of the C/C++ module.
 			Exclude_shared_libs []string
@@ -194,6 +205,35 @@ type BaseLinkerProperties struct {
 
 			// list of runtime libs that should not be installed along with the
 			// vendor ramdisk variant of the C/C++ module.
+			Exclude_runtime_libs []string
+		}
+		Ota_recovery_ramdisk struct {
+			// list of shared libs that only should be used to build the ota recovery
+			// variant of the C/C++ module.
+			Shared_libs []string
+
+			// list of static libs that only should be used to build the ota recovery
+			// variant of the C/C++ module.
+			Static_libs []string
+
+			// list of header libs that only should be used to build the ota recovery variant
+			// of the C/C++ module.
+			Header_libs []string
+
+			// list of shared libs that should not be used to build
+			// the ota recovery ramdisk variant of the C/C++ module.
+			Exclude_shared_libs []string
+
+			// list of static libs that should not be used to build
+			// the ota recovery ramdisk variant of the C/C++ module.
+			Exclude_static_libs []string
+
+			// list of header libs that should not be used to build the recovery variant
+			// of the C/C++ module.
+			Exclude_header_libs []string
+
+			// list of runtime libs that should not be installed along with the
+			// ota recovery ramdisk variant of the C/C++ module.
 			Exclude_runtime_libs []string
 		}
 		Platform struct {
@@ -243,13 +283,21 @@ type BaseLinkerProperties struct {
 
 	// local files to pass to the linker as --script.  Not supported on darwin or windows, and will fail to build
 	// if provided to the darwin or windows variant of a module.
-	Linker_scripts []string `android:"path,arch_variant"`
+	Linker_scripts proptools.Configurable[[]string] `android:"path,arch_variant"`
 
 	// list of static libs that should not be used to build this module
 	Exclude_static_libs []string `android:"arch_variant"`
 
 	// list of shared libs that should not be used to build this module
 	Exclude_shared_libs []string `android:"arch_variant"`
+
+	// list of header libs that should not be used to build this module
+	Exclude_header_libs []string `android:"arch_variant"`
+
+	// Xom controls whether or not xom should be enabled for this module. Setting
+	// this to false will disable xom for all dependents which link this module
+	// statically.
+	Xom *bool
 }
 
 func (blp *BaseLinkerProperties) crt() bool {
@@ -280,10 +328,6 @@ type baseLinker struct {
 	sanitize *sanitize
 }
 
-func (linker *baseLinker) appendLdflags(flags []string) {
-	linker.Properties.Ldflags = append(linker.Properties.Ldflags, flags...)
-}
-
 // linkerInit initializes dynamic properties of the linker.
 func (linker *baseLinker) linkerInit(ctx BaseModuleContext) {
 }
@@ -294,6 +338,14 @@ func (linker *baseLinker) linkerProps() []interface{} {
 
 func (linker *baseLinker) baseLinkerProps() BaseLinkerProperties {
 	return linker.Properties
+}
+
+func (linker *baseLinker) Xom() *bool {
+	return linker.Properties.Xom
+}
+
+func (linker *baseLinker) extraOutputFilePaths() map[string]android.Paths {
+	return nil
 }
 
 func CoalesceLibs(ctx android.BaseModuleContext, props *BaseLinkerProperties, deps Deps) Deps {
@@ -307,6 +359,7 @@ func CoalesceLibs(ctx android.BaseModuleContext, props *BaseLinkerProperties, de
 	deps.StaticLibs = append(deps.StaticLibs, props.Static_libs.GetOrDefault(ctx, nil)...)
 	deps.SharedLibs = append(deps.SharedLibs, props.Shared_libs.GetOrDefault(ctx, nil)...)
 	deps.RuntimeLibs = append(deps.RuntimeLibs, props.Runtime_libs...)
+	deps.LfiLibs = props.Lfi_libs
 
 	deps.ReexportHeaderLibHeaders = append(deps.ReexportHeaderLibHeaders, props.Export_header_lib_headers.GetOrDefault(ctx, nil)...)
 	deps.ReexportStaticLibHeaders = append(deps.ReexportStaticLibHeaders, props.Export_static_lib_headers...)
@@ -363,7 +416,41 @@ func CoalesceLibs(ctx android.BaseModuleContext, props *BaseLinkerProperties, de
 		deps.RuntimeLibs = removeListFromList(deps.RuntimeLibs, props.Target.Product.Exclude_runtime_libs)
 	}
 
-	if mod.InRecovery() {
+	if mod.ImageVariation().Variation == android.OtaRecoveryRamdiskVariation {
+		// Inherit from recovery target if ota_recovery_ramdisk target is not specified
+		if props.Target.Ota_recovery_ramdisk.Shared_libs == nil &&
+			props.Target.Ota_recovery_ramdisk.Exclude_shared_libs == nil &&
+			props.Target.Ota_recovery_ramdisk.Static_libs == nil &&
+			props.Target.Ota_recovery_ramdisk.Exclude_static_libs == nil &&
+			props.Target.Ota_recovery_ramdisk.Header_libs == nil &&
+			props.Target.Ota_recovery_ramdisk.Exclude_header_libs == nil &&
+			props.Target.Ota_recovery_ramdisk.Exclude_runtime_libs == nil {
+
+			deps.SharedLibs = append(deps.SharedLibs, props.Target.Recovery.Shared_libs...)
+			deps.SharedLibs = removeListFromList(deps.SharedLibs, props.Target.Recovery.Exclude_shared_libs)
+			deps.ReexportSharedLibHeaders = removeListFromList(deps.ReexportSharedLibHeaders, props.Target.Recovery.Exclude_shared_libs)
+			deps.StaticLibs = append(deps.StaticLibs, props.Target.Recovery.Static_libs...)
+			deps.StaticLibs = removeListFromList(deps.StaticLibs, props.Target.Recovery.Exclude_static_libs)
+			deps.HeaderLibs = append(deps.HeaderLibs, props.Target.Recovery.Header_libs...)
+			deps.HeaderLibs = removeListFromList(deps.HeaderLibs, props.Target.Recovery.Exclude_header_libs)
+			deps.ReexportHeaderLibHeaders = removeListFromList(deps.ReexportHeaderLibHeaders, props.Target.Recovery.Exclude_header_libs)
+			deps.ReexportStaticLibHeaders = removeListFromList(deps.ReexportStaticLibHeaders, props.Target.Recovery.Exclude_static_libs)
+			deps.WholeStaticLibs = removeListFromList(deps.WholeStaticLibs, props.Target.Recovery.Exclude_static_libs)
+			deps.RuntimeLibs = removeListFromList(deps.RuntimeLibs, props.Target.Recovery.Exclude_runtime_libs)
+		} else {
+			deps.SharedLibs = append(deps.SharedLibs, props.Target.Ota_recovery_ramdisk.Shared_libs...)
+			deps.SharedLibs = removeListFromList(deps.SharedLibs, props.Target.Ota_recovery_ramdisk.Exclude_shared_libs)
+			deps.ReexportSharedLibHeaders = removeListFromList(deps.ReexportSharedLibHeaders, props.Target.Ota_recovery_ramdisk.Exclude_shared_libs)
+			deps.StaticLibs = append(deps.StaticLibs, props.Target.Ota_recovery_ramdisk.Static_libs...)
+			deps.StaticLibs = removeListFromList(deps.StaticLibs, props.Target.Ota_recovery_ramdisk.Exclude_static_libs)
+			deps.HeaderLibs = append(deps.HeaderLibs, props.Target.Ota_recovery_ramdisk.Header_libs...)
+			deps.HeaderLibs = removeListFromList(deps.HeaderLibs, props.Target.Ota_recovery_ramdisk.Exclude_header_libs)
+			deps.ReexportHeaderLibHeaders = removeListFromList(deps.ReexportHeaderLibHeaders, props.Target.Ota_recovery_ramdisk.Exclude_header_libs)
+			deps.ReexportStaticLibHeaders = removeListFromList(deps.ReexportStaticLibHeaders, props.Target.Ota_recovery_ramdisk.Exclude_static_libs)
+			deps.WholeStaticLibs = removeListFromList(deps.WholeStaticLibs, props.Target.Ota_recovery_ramdisk.Exclude_static_libs)
+			deps.RuntimeLibs = removeListFromList(deps.RuntimeLibs, props.Target.Ota_recovery_ramdisk.Exclude_runtime_libs)
+		}
+	} else if mod.InRecovery() {
 		deps.SharedLibs = append(deps.SharedLibs, props.Target.Recovery.Shared_libs...)
 		deps.SharedLibs = removeListFromList(deps.SharedLibs, props.Target.Recovery.Exclude_shared_libs)
 		deps.ReexportSharedLibHeaders = removeListFromList(deps.ReexportSharedLibHeaders, props.Target.Recovery.Exclude_shared_libs)
@@ -444,6 +531,9 @@ func (linker *baseLinker) linkerDeps(ctx DepsContext, deps Deps) Deps {
 		if linker.Properties.libCrt() && !ctx.header() {
 			deps.UnexportedStaticLibs = append(deps.UnexportedStaticLibs, config.BuiltinsRuntimeLibrary())
 		}
+	} else if ctx.Os() == android.Linux && !ctx.header() && !ctx.static() {
+		// TODO(b/440132952): This should be handled by the clang driver once we use --rtlib=compiler-rt
+		deps.UnexportedStaticLibs = append(deps.UnexportedStaticLibs, config.BuiltinsRuntimeLibrary())
 	}
 
 	deps.LateSharedLibs = append(deps.LateSharedLibs, deps.SystemSharedLibs...)
@@ -496,9 +586,11 @@ func CommonLinkerFlags(ctx android.ModuleContext, flags Flags, toolchain config.
 		flags.Global.LdFlags = append(flags.Global.LdFlags, "-Wl,--no-undefined")
 	}
 
-	flags.Global.LdFlags = append(flags.Global.LdFlags, toolchain.Ldflags())
+	ldFlags := toolchain.Ldflags(ctx)
+	flags.Global.LdFlags = append(flags.Global.LdFlags, ldFlags.Flags)
+	flags.LdFlagsDeps = append(flags.LdFlagsDeps, ldFlags.Deps...)
 
-	if !toolchain.Bionic() && ctx.Os() != android.LinuxMusl {
+	if !toolchain.Bionic() && ctx.Os() != android.LinuxMusl && !toolchain.Lfi() {
 		if !ctx.Windows() {
 			// Add -ldl, -lpthread, -lm and -lrt to host builds to match the default behavior of device
 			// builds
@@ -516,8 +608,12 @@ func CommonLinkerFlags(ctx android.ModuleContext, flags Flags, toolchain config.
 	if ctx.Host() && !ctx.Windows() && !staticLib {
 		flags.Global.LdFlags = append(flags.Global.LdFlags, RpathFlags(ctx)...)
 	}
-
-	flags.Global.LdFlags = append(flags.Global.LdFlags, toolchain.ToolchainLdflags())
+	if ctx.Device() {
+		flags.Local.LdFlags = append(flags.Local.LdFlags, XomFlags(ctx)...)
+	}
+	toolchainLdFlags := toolchain.ToolchainLdflags()
+	flags.Global.LdFlags = append(flags.Global.LdFlags, toolchainLdFlags.Flags)
+	flags.LdFlagsDeps = append(flags.LdFlagsDeps, toolchainLdFlags.Deps...)
 	return flags
 }
 
@@ -527,20 +623,39 @@ func (linker *baseLinker) linkerFlags(ctx ModuleContext, flags Flags) Flags {
 
 	flags = CommonLinkerFlags(ctx, flags, toolchain, allow_undefined_symbols)
 
-	if !toolchain.Bionic() && ctx.Os() != android.LinuxMusl {
+	if toolchain.Glibc() || ctx.Os() == android.Windows || ctx.Os() == android.Darwin {
 		CheckBadHostLdlibs(ctx, "host_ldlibs", linker.Properties.Host_ldlibs)
 		flags.Local.LdFlags = append(flags.Local.LdFlags, linker.Properties.Host_ldlibs...)
 	}
 
-	CheckBadLinkerFlags(ctx, "ldflags", linker.Properties.Ldflags)
+	ldflags := linker.Properties.Ldflags.GetOrDefault(ctx, nil)
+	CheckBadLinkerFlags(ctx, "ldflags", ldflags)
+
+	for _, flag := range ldflags {
+		flag = strings.TrimSpace(flag)
+
+		// TODO(b/475013705): Remove after cronet switches to linker_scripts property.
+		// (see CheckBadLinkerFlags)
+		if after, ok := strings.CutPrefix(flag, "-Wl,--script,"); ok {
+			flags.LdFlagsDeps = append(flags.LdFlagsDeps, android.PathForSource(ctx, after))
+		}
+
+		// TODO(b/475013705): Remove after vendor code switches to linker_scripts property.
+		// (see CheckBadLinkerFlags)
+		if noLinkerFilesRe.MatchString(flag) {
+			flags.LdFlagsDeps = append(flags.LdFlagsDeps, android.PathForSource(ctx, strings.TrimPrefix(flag, "-Wl,")))
+		}
+	}
 
 	if !BoolDefault(linker.Properties.Pack_relocations, packRelocationsDefault) {
+		// bionic disables relocation packing for compatibility with old apps.
 		flags.Global.LdFlags = append(flags.Global.LdFlags, "-Wl,--pack-dyn-relocs=none")
 	} else if ctx.Device() {
 		// SHT_RELR relocations are only supported at API level >= 30.
 		// ANDROID_RELR relocations were supported at API level >= 28.
 		// Relocation packer was supported at API level >= 23.
 		// Do the best we can...
+		// TODO: delete this when our llvm prebuilts have https://github.com/llvm/llvm-project/pull/189758
 		if (!ctx.useSdk() && ctx.minSdkVersion() == "") || CheckSdkVersionAtLeast(ctx, android.FirstShtRelrVersion) {
 			flags.Global.LdFlags = append(flags.Global.LdFlags, "-Wl,--pack-dyn-relocs=android+relr")
 		} else if CheckSdkVersionAtLeast(ctx, android.FirstAndroidRelrVersion) {
@@ -552,7 +667,7 @@ func (linker *baseLinker) linkerFlags(ctx ModuleContext, flags Flags) Flags {
 		}
 	}
 
-	flags.Local.LdFlags = append(flags.Local.LdFlags, proptools.NinjaAndShellEscapeList(linker.Properties.Ldflags)...)
+	flags.Local.LdFlags = append(flags.Local.LdFlags, proptools.NinjaAndShellEscapeList(ldflags)...)
 
 	// Version_script is not needed when linking stubs lib where the version
 	// script is created from the symbol map file.
@@ -598,7 +713,7 @@ func (linker *baseLinker) linkerFlags(ctx ModuleContext, flags Flags) Flags {
 			}
 		}
 
-		linkerScriptPaths := android.PathsForModuleSrc(ctx, linker.Properties.Linker_scripts)
+		linkerScriptPaths := android.PathsForModuleSrc(ctx, linker.Properties.Linker_scripts.GetOrDefault(ctx, nil))
 		if len(linkerScriptPaths) > 0 {
 			if ctx.Darwin() {
 				ctx.AddMissingDependencies([]string{"linker_scripts_not_supported_on_darwin"})
@@ -683,15 +798,14 @@ func (linker *baseLinker) moduleInfoJSON(ctx ModuleContext, moduleInfoJSON *andr
 // Some host modules want a version number, but we don't want to rebuild it every time.  Optionally add a step
 // after linking that injects a constant placeholder with the current version number.
 
-func init() {
-	pctx.HostBinToolVariable("symbolInjectCmd", "symbol_inject")
-}
+var symbolInjectCmd = pctx.HostTool("symbol_inject")
 
 var injectVersionSymbol = pctx.AndroidStaticRule("injectVersionSymbol",
 	blueprint.RuleParams{
-		Command: "$symbolInjectCmd -i $in -o $out -s soong_build_number " +
-			"-from 'SOONG BUILD NUMBER PLACEHOLDER' -v $$(cat $buildNumberFile)",
-		CommandDeps: []string{"$symbolInjectCmd"},
+		Command2: blueprint.NewCommand(
+			symbolInjectCmd, " -i $in -o $out -s soong_build_number ",
+			"-from 'SOONG BUILD NUMBER PLACEHOLDER' -v $$(", android.Cat, " $buildNumberFile)",
+		),
 	},
 	"buildNumberFile")
 
@@ -709,12 +823,15 @@ func (linker *baseLinker) injectVersionSymbol(ctx ModuleContext, in android.Path
 	})
 }
 
+var checkElfFileCmd = pctx.HostTool("check_elf_file")
 var checkElfFileRule = pctx.AndroidStaticRule("checkElfFile",
 	blueprint.RuleParams{
-		Command: "${checkElfFileCmd} --skip-bad-elf-magic --skip-unknown-elf-machine $args" +
-			" --llvm-readobj=${config.ClangBin}/llvm-readobj $in" +
-			" && touch $out",
-		CommandDeps: []string{"$checkElfFileCmd", "${config.ClangBin}/llvm-readobj"},
+		Command2: blueprint.NewCommand(
+			checkElfFileCmd, " --skip-unknown-elf-machine $args",
+			" --llvm-readobj=${config.ClangBin}/llvm-readobj $in && ",
+			android.Touch, " $out",
+		),
+		CommandDeps: []string{"${config.ClangBin}/llvm-readobj"},
 	}, "args")
 
 // checkElfFile creates a rule that runs a prebuilt ELF file (shared library or binary) through the check_elf_file
@@ -761,4 +878,105 @@ func (linker *baseLinker) checkElfFile(ctx ModuleContext, sharedLibStem string, 
 	})
 
 	return outputFile
+}
+
+func XomFlags(ctx android.ModuleContext) []string {
+	flags := []string{}
+
+	// XOM is only supported on arm64 devices currently.
+	if ctx.Arch().ArchType != android.Arm64 {
+		return flags
+	}
+
+	// If XOM is explicitly false, do nothing
+	if XomDisabledByModule(ctx) {
+		return flags
+	}
+
+	// XOM is only supported on LinkableInterfaces (Rust and CC modules)
+	mod, ok := ctx.Module().(LinkableInterface)
+	if !ok {
+		return flags
+	}
+
+	enableXom := false
+	// If XOM is enabled by the config and it's not disabled by path, enable XOM for this module
+	if ctx.Config().EnableXOM() && !ctx.Config().XOMDisabledForPath(ctx.ModuleDir()) {
+		enableXom = true
+	}
+	// If XOM is explicitly true, enable it for this module.
+	if XomEnabledByModule(ctx) {
+		enableXom = true
+	}
+
+	// If any static dependencies have XOM disabled, we should disable XOM in this module (unless explicitly set),
+	// the assumption being if it's been explicitly disabled then there's probably incompatible
+	// code in the library which may get pulled in.
+	if enableXom {
+		ctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
+			depInfo, hasLinkableInfo := android.OtherModuleProvider(ctx, dep, LinkableInfoProvider)
+
+			// If the dep isn't statically linked or isn't a Linkable, ignore
+			if !hasLinkableInfo || !(depInfo.Static || depInfo.Rlib) {
+				return
+			}
+
+			// If XOM is explicitly disabled, disable it for this module
+			if depInfo.Xom != nil && !*depInfo.Xom {
+				enableXom = false
+				return
+			}
+
+			// If XOM is disabled by path and XOM is not explicitly set to true, disable it for this module.
+			if depInfo.XomDisabledByPath && !Bool(depInfo.Xom) {
+				enableXom = false
+				return
+			}
+		})
+	}
+
+	// Enable execute-only if none of the dependencies disable it,
+	// or if it's explicitly set true (allows overriding deps or paths disabling it).
+	if enableXom || Bool(mod.Xom()) {
+		flags = append(flags,
+			"-Wl,--execute-only",
+			"-Wl,--rosegment",
+		)
+	}
+
+	return flags
+}
+
+// XomDisabledByModule returns true if XOM is explicitly disabled by the module
+// otherwise it returns false
+func XomDisabledByModule(ctx android.BaseModuleContext) bool {
+	c, ok := ctx.Module().(LinkableInterface)
+	if ok && c.Xom() != nil && !*c.Xom() {
+		return true
+	}
+
+	// disable XOM for Apex modules
+	if info, ok := android.ModuleProvider(ctx, android.ApexInfoProvider); ok && !info.IsForPlatform() {
+		return true
+	}
+
+	return false
+}
+
+// XomEnabledByModule returns true if XOM is explicitly enabled by the module
+// otherwise it returns false
+func XomEnabledByModule(ctx android.BaseModuleContext) bool {
+	c, ok := ctx.Module().(LinkableInterface)
+	if ok && c.Xom() != nil && *c.Xom() {
+		return true
+	}
+	return false
+}
+
+// XomEnabledForModule returns whether the module implicitly or explicitly has XOM
+// enabled. This differs from XomEnabledByModule, which checks if XOM is explicitly
+// enabled.
+func XomEnabledForModule(ctx android.BaseModuleContext) bool {
+	return ctx.Arch().ArchType == android.Arm64 && ctx.Config().EnableXOM() &&
+		!ctx.Config().XOMDisabledForPath(ctx.ModuleDir()) && !XomDisabledByModule(ctx)
 }

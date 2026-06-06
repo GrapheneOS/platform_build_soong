@@ -79,14 +79,14 @@ func TestMountFlagsSrcDirRWAllowlist(t *testing.T) {
 // utils for setting up test
 func testConfig() Config {
 	// create a minimal testConfig
-	env := Environment([]string{})
+	env := Environment{environ: []string{}}
 	sandboxConfig := SandboxConfig{}
 	return Config{&configImpl{environ: &env,
 		sandboxConfig: &sandboxConfig}}
 }
 
 func testCmd() *Cmd {
-	return Command(testContext(), testConfig(), "sandbox_test", "path/to/nsjail")
+	return Command(testContext(), testConfig(), nil, "sandbox_test", "path/to/nsjail")
 }
 
 func isExpectedMountFlag(cmdArgs []string, dirName string, expectedFlag string) bool {

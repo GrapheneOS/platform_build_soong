@@ -70,14 +70,6 @@ var (
 			RspfileContent: "$in",
 		},
 		"basedir")
-
-	mergeZips = pctx.AndroidStaticRule("SnapshotMergeZips",
-		blueprint.RuleParams{
-			Command: `${config.MergeZipsCmd} -s $out $in`,
-			CommandDeps: []string{
-				"${config.MergeZipsCmd}",
-			},
-		})
 )
 
 const (
@@ -111,11 +103,16 @@ func (gc *generatedContents) UnindentedPrintf(format string, args ...interface{}
 
 // Collect all the members.
 //
-// Updates the sdk module with a list of sdkMemberVariantDep instances and details as to which
-// multilibs (32/64/both) are used by this sdk variant.
-func (s *sdk) collectMembers(ctx android.ModuleContext) {
-	s.multilibUsages = multilibNone
+// Returns a list of sdkMemberVariantDep instances for the given OSType-specific variant of the SDK.
+func (s *sdk) collectMembers(ctx android.ModuleContext, osSpecificSdk android.ModuleProxy) []sdkMemberVariantDep {
+	var memberVariantDeps []sdkMemberVariantDep
 	ctx.WalkDepsProxy(func(child, parent android.ModuleProxy) bool {
+		if parent == ctx.ModuleProxy() {
+			// Only recurse into the requested os-specific variant of this common OS sdk module.
+			return child == osSpecificSdk
+		}
+
+		// This is a subdependency of the requested OSType-specific variant
 		tag := ctx.OtherModuleDependencyTag(child)
 		if memberTag, ok := tag.(android.SdkMemberDependencyTag); ok {
 			memberType := memberTag.SdkMemberType(ctx, child)
@@ -132,7 +129,6 @@ func (s *sdk) collectMembers(ctx android.ModuleContext) {
 
 			// Keep track of which multilib variants are used by the sdk.
 			commonInfo := android.OtherModulePointerProviderOrDefault(ctx, child, android.CommonModuleInfoProvider)
-			s.multilibUsages = s.multilibUsages.addArchType(commonInfo.Target.Arch.ArchType)
 
 			exportedComponentsInfo, _ := android.OtherModuleProvider(ctx, child, android.ExportedComponentsInfoProvider)
 
@@ -146,11 +142,11 @@ func (s *sdk) collectMembers(ctx android.ModuleContext) {
 				export:                 export,
 				exportedComponentsInfo: exportedComponentsInfo,
 			}
-			if !android.EqualModules(parent, ctx.Module()) {
+			if !android.EqualModules(parent, osSpecificSdk) {
 				container := parent
 				vd.container = &container
 			}
-			s.memberVariantDeps = append(s.memberVariantDeps, vd)
+			memberVariantDeps = append(memberVariantDeps, vd)
 
 			// Recurse down into the member's dependencies as it may have dependencies that need to be
 			// automatically added to the sdk.
@@ -159,6 +155,8 @@ func (s *sdk) collectMembers(ctx android.ModuleContext) {
 
 		return false
 	})
+
+	return memberVariantDeps
 }
 
 // A denylist of modules whose host variants will be removed from the generated snapshots above the ApiLevel
@@ -299,7 +297,7 @@ func (s sdk) targetBuildRelease(ctx android.ModuleContext) *buildRelease {
 
 // buildSnapshot is the main function in this source file. It creates rules to copy
 // the contents (header files, stub libraries, etc) into the zip file.
-func (s *sdk) buildSnapshot(ctx android.ModuleContext, sdkVariants []*sdk) {
+func (s *sdk) buildSnapshot(ctx android.ModuleContext, memberVariantDeps []sdkMemberVariantDep) {
 
 	targetBuildRelease := s.targetBuildRelease(ctx)
 	targetApiLevel, err := android.ApiLevelFromUser(ctx, targetBuildRelease.name)
@@ -309,10 +307,6 @@ func (s *sdk) buildSnapshot(ctx android.ModuleContext, sdkVariants []*sdk) {
 
 	// Aggregate all the sdkMemberVariantDep instances from all the sdk variants.
 	hasLicenses := false
-	var memberVariantDeps []sdkMemberVariantDep
-	for _, sdkVariant := range sdkVariants {
-		memberVariantDeps = append(memberVariantDeps, sdkVariant.memberVariantDeps...)
-	}
 
 	// Filter out any sdkMemberVariantDep that is a component of another.
 	memberVariantDeps = filterOutComponents(ctx, memberVariantDeps)
@@ -544,7 +538,7 @@ be unnecessary as every module in the sdk already has its own licenses property.
 	if len(builder.zipsToMerge) != 0 {
 		ctx.Build(pctx, android.BuildParams{
 			Description: outputDesc,
-			Rule:        mergeZips,
+			Rule:        android.MergeZipsRule,
 			Input:       zipFile,
 			Inputs:      android.SortedUniquePaths(builder.zipsToMerge),
 			Output:      outputZipFile,
@@ -635,7 +629,7 @@ func (s *sdk) generateInfoData(ctx android.ModuleContext, memberVariantDeps []sd
 			}
 
 			additionalSdkInfo, _ := android.OtherModuleProvider(ctx, module, android.AdditionalSdkInfoProvider)
-			info.memberSpecific = additionalSdkInfo.Properties
+			info.memberSpecific = additionalSdkInfo.Properties.ToMap()
 
 			name2Info[name] = info
 		}
@@ -793,10 +787,10 @@ func (t emptyClasspathContentsTransformation) transformModule(module *bpModule) 
 		"prebuilt_systemserverclasspath_fragment",
 	}
 	if module != nil && android.InList(module.moduleType, classpathModuleTypes) {
-		if contents, ok := module.bpPropertySet.properties["contents"].([]string); ok {
-			if len(contents) == 0 {
-				return nil
-			}
+		contents, contentsOk := module.bpPropertySet.properties["contents"].([]string)
+		standaloneContents, standaloneContentsOk := module.bpPropertySet.properties["standalone_contents"].([]string)
+		if (!contentsOk || len(contents) == 0) && (!standaloneContentsOk || len(standaloneContents) == 0) {
+			return nil
 		}
 	}
 	return module
@@ -1047,7 +1041,7 @@ func (s *snapshotBuilder) CopyToSnapshot(src android.Path, dest string) {
 	} else {
 		path := s.snapshotDir.Join(s.ctx, dest)
 		s.ctx.Build(pctx, android.BuildParams{
-			Rule:   android.Cp,
+			Rule:   android.CpRule,
 			Input:  src,
 			Output: path,
 		})
@@ -1083,7 +1077,7 @@ func (s *snapshotBuilder) EmptyFile() android.Path {
 		ctx := s.ctx
 		s.emptyFile = android.PathForModuleOut(ctx, "empty")
 		s.ctx.Build(pctx, android.BuildParams{
-			Rule:   android.Touch,
+			Rule:   android.TouchRule,
 			Output: s.emptyFile,
 		})
 	}
@@ -1128,7 +1122,8 @@ func (s *snapshotBuilder) AddPrebuiltModule(member android.SdkMember, moduleType
 	}
 
 	// Where available copy apex_available properties from the member.
-	if info, ok := android.OtherModuleProvider(s.ctx, variant, android.CommonModuleInfoProvider); ok && info.IsApexModule {
+	info, ok := android.OtherModuleProvider(s.ctx, variant, android.CommonModuleInfoProvider)
+	if ok && info.IsApexModule {
 		apexAvailable := info.ApexAvailable
 		if len(apexAvailable) == 0 {
 			// //apex_available:platform is the default.
@@ -1144,8 +1139,8 @@ func (s *snapshotBuilder) AddPrebuiltModule(member android.SdkMember, moduleType
 
 	// The licenses are the same for all variants.
 	mctx := s.ctx
-	licenseInfo, _ := android.OtherModuleProvider(mctx, variant, android.LicensesInfoProvider)
-	if len(licenseInfo.Licenses) > 0 {
+	licenseInfo := info.Licenses
+	if licenseInfo != nil && len(licenseInfo.Licenses) > 0 {
 		m.AddPropertyWithTag("licenses", licenseInfo.Licenses, s.OptionalSdkMemberReferencePropertyTag())
 	}
 

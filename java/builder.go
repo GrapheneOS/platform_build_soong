@@ -27,20 +27,34 @@ import (
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/proptools"
 
+	"android/soong/aconfig"
 	"android/soong/android"
+	"android/soong/java/config"
 	"android/soong/remoteexec"
 )
 
 var (
 	pctx = android.NewPackageContext("android/soong/java")
 
+	mergeZips                  = android.MergeZips
+	zipSync                    = android.ZipSync
+	rm                         = android.Rm
+	mkdir                      = android.Mkdir
+	touch                      = android.Touch
+	cp                         = android.Cp
+	zip2zip                    = android.Zip2zip
+	soongZip                   = android.SoongZip
+	splitZips                  = pctx.HostTool("split_zips")
+	extractApks                = pctx.HostTool("extract_apks")
+	packageCheckCmd            = pctx.HostTool("package_check")
+	extractR8RulesCmd          = pctx.HostTool("extract-r8-rules")
+	ravenizerCmd               = pctx.HostTool("ravenizer")
+	generateMetalavaFlagConfig = pctx.HostTool("aconfig-to-metalava-flags")
+
 	// Splits jars into a number of jars, with equal files in each output jar.
 	splitSrcJars = pctx.AndroidStaticRule("javac-split-srcJars",
 		blueprint.RuleParams{
-			Command: `${config.SplitZipCmd} -i "$rspFile" -f "*.java" $out`,
-			CommandDeps: []string{
-				"${config.SplitZipCmd}",
-			},
+			Command2:       blueprint.NewCommand(splitZips, ` -i "$rspFile" -f "*.java" $out`),
 			Restat:         true,
 			Rspfile:        "$rspFile",
 			RspfileContent: "$in",
@@ -50,17 +64,25 @@ var (
 	// Unzips java src files from supplied jars into a directory provided.
 	extractSrcJars = pctx.AndroidStaticRule("javac-extract-srcJars",
 		blueprint.RuleParams{
-			Command: `rm -rf "$extractDir" && mkdir -p "$extractDir" && ${config.ZipSyncCmd} -d "$extractDir" -l "$out" -f "*.java" $jars`,
-			CommandDeps: []string{
-				"${config.ZipSyncCmd}",
-			},
+			Command2: blueprint.NewCommand(
+				rm, ` -rf "$extractDir" && `,
+				mkdir, ` -p "$extractDir" && `,
+				zipSync, ` -d "$extractDir" -l "$out" -f "*.java" $jars`),
+			// Although this rule would succeed in the sandbox, it creates a
+			// lot of output files that are not marked as outputs to ninja, so
+			// sandboxing would delete them, causing later rules to fail.
+			SandboxDisabled: true,
 		}, "extractDir", "jars",
 	)
 
 	// Removes all outputs of inc-javac rule
 	javacIncClean = pctx.AndroidStaticRule("javac-inc-partialcompileclean",
 		blueprint.RuleParams{
-			Command: `rm -rf "${srcJarDir}" "${outDir}" "${annoDir}" "${annoSrcJar}" "${builtOut}"`,
+			Command2: blueprint.NewCommand(
+				android.Rm, ` -rf "${srcJarDir}" "${outDir}" "${annoDir}" "${annoSrcJar}" "${builtOut}"`,
+			),
+			// Sandboxing this rule would cause it to be a no-op, as sandboxed rules cannot affect their inputs
+			SandboxDisabled: true,
 		}, "srcJarDir", "outDir", "annoDir", "annoSrcJar", "builtOut",
 	)
 
@@ -81,16 +103,18 @@ var (
 				`cat $srcJarList >> $out.rsp && ` +
 				`if [ -s $genAnnoSrcJarList ] ; then ` +
 				`echo >> $out.rsp && cat $genAnnoSrcJarList >> $out.rsp; fi && ` +
+				`. ${config.UsePartialCompileFile} && ` +
 				`${config.IncrementalJavacInputCmd} ` +
-				`--srcs $out.rsp --classDir $outDir --deps $javacDeps --javacTarget $out --srcDepsProto $out.proto --localHeaderJars $localHeaderJars --crossModuleJarList $crossModuleJars && ` +
+				`--srcs $out.rsp --classDir $outDir --deps $javacDeps --javacTarget $out --srcDepsProto $out.proto ` +
+				`--localHeaderJars $localHeaderJars --crossModuleJarList $crossModuleJars --tool ${config.DependencyMapperJavacCmd} && ` +
 				`mkdir -p "$outDir" && ` +
+				`cat $out.rem.rsp | xargs rm -f && ` +
 				`(if [ -s $out.inc.rsp ] ; then ` +
 				`${config.SoongJavacWrapper} $javaTemplate${config.JavacCmd} ` +
 				`${config.JavacHeapFlags} ${config.JavacVmFlags} ${config.CommonJdkFlags} ` +
 				`$processorpath $processor $javacFlags $bootClasspath $classpath ` +
 				`-source $javaVersion -target $javaVersion ` +
 				`-d $outDir -s $annoDir @$out.inc.rsp ; fi ) && ` +
-				`cat $out.rem.rsp | xargs rm -f && ` +
 				`$annoSrcJarTemplate${config.SoongZipCmd} -jar -o $annoSrcJar.tmp -C $annoDir -D $annoDir && ` +
 				`$zipTemplate${config.SoongZipCmd} -jar -o $out.tmp -C $outDir -D $outDir && ` +
 				`if ! cmp -s "$out.tmp" "$out"; then mv "$out.tmp" "$out"; fi && ` +
@@ -103,18 +127,31 @@ var (
 				`rm -rf $out.headers.pc_state.new; fi && ` +
 				`if [ -f "$out.crossModuleDeps.pc_state.new" ]; then mv "$out.crossModuleDeps.pc_state.new" "$out.crossModuleDeps.pc_state" && ` +
 				`rm -rf $out.crossModuleDeps.pc_state.new; fi && ` +
+				`if [ -n "$processorOutputs" ]; then touch "$processorOutputs"; fi &&` +
 				`if [ -f $out.rsp ] && [ -f $out ]; then ` +
 				`${config.DependencyMapperJavacCmd} --src-path $out.rsp --jar-path $out --dependency-map-path $out.proto --cross-module-jar-list $crossModuleJars; fi`,
 			CommandDeps: []string{
 				"${config.DependencyMapperJavacCmd}",
 				"${config.IncrementalJavacInputCmd}",
 				"${config.JavacCmd}",
+				"${config.SoongZipCmd}",
 				"${config.ZipSyncCmd}",
+			},
+			CommandDepsTools: []blueprint.HostTool{
+				android.Rm,
+				android.Mkdir,
+				android.Echo,
+				android.Cat,
+				android.Xargs,
+				android.Cmp,
+				android.Mv,
+				android.Touch,
 			},
 			CommandOrderOnly: []string{"${config.SoongJavacWrapper}"},
 			Restat:           true,
 			Rspfile:          "$out.rsp",
 			RspfileContent:   "$in",
+			SandboxDisabled:  true,
 		}, map[string]*remoteexec.REParams{
 			"$javaTemplate": &remoteexec.REParams{
 				Labels:       map[string]string{"type": "compile", "lang": "java", "compiler": "javac"},
@@ -135,7 +172,7 @@ var (
 				ExecStrategy: "${config.REJavacExecStrategy}",
 				Platform:     map[string]string{remoteexec.PoolKey: "${config.REJavaPool}"},
 			},
-		}, []string{"javacFlags", "bootClasspath", "classpath", "processorpath", "processor", "srcJarList", "genAnnoSrcJarList",
+		}, []string{"javacFlags", "bootClasspath", "classpath", "processorpath", "processor", "processorOutputs", "srcJarList", "genAnnoSrcJarList",
 			"outDir", "annoDir", "annoSrcJar", "javaVersion", "javacDeps", "localHeaderJars", "crossModuleJars"}, nil)
 
 	// Compiling java is not conducive to proper dependency tracking.  The path-matches-class-name
@@ -162,17 +199,28 @@ var (
 				`if ! cmp -s "$out.tmp" "$out"; then mv "$out.tmp" "$out"; fi && ` +
 				`if ! cmp -s "$annoSrcJar.tmp" "$annoSrcJar"; then mv "$annoSrcJar.tmp" "$annoSrcJar"; fi && ` +
 				`if [ -f "$out.pc_state.new" ]; then mv "$out.pc_state.new" "$out.pc_state"; fi && ` +
-				`rm -rf "$srcJarDir" "$outDir"`,
+				`rm -rf "$srcJarDir" "$outDir" && ` +
+				`if [ -n "$processorOutputs" ]; then touch "$processorOutputs"; fi`,
 			CommandDeps: []string{
 				"${config.FindInputDeltaCmd}",
 				"${config.JavacCmd}",
 				"${config.SoongZipCmd}",
 				"${config.ZipSyncCmd}",
 			},
+			CommandDepsTools: []blueprint.HostTool{
+				android.Rm,
+				android.Mkdir,
+				android.Cmp,
+				android.Mv,
+				config.JavacCmdTool,
+				android.Touch,
+			},
 			CommandOrderOnly: []string{"${config.SoongJavacWrapper}"},
 			Restat:           true,
 			Rspfile:          "$out.rsp",
 			RspfileContent:   "$in",
+			Remote:           blueprint.RemoteEnabled,
+			RemotePlatform:   blueprint.RemotePlatformJava16,
 		}, map[string]*remoteexec.REParams{
 			"$javaTemplate": &remoteexec.REParams{
 				Labels:       map[string]string{"type": "compile", "lang": "java", "compiler": "javac"},
@@ -193,7 +241,7 @@ var (
 				ExecStrategy: "${config.REJavacExecStrategy}",
 				Platform:     map[string]string{remoteexec.PoolKey: "${config.REJavaPool}"},
 			},
-		}, []string{"javacFlags", "bootClasspath", "classpath", "processorpath", "processor", "srcJars", "srcJarDir",
+		}, []string{"javacFlags", "bootClasspath", "classpath", "processorpath", "processor", "processorOutputs", "srcJars", "srcJarDir",
 			"outDir", "annoDir", "annoSrcJar", "genAnnoSrcJars", "javaVersion"}, nil)
 
 	_ = pctx.VariableFunc("kytheCorpus",
@@ -232,7 +280,7 @@ var (
 				`--add-exports=jdk.internal.opt/jdk.internal.opt=ALL-UNNAMED ` +
 				`-jar ${config.JavaKytheExtractorJar} ` +
 				`${config.JavacHeapFlags} ${config.CommonJdkFlags} ` +
-				`$processorpath $processor $javacFlags $bootClasspath $classpath ` +
+				`$processorpath $processor $javacFlags $bootClasspath ` +
 				`-source $javaVersion -target $javaVersion ` +
 				`-d $outDir -s $annoDir @$out.rsp @$srcJarDir/list)`,
 			CommandDeps: []string{
@@ -243,7 +291,8 @@ var (
 			},
 			CommandOrderOnly: []string{"${config.SoongJavacWrapper}"},
 			Rspfile:          "$out.rsp",
-			RspfileContent:   "$in",
+			RspfileContent:   "$classpath $in",
+			SandboxDisabled:  true,
 		},
 		"javacFlags", "bootClasspath", "classpath", "processorpath", "processor", "srcJars", "srcJarDir",
 		"outDir", "annoDir", "javaVersion")
@@ -251,13 +300,13 @@ var (
 	extractMatchingApks = pctx.StaticRule(
 		"extractMatchingApks",
 		blueprint.RuleParams{
-			Command: `rm -rf "$out" && ` +
-				`${config.ExtractApksCmd} -o "${out}" -zip "${zip}" -allow-prereleased=${allow-prereleased} ` +
-				`-sdk-version=${sdk-version} -skip-sdk-check=${skip-sdk-check} -abis=${abis} ` +
-				`--screen-densities=${screen-densities} --stem=${stem} ` +
-				`-apkcerts=${apkcerts} -partition=${partition} ` +
-				`${in}`,
-			CommandDeps: []string{"${config.ExtractApksCmd}"},
+			Command2: blueprint.NewCommand(
+				rm, ` -rf "$out" && `,
+				extractApks, ` -o "${out}" -zip "${zip}" -allow-prereleased=${allow-prereleased} `,
+				`-sdk-version=${sdk-version} -skip-sdk-check=${skip-sdk-check} -abis=${abis} `,
+				`--screen-densities=${screen-densities} --stem=${stem} `,
+				`-apkcerts=${apkcerts} -partition=${partition} `,
+				`${in}`),
 		},
 		"abis", "allow-prereleased", "screen-densities", "sdk-version", "skip-sdk-check", "stem", "apkcerts", "partition", "zip")
 
@@ -270,11 +319,17 @@ var (
 				`(for o in $outputs; do if cmp -s $${o}.tmp $${o} ; then rm $${o}.tmp ; else mv $${o}.tmp $${o} ; fi; done )`,
 			CommandDeps: []string{
 				"${config.TurbineJar}",
-				"${config.JavaCmd}",
 			},
-			Rspfile:        "$out.rsp",
-			RspfileContent: "$in_newline",
-			Restat:         true,
+			CommandDepsTools: []blueprint.HostTool{
+				android.Cmp,
+				android.Rm,
+				android.Mv,
+				config.JavaCmdTool,
+			},
+			Rspfile:         "$out.rsp",
+			RspfileContent:  "$in_newline",
+			Restat:          true,
+			SandboxDisabled: true,
 		},
 		&remoteexec.REParams{Labels: map[string]string{"type": "tool", "name": "turbine"},
 			ExecStrategy:    "${config.RETurbineExecStrategy}",
@@ -292,21 +347,24 @@ var (
 			CommandDeps:    []string{"${config.SoongZipCmd}"},
 			Rspfile:        "$out.rsp",
 			RspfileContent: "$jarArgs",
+			Remote:         blueprint.RemoteEnabled,
 		},
 		&remoteexec.REParams{
 			ExecStrategy: "${config.REJarExecStrategy}",
 			Inputs:       []string{"${config.SoongZipCmd}", "${out}.rsp"},
-			RSPFiles:     []string{"${out}.rsp"},
+			RSPFiles:     []string{"$rspFiles"},
 			OutputFiles:  []string{"$out"},
 			Platform:     map[string]string{remoteexec.PoolKey: "${config.REJavaPool}"},
-		}, []string{"jarArgs"}, nil)
+		}, []string{"jarArgs"}, []string{"rspFiles"})
 
 	zip, zipRE = pctx.RemoteStaticRules("zip",
 		blueprint.RuleParams{
-			Command:        `${config.SoongZipCmd} -o $out @$out.rsp`,
-			CommandDeps:    []string{"${config.SoongZipCmd}"},
+			Command2: blueprint.NewCommand(
+				android.SoongZip, ` -o $out @$out.rsp`,
+			),
 			Rspfile:        "$out.rsp",
 			RspfileContent: "$jarArgs",
+			Remote:         blueprint.RemoteEnabled,
 		},
 		&remoteexec.REParams{
 			ExecStrategy: "${config.REZipExecStrategy}",
@@ -318,23 +376,27 @@ var (
 
 	combineJar = pctx.AndroidStaticRule("combineJar",
 		blueprint.RuleParams{
-			Command:     `${config.MergeZipsCmd} --ignore-duplicates -j $jarArgs $out $in`,
-			CommandDeps: []string{"${config.MergeZipsCmd}"},
+			Command2: blueprint.NewCommand(mergeZips, ` --ignore-duplicates -j $jarArgs $out $in`),
+			Remote:   blueprint.RemoteEnabled,
 		},
 		"jarArgs")
 	combineJarRsp = pctx.AndroidStaticRule("combineJarRsp",
 		blueprint.RuleParams{
-			Command:        `${config.MergeZipsCmd} --ignore-duplicates -j $jarArgs $out @$out.rsp`,
-			CommandDeps:    []string{"${config.MergeZipsCmd}"},
+			Command2: blueprint.NewCommand(
+				mergeZips, ` --ignore-duplicates -j $jarArgs $out @$out.rsp`),
 			Rspfile:        "$out.rsp",
 			RspfileContent: "$in",
+			Remote:         blueprint.RemoteEnabled,
 		},
 		"jarArgs")
 
 	extractR8Rules = pctx.AndroidStaticRule("extractR8Rules",
 		blueprint.RuleParams{
-			Command:     `${config.ExtractR8RulesCmd} --rules-output $out --include-origin-comments $in`,
-			CommandDeps: []string{"${config.ExtractR8RulesCmd}"},
+			Command2: blueprint.NewCommand(
+				`PATH=${config.JavaToolchain}:$$PATH `,
+				extractR8RulesCmd, ` --rules-output $out --include-origin-comments $in`,
+			),
+			Remote: blueprint.RemoteEnabled,
 		})
 
 	jarjar = pctx.AndroidStaticRule("jarjar",
@@ -352,89 +414,108 @@ var (
 				" -jar ${config.JarjarCmd} process $rulesFile $in $out $total_shards $shard_index && " +
 				// Turn a missing output file into a ninja error
 				`[ -e ${out} ] || (echo "Missing output file"; exit 1)`,
-			CommandDeps: []string{"${config.JavaCmd}", "${config.JarjarCmd}", "$rulesFile"},
+			CommandDeps: []string{"${config.JarjarCmd}", "$rulesFile"},
+			CommandDepsTools: []blueprint.HostTool{
+				android.Rm,
+				android.Echo,
+				config.JavaCmdTool,
+			},
+			Remote: blueprint.RemoteEnabled,
 		},
 		"rulesFile", "total_shards", "shard_index")
 
 	packageCheck = pctx.AndroidStaticRule("packageCheck",
 		blueprint.RuleParams{
-			Command: "rm -f $out && " +
-				"${config.PackageCheckCmd} $in $packages && " +
-				"touch $out",
-			CommandDeps: []string{"${config.PackageCheckCmd}"},
+			Command2: blueprint.NewCommand(
+				rm, " -f $out && ",
+				packageCheckCmd, " $in $packages && ",
+				touch, " $out",
+			),
 		},
 		"packages")
 
 	jetifier = pctx.AndroidStaticRule("jetifier",
 		blueprint.RuleParams{
-			Command:     "${config.JavaCmd}  ${config.JavaVmFlags} -jar ${config.JetifierJar} -l error -o $out -i $in -t epoch",
-			CommandDeps: []string{"${config.JavaCmd}", "${config.JetifierJar}"},
+			Command2:    blueprint.NewCommand(config.JavaCmdTool, ` ${config.JavaVmFlags} -jar ${config.JetifierJar} -l error -o $out -i $in -t epoch`),
+			CommandDeps: []string{"${config.JetifierJar}"},
+			Remote:      blueprint.RemoteEnabled,
 		},
 	)
 
 	ravenizer = pctx.AndroidStaticRule("ravenizer",
 		blueprint.RuleParams{
-			Command:     "rm -f $out && ${ravenizer} --in-jar $in --out-jar $out $ravenizerArgs",
-			CommandDeps: []string{"${ravenizer}"},
+			Command2: blueprint.NewCommand(
+				rm, ` -f $out && `,
+				`PATH=${config.JavaToolchain}:$$PATH `,
+				ravenizerCmd, ` --in-jar $in --out-jar $out $ravenizerArgs`,
+			),
 		},
 		"ravenizerArgs")
 
 	apimapper = pctx.AndroidStaticRule("apimapper",
 		blueprint.RuleParams{
-			Command:     "${apimapper} --in-jar $in --out-jar $out",
-			CommandDeps: []string{"${apimapper}"},
+			Command:         "${apimapper} --in-jar $in --out-jar $out",
+			CommandDeps:     []string{"${apimapper}"},
+			SandboxDisabled: true,
 		},
 	)
 
-	zipalign = pctx.AndroidStaticRule("zipalign",
+	zipalignTool = pctx.HostToolWithBuildToolsPrebuilt("zipalign", []string{"lib64/libc++.so"})
+	zipalign     = pctx.AndroidStaticRule("zipalign",
 		blueprint.RuleParams{
-			Command: "if ! ${config.ZipAlign} -c -p 4 $in > /dev/null; then " +
-				"${config.ZipAlign} -f -p 4 $in $out; " +
-				"else " +
-				"cp -f $in $out; " +
-				"fi",
-			CommandDeps: []string{"${config.ZipAlign}"},
-		},
-	)
+			Command2: blueprint.NewCommand(
+				`if ! `, zipalignTool, ` -c -p 4 $in > /dev/null; then `,
+				zipalignTool, ` -f -p 4 $in $out; `,
+				`else `,
+				android.Cp, ` -f $in $out; `,
+				`fi`,
+			),
+			Remote: blueprint.RemoteEnabled,
+		})
 
 	convertImplementationJarToHeaderJarRule = pctx.AndroidStaticRule("convertImplementationJarToHeaderJar",
 		blueprint.RuleParams{
-			Command:     `${config.Zip2ZipCmd} -i ${in} -o ${out} -x 'META-INF/services/**/*'`,
-			CommandDeps: []string{"${config.Zip2ZipCmd}"},
+			Command2: blueprint.NewCommand(
+				zip2zip, ` -i ${in} -o ${out} -x 'META-INF/services/**/*'`,
+			),
 		})
 
 	writeCombinedProguardFlagsFileRule = pctx.AndroidStaticRule("writeCombinedProguardFlagsFileRule",
 		blueprint.RuleParams{
-			Command: `rm -f $out && ` +
-				`for f in $in; do ` +
-				` echo  && ` +
-				` echo "# including $$f" && ` +
-				` cat $$f; ` +
+			Command2: blueprint.NewCommand(
+				android.Rm, ` -f $out && `,
+				`for f in $in; do `,
+				android.Echo, ` && `,
+				android.Echo, ` "# including $$f" && `,
+				android.Cat, ` $$f; `,
 				`done > $out`,
+			),
 		})
 
 	gatherReleasedFlaggedApisRule = pctx.AndroidStaticRule("gatherReleasedFlaggedApisRule",
 		blueprint.RuleParams{
-			Command: `${aconfig} dump-cache --dedup --format=protobuf ` +
-				`--out ${out} ` +
-				`@$out.rsp ` +
+			Command2: blueprint.NewCommand(
+				aconfig.Aconfig, ` dump-cache --dedup --format=protobuf `,
+				`--out ${out} `,
+				`@$out.rsp `,
 				`${filter_args} `,
-			CommandDeps:    []string{"${aconfig}"},
+			),
 			Description:    "aconfig_bool",
 			Rspfile:        "$out.rsp",
 			RspfileContent: "${flags_path}",
 		}, "flags_path", "filter_args")
 
-	generateMetalavaRevertAnnotationsRule = pctx.AndroidStaticRule("generateMetalavaRevertAnnotationsRule",
+	generateMetalavaFlagConfigRule = pctx.AndroidStaticRule("generateMetalavaFlagConfigRule",
 		blueprint.RuleParams{
-			Command:     `${aconfig-to-metalava-flags} ${in} > ${out}`,
-			CommandDeps: []string{"${aconfig-to-metalava-flags}"},
-		})
+			Command2: blueprint.NewCommand(
+				generateMetalavaFlagConfig, ` ${args} ${in} > ${out}`,
+			),
+		}, "args")
 
 	generateApiXMLRule = pctx.AndroidStaticRule("generateApiXMLRule",
 		blueprint.RuleParams{
-			Command:     `${config.JavaCmd} ${config.JavaVmFlags} -Xmx4g -jar ${config.MetalavaJar} jar-to-jdiff ${in} ${out}`,
-			CommandDeps: []string{"${config.JavaCmd}", "${config.MetalavaJar}"},
+			Command2:    blueprint.NewCommand(config.JavaCmdTool, ` ${config.JavaVmFlags} -Xmx4g -jar ${config.MetalavaJar} jar-to-jdiff ${in} ${out}`),
+			CommandDeps: []string{"${config.MetalavaJar}"},
 			Description: "Converting API file to XML",
 		})
 )
@@ -443,14 +524,15 @@ func init() {
 	pctx.Import("android/soong/android")
 	pctx.Import("android/soong/java/config")
 
-	pctx.HostBinToolVariable("aconfig", "aconfig")
-	pctx.HostBinToolVariable("ravenizer", "ravenizer")
 	pctx.HostBinToolVariable("apimapper", "apimapper")
 	pctx.HostBinToolVariable("aconfig-to-metalava-flags", "aconfig-to-metalava-flags")
+
+	android.AddMandatoryTargets("turbine", "jarjar")
 }
 
 type javaBuilderFlags struct {
-	javacFlags string
+	javacFlags     string
+	javacFlagsDeps android.Paths
 
 	// bootClasspath is the list of jars that form the boot classpath (generally the java.* and
 	// android.* classes) for tools that still use it.  javac targeting 1.9 or higher uses
@@ -460,6 +542,12 @@ type javaBuilderFlags struct {
 	// classpath is the list of jars that form the classpath for javac and kotlinc rules.  It
 	// contains header jars for all static and non-static dependencies.
 	classpath classpath
+
+	// directClasspath contains just the direct dependencies (header jars) for strict deps verification.
+	directClasspath classpath
+
+	// allowedDirectDeps contains the computed allowed direct dependencies for strict deps verification.
+	allowedDirectDeps []string
 
 	// dexClasspath is the list of jars that form the classpath for d8 and r8 rules.  It contains
 	// header jars for all non-static dependencies.  Static dependencies have already been
@@ -473,13 +561,21 @@ type javaBuilderFlags struct {
 
 	processorPath classpath
 	processors    []string
+	pluginOutputs pluginOutputs
 	systemModules *systemModules
 	aidlFlags     string
 	aidlDeps      android.Paths
 	javaVersion   javaVersion
 
-	errorProneExtraJavacFlags string
-	errorProneProcessorPath   classpath
+	// Strict dependencies fields
+	strictDepsLevel            string
+	strictDepsProcessors       []string
+	javaStrictDepsPluginJars   android.Paths
+	kotlinStrictDepsPluginJars android.Paths
+
+	errorProneExtraJavacFlags     string
+	errorProneExtraJavacHeapFlags string
+	errorProneProcessorPath       classpath
 
 	kotlincFlags                string
 	kotlincPluginFlags          string
@@ -500,22 +596,22 @@ func DefaultJavaBuilderFlags() javaBuilderFlags {
 }
 
 func TransformJavaToClassesInc(ctx android.ModuleContext, outputFile android.WritablePath,
-	srcFiles, srcJars, headerJars, crossModuleHeaderJars android.Paths, annoSrcJar android.WritablePath, flags javaBuilderFlags, deps android.Paths, genAnnoSrcJars android.Paths) {
+	srcFiles, srcJars, headerJars, crossModuleHeaderJars android.Paths, annoSrcJar android.WritablePath, flags javaBuilderFlags, deps android.Paths, genAnnoSrcJars android.Paths, pluginOutputs pluginOutputPaths) {
 
 	// Compile java sources into .class files
 	desc := "javac-inc"
-	transformJavaToClassesInc(ctx, outputFile, srcFiles, srcJars, headerJars, crossModuleHeaderJars, annoSrcJar, flags, deps, "javac", desc, genAnnoSrcJars)
+	transformJavaToClassesInc(ctx, outputFile, srcFiles, srcJars, headerJars, crossModuleHeaderJars, annoSrcJar, flags, deps, "javac", desc, genAnnoSrcJars, pluginOutputs)
 }
 
 func TransformJavaToClasses(ctx android.ModuleContext, outputFile android.WritablePath, shardIdx int,
-	srcFiles, srcJars android.Paths, annoSrcJar android.WritablePath, flags javaBuilderFlags, deps android.Paths, genAnnoSrcJars android.Paths) {
+	srcFiles, srcJars android.Paths, annoSrcJar android.WritablePath, flags javaBuilderFlags, deps android.Paths, genAnnoSrcJars android.Paths, pluginOutputs pluginOutputPaths) {
 
 	// Compile java sources into .class files
 	desc := "javac"
 	if shardIdx >= 0 {
 		desc += strconv.Itoa(shardIdx)
 	}
-	transformJavaToClasses(ctx, outputFile, shardIdx, srcFiles, srcJars, annoSrcJar, false, flags, deps, "javac", desc, genAnnoSrcJars)
+	transformJavaToClasses(ctx, outputFile, shardIdx, srcFiles, srcJars, annoSrcJar, false, flags, deps, "javac", desc, genAnnoSrcJars, pluginOutputs)
 }
 func GenerateJavaAnnotations(ctx android.ModuleContext, outputFile android.WritablePath, shardIdx int,
 	srcFiles, srcJars android.Paths, annoSrcJar android.WritablePath, flags javaBuilderFlags, deps android.Paths) {
@@ -526,7 +622,7 @@ func GenerateJavaAnnotations(ctx android.ModuleContext, outputFile android.Writa
 		desc += strconv.Itoa(shardIdx)
 	}
 
-	transformJavaToClasses(ctx, outputFile, shardIdx, srcFiles, srcJars, annoSrcJar, true, flags, deps, "javac-apt", desc, nil)
+	transformJavaToClasses(ctx, outputFile, shardIdx, srcFiles, srcJars, annoSrcJar, true, flags, deps, "javac-apt", desc, nil, nil)
 }
 
 // Emits the rule to generate Xref input file (.kzip file) for the given set of source files and source jars
@@ -557,6 +653,7 @@ func emitXrefRule(ctx android.ModuleContext, xrefFile android.WritablePath, idx 
 
 	deps = append(deps, classpath...)
 	deps = append(deps, flags.processorPath...)
+	deps = append(deps, flags.javacFlagsDeps...)
 
 	processor := "-proc:none"
 	if len(flags.processors) > 0 {
@@ -568,6 +665,8 @@ func emitXrefRule(ctx android.ModuleContext, xrefFile android.WritablePath, idx 
 		intermediatesDir += strconv.Itoa(idx)
 	}
 
+	classpathArg := classpath.FormJavaClassPath("-classpath")
+
 	ctx.Build(pctx,
 		android.BuildParams{
 			Rule:        kytheExtract,
@@ -578,7 +677,7 @@ func emitXrefRule(ctx android.ModuleContext, xrefFile android.WritablePath, idx 
 			Args: map[string]string{
 				"annoDir":       android.PathForModuleOut(ctx, intermediatesDir, "anno").String(),
 				"bootClasspath": bootClasspath,
-				"classpath":     classpath.FormJavaClassPath("-classpath"),
+				"classpath":     classpathArg,
 				"javacFlags":    flags.javacFlags,
 				"javaVersion":   flags.javaVersion.String(),
 				"outDir":        android.PathForModuleOut(ctx, "javac", "classes.xref").String(),
@@ -644,15 +743,20 @@ func turbineFlags(ctx android.ModuleContext, flags javaBuilderFlags, dir string,
 		rbeInputs = append(rbeInputs, classpath...)
 	}
 
+	implicits = append(implicits, flags.javacFlagsDeps...)
+
 	turbineFlags := "--source_jars " + srcJarArgs + " " + bootClasspathFlags + " --classpath " + classpathFlags
 
 	return turbineFlags, implicits, rbeInputs, rspFiles
 }
 
 func TransformJavaToHeaderClasses(ctx android.ModuleContext, outputFile android.WritablePath,
-	srcFiles, srcJars android.Paths, flags javaBuilderFlags) {
+	srcFiles, srcJars android.Paths, flags javaBuilderFlags, deps android.Paths) {
 
 	turbineFlags, implicits, rbeInputs, rspFiles := turbineFlags(ctx, flags, "turbine", srcJars)
+
+	implicits = append(implicits, deps...)
+	rbeInputs = append(rbeInputs, deps...)
 
 	rule := turbine
 	args := map[string]string{
@@ -662,7 +766,7 @@ func TransformJavaToHeaderClasses(ctx android.ModuleContext, outputFile android.
 		"outputFlags":  "--output " + outputFile.String() + ".tmp",
 		"outputs":      outputFile.String(),
 	}
-	if ctx.Config().UseRBE() && ctx.Config().IsEnvTrue("RBE_TURBINE") {
+	if ctx.Config().UseREWrapper() && ctx.Config().IsEnvTrue("RBE_TURBINE") {
 		rule = turbineRE
 		args["rbeInputs"] = strings.Join(rbeInputs.Strings(), ",")
 		args["rbeOutputs"] = outputFile.String() + ".tmp"
@@ -701,7 +805,7 @@ func TurbineApt(ctx android.ModuleContext, outputSrcJar, outputResJar android.Wr
 		"outputFlags":  outputFlags,
 		"outputs":      strings.Join(outputs.Strings(), " "),
 	}
-	if ctx.Config().UseRBE() && ctx.Config().IsEnvTrue("RBE_TURBINE") {
+	if ctx.Config().UseREWrapper() && ctx.Config().IsEnvTrue("RBE_TURBINE") {
 		rule = turbineRE
 		args["rbeInputs"] = strings.Join(rbeInputs.Strings(), ",")
 		args["rbeOutputs"] = outputSrcJar.String() + ".tmp," + outputResJar.String() + ".tmp"
@@ -718,12 +822,35 @@ func TurbineApt(ctx android.ModuleContext, outputSrcJar, outputResJar android.Wr
 	})
 }
 
+func injectStrictDepsFlags(ctx android.ModuleContext, flags javaBuilderFlags, deps android.Paths, rspFile android.WritablePath) (javaBuilderFlags, android.Paths) {
+	// Inject the strict deps plugin into the javac execution
+	flags.processorPath = append(flags.processorPath, flags.javaStrictDepsPluginJars...)
+	deps = append(deps, flags.javaStrictDepsPluginJars...)
+
+	android.WriteFileRule(ctx, rspFile, strings.Join(flags.allowedDirectDeps, "\n"))
+	deps = append(deps, rspFile)
+
+	// We write the list of active annotation processors (like Dagger) into a
+	// side-car file (exemptions.rsp). The plugin reads this file to ignore errors
+	// in any code generated by these processors.
+	exemptionsFile := rspFile.ReplaceExtension(ctx, "exemptions.rsp")
+	android.WriteFileRule(ctx, exemptionsFile, strings.Join(flags.strictDepsProcessors, "\n"))
+	deps = append(deps, exemptionsFile)
+
+	pluginArgs := "rsp=" + rspFile.String() + " level=" + flags.strictDepsLevel + " exemptions=" + exemptionsFile.String()
+	flags.javacFlags += " -Xplugin:\"JavaStrictDeps " + pluginArgs + "\""
+	flags.javacFlags += " -J--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED"
+	flags.javacFlags += " -J--add-exports=jdk.compiler/com.sun.tools.javac.tree=ALL-UNNAMED"
+	flags.javacFlags += " -J--add-exports=jdk.compiler/com.sun.tools.javac.code=ALL-UNNAMED"
+	return flags, deps
+}
+
 // Similar to transformJavaToClasses, with additional tweaks to make java
 // compilation work incrementally (i.e. work with a smaller subset of src java files
 // rather than the full set)
 func transformJavaToClassesInc(ctx android.ModuleContext, outputFile android.WritablePath,
 	srcFiles, srcJars, shardingHeaderJars, crossModuleHeaderJars android.Paths, annoSrcJar android.WritablePath,
-	flags javaBuilderFlags, deps android.Paths, intermediatesDir, desc string, genAnnoSrcJars android.Paths) {
+	flags javaBuilderFlags, deps android.Paths, intermediatesDir, desc string, genAnnoSrcJars android.Paths, pluginOutputs pluginOutputPaths) {
 
 	javacClasspath := flags.classpath
 
@@ -835,20 +962,59 @@ func transformJavaToClassesInc(ctx android.ModuleContext, outputFile android.Wri
 		},
 	})
 
+	deps = append(deps, flags.javacFlagsDeps...)
+
+	if flags.strictDepsLevel == "warn" || flags.strictDepsLevel == "error" {
+		// In incremental Java compilation (javac-inc), only modified Java source files
+		// are passed to the compiler. Unmodified Java source files in the same module
+		// are resolved from the module's own Turbine header jar(s) (shardingHeaderJars)
+		// placed on the classpath.
+		//
+		// However, when strict dependencies are enabled (strict_deps: "warn"|"error"),
+		// the JavaStrictDepsPlugin flags symbols resolved from these local header jars
+		// as a violation because the module's own jar is not listed as a direct
+		// dependency inside the Android.bp file. We explicitly allowlist them here
+		// to prevent these false-positive violations.
+		//
+		// Note: Kotlin-only modules do not suffer from this because kotlin-incremental-client
+		// maintains an internal compilation cache database inside its working directories
+		// to resolve unchanged local symbols natively, without placing the module's
+		// own jar on the compiler classpath.
+		for _, jar := range shardingHeaderJars {
+			flags.allowedDirectDeps = append(flags.allowedDirectDeps, jar.String())
+		}
+		rspFile := outputFile.ReplaceExtension(ctx, "strict_deps.rsp")
+		flags, deps = injectStrictDepsFlags(ctx, flags, deps, rspFile)
+	}
+	var implicitOutputs android.WritablePaths
+	if annoSrcJar != nil {
+		implicitOutputs = append(implicitOutputs, annoSrcJar)
+	}
+
+	for _, pluginOutput := range pluginOutputs {
+		option := "soong.plugin_outputs." + pluginOutput.output.Base()
+		if pluginOutput.option != "" {
+			option = pluginOutput.option
+		}
+		implicitOutputs = append(implicitOutputs, pluginOutput.output)
+		flags.javacFlags += " -A" + option + "=" + pluginOutput.output.String()
+	}
+
 	rule := javacInc
 	ctx.Build(pctx, android.BuildParams{
-		Rule:           rule,
-		Description:    desc,
-		Output:         outputFile,
-		ImplicitOutput: annoSrcJar,
-		Inputs:         srcFiles,
-		Implicits:      deps,
+		Rule:            rule,
+		Description:     desc,
+		Output:          outputFile,
+		ImplicitOutputs: implicitOutputs,
+		Inputs:          srcFiles,
+		Implicits:       append(deps, ctx.Config().UsePartialCompileFile(ctx)),
 		Args: map[string]string{
 			"javacFlags":        flags.javacFlags,
 			"bootClasspath":     bootClasspath,
 			"classpath":         classpathArg,
 			"processorpath":     flags.processorPath.FormJavaClassPath("-processorpath"),
 			"processor":         processor,
+			"processorOutputs":  strings.Join(pluginOutputs.Strings(), " "),
 			"srcJarList":        srcJarList.String(),
 			"genAnnoSrcJarList": genAnnoSrcJarList.String(),
 			"outDir":            android.PathForModuleOut(ctx, intermediatesDir, outDir).String(),
@@ -897,7 +1063,7 @@ func transformJavaToClassesInc(ctx android.ModuleContext, outputFile android.Wri
 func transformJavaToClasses(ctx android.ModuleContext, outputFile android.WritablePath,
 	shardIdx int, srcFiles, srcJars android.Paths, annoSrcJar android.WritablePath, onlyGenerateAnnotations bool,
 	flags javaBuilderFlags, deps android.Paths,
-	intermediatesDir, desc string, genAnnoSrcJars android.Paths) {
+	intermediatesDir, desc string, genAnnoSrcJars android.Paths, pluginOutputs pluginOutputPaths) {
 
 	deps = append(deps, srcJars...)
 
@@ -926,7 +1092,7 @@ func transformJavaToClasses(ctx android.ModuleContext, outputFile android.Writab
 	// if it is too long.
 	const classpathLimit = 64 * 1024
 	if len(classpathArg) > classpathLimit {
-		classpathRspFile := outputFile.ReplaceExtension(ctx, "classpath")
+		classpathRspFile := outputFile.AddExtension(ctx, "classpath")
 		android.WriteFileRule(ctx, classpathRspFile, classpathArg)
 		deps = append(deps, classpathRspFile)
 		classpathArg = "@" + classpathRspFile.String()
@@ -935,6 +1101,17 @@ func transformJavaToClasses(ctx android.ModuleContext, outputFile android.Writab
 	deps = append(deps, javacClasspath...)
 	deps = append(deps, flags.processorPath...)
 	deps = append(deps, genAnnoSrcJars...)
+	deps = append(deps, flags.javacFlagsDeps...)
+
+	if flags.strictDepsLevel == "warn" || flags.strictDepsLevel == "error" {
+		var rspFile android.WritablePath
+		if shardIdx >= 0 {
+			rspFile = android.PathForModuleOut(ctx, intermediatesDir, "shard"+strconv.Itoa(shardIdx), "strict_deps.rsp")
+		} else {
+			rspFile = android.PathForModuleOut(ctx, intermediatesDir, "strict_deps.rsp")
+		}
+		flags, deps = injectStrictDepsFlags(ctx, flags, deps, rspFile)
+	}
 
 	processor := "-proc:none"
 	if len(flags.processors) > 0 {
@@ -955,29 +1132,45 @@ func transformJavaToClasses(ctx android.ModuleContext, outputFile android.Writab
 		annoDir = filepath.Join(shardDir, annoDir)
 	}
 	rule := javac
-	if ctx.Config().UseRBE() && ctx.Config().IsEnvTrue("RBE_JAVAC") {
+	if ctx.Config().UseREWrapper() && ctx.Config().IsEnvTrue("RBE_JAVAC") {
 		rule = javacRE
 	}
+
+	var implicitOutputs android.WritablePaths
+	if annoSrcJar != nil {
+		implicitOutputs = append(implicitOutputs, annoSrcJar)
+	}
+
+	for _, pluginOutput := range pluginOutputs {
+		option := "soong.plugin_outputs." + pluginOutput.output.Base()
+		if pluginOutput.option != "" {
+			option = pluginOutput.option
+		}
+		implicitOutputs = append(implicitOutputs, pluginOutput.output)
+		flags.javacFlags += " -A" + option + "=" + pluginOutput.output.String()
+	}
+
 	ctx.Build(pctx, android.BuildParams{
-		Rule:           rule,
-		Description:    desc,
-		Output:         outputFile,
-		ImplicitOutput: annoSrcJar,
-		Inputs:         srcFiles,
-		Implicits:      deps,
+		Rule:            rule,
+		Description:     desc,
+		Output:          outputFile,
+		ImplicitOutputs: implicitOutputs,
+		Inputs:          srcFiles,
+		Implicits:       deps,
 		Args: map[string]string{
-			"javacFlags":     flags.javacFlags,
-			"bootClasspath":  bootClasspath,
-			"classpath":      classpathArg,
-			"processorpath":  flags.processorPath.FormJavaClassPath("-processorpath"),
-			"processor":      processor,
-			"srcJars":        strings.Join(srcJars.Strings(), " "),
-			"srcJarDir":      android.PathForModuleOut(ctx, intermediatesDir, srcJarDir).String(),
-			"outDir":         android.PathForModuleOut(ctx, intermediatesDir, outDir).String(),
-			"annoDir":        android.PathForModuleOut(ctx, intermediatesDir, annoDir).String(),
-			"annoSrcJar":     annoSrcJar.String(),
-			"genAnnoSrcJars": strings.Join(genAnnoSrcJars.Strings(), " "),
-			"javaVersion":    flags.javaVersion.String(),
+			"javacFlags":       flags.javacFlags,
+			"bootClasspath":    bootClasspath,
+			"classpath":        classpathArg,
+			"processorpath":    flags.processorPath.FormJavaClassPath("-processorpath"),
+			"processor":        processor,
+			"processorOutputs": strings.Join(pluginOutputs.Strings(), " "),
+			"srcJars":          strings.Join(srcJars.Strings(), " "),
+			"srcJarDir":        android.PathForModuleOut(ctx, intermediatesDir, srcJarDir).String(),
+			"outDir":           android.PathForModuleOut(ctx, intermediatesDir, outDir).String(),
+			"annoDir":          android.PathForModuleOut(ctx, intermediatesDir, annoDir).String(),
+			"annoSrcJar":       annoSrcJar.String(),
+			"genAnnoSrcJars":   strings.Join(genAnnoSrcJars.Strings(), " "),
+			"javaVersion":      flags.javaVersion.String(),
 		},
 	})
 }
@@ -986,17 +1179,23 @@ func TransformResourcesToJar(ctx android.ModuleContext, outputFile android.Writa
 	jarArgs []string, deps android.Paths) {
 
 	rule := jar
-	if ctx.Config().UseRBE() && ctx.Config().IsEnvTrue("RBE_JAR") {
+	args := map[string]string{
+		"jarArgs": strings.Join(proptools.NinjaAndShellEscapeList(jarArgs), " "),
+	}
+	if ctx.Config().UseREWrapper() && ctx.Config().IsEnvTrue("RBE_JAR") {
 		rule = jarRE
+		// Create an RSP file listing all the inputs for RBE.
+		rbeInputs := android.PathForModuleOut(ctx, "rbe_inputs.rsp")
+		android.WriteFileRule(ctx, rbeInputs, strings.Join(deps.Strings(), " "))
+		args["rspFiles"] = rbeInputs.String()
+		deps = append(deps, rbeInputs)
 	}
 	ctx.Build(pctx, android.BuildParams{
 		Rule:        rule,
 		Description: "jar",
 		Output:      outputFile,
 		Implicits:   deps,
-		Args: map[string]string{
-			"jarArgs": strings.Join(proptools.NinjaAndShellEscapeList(jarArgs), " "),
-		},
+		Args:        args,
 	})
 }
 

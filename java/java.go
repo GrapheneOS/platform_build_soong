@@ -39,7 +39,7 @@ import (
 	"android/soong/tradefed"
 )
 
-//go:generate go run ../../blueprint/gobtools/codegen/gob_gen.go
+//go:generate go run ../../blueprint/gobtools/codegen
 
 func init() {
 	registerJavaBuildComponents(android.InitRegistrationContext)
@@ -77,6 +77,9 @@ func registerJavaBuildComponents(ctx android.RegistrationContext) {
 		ctx.BottomUp("dexpreopt_tool_deps", dexpreoptToolDepsMutator)
 		// needs access to ApexInfoProvider which is available after variant creation
 		ctx.BottomUp("jacoco_deps", jacocoDepsMutator)
+		// Run PrebuiltPostDepsMutator one more time to support partial analysis where
+		// deps that need to be replaced can be added after the original place.
+		ctx.BottomUp("replace_deps_on_prebuilts_last", android.PrebuiltPostDepsMutator).UsesReplaceDependencies()
 	})
 
 	ctx.RegisterParallelSingletonType("kythe_java_extract", kytheExtractJavaFactory)
@@ -227,14 +230,6 @@ var (
 			PropertyName: "java_tests",
 		},
 	}
-
-	// Rule for generating device binary default wrapper
-	deviceBinaryWrapper = pctx.StaticRule("deviceBinaryWrapper", blueprint.RuleParams{
-		Command: `printf '#!/system/bin/sh\n` +
-			`export CLASSPATH=/system/framework/$jar_name\n` +
-			`exec app_process /$partition/bin $main_class "$$@"\n'> ${out}`,
-		Description: "Generating device binary wrapper ${jar_name}",
-	}, "jar_name", "partition", "main_class")
 )
 
 // @auto-generate: gob
@@ -244,24 +239,35 @@ type ProguardSpecInfo struct {
 	// static_libs edges.
 	Export_proguard_flags_files bool
 
-	// TransitiveDepsProguardSpecFiles is a depset of paths to proguard flags files that are exported from
-	// all transitive deps. This list includes all proguard flags files from transitive static dependencies,
-	// and all proguard flags files from transitive libs dependencies which set `export_proguard_spec: true`.
+	// ProguardFlagsFiles is a depset of paths to proguard flags files that are exported from
+	// all transitive deps. This list includes all proguard flags files from transitive static
+	// dependencies, and all proguard flags files from transitive libs dependencies which set
+	// `export_proguard_spec: true`.
 	ProguardFlagsFiles depset.DepSet[android.Path]
+
+	// IncludedProguardFlagsFiles is a depset of files included (with the -include directive)
+	// from the ProguardFlagsFiles.
+	IncludedProguardFlagsFiles depset.DepSet[android.Path]
 
 	// implementation detail to store transitive proguard flags files from exporting shared deps
 	UnconditionallyExportedProguardFlags depset.DepSet[android.Path]
+
+	// implementation detail to store transitive included proguard flags files from exporting shared
+	// deps
+	IncludedUnconditionallyExportedProguardFlags depset.DepSet[android.Path]
 }
 
 var ProguardSpecInfoProvider = blueprint.NewProvider[ProguardSpecInfo]()
 
+// @auto-generate: gob
 type AndroidLibraryDependencyInfo struct {
 	ExportPackage       android.Path
-	ResourcesNodeDepSet depset.DepSet[*resourcesNode]
+	ResourcesNodeDepSet depset.DepSet[resourcesNode]
 	RRODirsDepSet       depset.DepSet[rroDir]
 	ManifestsDepSet     depset.DepSet[android.Path]
 }
 
+// @auto-generate: gob
 type UsesLibraryDependencyInfo struct {
 	DexJarInstallPath   android.Path
 	ClassLoaderContexts dexpreopt.ClassLoaderContextMap
@@ -272,19 +278,18 @@ func (u *UsesLibraryDependencyInfo) GetClassLoaderContexts() dexpreopt.ClassLoad
 	return u.ClassLoaderContexts.DeepCopy()
 }
 
+// @auto-generate: gob
 type ProvidesUsesLibInfo struct {
 	ProvidesUsesLib *string
 }
 
-type ModuleWithUsesLibraryInfo struct {
-	UsesLibrary *usesLibrary
-}
-
+// @auto-generate: gob
 type ModuleWithSdkDepInfo struct {
 	SdkLinkType sdkLinkType
 	Stubs       bool
 }
 
+// @auto-generate: gob
 type ApexDependencyInfo struct {
 	// These fields can be different from the ones in JavaInfo, for example, for sdk_library
 	// the following fields are set since sdk_library inherits the implementations of
@@ -293,12 +298,55 @@ type ApexDependencyInfo struct {
 	ImplementationAndResourcesJars android.Paths
 }
 
+// @auto-generate: gob
+type RequiredDownstreamOptimization struct {
+	Enabled   *bool
+	Shrink    *bool
+	Optimize  *bool
+	Obfuscate *bool
+}
+
+// @auto-generate: gob
+type OptimizationRequirement struct {
+	// The type of optimization required (e.g. "enabled", "shrink", "optimize", "obfuscate")
+	Type string
+	// The name of the module that introduced this requirement
+	Origin string
+}
+
+// @auto-generate: gob
+type DexOptimizationInfo struct {
+	Enabled            bool
+	Shrink             bool
+	Optimize           bool
+	Obfuscate          bool
+	InstallInTestcases bool
+}
+
+var DexOptimizationInfoProvider = blueprint.NewProvider[DexOptimizationInfo]()
+
+// @auto-generate: gob
+type DexpreoptInfo struct {
+	DexpreoptDisabled bool
+	OdexOnSystemOther bool
+	InstallFileName   string
+}
+
+var DexpreoptInfoProvider = blueprint.NewProvider[DexpreoptInfo]()
+
 // JavaInfo contains information about a java module for use by modules that depend on it.
+// @auto-generate: gob
 type JavaInfo struct {
 	// HeaderJars is a list of jars that can be passed as the javac classpath in order to link
 	// against this module.  If empty, ImplementationJars should be used instead.
 	// Unlike LocalHeaderJars, HeaderJars includes classes from static dependencies.
 	HeaderJars android.Paths
+
+	// ExportedLocalHeaderJars contains the local header jars exported by this module.
+	// These libraries are added to the direct classpath of consumers, allowing
+	// them to reference classes from the exported libraries directly without
+	// needing to list them as direct dependencies.
+	ExportedLocalHeaderJars depset.DepSet[android.Path]
 
 	RepackagedHeaderJars android.Paths
 
@@ -322,9 +370,16 @@ type JavaInfo struct {
 	// depset of resource jars for this module and all transitive static dependencies
 	TransitiveStaticLibsResourceJars depset.DepSet[android.Path]
 
+	// Requirements for downstream optimization (e.g. R8) collected from this module and its static dependencies.
+	TransitiveOptimizationRequirements depset.DepSet[OptimizationRequirement]
+
 	// ImplementationAndResourceJars is a list of jars that contain the implementations of classes
 	// in the module as well as any resources included in the module.
 	ImplementationAndResourcesJars android.Paths
+
+	// LocalRJars is a list of jars that contain the resource classes generated by the resource
+	// processor for this module. Used to ignore StrictDeps violations for dependent modules.
+	LocalRJars android.Paths
 
 	// ImplementationJars is a list of jars that contain the implementations of classes in the
 	// module.
@@ -354,6 +409,9 @@ type JavaInfo struct {
 
 	// The source files of this module and all its transitive static dependencies.
 	TransitiveSrcFiles depset.DepSet[android.Path]
+
+	// The PCC APKs of this module and all its transitive dependencies.
+	TransitivePccApks depset.DepSet[android.Path]
 
 	// ExportedPlugins is a list of paths that should be used as annotation processors for any
 	// module that depends on this module.
@@ -458,19 +516,26 @@ type JavaInfo struct {
 
 	DexpreopterInfo *DexpreopterInfo
 
-	XrefJavaFiles         android.Paths
-	XrefKotlinFiles       android.Paths
-	OverrideMinSdkVersion *string
-	CompileDex            *bool
-	SystemModules         string
-	Installable           bool
-	ApexDependencyInfo    *ApexDependencyInfo
+	XrefJavaFiles            android.Paths
+	XrefKotlinFiles          android.Paths
+	HasOverrideMinSdkVersion bool
+	CompileDex               *bool
+	SystemModules            string
+	Installable              bool
+	ApexDependencyInfo       *ApexDependencyInfo
 
 	MaxSdkVersion android.ApiLevel
+
+	// The direct source files of this module (excluding static dependencies)
+	DirectSrcFiles android.Paths
+
+	// The Kotlin multiplatform common source files (common_srcs) of this module
+	KotlinCommonSrcFiles android.Paths
 }
 
 var JavaInfoProvider = blueprint.NewProvider[*JavaInfo]()
 
+// @auto-generate: gob
 type DexpreopterInfo struct {
 	// The path to the profile on host that dexpreopter generates. This is used as the input for
 	// dex2oat.
@@ -484,6 +549,7 @@ type DexpreopterInfo struct {
 	ApexSystemServerDexJars android.Paths
 }
 
+// @auto-generate: gob
 type JavaLibraryInfo struct {
 	Prebuilt          bool
 	PermittedPackages []string
@@ -491,12 +557,14 @@ type JavaLibraryInfo struct {
 
 var JavaLibraryInfoProvider = blueprint.NewProvider[JavaLibraryInfo]()
 
+// @auto-generate: gob
 type JavaDexImportInfo struct{}
 
 var JavaDexImportInfoProvider = blueprint.NewProvider[JavaDexImportInfo]()
 
 // SyspropPublicStubInfo contains info about the sysprop public stub library that corresponds to
 // the sysprop implementation library.
+// @auto-generate: gob
 type SyspropPublicStubInfo struct {
 	// JavaInfo is the JavaInfoProvider of the sysprop public stub library that corresponds to
 	// the sysprop implementation library.
@@ -552,6 +620,12 @@ type dependencyTag struct {
 
 	installable bool
 }
+
+type excludeFromVisibilityEnforcementDependencyTag struct {
+	dependencyTag
+}
+
+func (e excludeFromVisibilityEnforcementDependencyTag) ExcludeFromVisibilityEnforcement() {}
 
 var _ android.InstallNeededDependencyTag = (*dependencyTag)(nil)
 
@@ -613,10 +687,13 @@ var (
 	dataNativeBinsTag          = dependencyTag{name: "dataNativeBins"}
 	dataDeviceBinsTag          = dependencyTag{name: "dataDeviceBins"}
 	staticLibTag               = dependencyTag{name: "staticlib", static: true}
+	exportedLibTag             = dependencyTag{name: "exportedlib"}
 	libTag                     = dependencyTag{name: "javalib", runtimeLinked: true}
 	sdkLibTag                  = dependencyTag{name: "sdklib", runtimeLinked: true}
 	java9LibTag                = dependencyTag{name: "java9lib", runtimeLinked: true}
 	pluginTag                  = dependencyTag{name: "plugin", toolchain: true}
+	javaStrictDepsPluginTag    = dependencyTag{name: "java-strict-deps-plugin", toolchain: true}
+	kotlinStrictDepsPluginTag  = dependencyTag{name: "kotlin-strict-deps-plugin", toolchain: true}
 	errorpronePluginTag        = dependencyTag{name: "errorprone-plugin", toolchain: true}
 	exportedPluginTag          = dependencyTag{name: "exported-plugin", toolchain: true}
 	bootClasspathTag           = dependencyTag{name: "bootclasspath", runtimeLinked: true}
@@ -626,23 +703,27 @@ var (
 	composeEmbeddablePluginTag = dependencyTag{name: "compose-embeddable-plugin", toolchain: true}
 	composePluginTag           = dependencyTag{name: "compose-plugin", toolchain: true}
 	proguardRaiseTag           = dependencyTag{name: "proguard-raise"}
-	certificateTag             = dependencyTag{name: "certificate"}
-	headerJarOverrideTag       = dependencyTag{name: "header-jar-override"}
-	instrumentationForTag      = dependencyTag{name: "instrumentation_for"}
-	extraLintCheckTag          = dependencyTag{name: "extra-lint-check", toolchain: true}
-	jniLibTag                  = dependencyTag{name: "jnilib", runtimeLinked: true}
-	r8LibraryJarTag            = dependencyTag{name: "r8-libraryjar", runtimeLinked: true}
-	traceReferencesTag         = dependencyTag{name: "trace-references"}
-	syspropPublicStubDepTag    = dependencyTag{name: "sysprop public stub"}
-	javaApiContributionTag     = dependencyTag{name: "java-api-contribution"}
-	aconfigDeclarationTag      = dependencyTag{name: "aconfig-declaration"}
-	jniInstallTag              = dependencyTag{name: "jni install", runtimeLinked: true, installable: true}
-	usesLibReqTag              = makeUsesLibraryDependencyTag(dexpreopt.AnySdkVersion, false)
-	usesLibOptTag              = makeUsesLibraryDependencyTag(dexpreopt.AnySdkVersion, true)
-	usesLibCompat28OptTag      = makeUsesLibraryDependencyTag(28, true)
-	usesLibCompat29ReqTag      = makeUsesLibraryDependencyTag(29, false)
-	usesLibCompat30OptTag      = makeUsesLibraryDependencyTag(30, true)
-	usesLibStagingTag          = usesLibStagingTagStruct{}
+	// Note: SDK-specific Proguard modules are intentionally locked down for visibility, and usage
+	// should only be allowed via explicit tags orchestrated by the build system.
+	sdkDepProguardTag = excludeFromVisibilityEnforcementDependencyTag{dependencyTag{name: "sdk-dep-proguard"}}
+	//TODO(b/465840743): Enable the visibility enforcement for certificateTag dependency.
+	certificateTag          = excludeFromVisibilityEnforcementDependencyTag{dependencyTag{name: "certificate"}}
+	headerJarOverrideTag    = dependencyTag{name: "header-jar-override"}
+	instrumentationForTag   = dependencyTag{name: "instrumentation_for"}
+	extraLintCheckTag       = dependencyTag{name: "extra-lint-check", toolchain: true}
+	jniLibTag               = dependencyTag{name: "jnilib", runtimeLinked: true}
+	r8LibraryJarTag         = dependencyTag{name: "r8-libraryjar", runtimeLinked: true}
+	traceReferencesTag      = dependencyTag{name: "trace-references"}
+	syspropPublicStubDepTag = dependencyTag{name: "sysprop public stub"}
+	javaApiContributionTag  = dependencyTag{name: "java-api-contribution"}
+	aconfigDeclarationTag   = dependencyTag{name: "aconfig-declaration"}
+	jniInstallTag           = dependencyTag{name: "jni install", runtimeLinked: true, installable: true}
+	usesLibReqTag           = makeUsesLibraryDependencyTag(dexpreopt.AnySdkVersion, false)
+	usesLibOptTag           = makeUsesLibraryDependencyTag(dexpreopt.AnySdkVersion, true)
+	usesLibCompat28OptTag   = makeUsesLibraryDependencyTag(28, true)
+	usesLibCompat29ReqTag   = makeUsesLibraryDependencyTag(29, false)
+	usesLibCompat30OptTag   = makeUsesLibraryDependencyTag(30, true)
+	usesLibStagingTag       = usesLibStagingTagStruct{}
 )
 
 // A list of tags for deps used for compiling a module.
@@ -667,6 +748,7 @@ var (
 		syspropPublicStubDepTag,
 		instrumentationForTag,
 		traceReferencesTag,
+		sdkDepProguardTag,
 	}
 )
 
@@ -674,8 +756,25 @@ func IsLibDepTag(depTag blueprint.DependencyTag) bool {
 	return depTag == libTag
 }
 
+// IsStaticLibDepTag returns true if the depTag is a dependencyTag with static set to true.
 func IsStaticLibDepTag(depTag blueprint.DependencyTag) bool {
-	return depTag == staticLibTag
+	if tag, ok := depTag.(dependencyTag); ok {
+		return tag.static
+	}
+	return false
+}
+
+// IsRuntimeDepTag returns true if the depTag is a dependencyTag with runtimeLinked set to true.
+// This captures all library-style dependencies that are linked at runtime (e.g., javalib, sdklib, jnilib).
+func IsRuntimeDepTag(depTag blueprint.DependencyTag) bool {
+	if tag, ok := depTag.(dependencyTag); ok {
+		return tag.runtimeLinked
+	}
+	return false
+}
+
+func IsTraceReferencesDepTag(depTag blueprint.DependencyTag) bool {
+	return depTag == traceReferencesTag
 }
 
 type sdkDep struct {
@@ -701,6 +800,9 @@ type sdkDep struct {
 	aidl android.OptionalPath
 
 	noStandardLibs, noFrameworksLibs bool
+
+	// Custom Proguard file modules to apply based on the target SDK.
+	proguardFlags []string
 }
 
 func (s sdkDep) hasStandardLibs() bool {
@@ -711,6 +813,7 @@ func (s sdkDep) hasFrameworkLibs() bool {
 	return !s.noStandardLibs && !s.noFrameworksLibs
 }
 
+// @auto-generate: gob
 type jniLib struct {
 	name           string
 	path           android.Path
@@ -721,19 +824,25 @@ type jniLib struct {
 	installPaths   android.InstallPaths
 }
 
-func sdkDeps(ctx android.BottomUpMutatorContext, sdkContext android.SdkContext, d dexer) {
+func sdkDeps(ctx android.BottomUpMutatorContext, sdkContext android.SdkContext, addR8DexDeps bool, protectApiSurface bool) {
 	sdkDep := decodeSdkDep(ctx, sdkContext)
 	if sdkDep.useModule {
 		ctx.AddVariationDependencies(nil, bootClasspathTag, sdkDep.bootclasspath...)
 		ctx.AddVariationDependencies(nil, java9LibTag, sdkDep.java9Classpath...)
 		ctx.AddVariationDependencies(nil, sdkLibTag, sdkDep.classpath...)
-		if d.effectiveOptimizeEnabled(ctx) && sdkDep.hasStandardLibs() {
+		if addR8DexDeps && sdkDep.hasStandardLibs() {
 			ctx.AddVariationDependencies(nil, proguardRaiseTag,
 				config.LegacyCorePlatformBootclasspathLibraries...,
 			)
 		}
-		if d.effectiveOptimizeEnabled(ctx) && sdkDep.hasFrameworkLibs() {
+		if addR8DexDeps && sdkDep.hasFrameworkLibs() {
 			ctx.AddVariationDependencies(nil, proguardRaiseTag, config.FrameworkLibraries...)
+		}
+		// For libraries with protected API surfaces (e.g., in the bootclasspath), we cannot
+		// always safely apply opportunistic, SDK-specific proguard flags. For now, such targets
+		// need to manually add such flags if desired.
+		if addR8DexDeps && !protectApiSurface {
+			ctx.AddVariationDependencies(nil, sdkDepProguardTag, sdkDep.proguardFlags...)
 		}
 	}
 	if sdkDep.systemModules != "" {
@@ -742,6 +851,12 @@ func sdkDeps(ctx android.BottomUpMutatorContext, sdkContext android.SdkContext, 
 }
 
 type deps struct {
+	// exportedLocalHeaderJars contains the local header jars exported by this module.
+	// These libraries are added to the direct classpath of consumers, allowing
+	// them to reference classes from the exported libraries directly without
+	// needing to list them as direct dependencies.
+	exportedLocalHeaderJars classpath
+
 	// bootClasspath is the list of jars that form the boot classpath (generally the java.* and
 	// android.* classes) for tools that still use it.  javac targeting 1.9 or higher uses
 	// systemModules and java9Classpath instead.
@@ -750,6 +865,9 @@ type deps struct {
 	// classpath is the list of jars that form the classpath for javac and kotlinc rules.  It
 	// contains header jars for all static and non-static dependencies.
 	classpath classpath
+
+	// directClasspath contains just the direct dependencies (header jars) for strict deps verification.
+	directClasspath classpath
 
 	// dexClasspath is the list of jars that form the classpath for d8 and r8 rules.  It contains
 	// header jars for all non-static dependencies.  Static dependencies have already been
@@ -761,25 +879,29 @@ type deps struct {
 	// are provided by systemModules.
 	java9Classpath classpath
 
-	processorPath           classpath ``
-	errorProneProcessorPath classpath
-	processorClasses        []string
-	staticJars              android.Paths
-	staticHeaderJars        android.Paths
-	staticResourceJars      android.Paths
-	aidlIncludeDirs         android.Paths
-	srcs                    android.Paths
-	srcJars                 android.Paths
-	systemModules           *systemModules
-	aidlPreprocess          android.OptionalPath
-	composeEmbeddablePlugin android.OptionalPath
-	composePlugin           android.OptionalPath
-	kSnapshotFiles          map[string]android.Path
-	kotlinPlugins           android.Paths
-	aconfigProtoFiles       android.Paths
-
+	processorPath              classpath ``
+	errorProneProcessorPath    classpath
+	processorClasses           []string
+	pluginOutputs              pluginOutputs
+	staticJars                 android.Paths
+	staticHeaderJars           android.Paths
+	staticResourceJars         android.Paths
+	aidlIncludeDirs            android.Paths
+	srcs                       android.Paths
+	srcJars                    android.Paths
+	systemModules              *systemModules
+	aidlPreprocess             android.OptionalPath
+	composeEmbeddablePlugin    android.OptionalPath
+	composePlugin              android.OptionalPath
+	kSnapshotFiles             map[string]android.Path
+	kotlinPlugins              android.Paths
+	aconfigProtoFiles          android.Paths
+	transitivePccApks          []depset.DepSet[android.Path]
 	headerJarOverride          android.OptionalPath
 	headerJarOverridePreJarjar android.OptionalPath
+
+	javaStrictDepsPluginJars   android.Paths
+	kotlinStrictDepsPluginJars android.Paths
 
 	disableTurbine bool
 
@@ -802,12 +924,8 @@ func getJavaVersion(ctx android.ModuleContext, javaVersion string, sdkContext an
 		return normalizeJavaVersion(ctx, javaVersion)
 	} else if ctx.Device() {
 		return defaultJavaLanguageVersion(ctx, sdkContext.SdkVersion(ctx))
-	} else if ctx.Config().TargetsJava21() {
-		// Build flag that controls whether Java 21 is used as the default
-		// target version, or Java 17.
-		return JAVA_VERSION_21
 	} else {
-		return JAVA_VERSION_17
+		return JAVA_VERSION_21
 	}
 }
 
@@ -827,6 +945,7 @@ const (
 	JAVA_VERSION_11          = 11
 	JAVA_VERSION_17          = 17
 	JAVA_VERSION_21          = 21
+	JAVA_VERSION_25          = 25
 )
 
 func (v javaVersion) String() string {
@@ -847,6 +966,8 @@ func (v javaVersion) String() string {
 		return "17"
 	case JAVA_VERSION_21:
 		return "21"
+	case JAVA_VERSION_25:
+		return "25"
 	default:
 		return "unsupported"
 	}
@@ -891,6 +1012,8 @@ func normalizeJavaVersion(ctx android.BaseModuleContext, javaVersion string) jav
 		return JAVA_VERSION_17
 	case "21":
 		return JAVA_VERSION_21
+	case "25":
+		return JAVA_VERSION_25
 	case "10", "12", "13", "14", "15", "16":
 		ctx.PropertyErrorf("java_version", "Java language level %s is not supported", javaVersion)
 		return JAVA_VERSION_UNSUPPORTED
@@ -1135,7 +1258,68 @@ func init() {
 	}
 }
 
+func ensureSystemServerModulePartitions(ctx android.ModuleContext, moduleType string) {
+	if part := ctx.Module().PartitionTag(ctx.DeviceConfig()); part != "system" && part != "system_ext" {
+		ctx.ModuleErrorf("System server %s %q cannot be in non-system partition %q", moduleType, ctx.ModuleName(), part)
+	}
+
+	ctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
+		tag := ctx.OtherModuleDependencyTag(dep)
+
+		_, isUsesLibDep := tag.(usesLibraryDependencyTag)
+		isDynamicLib := tag == libTag || tag == sdkLibTag || isUsesLibDep
+
+		if !isDynamicLib {
+			return
+		}
+
+		if _, ok := android.OtherModuleProvider(ctx, dep, JavaInfoProvider); !ok {
+			return
+		}
+
+		if commonInfo, ok := android.OtherModuleProvider(ctx, dep, android.CommonModuleInfoProvider); ok {
+			if commonInfo.TransitiveNonSystemDep != nil {
+				ctx.ModuleErrorf("System server %s %q cannot depend on library %q in non-system partition %q",
+					moduleType, ctx.ModuleName(), commonInfo.TransitiveNonSystemDep.ModuleName, commonInfo.TransitiveNonSystemDep.Partition)
+			}
+		}
+	})
+}
+
 func (j *Library) GenerateAndroidBuildActions(ctx android.ModuleContext) {
+	var transitiveNonSystemDep *android.NonSystemDepInfo
+	if part := ctx.Module().PartitionTag(ctx.DeviceConfig()); part != "system" && part != "system_ext" {
+		transitiveNonSystemDep = &android.NonSystemDepInfo{
+			ModuleName: ctx.ModuleName(),
+			Partition:  part,
+		}
+	} else {
+		ctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
+			if transitiveNonSystemDep != nil {
+				return
+			}
+			tag := ctx.OtherModuleDependencyTag(dep)
+			_, isUsesLibDep := tag.(usesLibraryDependencyTag)
+			isDynamicLib := tag == libTag || tag == sdkLibTag || isUsesLibDep
+
+			if !isDynamicLib {
+				return
+			}
+
+			if depInfo, ok := android.OtherModuleProvider(ctx, dep, android.CommonModuleInfoProvider); ok {
+				if depInfo.TransitiveNonSystemDep != nil {
+					transitiveNonSystemDep = depInfo.TransitiveNonSystemDep
+				}
+			}
+		})
+	}
+	j.SetTransitiveNonSystemDep(transitiveNonSystemDep)
+
+	global := dexpreopt.GetGlobalConfig(ctx)
+	if global.AllSystemServerJars(ctx).ContainsJar(android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())) {
+		ensureSystemServerModulePartitions(ctx, "jar")
+	}
+
 	if disableSourceApexVariant(ctx) {
 		// Prebuilts are active, do not create the installation rules for the source javalib.
 		// Even though the source javalib is not used, we need to hide it to prevent duplicate installation rules.
@@ -1151,7 +1335,8 @@ func (j *Library) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	// Check min_sdk_version of the transitive dependencies if this module is created from
 	// java_sdk_library.
-	if j.overridableProperties.Min_sdk_version != nil && j.SdkLibraryName() != nil {
+	overridableMinSdkVersion := j.overridableProperties.Min_sdk_version.Get(ctx)
+	if overridableMinSdkVersion.IsPresent() && j.SdkLibraryName() != nil {
 		j.CheckDepsMinSdkVersion(ctx)
 	}
 
@@ -1172,6 +1357,7 @@ func (j *Library) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	android.SetProvider(ctx, ProguardSpecInfoProvider, proguardSpecInfo)
 	exportedProguardFlagsFiles := proguardSpecInfo.ProguardFlagsFiles.ToList()
 	j.extraProguardFlagsFiles = append(j.extraProguardFlagsFiles, exportedProguardFlagsFiles...)
+	j.extraIncludedProguardFlagsFiles = append(j.extraIncludedProguardFlagsFiles, proguardSpecInfo.IncludedProguardFlagsFiles.ToList()...)
 
 	combinedExportedProguardFlagFile := android.PathForModuleOut(ctx, "export_proguard_flags")
 	writeCombinedProguardFlagsFile(ctx, combinedExportedProguardFlagFile, exportedProguardFlagsFiles)
@@ -1179,7 +1365,7 @@ func (j *Library) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	apexInfo, _ := android.ModuleProvider(ctx, android.ApexInfoProvider)
 	if !apexInfo.IsForPlatform() {
-		j.hideApexVariantFromMake = true
+		j.HideFromMake()
 	}
 
 	j.checkSdkVersions(ctx)
@@ -1203,7 +1389,7 @@ func (j *Library) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	j.setInstallRules(ctx)
 
-	android.SetProvider(ctx, android.TestOnlyProviderKey, android.TestModuleInformation{
+	ctx.SetTestModuleInfo(&android.TestModuleInformation{
 		TestOnly:       Bool(j.sourceProperties.Test_only),
 		TopLevelTarget: j.sourceProperties.Top_level_test_target,
 	})
@@ -1232,7 +1418,19 @@ func (j *Library) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		android.SetProvider(ctx, JavaInfoProvider, javaInfo)
 	}
 
-	setOutputFiles(ctx, j.Module)
+	if j.dexJarFile.IsSet() {
+		android.SetProvider(ctx, DexOptimizationInfoProvider, j.dexer.DexOptimizationInfo(ctx))
+	}
+
+	if j.outputFile != nil {
+		android.SetProvider(ctx, DexpreoptInfoProvider, DexpreoptInfo{
+			DexpreoptDisabled: j.dexpreopter.dexpreoptDisabled(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())),
+			OdexOnSystemOther: j.dexpreopter.odexOnSystemOther(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())),
+			InstallFileName:   j.outputFile.Base(),
+		})
+	}
+
+	setOutputFiles(ctx, &j.Module)
 
 	j.javaLibraryModuleInfoJSON(ctx)
 
@@ -1241,13 +1439,25 @@ func (j *Library) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	j.createApiXmlFile(ctx)
 
 	if j.dexer.proguardDictionary.Valid() {
-		android.SetProvider(ctx, ProguardProvider, ProguardInfo{
+		android.SetProvider(ctx, ProguardProvider, ProguardInfos{{
 			ModuleName:         android.ModuleNameWithPossibleOverride(ctx),
 			Class:              "JAVA_LIBRARIES",
 			ProguardDictionary: j.dexer.proguardDictionary.Path(),
 			ProguardUsageZip:   j.dexer.proguardUsageZip.Path(),
 			ClassesJar:         j.implementationAndResourcesJar,
-		})
+		}})
+	}
+
+	if ctx.Os() == android.Windows {
+		// Make does not support Windows Java modules
+		j.HideFromMake()
+	} else if !j.ApexModuleBase.AvailableFor(android.AvailableToPlatform) && !j.hostDexNeeded() {
+		// Platform variant.  If not available for the platform, we don't need Make module, unless
+		// hostdex is enabled, in which case only the hostdex variant is visible to make.
+		j.HideFromMake()
+	} else if proptools.Bool(j.properties.Headers_only) {
+		// If generating headers only then don't expose to Make.
+		j.HideFromMake()
 	}
 }
 
@@ -1270,9 +1480,6 @@ func (j *Library) javaLibraryModuleInfoJSON(ctx android.ModuleContext) *android.
 		hostDexModuleInfoJSON.SupportedVariantsOverride = []string{"HOST"}
 	}
 
-	if j.hideApexVariantFromMake {
-		moduleInfoJSON.Disabled = true
-	}
 	return moduleInfoJSON
 }
 
@@ -1375,6 +1582,7 @@ func (j *Library) createApiXmlFile(ctx android.ModuleContext) {
 			Output: j.apiXmlFile,
 		})
 		ctx.DistForGoal("dist_files", j.apiXmlFile)
+		ctx.SetOutputFiles(android.Paths{j.apiXmlFile}, ".api.xml")
 	}
 }
 
@@ -1463,7 +1671,7 @@ func (p *librarySdkMemberProperties) PopulateFromVariant(ctx android.SdkMemberCo
 
 	// If the min_sdk_version was set then add the canonical representation of the API level to the
 	// snapshot.
-	if javaInfo.OverrideMinSdkVersion != nil {
+	if javaInfo.HasOverrideMinSdkVersion {
 		canonical, err := android.ReplaceFinalizedCodenames(mctx.Config(), commonInfo.MinSdkVersion.ApiLevel.String())
 		if err != nil {
 			ctx.ModuleErrorf("%s", err)
@@ -1597,7 +1805,7 @@ type testProperties struct {
 
 	// the name of the test configuration (for example "AndroidTest.xml") that should be
 	// installed with the module.
-	Test_config *string `android:"path,arch_variant"`
+	Test_config proptools.Configurable[string] `android:"path,arch_variant,replace_instead_of_append"`
 
 	// the name of the test configuration template (for example "AndroidTestTemplate.xml") that
 	// should be installed with the module.
@@ -1605,7 +1813,7 @@ type testProperties struct {
 
 	// list of files or filegroup modules that provide data that should be installed alongside
 	// the test
-	Data []string `android:"path"`
+	Data proptools.Configurable[[]string] `android:"path"`
 
 	// Same as data, but will add dependencies on modules using the device's os variation and
 	// the common arch variation. Useful for a host test that wants to embed a module built for
@@ -1650,6 +1858,10 @@ type testProperties struct {
 
 	// Install the test into a folder named for the module in all test suites.
 	Per_testcase_directory *bool
+
+	// Whether to include a static aconfig pb as a test resource. If the pb is included and a
+	// flag is read-only, tests read the flag value from the static pb.
+	Enable_static_aconfig_pb *bool
 }
 
 type hostTestProperties struct {
@@ -1694,7 +1906,7 @@ type prebuiltTestProperties struct {
 
 	// the name of the test configuration (for example "AndroidTest.xml") that should be
 	// installed with the module.
-	Test_config *string `android:"path,arch_variant"`
+	Test_config proptools.Configurable[string] `android:"path,arch_variant,replace_instead_of_append"`
 }
 
 type Test struct {
@@ -1728,6 +1940,7 @@ type JavaTestImport struct {
 	dexJarFile android.Path
 }
 
+// @auto-generate: gob
 type JavaTestInfo struct {
 	TestConfig android.Path
 }
@@ -1845,6 +2058,7 @@ func (j *TestHost) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	j.addDataDeviceBinsDeps(ctx)
+	ctx.AddHostToolDependencies("aconfig")
 	j.deps(ctx)
 }
 
@@ -1909,6 +2123,11 @@ func (j *TestHost) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	}
 }
 
+func (j *Test) DepsMutator(ctx android.BottomUpMutatorContext) {
+	j.Library.DepsMutator(ctx)
+	ctx.AddHostToolDependencies("aconfig")
+}
+
 func (j *Test) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	checkMinSdkVersionMts(ctx, j.MinSdkVersion(ctx))
 	j.generateAndroidBuildActionsWithConfig(ctx, nil)
@@ -1918,7 +2137,7 @@ func (j *Test) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 func (j *Test) generateAndroidBuildActionsWithConfig(ctx android.ModuleContext, configs []tradefed.Config) {
 	if j.testProperties.Test_options.Unit_test == nil && ctx.Host() {
 		// TODO(b/): Clean temporary heuristic to avoid unexpected onboarding.
-		defaultUnitTest := !inList("tradefed", j.properties.Libs) && !inList("cts", j.testProperties.Test_suites)
+		defaultUnitTest := !inList("tradefed", j.properties.Libs.GetOrDefault(ctx, nil)) && !inList("cts", j.testProperties.Test_suites)
 		j.testProperties.Test_options.Unit_test = proptools.BoolPtr(defaultUnitTest)
 	}
 	j.testConfig = tradefed.AutoGenTestConfig(ctx, tradefed.AutoGenTestConfigOptions{
@@ -1935,12 +2154,16 @@ func (j *Test) generateAndroidBuildActionsWithConfig(ctx android.ModuleContext, 
 		HostUnitTestTemplate:    "${JavaHostUnitTestConfigTemplate}",
 	})
 
-	j.data = android.PathsForModuleSrc(ctx, j.testProperties.Data)
+	j.data = android.PathsForModuleSrc(ctx, j.testProperties.Data.GetOrDefault(ctx, nil))
 	j.data = append(j.data, android.PathsForModuleSrc(ctx, j.testProperties.Device_common_data)...)
 	j.data = append(j.data, android.PathsForModuleSrc(ctx, j.testProperties.Device_first_data)...)
 	j.data = append(j.data, android.PathsForModuleSrc(ctx, j.testProperties.Device_first_prefer32_data)...)
 	j.data = append(j.data, android.PathsForModuleSrc(ctx, j.testProperties.Host_common_data)...)
 	j.data = append(j.data, android.PathsForModuleSrc(ctx, j.testProperties.Host_first_data)...)
+
+	if Bool(j.testProperties.Enable_static_aconfig_pb) {
+		addStaticAconfigProto(ctx, &j.extraResources)
+	}
 
 	j.extraTestConfigs = android.PathsForModuleSrc(ctx, j.testProperties.Test_options.Extra_test_configs)
 
@@ -1967,7 +2190,7 @@ func (j *Test) generateAndroidBuildActionsWithConfig(ctx android.ModuleContext, 
 			}
 			relocatedLib := android.PathForModuleOut(ctx, "relocated").Join(ctx, relPath)
 			ctx.Build(pctx, android.BuildParams{
-				Rule:   android.Cp,
+				Rule:   android.CpRule,
 				Input:  sharedLibInfo.SharedLibrary,
 				Output: relocatedLib,
 			})
@@ -2162,6 +2385,7 @@ func TestFactory() android.Module {
 	module.Module.linter.properties.Lint.Test_module_type = proptools.BoolPtr(true)
 	module.Module.sourceProperties.Test_only = proptools.BoolPtr(true)
 	module.Module.sourceProperties.Top_level_test_target = true
+	module.SetCreateAllSupportedOsVariants(proptools.BoolPtr(true))
 
 	InitJavaModule(module, android.HostAndDeviceSupported)
 	return module
@@ -2273,8 +2497,15 @@ func (j *Binary) HostToolPath() android.OptionalPath {
 	return android.OptionalPathForPath(j.binaryFile)
 }
 
+func (j *Binary) IDEInfo(ctx android.BaseModuleContext, dpInfo *android.IdeInfo) {
+	j.Library.IDEInfo(ctx, dpInfo)
+	dpInfo.Jni_libs = append(dpInfo.Jni_libs, j.binaryProperties.Jni_libs...)
+}
+
 func (j *Binary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	j.stem = proptools.StringDefault(j.overridableProperties.Stem, ctx.ModuleName())
+
+	var wrapperRuntimeHostToolDeps []blueprint.HostTool
 
 	// Handle the binary wrapper. This comes before compiling the jar so that the wrapper
 	// is the first PackagingSpec
@@ -2296,19 +2527,17 @@ func (j *Binary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 				wrapper := android.PathForModuleOut(ctx, ctx.ModuleName()+".sh")
 				jarName := j.Stem() + ".jar"
 				partition := j.PartitionTag(ctx.DeviceConfig())
-				ctx.Build(pctx, android.BuildParams{
-					Rule:   deviceBinaryWrapper,
-					Output: wrapper,
-					Args: map[string]string{
-						"jar_name":   jarName,
-						"partition":  partition,
-						"main_class": String(j.binaryProperties.Main_class),
-					},
-				})
+				mainClass := String(j.binaryProperties.Main_class)
+				content := fmt.Sprintf("#!/system/bin/sh\n"+
+					"export CLASSPATH=/system/framework/%s\n"+
+					"exec app_process /%s/bin %s \"$@\"\n",
+					jarName, partition, mainClass)
+				android.WriteFileRule(ctx, wrapper, content)
 				j.wrapperFile = wrapper
 			}
 		} else {
 			j.wrapperFile = android.PathForSource(ctx, "build/soong/scripts/jar-wrapper.sh")
+			wrapperRuntimeHostToolDeps = append(wrapperRuntimeHostToolDeps, android.Basename, android.Dirname, android.Expr)
 		}
 	}
 
@@ -2325,6 +2554,9 @@ func (j *Binary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	// installpath representing it here.
 	j.binaryFile = ctx.InstallExecutable(android.PathForModuleInstall(ctx, "bin"),
 		ctx.ModuleName()+ext, j.wrapperFile, j.getJarInstallDir(ctx).Join(ctx, j.Stem()+".jar"))
+
+	ctx.AddRuntimeHostToolDeps(wrapperRuntimeHostToolDeps...)
+	ctx.AddRuntimeHostToolDeps(config.JavaCmdTool)
 
 	// Set the jniLibs of this binary.
 	// These will be added to `LOCAL_REQUIRED_MODULES`, and the kati packaging system will
@@ -2343,7 +2575,7 @@ func (j *Binary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	// Compile the jar
 	if j.binaryProperties.Main_class != nil {
-		if j.properties.Manifest != nil {
+		if j.properties.Manifest.GetOrDefault(ctx, "") != "" {
 			ctx.PropertyErrorf("main_class", "main_class cannot be used when manifest is set")
 		}
 		manifestFile := android.PathForModuleOut(ctx, "manifest.txt")
@@ -2385,6 +2617,8 @@ func BinaryFactory() android.Module {
 
 	android.InitAndroidArchModule(module, android.HostAndDeviceSupported, android.MultilibCommon)
 	android.InitDefaultableModule(module)
+
+	module.SetCreateAllSupportedOsVariants(proptools.BoolPtr(true))
 
 	return module
 }
@@ -2429,6 +2663,7 @@ func ApiContributionFactory() android.Module {
 	return module
 }
 
+// @auto-generate: gob
 type JavaApiImportInfo struct {
 	ApiFile    android.Path
 	ApiSurface string
@@ -2478,11 +2713,11 @@ type ApiLibrary struct {
 	kSnapshotFiles map[string]android.Path
 }
 
-func (al ApiLibrary) JarToSnapshotMap() map[string]android.Path {
+func (al *ApiLibrary) JarToSnapshotMap() map[string]android.Path {
 	return al.kSnapshotFiles
 }
 
-var _ KSnapshotContainer = ApiLibrary{}
+var _ KSnapshotContainer = (*ApiLibrary)(nil)
 
 type JavaApiLibraryProperties struct {
 	// name of the API surface
@@ -2567,13 +2802,14 @@ func (al *ApiLibrary) StubsJar() android.Path {
 func metalavaStubCmd(ctx android.ModuleContext, rule *android.RuleBuilder,
 	srcs android.Paths, homeDir android.WritablePath,
 	classpath android.Paths, configFiles android.Paths, apiSurface *string) *android.RuleBuilderCommand {
-	rule.Command().Text("rm -rf").Flag(homeDir.String())
-	rule.Command().Text("mkdir -p").Flag(homeDir.String())
+	rule.Command().BuiltTool("rm").Flag("-rf").Text(homeDir.String())
+	rule.Command().BuiltTool("mkdir").Flag("-p").Text(homeDir.String())
 
 	cmd := rule.Command()
 	cmd.FlagWithArg("ANDROID_PREFS_ROOT=", homeDir.String())
+	rule.ToolchainPaths(filepath.Dir(config.JavaCmd(ctx).String()))
 
-	if metalavaUseRbe(ctx) {
+	if metalavaUseRewrapper(ctx) {
 		rule.Remoteable(android.RemoteRuleSupports{RBE: true})
 		execStrategy := ctx.Config().GetenvWithDefault("RBE_METALAVA_EXEC_STRATEGY", remoteexec.LocalExecStrategy)
 		labels := map[string]string{"type": "tool", "name": "metalava"}
@@ -2588,9 +2824,17 @@ func metalavaStubCmd(ctx android.ModuleContext, rule *android.RuleBuilder,
 	}
 
 	cmd.BuiltTool("metalava").ImplicitTool(ctx.Config().HostJavaToolPath(ctx, "metalava.jar")).
-		Flag(config.JavacVmFlags).
+		Flag(config.MetalavaVmFlags).
 		Flag("-J--add-opens=java.base/java.util=ALL-UNNAMED").
-		FlagWithInputList("--source-files ", srcs, " ")
+		Flag("-J-XX:+UseParallelGC")
+
+	if rule.IsHighMem() {
+		cmd.Flag("-J-Xmx8G")
+	} else {
+		cmd.Flag("-J-Xmx4G")
+	}
+
+	cmd.FlagWithInputList("--source-files ", srcs, " ")
 
 	cmd.Flag("--color").
 		Flag("--quiet").
@@ -2609,15 +2853,7 @@ func metalavaStubCmd(ctx android.ModuleContext, rule *android.RuleBuilder,
 
 	addOptionalApiSurfaceToCmd(cmd, apiSurface)
 
-	if len(classpath) == 0 {
-		// The main purpose of the `--api-class-resolution api` option is to force metalava to ignore
-		// classes on the classpath when an API file contains missing classes. However, as this command
-		// does not specify `--classpath` this is not needed for that. However, this is also used as a
-		// signal to the special metalava code for generating stubs from text files that it needs to add
-		// some additional items into the API (e.g. default constructors).
-		cmd.FlagWithArg("--api-class-resolution ", "api")
-	} else {
-		cmd.FlagWithArg("--api-class-resolution ", "api:classpath")
+	if len(classpath) != 0 {
 		cmd.FlagWithInputList("--classpath ", classpath, ":")
 	}
 
@@ -2687,6 +2923,13 @@ func (al *ApiLibrary) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	al.EmbeddableSdkLibraryComponent.setComponentDependencyInfoProvider(ctx)
+
+	ctx.AddHostToolDependencies(
+		"merge_zips",
+		"metalava",
+		"sbox",
+		"soong_zip",
+	)
 }
 
 // Map where key is the api scope name and value is the int value
@@ -2718,18 +2961,15 @@ func (al *ApiLibrary) sortApiFilesByApiScope(ctx android.ModuleContext, srcFiles
 	return srcFilesInfo
 }
 
-var validstubsType = []StubsType{Everything, Runtime, Exportable}
-
 func (al *ApiLibrary) validateProperties(ctx android.ModuleContext) {
 	if al.properties.Stubs_type == nil {
 		ctx.ModuleErrorf("java_api_library module type must specify stubs_type property.")
 	} else {
-		al.stubsType = StringToStubsType(proptools.String(al.properties.Stubs_type))
-	}
-
-	if !android.InList(al.stubsType, validstubsType) {
-		ctx.PropertyErrorf("stubs_type", "%s is not a valid stubs_type property value. "+
-			"Must be one of %s.", proptools.String(al.properties.Stubs_type), validstubsType)
+		stubsType, err := StringToStubsType(proptools.String(al.properties.Stubs_type))
+		if err != nil {
+			ctx.PropertyErrorf("stubs_type", err.Error())
+		}
+		al.stubsType = stubsType
 	}
 }
 
@@ -2738,15 +2978,17 @@ func (al *ApiLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	al.kSnapshotFiles = make(map[string]android.Path)
 
-	rule := android.NewRuleBuilder(pctx, ctx)
+	rule := android.NewRuleBuilder(pctx, ctx).
+		Remote(android.RuleBuilderRemoteOptions{
+			Platform: blueprint.RemotePlatformJava16,
+		})
 
 	rule.Sbox(android.PathForModuleOut(ctx, "metalava"),
-		android.PathForModuleOut(ctx, "metalava.sbox.textproto")).
-		SandboxInputs()
+		android.PathForModuleOut(ctx, "metalava.sbox.textproto"))
 
 	stubsDir := android.OptionalPathForPath(android.PathForModuleOut(ctx, "metalava", "stubsDir"))
-	rule.Command().Text("rm -rf").Text(stubsDir.String())
-	rule.Command().Text("mkdir -p").Text(stubsDir.String())
+	rule.Command().BuiltTool("rm").Flag("-rf").Text(stubsDir.String())
+	rule.Command().BuiltTool("mkdir").Flag("-p").Text(stubsDir.String())
 
 	homeDir := android.PathForModuleOut(ctx, "metalava", "home")
 
@@ -2840,7 +3082,7 @@ func (al *ApiLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		al.addValidation(ctx, cmd, al.validationPaths)
 	}
 
-	generateRevertAnnotationArgs(ctx, cmd, al.stubsType, al.aconfigProtoFiles)
+	generateMetalavaFlagConfigArgs(ctx, cmd, al.stubsType, al.aconfigProtoFiles)
 
 	al.stubsSrcJar = android.PathForModuleOut(ctx, "metalava", ctx.ModuleName()+"-"+"stubs.srcjar")
 	al.stubsJarWithoutStaticLibs = android.PathForModuleOut(ctx, "metalava", "stubs.jar")
@@ -2866,7 +3108,7 @@ func (al *ApiLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	annoSrcJar := android.PathForModuleOut(ctx, ctx.ModuleName(), "anno.srcjar")
 
 	TransformJavaToClasses(ctx, al.stubsJarWithoutStaticLibs, 0, android.Paths{},
-		android.Paths{al.stubsSrcJar}, annoSrcJar, javacFlags, android.Paths{}, nil)
+		android.Paths{al.stubsSrcJar}, annoSrcJar, javacFlags, android.Paths{}, nil, nil)
 
 	builder := android.NewRuleBuilder(pctx, ctx)
 	builder.Command().
@@ -2942,12 +3184,12 @@ func (al *ApiLibrary) ClassLoaderContexts() dexpreopt.ClassLoaderContextMap {
 // Most java_api_library constitues the sdk, but there are some java_api_library that
 // does not contribute to the api surface. Such modules are allowed to set sdk_version
 // other than "none"
-func (al *ApiLibrary) SdkVersion(ctx android.EarlyModuleContext) android.SdkSpec {
+func (al *ApiLibrary) SdkVersion(ctx android.ConfigContext) android.SdkSpec {
 	return android.SdkSpecFrom(ctx, proptools.String(al.properties.Sdk_version))
 }
 
 // java_api_library is always at "current". Return FutureApiLevel
-func (al *ApiLibrary) MinSdkVersion(ctx android.EarlyModuleContext) android.ApiLevel {
+func (al *ApiLibrary) MinSdkVersion(ctx android.MinSdkVersionFromValueContext) android.ApiLevel {
 	return al.SdkVersion(ctx).ApiLevel
 }
 
@@ -3003,7 +3245,7 @@ type ImportProperties struct {
 
 	// The minimum version of the SDK that this module supports. Defaults to sdk_version if not
 	// specified.
-	Min_sdk_version *string
+	Min_sdk_version proptools.Configurable[string] `android:"replace_instead_of_append"`
 
 	// The max sdk version placeholder used to replace maxSdkVersion attributes on permission
 	// and uses-permission tags in manifest_fixer.
@@ -3015,7 +3257,7 @@ type ImportProperties struct {
 	Permitted_packages []string
 
 	// List of shared java libs that this module has dependencies to
-	Libs []string
+	Libs proptools.Configurable[[]string]
 
 	// List of static java libs that this module has dependencies to
 	Static_libs proptools.Configurable[[]string]
@@ -3079,8 +3321,6 @@ type Import struct {
 
 	kSnapshotFiles map[string]android.Path
 
-	hideApexVariantFromMake bool
-
 	sdkVersion    android.SdkSpec
 	minSdkVersion android.ApiLevel
 
@@ -3093,7 +3333,7 @@ func (j *Import) PermittedPackagesForUpdatableBootJars() []string {
 	return j.properties.Permitted_packages
 }
 
-func (j *Import) SdkVersion(ctx android.EarlyModuleContext) android.SdkSpec {
+func (j *Import) SdkVersion(ctx android.ConfigContext) android.SdkSpec {
 	return android.SdkSpecFrom(ctx, String(j.properties.Sdk_version))
 }
 
@@ -3101,9 +3341,10 @@ func (j *Import) SystemModules() string {
 	return "none"
 }
 
-func (j *Import) MinSdkVersion(ctx android.EarlyModuleContext) android.ApiLevel {
-	if j.properties.Min_sdk_version != nil {
-		return android.ApiLevelFrom(ctx, *j.properties.Min_sdk_version)
+func (j *Import) MinSdkVersion(ctx android.MinSdkVersionFromValueContext) android.ApiLevel {
+	minSdkVersion := j.properties.Min_sdk_version.Get(j.ConfigurableEvaluator(ctx))
+	if minSdkVersion.IsPresent() {
+		return android.ApiLevelFrom(ctx, minSdkVersion.Get())
 	}
 	return j.SdkVersion(ctx).ApiLevel
 }
@@ -3145,11 +3386,14 @@ func (j *Import) CreatedByJavaSdkLibraryName() *string {
 }
 
 func (j *Import) DepsMutator(ctx android.BottomUpMutatorContext) {
-	ctx.AddVariationDependencies(nil, libTag, j.properties.Libs...)
+	ctx.AddVariationDependencies(nil, libTag, j.properties.Libs.GetOrDefault(ctx, nil)...)
 	ctx.AddVariationDependencies(nil, staticLibTag, j.properties.Static_libs.GetOrDefault(ctx, nil)...)
 
+	j.setOptimizeForceDisabled(proptools.Bool(j.properties.Is_stubs_module))
+
 	if ctx.Device() && Bool(j.dexProperties.Compile_dex) {
-		sdkDeps(ctx, android.SdkContext(j), j.dexer)
+		addR8DexDeps := !j.isOptimizeForceDisabled(ctx)
+		sdkDeps(ctx, android.SdkContext(j), addR8DexDeps, j.protectApiSurface())
 	}
 
 	j.EmbeddableSdkLibraryComponent.setComponentDependencyInfoProvider(ctx)
@@ -3161,7 +3405,7 @@ func (j *Import) commonBuildActions(ctx android.ModuleContext) {
 
 	apexInfo, _ := android.ModuleProvider(ctx, android.ApexInfoProvider)
 	if !apexInfo.IsForPlatform() {
-		j.hideApexVariantFromMake = true
+		j.HideFromMake()
 	}
 
 	if ctx.Windows() {
@@ -3313,17 +3557,27 @@ func (j *Import) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	proguardFlags := android.PathForModuleOut(ctx, "proguard_flags")
 	TransformJarToR8Rules(ctx, proguardFlags, outputFile)
 
-	transitiveProguardFlags, transitiveUnconditionalExportedFlags := collectDepProguardSpecInfo(ctx)
+	proguardSpecInfo := collectDepProguardSpecInfo(ctx)
 	android.SetProvider(ctx, ProguardSpecInfoProvider, ProguardSpecInfo{
 		ProguardFlagsFiles: depset.New[android.Path](
 			depset.POSTORDER,
 			android.Paths{proguardFlags},
-			transitiveProguardFlags,
+			proguardSpecInfo.transitiveProguardFlags,
+		),
+		IncludedProguardFlagsFiles: depset.New[android.Path](
+			depset.POSTORDER,
+			nil,
+			proguardSpecInfo.transitiveIncludedProguardFlags,
 		),
 		UnconditionallyExportedProguardFlags: depset.New[android.Path](
 			depset.POSTORDER,
 			nil,
-			transitiveUnconditionalExportedFlags,
+			proguardSpecInfo.transitiveUnconditionalExportedFlags,
+		),
+		IncludedUnconditionallyExportedProguardFlags: depset.New[android.Path](
+			depset.POSTORDER,
+			nil,
+			proguardSpecInfo.transitiveIncludedUnconditionalExportedFlags,
 		),
 	})
 
@@ -3394,7 +3648,7 @@ func (j *Import) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	javaInfo := &JavaInfo{
 		InstallFile:                            installFile,
 		HeaderJars:                             android.PathsIfNonNil(j.combinedHeaderFile),
-		LocalHeaderJars:                        android.PathsIfNonNil(j.combinedHeaderFile),
+		LocalHeaderJars:                        localStrippedJars,
 		TransitiveLibsHeaderJarsForR8:          j.transitiveLibsHeaderJarsForR8,
 		TransitiveStaticLibsHeaderJarsForR8:    j.transitiveStaticLibsHeaderJarsForR8,
 		TransitiveStaticLibsHeaderJars:         completeStaticLibsHeaderJars,
@@ -3410,6 +3664,10 @@ func (j *Import) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	}
 	setExtraJavaInfo(ctx, j, javaInfo)
 	android.SetProvider(ctx, JavaInfoProvider, javaInfo)
+
+	if j.dexJarFile.IsSet() {
+		android.SetProvider(ctx, DexOptimizationInfoProvider, j.dexer.DexOptimizationInfo(ctx))
+	}
 
 	android.SetProvider(ctx, JavaLibraryInfoProvider, JavaLibraryInfo{
 		Prebuilt:          true,
@@ -3487,6 +3745,7 @@ func (m *Import) GetDepInSameApexChecker() android.DepInSameApexChecker {
 	return JavaImportDepInSameApexChecker{}
 }
 
+// @auto-generate: gob
 type JavaImportDepInSameApexChecker struct {
 	android.BaseDepInSameApexChecker
 }
@@ -3546,6 +3805,7 @@ var _ android.IDEInfo = (*Import)(nil)
 // Collect information for opening IDE project files in java/jdeps.go.
 func (j *Import) IDEInfo(ctx android.BaseModuleContext, dpInfo *android.IdeInfo) {
 	dpInfo.Jars = append(dpInfo.Jars, j.combinedImplementationFile.String())
+	dpInfo.Imported_jars = append(dpInfo.Imported_jars, android.PathsForModuleSrc(ctx, j.properties.Jars).Strings()...)
 }
 
 var _ android.PrebuiltInterface = (*Import)(nil)
@@ -3611,6 +3871,7 @@ type DexImport struct {
 	android.ModuleBase
 	android.DefaultableModuleBase
 	android.ApexModuleBase
+	blueprint.ModuleUsesIncrementalWalkDeps
 	prebuilt android.Prebuilt
 
 	properties DexImportProperties
@@ -3618,8 +3879,6 @@ type DexImport struct {
 	dexJarFile OptionalDexJarPath
 
 	dexpreopter
-
-	hideApexVariantFromMake bool
 }
 
 func (j *DexImport) Prebuilt() *android.Prebuilt {
@@ -3642,6 +3901,10 @@ func (j *DexImport) IsInstallable() bool {
 	return true
 }
 
+func (j *DexImport) DepsMutator(ctx android.BottomUpMutatorContext) {
+	j.dexpreopter.DepsMutator(ctx)
+}
+
 func (j *DexImport) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	if len(j.properties.Jars) != 1 {
 		ctx.PropertyErrorf("jars", "exactly one jar must be provided")
@@ -3649,7 +3912,7 @@ func (j *DexImport) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	apexInfo, _ := android.ModuleProvider(ctx, android.ApexInfoProvider)
 	if !apexInfo.IsForPlatform() {
-		j.hideApexVariantFromMake = true
+		j.HideFromMake()
 	}
 
 	j.dexpreopter.installPath = j.dexpreopter.getInstallPath(
@@ -3660,7 +3923,7 @@ func (j *DexImport) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	dexOutputFile := android.PathForModuleOut(ctx, ctx.ModuleName()+".jar")
 
 	if j.dexpreopter.uncompressedDex {
-		rule := android.NewRuleBuilder(pctx, ctx)
+		rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
 
 		temporary := android.PathForModuleOut(ctx, ctx.ModuleName()+".jar.unaligned")
 		rule.Temporary(temporary)
@@ -3685,7 +3948,7 @@ func (j *DexImport) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		rule.Build("uncompress_dex", "uncompress dex")
 	} else {
 		ctx.Build(pctx, android.BuildParams{
-			Rule:   android.Cp,
+			Rule:   android.CpRule,
 			Input:  inputJar,
 			Output: dexOutputFile,
 		})
@@ -4053,5 +4316,44 @@ func setExtraJavaInfo(ctx android.ModuleContext, module android.Module, javaInfo
 			javaInfo.KSnapshotFiles = make(map[string]android.Path)
 		}
 		maps.Copy(javaInfo.KSnapshotFiles, ksc.JarToSnapshotMap())
+	}
+}
+
+func getCombinedAconfigProtoFile(ctx android.ModuleContext) android.Path {
+	var aconfigProtoFiles android.Paths
+	ctx.VisitDirectDepsProxyWithTag(staticLibTag, func(dep android.ModuleProxy) {
+		if provider, ok := android.OtherModuleProvider(ctx, dep, JavaInfoProvider); ok {
+			aconfigProtoFiles = append(aconfigProtoFiles, provider.AconfigIntermediateCacheOutputPaths...)
+		}
+	})
+	ctx.VisitDirectDepsProxyWithTag(libTag, func(dep android.ModuleProxy) {
+		if provider, ok := android.OtherModuleProvider(ctx, dep, JavaInfoProvider); ok {
+			aconfigProtoFiles = append(aconfigProtoFiles, provider.AconfigIntermediateCacheOutputPaths...)
+		}
+	})
+
+	if len(aconfigProtoFiles) > 0 {
+		combinedAconfigProtoFile := android.PathForModuleOut(ctx, "aconfig.pb")
+		rule := android.NewRuleBuilder(pctx, ctx)
+		rule.Command().
+			BuiltTool("aconfig").
+			Text("dump-cache").
+			Flag("--dedup").
+			Flag("--format").
+			Text("protobuf").
+			FlagForEachArg("--filter ", []string{"state:ENABLED", "permission:READ_WRITE"}).
+			FlagForEachInput("--cache ", aconfigProtoFiles).
+			FlagWithOutput("--out ", combinedAconfigProtoFile)
+
+		rule.Build("combine-aconfig-protos", "combine aconfig protos")
+
+		return combinedAconfigProtoFile
+	}
+	return nil
+}
+
+func addStaticAconfigProto(ctx android.ModuleContext, extraResources *android.Paths) {
+	if pb := getCombinedAconfigProtoFile(ctx); pb != nil {
+		*extraResources = append(*extraResources, pb)
 	}
 }

@@ -95,6 +95,10 @@ func (m *otacertsZipModule) RecoveryVariantNeeded(ctx android.ImageInterfaceCont
 	return proptools.Bool(m.properties.Recovery_available) || m.ModuleBase.InstallInRecovery()
 }
 
+func (m *otacertsZipModule) OtaRecoveryRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
+	return false
+}
+
 func (m *otacertsZipModule) ExtraImageVariations(ctx android.ImageInterfaceContext) []string {
 	return nil
 }
@@ -119,6 +123,10 @@ func (m *otacertsZipModule) onlyInRecovery() bool {
 	return m.ModuleBase.InstallInRecovery()
 }
 
+func (m *otacertsZipModule) DepsMutator(ctx android.BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("soong_zip")
+}
+
 func (m *otacertsZipModule) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	// Read .x509.pem file defined in PRODUCT_DEFAULT_DEV_CERTIFICATE or the default test key.
 	pem, _ := ctx.Config().DefaultAppCertificate(ctx)
@@ -135,7 +143,7 @@ func (m *otacertsZipModule) GenerateAndroidBuildActions(ctx android.ModuleContex
 	for _, src := range srcPaths {
 		cmd.FlagWithInput("-f ", src)
 	}
-	rule.Build(ctx.ModuleName(), "Generating the otacerts zip file")
+	rule.Build("generate_ota_certs_zip", "Generating the otacerts zip file")
 
 	installPath := android.PathForModuleInstall(ctx, "etc", proptools.String(m.properties.Relative_install_path))
 	ctx.InstallFile(installPath, m.outputFileName(), outputPath)

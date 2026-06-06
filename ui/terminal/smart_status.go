@@ -36,8 +36,9 @@ type actionTableEntry struct {
 }
 
 type smartStatusOutput struct {
-	writer    io.Writer
-	formatter formatter
+	writer         io.Writer
+	formatter      formatter
+	suppressOutput bool
 
 	lock sync.Mutex
 
@@ -65,10 +66,13 @@ type smartStatusOutput struct {
 // NewSmartStatusOutput returns a StatusOutput that represents the
 // current build status similarly to Ninja's built-in terminal
 // output.
-func NewSmartStatusOutput(w io.Writer, formatter formatter) status.StatusOutput {
+func NewSmartStatusOutput(w io.Writer,
+	formatter formatter,
+	suppressOutput bool) status.StatusOutput {
 	s := &smartStatusOutput{
-		writer:    w,
-		formatter: formatter,
+		writer:         w,
+		formatter:      formatter,
+		suppressOutput: suppressOutput,
 
 		haveBlankLine: true,
 
@@ -100,7 +104,7 @@ func NewSmartStatusOutput(w io.Writer, formatter formatter) status.StatusOutput 
 		}
 
 		// Hide the cursor to prevent seeing it bouncing around
-		fmt.Fprintf(s.writer, ansi.hideCursor())
+		fmt.Fprint(s.writer, ansi.hideCursor())
 
 		// Configure the empty action table
 		s.actionTable()
@@ -176,7 +180,7 @@ func (s *smartStatusOutput) FinishAction(result status.ActionResult, counts stat
 
 	// Stop printing when there are failures, but don't skip actions that also have their own errors.
 	if output != "" {
-		if !s.haveFailures || result.Error != nil {
+		if (!s.haveFailures && !s.suppressOutput) || result.Error != nil {
 			s.requestLine()
 			s.print(output)
 		} else {
@@ -220,12 +224,12 @@ func (s *smartStatusOutput) Flush() {
 		s.actionTable()
 
 		// Reset the scrolling region to the whole terminal
-		fmt.Fprintf(s.writer, ansi.resetScrollingMargins())
+		fmt.Fprint(s.writer, ansi.resetScrollingMargins())
 		_, height, _ := termSize(s.writer)
 		// Move the cursor to the top of the now-blank, previously non-scrolling region
-		fmt.Fprintf(s.writer, ansi.setCursor(height-s.tableHeight, 1))
+		fmt.Fprint(s.writer, ansi.setCursor(height-s.tableHeight, 1))
 		// Turn the cursor back on
-		fmt.Fprintf(s.writer, ansi.showCursor())
+		fmt.Fprint(s.writer, ansi.showCursor())
 	}
 }
 

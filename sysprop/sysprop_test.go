@@ -106,9 +106,9 @@ func test(t *testing.T, bp string) *android.TestResult {
 
 		"build/soong/scripts/jar-wrapper.sh": nil,
 
-		"jdk8/jre/lib/jce.jar": nil,
-		"jdk8/jre/lib/rt.jar":  nil,
-		"jdk8/lib/tools.jar":   nil,
+		"prebuilts/jdk/jdk8/linux-x86/jre/lib/jce.jar": nil,
+		"prebuilts/jdk/jdk8/linux-x86/jre/lib/rt.jar":  nil,
+		"prebuilts/jdk/jdk8/linux-x86/lib/tools.jar":   nil,
 
 		"bar-doc/a.java":                 nil,
 		"bar-doc/b.java":                 nil,
@@ -158,6 +158,7 @@ func TestSyspropLibrary(t *testing.T) {
 			property_owner: "Platform",
 			vendor_available: true,
 			host_supported: true,
+			split_all_variants: true,
 		}
 
 		sysprop_library {
@@ -166,6 +167,7 @@ func TestSyspropLibrary(t *testing.T) {
 			api_packages: ["android.sysprop"],
 			property_owner: "Platform",
 			product_specific: true,
+			split_all_variants: true,
 		}
 
 		sysprop_library {
@@ -174,6 +176,7 @@ func TestSyspropLibrary(t *testing.T) {
 			api_packages: ["com.android"],
 			property_owner: "Vendor",
 			vendor: true,
+			split_all_variants: true,
 		}
 
 		sysprop_library {
@@ -182,6 +185,7 @@ func TestSyspropLibrary(t *testing.T) {
 			api_packages: ["com.android"],
 			property_owner: "Vendor",
 			product_specific: true,
+			split_all_variants: true,
 		}
 
 		sysprop_library {
@@ -190,6 +194,7 @@ func TestSyspropLibrary(t *testing.T) {
 			api_packages: ["com.android2"],
 			property_owner: "Odm",
 			device_specific: true,
+			split_all_variants: true,
 		}
 
 		java_library {
@@ -353,6 +358,7 @@ func TestApexAvailabilityIsForwarded(t *testing.T) {
 			srcs: ["android/sysprop/PlatformProperties.sysprop"],
 			api_packages: ["android.sysprop"],
 			property_owner: "Platform",
+			split_all_variants: true,
 		}
 	`)
 
@@ -386,12 +392,14 @@ func TestMinSdkVersionIsForwarded(t *testing.T) {
 			},
 			rust: {
 				min_sdk_version: "29",
-			}
+			},
+			split_all_variants: true,
 		}
 	`)
 
 	ccModule := result.ModuleForTests(t, "libsysprop-platform", "android_arm64_armv8-a_shared").Module().(*cc.Module)
-	propFromCc := proptools.String(ccModule.Properties.Min_sdk_version)
+	eval := ccModule.ConfigurableEvaluator(android.PanickingConfigAndErrorContext(result.TestContext))
+	propFromCc := ccModule.Properties.Min_sdk_version.GetOrDefault(eval, "")
 	android.AssertStringEquals(t, "min_sdk_version forwarding to cc module", "29", propFromCc)
 
 	javaModule := result.ModuleForTests(t, "sysprop-platform", "android_common").Module().(*java.Library)

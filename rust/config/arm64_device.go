@@ -18,6 +18,8 @@ import (
 	"strings"
 
 	"android/soong/android"
+
+	cc_config "android/soong/cc/config"
 )
 
 var (
@@ -85,6 +87,11 @@ var (
 			armv85aFeatures,
 			armv87aFeatures,
 		},
+		"armv9-3a-nomops": {
+			armv82aFeatures,
+			armv85aFeatures,
+			armv87aFeatures,
+		},
 		// ARMv9.4-A adds +cssc but it's unstable
 		"armv9-4a": {
 			armv82aFeatures,
@@ -101,12 +108,7 @@ func init() {
 	pctx.StaticVariable("Arm64ToolchainLinkFlags", strings.Join(Arm64LinkFlags, " "))
 
 	for variant, rustFlags := range Arm64ArchVariantRustFlags {
-		pctx.VariableFunc("Arm64"+variant+"VariantRustFlags", func(ctx android.PackageVarContext) string {
-			if ctx.Config().ReleaseRustUseArmTargetArchVariant() {
-				return strings.Join(rustFlags, " ")
-			}
-			return ""
-		})
+		pctx.StaticVariable("Arm64"+variant+"VariantRustFlags", strings.Join(rustFlags, " "))
 	}
 
 	pctx.StaticVariable("DEVICE_ARM64_RUSTC_FLAGS", strings.Join(Arm64RustFlags, " "))
@@ -115,19 +117,30 @@ func init() {
 type toolchainArm64 struct {
 	toolchain64Bit
 	toolchainRustFlags string
+	cc_toolchain       cc_config.Toolchain
 }
 
 func (t *toolchainArm64) RustTriple() string {
 	return "aarch64-linux-android"
 }
 
-func (t *toolchainArm64) ToolchainLinkFlags() string {
+func (t *toolchainArm64) ToolchainLinkFlags(ctx ToolchainFlagsContext) cc_config.FlagsWithDeps {
+	deviceGlobalLinkFlags := cc_config.FlagsWithDeps{
+		Flags: "${config.DeviceGlobalLinkFlags}",
+	}
+	arm64ToolchainLinkFlags := cc_config.FlagsWithDeps{
+		Flags: "${config.Arm64ToolchainLinkFlags}",
+	}
 	// Prepend the lld flags from cc_config so we stay in sync with cc
-	return "${config.DeviceGlobalLinkFlags} ${cc_config.Arm64Ldflags} ${config.Arm64ToolchainLinkFlags}"
+	ccFlags := t.cc_toolchain.Ldflags(ctx)
+	ccFlags.Flags = strings.ReplaceAll(ccFlags.Flags, "${config.", "${cc_config.")
+	return deviceGlobalLinkFlags.Append(ccFlags).Append(arm64ToolchainLinkFlags)
 }
 
-func (t *toolchainArm64) ToolchainRustFlags() string {
-	return t.toolchainRustFlags
+func (t *toolchainArm64) ToolchainRustFlags(ctx ToolchainFlagsContext) cc_config.FlagsWithDeps {
+	return cc_config.FlagsWithDeps{
+		Flags: t.toolchainRustFlags,
+	}
 }
 
 func (t *toolchainArm64) RustFlags() string {
@@ -161,7 +174,9 @@ func Arm64ToolchainFactory(arch android.Arch) Toolchain {
 		toolchainRustFlags = append(toolchainRustFlags, Arm64ArchFeatureRustFlags[feature]...)
 	}
 
+	cc_toolchain := cc_config.FindToolchain(android.Android, arch, false)
 	return &toolchainArm64{
 		toolchainRustFlags: strings.Join(toolchainRustFlags, " "),
+		cc_toolchain:       cc_toolchain,
 	}
 }

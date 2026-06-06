@@ -16,6 +16,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"android/soong/android"
@@ -48,8 +49,6 @@ var (
 		"-D missing-docs",
 		"-D warnings",
 		"-D unsafe_op_in_unsafe_fn",
-		// b/438512272
-		"-A mismatched_lifetime_syntaxes",
 	}
 	// Default Clippy lints. These are applied on top of defaultRustcLints.
 	// It should be assumed that any warning lint will be promoted to a
@@ -66,6 +65,24 @@ var (
 		// uninlined_format_args was moved from "pedantic" to "style" in 1.88.0, but then back to pedantic.
 		"-A clippy::uninlined_format_args",
 		"-D clippy::undocumented_unsafe_blocks",
+		// TODO(b/507551572): Enable this lint.
+		// This is a lint that only applies to edition 2024, so we need to enable it
+		// after switching to edition 2024.
+		"-A clippy::collapsible_if",
+		// TODO(b/513688143): Enable these lints after fixes have been merged.
+		"-A clippy::unnecessary_cast",
+		"-A clippy::while_let_loop",
+		"-A clippy::useless_conversion",
+		"-A clippy::unnecessary_fold",
+		"-A clippy::unnecessary_min_or_max",
+		"-A clippy::unnecessary_sort_by",
+		"-A clippy::collapsible_match",
+		"-A clippy::explicit_counter_loop",
+		"-A clippy::manual_checked_ops",
+	}
+
+	extraDesktopClippyLints = []string{
+		"-A clippy::unnecessary-unwrap",
 	}
 
 	// Rust lints for vendor code.
@@ -104,6 +121,14 @@ func init() {
 		return strings.Join(defaultClippyLints, " ")
 	})
 
+	// Rust lints that apply to desktop code.
+	pctx.VariableFunc("ClippyDesktopLints", func(ctx android.PackageVarContext) string {
+		if override := ctx.Config().Getenv("CLIPPY_DESKTOP_LINTS"); override != "" {
+			return override
+		}
+		return strings.Join(slices.Concat(defaultClippyLints, extraDesktopClippyLints), " ")
+	})
+
 	// Rust lints that only applies to external code.
 	pctx.VariableFunc("RustVendorLints", func(ctx android.PackageVarContext) string {
 		if override := ctx.Config().Getenv("RUST_VENDOR_LINTS"); override != "" {
@@ -125,6 +150,7 @@ const rustcDefault = "${config.RustDefaultLints}"
 const rustcVendor = "${config.RustVendorLints}"
 const rustcAllowAll = "${config.RustAllowAllLints}"
 const clippyDefault = "${config.ClippyDefaultLints}"
+const clippyDesktop = "${config.ClippyDesktopLints}"
 const clippyVendor = "${config.ClippyVendorLints}"
 
 // lintConfig defines a set of lints and clippy configuration.
@@ -136,14 +162,18 @@ type lintConfig struct {
 
 const (
 	androidLints = "android"
+	desktopLints = "desktop"
 	vendorLints  = "vendor"
 	noneLints    = "none"
 )
 
 // lintSets defines the categories of linting for Android and their mapping to lintConfigs.
+// TODO(jamesfarrell): If we stick with disabling clippy for vendor code,
+// eliminate clippyVendor, CLIPPY_VENDOR_LINTS, etc.
 var lintSets = map[string]lintConfig{
 	androidLints: {rustcDefault, true, clippyDefault},
-	vendorLints:  {rustcVendor, true, clippyVendor},
+	desktopLints: {rustcDefault, true, clippyDesktop},
+	vendorLints:  {rustcVendor, false, clippyVendor},
 	noneLints:    {rustcAllowAll, false, noLint},
 }
 
@@ -159,6 +189,7 @@ var defaultLintSetForPath = []pathLintSet{
 	{"external", noneLints},
 	{"hardware", vendorLints},
 	{"prebuilts", noneLints},
+	{"vendor/google/desktop", desktopLints},
 	{"vendor/google", androidLints},
 	{"vendor", vendorLints},
 }

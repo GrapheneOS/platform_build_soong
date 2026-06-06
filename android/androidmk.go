@@ -30,7 +30,6 @@ import (
 	"reflect"
 	"runtime"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/google/blueprint"
@@ -38,7 +37,7 @@ import (
 	"github.com/google/blueprint/proptools"
 )
 
-//go:generate go run ../../blueprint/gobtools/codegen/gob_gen.go
+//go:generate go run ../../blueprint/gobtools/codegen
 
 func init() {
 	RegisterAndroidMkBuildComponents(InitRegistrationContext)
@@ -67,7 +66,6 @@ type AndroidMkData struct {
 	Class           string
 	SubName         string
 	OutputFile      OptionalPath
-	Disabled        bool
 	Include         string
 	Required        []string
 	Host_required   []string
@@ -80,11 +78,10 @@ type AndroidMkData struct {
 	Entries AndroidMkEntries
 }
 
+// @auto-generate: gob
 type AndroidMkDataInfo struct {
 	Class string
 }
-
-var AndroidMkDataInfoProvider = blueprint.NewProvider[AndroidMkDataInfo]()
 
 type AndroidMkExtraFunc func(w io.Writer, outputFile Path)
 
@@ -117,9 +114,6 @@ type AndroidMkEntries struct {
 	OverrideName string
 	// The output file for Kati to process and/or install. If absent, the module is skipped.
 	OutputFile OptionalPath
-	// If true, the module is skipped and does not appear on the final Android-<product name>.mk
-	// file. Useful when a module needs to be skipped conditionally.
-	Disabled bool
 	// The postprocessing mk file to include, e.g. $(BUILD_SYSTEM)/soong_cc_rust_prebuilt.mk
 	// If not set, $(BUILD_SYSTEM)/prebuilt.mk is used.
 	Include string
@@ -296,183 +290,13 @@ func (a *AndroidMkEntries) AddCompatibilityTestSuites(suites ...string) {
 	a.AddStrings("LOCAL_COMPATIBILITY_SUITE", suites...)
 }
 
-// The contributions to the dist.
-type distContributions struct {
-	// Path to license metadata file.
-	licenseMetadataFile Path
-	// List of goals and the dist copy instructions.
-	copiesForGoals []*copiesForGoals
-}
-
-// getCopiesForGoals returns a copiesForGoals into which copy instructions that
-// must be processed when building one or more of those goals can be added.
-func (d *distContributions) getCopiesForGoals(goals string) *copiesForGoals {
-	copiesForGoals := &copiesForGoals{goals: goals}
-	d.copiesForGoals = append(d.copiesForGoals, copiesForGoals)
-	return copiesForGoals
-}
-
-// Associates a list of dist copy instructions with a set of goals for which they
-// should be run.
-type copiesForGoals struct {
-	// goals are a space separated list of build targets that will trigger the
-	// copy instructions.
-	goals string
-
-	// A list of instructions to copy a module's output files to somewhere in the
-	// dist directory.
-	copies []distCopy
-}
-
-// Adds a copy instruction.
-func (d *copiesForGoals) addCopyInstruction(from Path, dest string) {
-	d.copies = append(d.copies, distCopy{from, dest})
-}
-
-// Instruction on a path that must be copied into the dist.
-type distCopy struct {
-	// The path to copy from.
-	from Path
-
-	// The destination within the dist directory to copy to.
-	dest string
-}
-
-func (d *distCopy) String() string {
-	if len(d.dest) == 0 {
-		return d.from.String()
-	}
-	return fmt.Sprintf("%s:%s", d.from.String(), d.dest)
-}
-
-type distCopies []distCopy
-
-func (d *distCopies) Strings() (ret []string) {
-	if d == nil {
-		return
-	}
-	for _, dist := range *d {
-		ret = append(ret, dist.String())
-	}
-	return
-}
-
-// This gets the dist contributuions from the given module that were specified in the Android.bp
-// file using the dist: property. It does not include contribututions that the module's
-// implementation may have defined with ctx.DistForGoals(), for that, see DistProvider.
-func getDistContributions(ctx ConfigAndOtherModuleProviderContext, mod ModuleOrProxy) *distContributions {
-	name := mod.Name()
-
-	info := OtherModuleProviderOrDefault(ctx, mod, InstallFilesProvider)
-	availableTaggedDists := info.DistFiles
-
-	commonInfo := OtherModulePointerProviderOrDefault(ctx, mod, CommonModuleInfoProvider)
-
-	if len(availableTaggedDists) == 0 {
-		// Nothing dist-able for this module.
-		return nil
-	}
-
-	// Collate the contributions this module makes to the dist.
-	distContributions := &distContributions{}
-
-	if !exemptFromRequiredApplicableLicensesProperty(mod) {
-		distContributions.licenseMetadataFile = info.LicenseMetadataFile
-	}
-
-	// Iterate over this module's dist structs, merged from the dist and dists properties.
-	for _, dist := range commonInfo.Dists {
-		// Get the list of goals this dist should be enabled for. e.g. sdk, droidcore
-		goals := strings.Join(dist.Targets, " ")
-
-		// Get the tag representing the output files to be dist'd. e.g. ".jar", ".proguard_map"
-		var tag string
-		if dist.Tag == nil {
-			// If the dist struct does not specify a tag, use the default output files tag.
-			tag = DefaultDistTag
-		} else {
-			tag = *dist.Tag
-		}
-
-		// Get the paths of the output files to be dist'd, represented by the tag.
-		// Can be an empty list.
-		tagPaths := availableTaggedDists[tag]
-		if len(tagPaths) == 0 {
-			// Nothing to dist for this tag, continue to the next dist.
-			continue
-		}
-
-		if len(tagPaths) > 1 && (dist.Dest != nil || dist.Suffix != nil) {
-			errorMessage := "%s: Cannot apply dest/suffix for more than one dist " +
-				"file for %q goals tag %q in module %s. The list of dist files, " +
-				"which should have a single element, is:\n%s"
-			panic(fmt.Errorf(errorMessage, mod, goals, tag, name, tagPaths))
-		}
-
-		copiesForGoals := distContributions.getCopiesForGoals(goals)
-
-		// Iterate over each path adding a copy instruction to copiesForGoals
-		for _, path := range tagPaths {
-			// It's possible that the Path is nil from errant modules. Be defensive here.
-			if path == nil {
-				tagName := "default" // for error message readability
-				if dist.Tag != nil {
-					tagName = *dist.Tag
-				}
-				panic(fmt.Errorf("Dist file should not be nil for the %s tag in %s", tagName, name))
-			}
-
-			dest := filepath.Base(path.String())
-
-			if dist.Dest != nil {
-				var err error
-				if dest, err = validateSafePath(*dist.Dest); err != nil {
-					// This was checked in ModuleBase.GenerateBuildActions
-					panic(err)
-				}
-			}
-
-			ext := filepath.Ext(dest)
-			suffix := ""
-			if dist.Suffix != nil {
-				suffix = *dist.Suffix
-			}
-
-			prependProductString := ""
-			if proptools.Bool(dist.Prepend_artifact_with_product) {
-				prependProductString = fmt.Sprintf("%s-", ctx.Config().DeviceProduct())
-			}
-
-			appendProductString := ""
-			if proptools.Bool(dist.Append_artifact_with_product) {
-				appendProductString = fmt.Sprintf("_%s", ctx.Config().DeviceProduct())
-			}
-
-			if suffix != "" || appendProductString != "" || prependProductString != "" {
-				dest = prependProductString + strings.TrimSuffix(dest, ext) + suffix + appendProductString + ext
-			}
-
-			if dist.Dir != nil {
-				var err error
-				if dest, err = validateSafePath(*dist.Dir, dest); err != nil {
-					// This was checked in ModuleBase.GenerateBuildActions
-					panic(err)
-				}
-			}
-
-			copiesForGoals.addCopyInstruction(path, dest)
-		}
-	}
-
-	return distContributions
-}
-
 // generateDistContributionsForMake generates make rules that will generate the
 // dist according to the instructions in the supplied distContribution.
 func generateDistContributionsForMake(distContributions *distContributions) []string {
 	var ret []string
 	for _, d := range distContributions.copiesForGoals {
-		ret = append(ret, fmt.Sprintf(".PHONY: %s", d.goals))
+		goals := strings.Join(d.goals, " ")
+		ret = append(ret, fmt.Sprintf(".PHONY: %s", goals))
 		// Create dist-for-goals calls for each of the copy instructions.
 		for _, c := range d.copies {
 			if distContributions.licenseMetadataFile != nil {
@@ -483,7 +307,7 @@ func generateDistContributionsForMake(distContributions *distContributions) []st
 			}
 			ret = append(
 				ret,
-				fmt.Sprintf("$(call dist-for-goals,%s,%s:%s)", d.goals, c.from.String(), c.dest))
+				fmt.Sprintf("$(call dist-for-goals,%s,%s:%s)", goals, c.from.String(), c.dest))
 		}
 	}
 
@@ -511,6 +335,13 @@ type fillInEntriesContext interface {
 	ModuleType(module ModuleOrProxy) string
 	OtherModulePropertyErrorf(module ModuleOrProxy, property string, fmt string, args ...interface{})
 	HasMutatorFinished(mutatorName string) bool
+}
+
+func GetModuleInfoJSONInfo(ctx OtherModuleProviderContext, module ModuleOrProxy) *ModuleInfoJSONInfo {
+	if commInfo, ok := OtherModuleProvider(ctx, module, CommonModuleInfoProvider); ok {
+		return commInfo.ModuleInfoJSON
+	}
+	return nil
 }
 
 func (a *AndroidMkEntries) fillInEntries(ctx fillInEntriesContext, mod Module) {
@@ -557,8 +388,10 @@ func (a *AndroidMkEntries) fillInEntries(ctx fillInEntriesContext, mod Module) {
 	a.AddStrings("LOCAL_TARGET_REQUIRED_MODULES", a.Target_required...)
 	a.AddStrings("LOCAL_SOONG_MODULE_TYPE", ctx.ModuleType(mod))
 
+	commInfo := OtherModulePointerProviderOrDefault(ctx, mod, CommonModuleInfoProvider)
+
 	// If the install rule was generated by Soong tell Make about it.
-	info := OtherModuleProviderOrDefault(ctx, mod, InstallFilesProvider)
+	info := GetInstallFilesCommon(commInfo)
 	if len(info.KatiInstalls) > 0 {
 		// Assume the primary install file is last since it probably needs to depend on any other
 		// installed files.  If that is not the case we can add a method to specify the primary
@@ -572,18 +405,17 @@ func (a *AndroidMkEntries) fillInEntries(ctx fillInEntriesContext, mod Module) {
 		// install rule there.
 		a.SetBoolIfTrue("LOCAL_UNINSTALLABLE_MODULE", proptools.Bool(base.commonProperties.No_full_install))
 	}
-
-	moduleBuildTargetsInfo := OtherModuleProviderOrDefault(ctx, mod, ModuleBuildTargetsProvider)
+	moduleBuildTargetsInfo := commInfo.ModuleBuildTargets
 
 	if info.UncheckedModule {
 		a.SetBool("LOCAL_DONT_CHECK_MODULE", true)
-	} else if moduleBuildTargetsInfo.CheckbuildTarget != nil {
+	} else if moduleBuildTargetsInfo != nil && moduleBuildTargetsInfo.CheckbuildTarget != nil {
 		a.SetPath("LOCAL_CHECKED_MODULE", moduleBuildTargetsInfo.CheckbuildTarget)
 	} else {
 		a.SetOptionalPath("LOCAL_CHECKED_MODULE", a.OutputFile)
 	}
 
-	if moduleBuildTargetsInfo.ModulePhonyTarget != nil {
+	if moduleBuildTargetsInfo != nil && moduleBuildTargetsInfo.ModulePhonyTarget != nil {
 		a.SetPath("LOCAL_ADDITIONAL_CHECKED_MODULE", moduleBuildTargetsInfo.ModulePhonyTarget)
 	}
 
@@ -669,11 +501,11 @@ func (a *AndroidMkEntries) fillInEntries(ctx fillInEntriesContext, mod Module) {
 		}
 	}
 
-	if licenseMetadata, ok := OtherModuleProvider(ctx, mod, LicenseMetadataProvider); ok {
+	if licenseMetadata := commInfo.LicenseMetadata; licenseMetadata != nil {
 		a.SetPath("LOCAL_SOONG_LICENSE_METADATA", licenseMetadata.LicenseMetadataPath)
 	}
 
-	if _, ok := OtherModuleProvider(ctx, mod, ModuleInfoJSONProvider); ok {
+	if commInfo.ModuleInfoJSON != nil {
 		a.SetBool("LOCAL_SOONG_MODULE_INFO_JSON", true)
 	}
 
@@ -695,7 +527,7 @@ func (a *AndroidMkEntries) fillInEntries(ctx fillInEntriesContext, mod Module) {
 }
 
 func (a *AndroidMkEntries) disabled() bool {
-	return a.Disabled || !a.OutputFile.Valid()
+	return !a.OutputFile.Valid()
 }
 
 // write  flushes the AndroidMkEntries's in-struct data populated by AndroidMkEntries into the
@@ -765,201 +597,6 @@ func (c *androidMkSingleton) GenerateBuildActions(ctx SingletonContext) {
 	})
 }
 
-type soongOnlyAndroidMkSingleton struct {
-	Singleton
-}
-
-func soongOnlyAndroidMkSingletonFactory() Singleton {
-	return &soongOnlyAndroidMkSingleton{}
-}
-
-func (so *soongOnlyAndroidMkSingleton) GenerateBuildActions(ctx SingletonContext) {
-	if !ctx.Config().KatiEnabled() {
-		so.soongOnlyBuildActions(ctx, allModulesSorted(ctx))
-	}
-}
-
-// In soong-only mode, we don't do most of the androidmk stuff. But disted files are still largely
-// defined through the androidmk mechanisms, so this function is an alternate implementation of
-// the androidmk singleton that just focuses on getting the dist contributions
-// TODO(b/397766191): Change the signature to take ModuleProxy
-// Please only access the module's internal data through providers.
-func (so *soongOnlyAndroidMkSingleton) soongOnlyBuildActions(ctx SingletonContext, mods []ModuleOrProxy) {
-	allDistContributions, moduleInfoJSONs := getSoongOnlyDataFromMods(ctx, mods)
-
-	singletonDists := getSingletonDists(ctx.Config())
-	singletonDists.lock.Lock()
-	if contribution := distsToDistContributions(singletonDists.dists); contribution != nil {
-		allDistContributions = append(allDistContributions, *contribution)
-	}
-	singletonDists.lock.Unlock()
-
-	// Build module-info.json. Only in builds with HasDeviceProduct(), as we need a named
-	// device to have a TARGET_OUT folder.
-	if ctx.Config().HasDeviceProduct() {
-		preMergePath := PathForOutput(ctx, "module_info_pre_merging.json")
-		moduleInfoJSONPath := pathForInstall(ctx, Android, X86_64, "", "module-info.json")
-		if err := writeModuleInfoJSON(ctx, moduleInfoJSONs, preMergePath); err != nil {
-			ctx.Errorf("%s", err)
-		}
-		builder := NewRuleBuilder(pctx, ctx)
-		builder.Command().
-			BuiltTool("merge_module_info_json").
-			FlagWithOutput("-o ", moduleInfoJSONPath).
-			Input(preMergePath)
-		builder.Build("merge_module_info_json", "merge module info json")
-		ctx.Phony("module-info", moduleInfoJSONPath)
-		ctx.Phony("droidcore-unbundled", moduleInfoJSONPath)
-		allDistContributions = append(allDistContributions, distContributions{
-			copiesForGoals: []*copiesForGoals{{
-				goals: "general-tests droidcore-unbundled haiku module-info",
-				copies: []distCopy{{
-					from: moduleInfoJSONPath,
-					dest: "module-info.json",
-				}},
-			}},
-		})
-	}
-
-	// Build dist.mk for the packaging step to read and generate dist targets
-	distMkFile := absolutePath(filepath.Join(ctx.Config().katiPackageMkDir(), "dist.mk"))
-
-	var goalOutputPairs []string
-	var srcDstPairs []string
-	for _, contributions := range allDistContributions {
-		for _, copiesForGoal := range contributions.copiesForGoals {
-			goals := strings.Fields(copiesForGoal.goals)
-			for _, copy := range copiesForGoal.copies {
-				for _, goal := range goals {
-					goalOutputPairs = append(goalOutputPairs, fmt.Sprintf(" %s:%s", goal, copy.dest))
-				}
-				srcDstPairs = append(srcDstPairs, fmt.Sprintf(" %s:%s", copy.from.String(), copy.dest))
-			}
-		}
-	}
-	// There are duplicates in the lists that we need to remove
-	goalOutputPairs = SortedUniqueStrings(goalOutputPairs)
-	srcDstPairs = SortedUniqueStrings(srcDstPairs)
-	var buf strings.Builder
-	buf.WriteString("DIST_SRC_DST_PAIRS :=")
-	for _, srcDstPair := range srcDstPairs {
-		buf.WriteString(srcDstPair)
-	}
-	buf.WriteString("\nDIST_GOAL_OUTPUT_PAIRS :=")
-	for _, goalOutputPair := range goalOutputPairs {
-		buf.WriteString(goalOutputPair)
-	}
-	buf.WriteString("\n")
-
-	writeValueIfChanged(ctx, distMkFile, buf.String())
-}
-
-func writeValueIfChanged(ctx SingletonContext, path string, value string) {
-	if err := os.MkdirAll(filepath.Dir(path), 0777); err != nil {
-		ctx.Errorf("%s\n", err)
-		return
-	}
-	previousValue := ""
-	rawPreviousValue, err := os.ReadFile(path)
-	if err == nil {
-		previousValue = string(rawPreviousValue)
-	}
-
-	if previousValue != value {
-		if err = os.WriteFile(path, []byte(value), 0666); err != nil {
-			ctx.Errorf("Failed to write: %v", err)
-		}
-	}
-}
-
-func distsToDistContributions(dists []dist) *distContributions {
-	if len(dists) == 0 {
-		return nil
-	}
-
-	copyGoals := []*copiesForGoals{}
-	for _, dist := range dists {
-		for _, goal := range dist.goals {
-			copyGoals = append(copyGoals, &copiesForGoals{
-				goals:  goal,
-				copies: dist.paths,
-			})
-		}
-	}
-
-	return &distContributions{
-		copiesForGoals: copyGoals,
-	}
-}
-
-// getSoongOnlyDataFromMods gathers data from the given modules needed in soong-only builds.
-// Currently, this is the dist contributions, and the module-info.json contents.
-func getSoongOnlyDataFromMods(ctx fillInEntriesContext, mods []ModuleOrProxy) ([]distContributions, []*ModuleInfoJSON) {
-	var allDistContributions []distContributions
-	var moduleInfoJSONs []*ModuleInfoJSON
-	for _, mod := range mods {
-		if distInfo, ok := OtherModuleProvider(ctx, mod, DistProvider); ok {
-			if contribution := distsToDistContributions(distInfo.Dists); contribution != nil {
-				allDistContributions = append(allDistContributions, *contribution)
-			}
-		}
-
-		commonInfo := OtherModulePointerProviderOrDefault(ctx, mod, CommonModuleInfoProvider)
-		if commonInfo.SkipAndroidMkProcessing {
-			continue
-		}
-		if info, ok := OtherModuleProvider(ctx, mod, AndroidMkInfoProvider); ok {
-			// Deep copy the provider info since we need to modify the info later
-			info := deepCopyAndroidMkProviderInfo(info)
-			info.PrimaryInfo.fillInEntries(ctx, mod, commonInfo)
-			if info.PrimaryInfo.Disabled {
-				continue
-			}
-			if moduleInfoJSON, ok := OtherModuleProvider(ctx, mod, ModuleInfoJSONProvider); ok {
-				moduleInfoJSONs = append(moduleInfoJSONs, moduleInfoJSON.Data...)
-			}
-			if contribution := getDistContributions(ctx, mod); contribution != nil {
-				allDistContributions = append(allDistContributions, *contribution)
-			}
-		} else {
-			if x, ok := mod.(AndroidMkDataProvider); ok {
-				data := x.AndroidMk()
-
-				if data.Include == "" {
-					data.Include = "$(BUILD_PREBUILT)"
-				}
-
-				data.fillInData(ctx, mod.(Module))
-				if data.Entries.Disabled {
-					continue
-				}
-				if moduleInfoJSON, ok := OtherModuleProvider(ctx, mod, ModuleInfoJSONProvider); ok {
-					moduleInfoJSONs = append(moduleInfoJSONs, moduleInfoJSON.Data...)
-				}
-				if contribution := getDistContributions(ctx, mod.(Module)); contribution != nil {
-					allDistContributions = append(allDistContributions, *contribution)
-				}
-			}
-			if x, ok := mod.(AndroidMkEntriesProvider); ok {
-				entriesList := x.AndroidMkEntries()
-				for _, entries := range entriesList {
-					entries.fillInEntries(ctx, mod.(Module))
-					if entries.Disabled {
-						continue
-					}
-					if moduleInfoJSON, ok := OtherModuleProvider(ctx, mod, ModuleInfoJSONProvider); ok {
-						moduleInfoJSONs = append(moduleInfoJSONs, moduleInfoJSON.Data...)
-					}
-					if contribution := getDistContributions(ctx, mod.(Module)); contribution != nil {
-						allDistContributions = append(allDistContributions, *contribution)
-					}
-				}
-			}
-		}
-	}
-	return allDistContributions, moduleInfoJSONs
-}
-
 func translateAndroidMk(ctx SingletonContext, absMkFile string, moduleInfoJSONPath WritablePath, mods []ModuleOrProxy) error {
 	buf := &bytes.Buffer{}
 
@@ -999,27 +636,6 @@ func translateAndroidMk(ctx SingletonContext, absMkFile string, moduleInfoJSONPa
 	return writeModuleInfoJSON(ctx, moduleInfoJSONs, moduleInfoJSONPath)
 }
 
-func writeModuleInfoJSON(ctx SingletonContext, moduleInfoJSONs []*ModuleInfoJSON, moduleInfoJSONPath WritablePath) error {
-	moduleInfoJSONBuf := &strings.Builder{}
-	moduleInfoJSONBuf.WriteString("[")
-	for i, moduleInfoJSON := range moduleInfoJSONs {
-		if i != 0 {
-			moduleInfoJSONBuf.WriteString(",\n")
-		}
-		moduleInfoJSONBuf.WriteString("{")
-		moduleInfoJSONBuf.WriteString(strconv.Quote(moduleInfoJSON.core.RegisterName))
-		moduleInfoJSONBuf.WriteString(":")
-		err := encodeModuleInfoJSON(moduleInfoJSONBuf, moduleInfoJSON)
-		moduleInfoJSONBuf.WriteString("}")
-		if err != nil {
-			return err
-		}
-	}
-	moduleInfoJSONBuf.WriteString("]")
-	WriteFileRule(ctx, moduleInfoJSONPath, moduleInfoJSONBuf.String())
-	return nil
-}
-
 func translateAndroidMkModule(ctx SingletonContext, w io.Writer, moduleInfoJSONs *[]*ModuleInfoJSON, mod ModuleOrProxy) error {
 	defer func() {
 		if r := recover(); r != nil {
@@ -1057,7 +673,6 @@ func (data *AndroidMkData) fillInData(ctx fillInEntriesContext, mod Module) {
 		Class:           data.Class,
 		SubName:         data.SubName,
 		OutputFile:      data.OutputFile,
-		Disabled:        data.Disabled,
 		Include:         data.Include,
 		Required:        data.Required,
 		Host_required:   data.Host_required,
@@ -1142,7 +757,7 @@ func translateAndroidModule(ctx SingletonContext, w io.Writer, moduleInfoJSONs *
 	}
 
 	if !data.Entries.disabled() {
-		if moduleInfoJSON, ok := OtherModuleProvider(ctx, mod, ModuleInfoJSONProvider); ok {
+		if moduleInfoJSON := GetModuleInfoJSONInfo(ctx, mod); moduleInfoJSON != nil {
 			*moduleInfoJSONs = append(*moduleInfoJSONs, moduleInfoJSON.Data...)
 		}
 	}
@@ -1177,14 +792,14 @@ func translateAndroidMkEntriesModule(ctx SingletonContext, w io.Writer, moduleIn
 	entriesList := provider.AndroidMkEntries()
 	aconfigUpdateAndroidMkEntries(ctx, mod, &entriesList)
 
-	moduleInfoJSON, providesModuleInfoJSON := OtherModuleProvider(ctx, mod, ModuleInfoJSONProvider)
+	moduleInfoJSON := GetModuleInfoJSONInfo(ctx, mod)
 
 	// Any new or special cases here need review to verify correct propagation of license information.
 	for _, entries := range entriesList {
 		entries.fillInEntries(ctx, mod)
 		entries.write(w)
 
-		if providesModuleInfoJSON && !entries.disabled() {
+		if moduleInfoJSON != nil && !entries.disabled() {
 			// append only the name matching moduleInfoJSON entry
 			for _, m := range moduleInfoJSON.Data {
 				if m.RegisterNameOverride == entries.OverrideName && m.SubName == entries.SubName {
@@ -1301,9 +916,6 @@ type AndroidMkInfo struct {
 	OverrideName string
 	// The output file for Kati to process and/or install. If absent, the module is skipped.
 	OutputFile OptionalPath
-	// If true, the module is skipped and does not appear on the final Android-<product name>.mk
-	// file. Useful when a module needs to be skipped conditionally.
-	Disabled bool
 	// The postprocessing mk file to include, e.g. $(BUILD_SYSTEM)/soong_cc_rust_prebuilt.mk
 	// If not set, $(BUILD_SYSTEM)/prebuilt.mk is used.
 	Include string
@@ -1363,7 +975,7 @@ func translateAndroidMkEntriesInfoModule(ctx SingletonContext, w io.Writer, modu
 	}
 
 	if !info.PrimaryInfo.disabled() {
-		if moduleInfoJSON, ok := OtherModuleProvider(ctx, mod, ModuleInfoJSONProvider); ok {
+		if moduleInfoJSON := commonInfo.ModuleInfoJSON; moduleInfoJSON != nil {
 			*moduleInfoJSONs = append(*moduleInfoJSONs, moduleInfoJSON.Data...)
 		}
 	}
@@ -1373,8 +985,15 @@ func translateAndroidMkEntriesInfoModule(ctx SingletonContext, w io.Writer, modu
 
 // Utility funcs to manipulate Android.mk variable entries.
 
+func (a *AndroidMkInfo) createMapIfNecessary() {
+	if a.EntryMap == nil {
+		a.EntryMap = make(map[string][]string)
+	}
+}
+
 // SetString sets a Make variable with the given name to the given value.
 func (a *AndroidMkInfo) SetString(name, value string) {
+	a.createMapIfNecessary()
 	if _, ok := a.EntryMap[name]; !ok {
 		a.EntryOrder = append(a.EntryOrder, name)
 	}
@@ -1383,6 +1002,7 @@ func (a *AndroidMkInfo) SetString(name, value string) {
 
 // SetPath sets a Make variable with the given name to the given path string.
 func (a *AndroidMkInfo) SetPath(name string, path Path) {
+	a.createMapIfNecessary()
 	if _, ok := a.EntryMap[name]; !ok {
 		a.EntryOrder = append(a.EntryOrder, name)
 	}
@@ -1415,6 +1035,7 @@ func (a *AndroidMkInfo) AddOptionalPath(name string, path OptionalPath) {
 
 // SetPaths sets a Make variable with the given name to a slice of the given path strings.
 func (a *AndroidMkInfo) SetPaths(name string, paths Paths) {
+	a.createMapIfNecessary()
 	if _, ok := a.EntryMap[name]; !ok {
 		a.EntryOrder = append(a.EntryOrder, name)
 	}
@@ -1431,6 +1052,7 @@ func (a *AndroidMkInfo) SetOptionalPaths(name string, paths Paths) {
 
 // AddPaths appends the given path strings to a Make variable with the given name.
 func (a *AndroidMkInfo) AddPaths(name string, paths Paths) {
+	a.createMapIfNecessary()
 	if _, ok := a.EntryMap[name]; !ok {
 		a.EntryOrder = append(a.EntryOrder, name)
 	}
@@ -1441,6 +1063,7 @@ func (a *AndroidMkInfo) AddPaths(name string, paths Paths) {
 // It is a no-op if the given flag is false.
 func (a *AndroidMkInfo) SetBoolIfTrue(name string, flag bool) {
 	if flag {
+		a.createMapIfNecessary()
 		if _, ok := a.EntryMap[name]; !ok {
 			a.EntryOrder = append(a.EntryOrder, name)
 		}
@@ -1450,6 +1073,7 @@ func (a *AndroidMkInfo) SetBoolIfTrue(name string, flag bool) {
 
 // SetBool sets a Make variable with the given name to if the given bool flag value.
 func (a *AndroidMkInfo) SetBool(name string, flag bool) {
+	a.createMapIfNecessary()
 	if _, ok := a.EntryMap[name]; !ok {
 		a.EntryOrder = append(a.EntryOrder, name)
 	}
@@ -1465,6 +1089,7 @@ func (a *AndroidMkInfo) AddStrings(name string, value ...string) {
 	if len(value) == 0 {
 		return
 	}
+	a.createMapIfNecessary()
 	if _, ok := a.EntryMap[name]; !ok {
 		a.EntryOrder = append(a.EntryOrder, name)
 	}
@@ -1489,9 +1114,7 @@ func (a *AndroidMkInfo) AddCompatibilityTestSuites(suites ...string) {
 // TODO(b/397766191): Change the signature to take ModuleProxy
 // Please only access the module's internal data through providers.
 func (a *AndroidMkInfo) fillInEntries(ctx fillInEntriesContext, mod ModuleOrProxy, commonInfo *CommonModuleInfo) {
-	helperInfo := AndroidMkInfo{
-		EntryMap: make(map[string][]string),
-	}
+	helperInfo := AndroidMkInfo{}
 
 	name := commonInfo.BaseModuleName
 	if a.OverrideName != "" {
@@ -1506,7 +1129,7 @@ func (a *AndroidMkInfo) fillInEntries(ctx fillInEntriesContext, mod ModuleOrProx
 	a.Host_required = append(a.Host_required, commonInfo.HostRequiredModuleNames...)
 	a.Target_required = append(a.Target_required, commonInfo.TargetRequiredModuleNames...)
 
-	a.HeaderStrings = append(a.HeaderStrings, a.GetDistForGoals(ctx, mod, commonInfo)...)
+	a.HeaderStrings = append(a.HeaderStrings, a.GetDistForGoals(ctx, mod)...)
 	a.HeaderStrings = append(a.HeaderStrings, fmt.Sprintf("\ninclude $(CLEAR_VARS)  # type: %s, name: %s, variant: %s", ctx.ModuleType(mod), commonInfo.BaseModuleName, ctx.ModuleSubDir(mod)))
 
 	// Add the TestSuites from the provider to LOCAL_SOONG_PROVIDER_TEST_SUITES.
@@ -1528,12 +1151,13 @@ func (a *AndroidMkInfo) fillInEntries(ctx fillInEntriesContext, mod ModuleOrProx
 	helperInfo.AddStrings("LOCAL_SOONG_MODULE_TYPE", ctx.ModuleType(mod))
 
 	// If the install rule was generated by Soong tell Make about it.
-	info := OtherModuleProviderOrDefault(ctx, mod, InstallFilesProvider)
+	info := GetInstallFilesCommon(commonInfo)
 	if len(info.KatiInstalls) > 0 {
 		// Assume the primary install file is last since it probably needs to depend on any other
-		// installed files.  If that is not the case we can add a method to specify the primary
-		// installed file.
-		helperInfo.SetPath("LOCAL_SOONG_INSTALLED_MODULE", info.KatiInstalls[len(info.KatiInstalls)-1].to)
+		// installed files.  Don't override the value if it was already provided by PrepareAndroidMKProviderInfo.
+		if _, exists := a.EntryMap["LOCAL_SOONG_INSTALLED_MODULE"]; !exists {
+			helperInfo.SetPath("LOCAL_SOONG_INSTALLED_MODULE", info.KatiInstalls[len(info.KatiInstalls)-1].to)
+		}
 		helperInfo.SetString("LOCAL_SOONG_INSTALL_PAIRS", info.KatiInstalls.BuiltInstalled())
 		helperInfo.SetPaths("LOCAL_SOONG_INSTALL_SYMLINKS", info.KatiSymlinks.InstallPaths().Paths())
 	} else {
@@ -1543,17 +1167,17 @@ func (a *AndroidMkInfo) fillInEntries(ctx fillInEntriesContext, mod ModuleOrProx
 		helperInfo.SetBoolIfTrue("LOCAL_UNINSTALLABLE_MODULE", commonInfo.NoFullInstall)
 	}
 
-	moduleBuildTargetsInfo := OtherModuleProviderOrDefault(ctx, mod, ModuleBuildTargetsProvider)
+	moduleBuildTargetsInfo := commonInfo.ModuleBuildTargets
 
 	if info.UncheckedModule {
 		helperInfo.SetBool("LOCAL_DONT_CHECK_MODULE", true)
-	} else if moduleBuildTargetsInfo.CheckbuildTarget != nil {
+	} else if moduleBuildTargetsInfo != nil && moduleBuildTargetsInfo.CheckbuildTarget != nil {
 		helperInfo.SetPath("LOCAL_CHECKED_MODULE", moduleBuildTargetsInfo.CheckbuildTarget)
 	} else {
 		helperInfo.SetOptionalPath("LOCAL_CHECKED_MODULE", a.OutputFile)
 	}
 
-	if moduleBuildTargetsInfo.ModulePhonyTarget != nil {
+	if moduleBuildTargetsInfo != nil && moduleBuildTargetsInfo.ModulePhonyTarget != nil {
 		helperInfo.SetPath("LOCAL_ADDITIONAL_CHECKED_MODULE", moduleBuildTargetsInfo.ModulePhonyTarget)
 	}
 
@@ -1622,11 +1246,11 @@ func (a *AndroidMkInfo) fillInEntries(ctx fillInEntriesContext, mod ModuleOrProx
 		helperInfo.SetString("LOCAL_IS_HOST_MODULE", "true")
 	}
 
-	if licenseMetadata, ok := OtherModuleProvider(ctx, mod, LicenseMetadataProvider); ok {
+	if licenseMetadata := commonInfo.LicenseMetadata; licenseMetadata != nil {
 		helperInfo.SetPath("LOCAL_SOONG_LICENSE_METADATA", licenseMetadata.LicenseMetadataPath)
 	}
 
-	if _, ok := OtherModuleProvider(ctx, mod, ModuleInfoJSONProvider); ok {
+	if moduleInfoJSON := commonInfo.ModuleInfoJSON; moduleInfoJSON != nil {
 		helperInfo.SetBool("LOCAL_SOONG_MODULE_INFO_JSON", true)
 	}
 
@@ -1641,7 +1265,7 @@ func (a *AndroidMkInfo) fillInEntries(ctx fillInEntriesContext, mod ModuleOrProx
 func (a *AndroidMkInfo) mergeEntries(helperInfo *AndroidMkInfo) {
 	for _, extraEntry := range a.EntryOrder {
 		if v, ok := helperInfo.EntryMap[extraEntry]; ok {
-			v = append(v, a.EntryMap[extraEntry]...)
+			helperInfo.EntryMap[extraEntry] = append(v, a.EntryMap[extraEntry]...)
 		} else {
 			helperInfo.EntryMap[extraEntry] = a.EntryMap[extraEntry]
 			helperInfo.EntryOrder = append(helperInfo.EntryOrder, extraEntry)
@@ -1652,7 +1276,7 @@ func (a *AndroidMkInfo) mergeEntries(helperInfo *AndroidMkInfo) {
 }
 
 func (a *AndroidMkInfo) disabled() bool {
-	return a.Disabled || !a.OutputFile.Valid()
+	return !a.OutputFile.Valid()
 }
 
 // write  flushes the AndroidMkEntries's in-struct data populated by AndroidMkEntries into the
@@ -1675,7 +1299,7 @@ func (a *AndroidMkInfo) write(w io.Writer) {
 // calls from the module's dist and dists properties.
 // TODO(b/397766191): Change the signature to take ModuleProxy
 // Please only access the module's internal data through providers.
-func (a *AndroidMkInfo) GetDistForGoals(ctx fillInEntriesContext, mod ModuleOrProxy, commonInfo *CommonModuleInfo) []string {
+func (a *AndroidMkInfo) GetDistForGoals(ctx fillInEntriesContext, mod ModuleOrProxy) []string {
 	distContributions := getDistContributions(ctx, mod)
 	if distContributions == nil {
 		return nil
@@ -1704,7 +1328,6 @@ func deepCopyAndroidMkInfo(mkinfo *AndroidMkInfo) AndroidMkInfo {
 		// There is no modification on OutputFile, so no need to
 		// make their deep copy.
 		OutputFile:      mkinfo.OutputFile,
-		Disabled:        mkinfo.Disabled,
 		Include:         mkinfo.Include,
 		Required:        deepCopyStringSlice(mkinfo.Required),
 		Host_required:   deepCopyStringSlice(mkinfo.Host_required),

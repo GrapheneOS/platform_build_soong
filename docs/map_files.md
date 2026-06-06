@@ -76,15 +76,26 @@ NDK. For APIs exposed by the platform *for* APEX, use `systemapi`.
 May be used in combination with `llndk` if the symbol is exposed to both APEX
 and the LL-NDK.
 
-### future
+### artless
 
-Indicates that the version or symbol is first introduced in the "future" API
-level. This is an arbitrarily high API level used to define APIs that have not
-yet been added to a specific release.
+Indicates that the symbol can be called from the app, in a process running
+without Android Runtime. Such a process can be created by an app declaring a
+service with `android:nativeService="true"`.
 
-Warning: APIs marked `future` will be usable in any module with `sdk: "current"`
-but **will not be included in the NDK**. `future` should generally not be used,
-but is useful when developing APIs for an unknown future release.
+Under the hood, the enforcement is done by preloading a shim library inside
+native service process that redirects everything that is not marked `artless` to
+abort. This is an implementation detail and subject to change.
+
+### draft
+
+Indicates that the version or symbol is intended to be introduced in a future
+API level, but the API has not been finalized yet.
+
+Currently, `draft` behaves like `platform-only` and hides the symbol from all
+NDK stubs, and requires dlsym() to be accessed from CTS. Future changes to stub
+handling may make these symbols directly accessible from the CTS, thus `draft`
+should be used over `platform-only` if there is an intent to stabilize the API
+later.
 
 ### introduced
 

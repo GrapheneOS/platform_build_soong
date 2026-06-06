@@ -28,6 +28,8 @@ import (
 	"github.com/google/blueprint/proptools"
 )
 
+//go:generate go run ../../blueprint/gobtools/codegen
+
 func init() {
 	android.RegisterModuleType("super_image", SuperImageFactory)
 }
@@ -41,6 +43,11 @@ type superImage struct {
 	installDir android.InstallPath
 }
 
+type BlockDeviceSize struct {
+	Name string
+	Size string
+}
+
 type SuperImageProperties struct {
 	// the size of the super partition
 	Size *int64
@@ -52,8 +59,8 @@ type SuperImageProperties struct {
 
 	// the block device where metadata for dynamic partitions is stored
 	Metadata_device *string
-	// the super partition block device list
-	Block_devices []string
+	// the sizes of the block devices
+	Block_device_sizes []BlockDeviceSize
 	// whether A/B updater is used
 	Ab_update *bool
 	// whether dynamic partitions is enabled on devices that were launched without this support
@@ -119,6 +126,7 @@ type SuperImagePartitionNameProperties struct {
 	Odm_dlkm_partition *string
 }
 
+// @auto-generate: gob
 type SuperImageInfo struct {
 	// The built super.img file, which contains the sub-partitions
 	SuperImage android.Path
@@ -132,6 +140,14 @@ type SuperImageInfo struct {
 	SuperEmptyImage android.Path
 
 	AbUpdate bool
+
+	SuperImageInUpdatePackage bool
+
+	// The block devices used in the super partition
+	BlockDevices []string
+
+	// Paths to the generated auxiliary super images for each block device
+	SubSuperImages map[string]android.Path
 }
 
 var SuperImageProvider = blueprint.NewProvider[SuperImageInfo]()
@@ -174,21 +190,52 @@ func (s *superImage) DepsMutator(ctx android.BottomUpMutatorContext) {
 	if s.properties.System_other_partition != nil {
 		ctx.AddDependency(ctx.Module(), systemOtherDepTag, *s.properties.System_other_partition)
 	}
+	ctx.AddHostToolDependencies("build_super_image", "lpmake")
 }
 
 func (s *superImage) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	miscInfo, deps, subImageInfos := s.buildMiscInfo(ctx, false)
+	var blockDevices []string
+	for _, b := range s.properties.Block_device_sizes {
+		blockDevices = append(blockDevices, b.Name)
+	}
+
 	builder := android.NewRuleBuilder(pctx, ctx)
 	output := android.PathForModuleOut(ctx, s.installFileName())
 	lpMake := ctx.Config().HostToolPath(ctx, "lpmake")
 	lpMakeDir := filepath.Dir(lpMake.String())
 	deps = append(deps, lpMake)
-	builder.Command().Textf("PATH=%s:\\$PATH", lpMakeDir).
-		BuiltTool("build_super_image").
-		Text("-v").
-		Input(miscInfo).
-		Implicits(deps).
-		Output(output)
+
+	tmpDir := output.String() + "_dir"
+	subSuperImages := make(map[string]android.Path)
+	if len(blockDevices) > 1 {
+		builder.Command().Textf("rm -rf %s && mkdir -p %s", tmpDir, tmpDir)
+		builder.Command().Textf("PATH=%s:\\$PATH", lpMakeDir).
+			BuiltTool("build_super_image").
+			ImplicitBuiltTool("lpmake").
+			Text("-v").
+			Input(miscInfo).
+			Implicits(deps).
+			Text(tmpDir)
+
+		builder.Command().Textf("rm -rf %s", output.String())
+		builder.Command().Text("mv").Textf("%s/super_super.img", tmpDir).Output(output)
+		for _, dev := range blockDevices {
+			if dev != "super" {
+				subImg := android.PathForModuleOut(ctx, fmt.Sprintf("super_%s.img", dev))
+				builder.Command().Text("cp").Textf("%s/super_%s.img", tmpDir, dev).Output(subImg)
+				subSuperImages[dev] = subImg
+			}
+		}
+	} else {
+		builder.Command().Textf("PATH=%s:\\$PATH", lpMakeDir).
+			BuiltTool("build_super_image").
+			ImplicitBuiltTool("lpmake").
+			Text("-v").
+			Input(miscInfo).
+			Implicits(deps).
+			Output(output)
+	}
 	builder.Build("build_super_image", fmt.Sprintf("Creating super image %s", s.BaseModuleName()))
 	var superEmptyImage android.WritablePath
 	if proptools.Bool(s.properties.Create_super_empty) {
@@ -198,29 +245,58 @@ func (s *superImage) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		if superEmptyDeps != nil {
 			ctx.ModuleErrorf("TODO: Handle additional deps when building super_empty.img")
 		}
-		superEmptyImageBuilder.Command().Textf("PATH=%s:\\$PATH", lpMakeDir).
+		superEmptyImageBuilder.Command().
+			Textf("PATH=%s:\\$PATH", lpMakeDir).
 			BuiltTool("build_super_image").
+			ImplicitBuiltTool("lpmake").
 			Text("-v").
 			Input(superEmptyMiscInfo).
-			Implicit(lpMake).
 			Output(superEmptyImage)
 		superEmptyImageBuilder.Build("build_super_empty_image", fmt.Sprintf("Creating super empty image %s", s.BaseModuleName()))
 	}
 	android.SetProvider(ctx, SuperImageProvider, SuperImageInfo{
-		SuperImage:            output,
-		SubImageInfo:          subImageInfos,
-		DynamicPartitionsInfo: s.generateDynamicPartitionsInfo(ctx),
-		SuperEmptyImage:       superEmptyImage,
-		AbUpdate:              proptools.Bool(s.properties.Ab_update),
+		SuperImage:                output,
+		SubImageInfo:              subImageInfos,
+		DynamicPartitionsInfo:     s.generateDynamicPartitionsInfo(ctx),
+		SuperEmptyImage:           superEmptyImage,
+		AbUpdate:                  proptools.Bool(s.properties.Ab_update),
+		SuperImageInUpdatePackage: proptools.Bool(s.properties.Super_image_in_update_package),
+		BlockDevices:              blockDevices,
+		SubSuperImages:            subSuperImages,
 	})
 	ctx.SetOutputFiles([]android.Path{output}, "")
 	ctx.CheckbuildFile(output)
+
+	var installedApexKeys android.Paths
+	ctx.VisitDirectDepsProxy(func(m android.ModuleProxy) {
+		if info, ok := android.OtherModuleProvider(ctx, m, ApexKeyPathInfoProvider); ok {
+			installedApexKeys = append(installedApexKeys, info.ApexKeyPath)
+		}
+	})
+
+	if len(installedApexKeys) > 0 {
+		apexKeys := android.PathForModuleOut(ctx, "apexkeys.txt")
+		ctx.Build(pctx, android.BuildParams{
+			Rule:        android.CatRule,
+			Inputs:      installedApexKeys,
+			Output:      apexKeys,
+			Description: "generating apexkeys.txt for " + ctx.ModuleName(),
+		})
+
+		android.SetProvider(ctx, ApexKeyPathInfoProvider, ApexKeyPathInfo{
+			ApexKeyPath: apexKeys,
+		})
+	}
 
 	buildComplianceMetadata(ctx, subImageDepTag)
 }
 
 func (s *superImage) installFileName() string {
 	return "super.img"
+}
+
+func (s *superImage) UseGenericConfig() bool {
+	return false
 }
 
 func (s *superImage) buildMiscInfo(ctx android.ModuleContext, superEmpty bool) (android.Path, android.Paths, map[string]FilesystemInfo) {
@@ -312,7 +388,7 @@ func (s *superImage) buildMiscInfo(ctx android.ModuleContext, superEmpty bool) (
 		android.ErrorRule(ctx, missingPartitionErrorMessageFile, missingPartitionErrorMessage)
 	} else {
 		ctx.Build(pctx, android.BuildParams{
-			Rule:   android.Touch,
+			Rule:   android.TouchRule,
 			Output: missingPartitionErrorMessageFile,
 		})
 	}
@@ -381,11 +457,19 @@ func (s *superImage) dumpDynamicPartitionInfo(ctx android.ModuleContext, sb *str
 		addStr("build_super_empty_partition", "true")
 	}
 	addStr("super_metadata_device", proptools.String(s.properties.Metadata_device))
-	if len(s.properties.Block_devices) > 0 {
-		addStr("super_block_devices", strings.Join(s.properties.Block_devices, " "))
+	var blockDevices []string
+	for _, bds := range s.properties.Block_device_sizes {
+		blockDevices = append(blockDevices, bds.Name)
+		sizeKey := fmt.Sprintf("super_%s_device_size", bds.Name)
+		addStr(sizeKey, bds.Size)
 	}
-	// TODO: In make, there's more complicated logic than just this surrounding super_*_device_size
-	addStr("super_super_device_size", strconv.Itoa(proptools.Int(s.properties.Size)))
+
+	if len(blockDevices) == 0 {
+		addStr("super_block_devices", "super")
+		addStr("super_super_device_size", strconv.Itoa(proptools.Int(s.properties.Size)))
+	} else {
+		addStr("super_block_devices", strings.Join(blockDevices, " "))
+	}
 	var groups, partitionList []string
 	for _, groupInfo := range s.properties.Partition_groups {
 		groups = append(groups, groupInfo.Name)
@@ -410,6 +494,9 @@ func (s *superImage) dumpDynamicPartitionInfo(ctx android.ModuleContext, sb *str
 		addStr("super_image_in_update_package", "true")
 	}
 	addStr("super_partition_size", strconv.Itoa(proptools.Int(s.properties.Size)))
+	if ctx.Config().ProductVariables().PartitionVarsForSoongMigrationOnlyDoNotUse.TargetUserimagesSparseExtDisabled {
+		addStr("build_non_sparse_super_partition", "true")
+	}
 	if s.properties.Size_warn_limit != nil {
 		addStr("super_partition_warn_limit", strconv.Itoa(proptools.Int(s.properties.Size_warn_limit)))
 	}

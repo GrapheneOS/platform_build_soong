@@ -50,6 +50,7 @@ var avbPartitions = []string{
 	"vbmeta_system",
 	"vbmeta_vendor",
 	"bootloader",
+	"tzsw",
 }
 
 // Creates the vbmeta partition and the chained vbmeta partitions. Returns the list of module names
@@ -133,6 +134,7 @@ func (f *filesystemCreator) createVbmetaPartitions(ctx android.LoadHookContext, 
 				Rollback_index:            rollbackIndex,
 				Rollback_index_location:   &ril,
 				Partitions:                proptools.NewSimpleConfigurable(partitionModules),
+				Is_auto_generated:         proptools.BoolPtr(true),
 			}, &struct {
 				Name *string
 			}{
@@ -202,6 +204,8 @@ func (f *filesystemCreator) createVbmetaPartitions(ctx android.LoadHookContext, 
 			return partitionQualifiedVars.BuildingImage || partitionQualifiedVars.PrebuiltImage
 		case "pvmfw":
 			return partitionVars.BoardUsesPvmfwImage
+		case "tzsw":
+			return partitionVars.BoardPrebuiltTzswImagePath != ""
 		case "dtbo":
 			return getDtboModuleName(ctx) != ""
 		case "recovery":
@@ -213,9 +217,11 @@ func (f *filesystemCreator) createVbmetaPartitions(ctx android.LoadHookContext, 
 		case "vbmeta_system", "vbmeta_vendor":
 			return false
 		case "bootloader":
-			bootloaderFilePath := partitionVars.BootloaderFilePath
+			path := partitionVars.BootloaderFilePath
+			isModule := android.SrcIsModule(path) != ""
+			isValidFile := path != "" && android.ExistentPathForSource(ctx, path, "bootloader.img").Valid()
 			ota := len(partitionVars.AbOtaBootloaderPartitions) > 0
-			return ota && bootloaderFilePath != "" && android.ExistentPathForSource(ctx, bootloaderFilePath, "bootloader.img").Valid()
+			return ota && (isModule || isValidFile)
 		default:
 			return false
 		}
@@ -266,6 +272,17 @@ func (f *filesystemCreator) createVbmetaPartitions(ctx android.LoadHookContext, 
 		}
 	}
 
+	// This property is only set in Soong-only builds as not all custom partitions has been
+	// converted to Soong. Unconditionally setting this property will lead to missing
+	// dependencies error.
+	if !ctx.Config().KatiEnabled() {
+		for _, customPartition := range partitionVars.CustomImagesPartitions {
+			if partitionVars.PartitionQualifiedVariables[customPartition].BoardAvbKeyPath != "" {
+				chainedPartitionModules = append(chainedPartitionModules, customPartition)
+			}
+		}
+	}
+
 	ctx.CreateModuleInDirectory(
 		filesystem.VbmetaFactory,
 		".", // Create in the root directory for now so its easy to get the key
@@ -277,6 +294,7 @@ func (f *filesystemCreator) createVbmetaPartitions(ctx android.LoadHookContext, 
 			Chained_partitions: chainedPartitionModules,
 			Partitions:         proptools.NewSimpleConfigurable(includePartitionModules),
 			Partition_name:     proptools.StringPtr("vbmeta"),
+			Is_auto_generated:  proptools.BoolPtr(true),
 		}, &struct {
 			Name *string
 		}{

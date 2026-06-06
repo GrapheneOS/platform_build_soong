@@ -36,7 +36,7 @@ import (
 	"android/soong/fuzz"
 )
 
-//go:generate go run ../../blueprint/gobtools/codegen/gob_gen.go
+//go:generate go run ../../blueprint/gobtools/codegen
 
 // @auto-generate: gob
 type CcMakeVarsInfo struct {
@@ -187,15 +187,15 @@ type StlInfo struct {
 // Common info about the cc module.
 // @auto-generate: gob
 type CcInfo struct {
-	IsPrebuilt             bool
-	CmakeSnapshotSupported bool
-	HasLlndkStubs          bool
-	DataPaths              []android.DataPath
-	VendorAvailable        bool
-	OdmAvailable           bool
-	ProductAvailable       bool
-	IsVendorPublicLibrary  bool
-	DoubleLoadable         bool
+	IsPrebuilt              bool
+	CmakeSnapshotSupported  bool
+	HasLlndkStubs           bool
+	DataPaths               []android.DataPath
+	VendorAvailable         bool
+	OdmAvailable            bool
+	ProductAvailable        bool
+	IsVendorPublicLibrary   bool
+	NotDoubleLoadableReason string
 	// Allowable SdkMemberTypes of this module type.
 	SdkMemberTypes     []android.SdkMemberType
 	LocalFlags         LocalOrGlobalFlagsInfo
@@ -214,11 +214,19 @@ type CcInfo struct {
 var CcInfoProvider = blueprint.NewProvider[*CcInfo]()
 
 // @auto-generate: gob
+type DepsInfo struct {
+	SharedLibs []string
+}
+
+var DepsInfoProvider = blueprint.NewMutatorProvider[DepsInfo]("deps")
+
+// @auto-generate: gob
 type LinkableInfo struct {
 	// StaticExecutable returns true if this is a binary module with "static_executable: true".
 	StaticExecutable     bool
 	Static               bool
 	Shared               bool
+	Rlib                 bool
 	Header               bool
 	HasStubsVariants     bool
 	StubsVersion         string
@@ -238,22 +246,26 @@ type LinkableInfo struct {
 	// CrateName returns the crateName for a Rust library
 	CrateName string
 	// DepFlags returns a slice of Rustc string flags
-	ExportedCrateLinkDirs []string
-	HasNonSystemVariants  bool
-	IsLlndk               bool
+	ExportedCrateLinkDirs     []string
+	ExportedCrateLinkDirsDeps []android.Path
+	HasNonSystemVariants      bool
+	IsLlndk                   bool
 	// True if the library is in the configs known NDK list.
 	IsNdk             bool
 	InVendorOrProduct bool
 	// SubName returns the modules SubName, used for image and NDK/SDK variations.
-	SubName             string
-	InRamdisk           bool
-	OnlyInRamdisk       bool
-	InVendorRamdisk     bool
-	OnlyInVendorRamdisk bool
-	InRecovery          bool
-	OnlyInRecovery      bool
-	InVendor            bool
-	Installable         *bool
+	SubName                  string
+	IsHwasan                 bool
+	InRamdisk                bool
+	OnlyInRamdisk            bool
+	InVendorRamdisk          bool
+	OnlyInVendorRamdisk      bool
+	InOtaRecoveryRamdisk     bool
+	OnlyInOtaRecoveryRamdisk bool
+	InRecovery               bool
+	OnlyInRecovery           bool
+	InVendor                 bool
+	Installable              *bool
 	// RelativeInstallPath returns the relative install path for this module.
 	RelativeInstallPath string
 	// TODO(b/362509506): remove this once all apex_exclude uses are switched to stubs.
@@ -269,10 +281,16 @@ type LinkableInfo struct {
 	// FuzzSharedLibraries returns the shared library dependencies for this module.
 	// Expects that IsFuzzModule returns true.
 	FuzzSharedLibraries      InstallPairs
+	FuzzDependencies         depset.DepSet[FuzzLibraryInstall]
 	IsVndkPrebuiltLibrary    bool
 	HasLLNDKStubs            bool
 	IsLLNDKMovedToApex       bool
+	LlndkTxtFilename         string
 	ImplementationModuleName string
+	SelectedStl              string
+
+	Xom               *bool
+	XomDisabledByPath bool
 }
 
 // @auto-generate: gob
@@ -295,15 +313,23 @@ func init() {
 func RegisterCCBuildComponents(ctx android.RegistrationContext) {
 	ctx.RegisterModuleType("cc_defaults", defaultsFactory)
 
+	ctx.PrePartialMutators(func(ctx android.RegisterMutatorsContext) {
+		ctx.BottomUp("ndk_libs", ndkLibsMutator).MutatesGlobalState()
+	})
+
 	ctx.PreDepsMutators(func(ctx android.RegisterMutatorsContext) {
 		ctx.Transition("sdk", &sdkTransitionMutator{})
 		ctx.BottomUp("llndk", llndkMutator)
 		ctx.Transition("link", &linkageTransitionMutator{})
 		ctx.Transition("version", &versionTransitionMutator{})
 		ctx.BottomUp("begin", BeginMutator)
+		ctx.BottomUp("bundle", bundleMutator)
+		ctx.BottomUp("bundle_mark", bundleMarkMutator)
 	})
 
 	ctx.PostDepsMutators(func(ctx android.RegisterMutatorsContext) {
+		ctx.BottomUp("sanitize_markapexes", markSanitizableApexesMutator)
+
 		for _, san := range Sanitizers {
 			san.registerMutators(ctx)
 		}
@@ -321,7 +347,7 @@ func RegisterCCBuildComponents(ctx android.RegistrationContext) {
 
 		ctx.Transition("lto", &ltoTransitionMutator{})
 
-		ctx.BottomUp("check_linktype", checkLinkTypeMutator)
+		ctx.Transition("lfi", &lfiTransitionMutator{})
 	})
 
 	ctx.PostApexMutators(func(ctx android.RegisterMutatorsContext) {
@@ -345,6 +371,7 @@ type Deps struct {
 	StaticLibs, LateStaticLibs, WholeStaticLibs []string
 	HeaderLibs                                  []string
 	RuntimeLibs                                 []string
+	LfiLibs                                     []string
 
 	// UnexportedStaticLibs are static libraries that are also passed to -Wl,--exclude-libs= to
 	// prevent automatically exporting symbols.
@@ -394,9 +421,11 @@ type Deps struct {
 // A struct which to collect flags for rlib dependencies
 // @auto-generate: gob
 type RustRlibDep struct {
-	LibPath   android.Path // path to the rlib
-	LinkDirs  []string     // flags required for dependency (e.g. -L flags)
-	CrateName string       // crateNames associated with rlibDeps
+	LibPath      android.Path   // path to the rlib
+	LinkDirs     []string       // flags required for dependency (e.g. -L flags)
+	LinkDirsDeps []android.Path // files in linkdirs to be used as implicit deps
+	CrateName    string         // crateNames associated with rlibDeps
+	IsHwasan     bool           // true if HAWSAN sanitizer is set
 }
 
 func EqRustRlibDeps(a RustRlibDep, b RustRlibDep) bool {
@@ -495,12 +524,13 @@ type Flags struct {
 	Global          LocalOrGlobalFlags
 	NoOverrideFlags []string // Flags applied to the end of list of flags so they are not overridden
 
-	aidlFlags     []string // Flags that apply to aidl source files
-	rsFlags       []string // Flags that apply to renderscript source files
-	libFlags      []string // Flags to add libraries early to the link order
-	extraLibFlags []string // Flags to add libraries late in the link order after LdFlags
-	TidyFlags     []string // Flags that apply to clang-tidy
-	SAbiFlags     []string // Flags that apply to header-abi-dumper
+	aidlFlags     []string      // Flags that apply to aidl source files
+	aidlFlagsDeps android.Paths // Implicit deps of the flags in aidlFlags
+	rsFlags       []string      // Flags that apply to renderscript source files
+	libFlags      []string      // Flags to add libraries early to the link order
+	extraLibFlags []string      // Flags to add libraries late in the link order after LdFlags
+	TidyFlags     []string      // Flags that apply to clang-tidy
+	SAbiFlags     []string      // Flags that apply to header-abi-dumper
 
 	// Global include flags that apply to C, C++, and assembly source files
 	// These must be after any module include flags, which will be in CommonFlags.
@@ -564,7 +594,7 @@ type BaseProperties struct {
 	// defaults to the value of sdk_version.  When this is set to "apex_inherit", this tracks
 	// min_sdk_version of the containing APEX. When the module
 	// is not built for an APEX, "apex_inherit" defaults to sdk_version.
-	Min_sdk_version *string
+	Min_sdk_version proptools.Configurable[string] `android:"replace_instead_of_append"`
 
 	// If true, always create an sdk variant and don't create a platform variant.
 	Sdk_variant_only *bool
@@ -612,13 +642,17 @@ type BaseProperties struct {
 	// Make this module available when building for recovery
 	Recovery_available *bool
 
+	// Make this module available when building for recovery
+	Ota_recovery_ramdisk_available *bool
+
 	// Used by imageMutator, set by ImageMutatorBegin()
-	VendorVariantNeeded        bool `blueprint:"mutated"`
-	ProductVariantNeeded       bool `blueprint:"mutated"`
-	CoreVariantNeeded          bool `blueprint:"mutated"`
-	RamdiskVariantNeeded       bool `blueprint:"mutated"`
-	VendorRamdiskVariantNeeded bool `blueprint:"mutated"`
-	RecoveryVariantNeeded      bool `blueprint:"mutated"`
+	VendorVariantNeeded             bool `blueprint:"mutated"`
+	ProductVariantNeeded            bool `blueprint:"mutated"`
+	CoreVariantNeeded               bool `blueprint:"mutated"`
+	RamdiskVariantNeeded            bool `blueprint:"mutated"`
+	VendorRamdiskVariantNeeded      bool `blueprint:"mutated"`
+	OtaRecoveryRamdiskVariantNeeded bool `blueprint:"mutated"`
+	RecoveryVariantNeeded           bool `blueprint:"mutated"`
 
 	// A list of variations for the "image" mutator of the form
 	//<image name> '.' <version char>, for example, 'vendor.S'
@@ -660,7 +694,19 @@ type BaseProperties struct {
 			// List of modules not required by the recovery variant.
 			Exclude_required []string `android:"arch_variant"`
 		} `android:"arch_variant"`
+
+		Ota_recovery_ramdisk struct {
+			// List of modules required by the recovery variant.
+			Required []string `android:"arch_variant"`
+
+			// List of modules not required by the recovery variant.
+			Exclude_required []string `android:"arch_variant"`
+		} `android:"arch_variant"`
 	} `android:"arch_variant"`
+
+	// Set to true if the cc library does not contain any .aidl in its srcs.
+	// Used to prevent circular dependency on aidl-cpp gen tool.
+	Has_no_aidl_srcs *bool
 }
 
 type VendorProperties struct {
@@ -760,6 +806,7 @@ type ModuleContextIntf interface {
 	inVendor() bool
 	inRamdisk() bool
 	inVendorRamdisk() bool
+	inOtaRecoveryRamdisk() bool
 	inRecovery() bool
 	InVendorOrProduct() bool
 	selectedStl() string
@@ -778,6 +825,9 @@ type ModuleContextIntf interface {
 	notInPlatform() bool
 	optimizeForSize() bool
 	getOrCreateMakeVarsInfo() *CcMakeVarsInfo
+	isLFIEnabled() bool
+	isLFIVariation() bool
+	lfiUseRlbox() bool
 }
 
 type SharedFlags struct {
@@ -828,7 +878,6 @@ type Generator interface {
 // compiler is the interface for a compiler helper object. Different module decorators may implement
 // this helper differently.
 type compiler interface {
-	compilerInit(ctx BaseModuleContext)
 	compilerDeps(ctx DepsContext, deps Deps) Deps
 	compilerFlags(ctx ModuleContext, flags Flags, deps PathDeps) Flags
 	compilerProps() []interface{}
@@ -850,9 +899,10 @@ type linker interface {
 	baseLinkerProps() BaseLinkerProperties
 
 	link(ctx ModuleContext, flags Flags, deps PathDeps, objs Objects) android.Path
-	appendLdflags([]string)
 	unstrippedOutputFilePath() android.Path
 	strippedAllOutputFilePath() android.Path
+
+	extraOutputFilePaths() map[string]android.Paths
 
 	nativeCoverage() bool
 	coverageOutputFilePath() android.OptionalPath
@@ -865,6 +915,8 @@ type linker interface {
 	defaultDistFiles() []android.Path
 
 	moduleInfoJSON(ctx ModuleContext, moduleInfoJSON *android.ModuleInfoJSON)
+
+	Xom() *bool
 }
 
 // specifiedDeps is a tuple struct representing dependencies of a linked binary owned by the linker.
@@ -1094,7 +1146,7 @@ var (
 	JniFuzzLibTag         = dependencyTag{name: "jni_fuzz_lib_tag"}
 	FdoProfileTag         = dependencyTag{name: "fdo_profile"}
 	aidlLibraryTag        = dependencyTag{name: "aidl_library"}
-	llndkHeaderLibTag     = dependencyTag{name: "llndk_header_lib"}
+	LlndkHeaderLibTag     = dependencyTag{name: "llndk_header_lib"}
 )
 
 func IsExplicitImplSharedDepTag(depTag blueprint.DependencyTag) bool {
@@ -1110,6 +1162,17 @@ func IsSharedDepTag(depTag blueprint.DependencyTag) bool {
 func IsStaticDepTag(depTag blueprint.DependencyTag) bool {
 	ccLibDepTag, ok := depTag.(libraryDependencyTag)
 	return ok && ccLibDepTag.static()
+}
+
+// IsWholeStaticDepTag returns true if the depTag is a libraryDependencyTag with wholeStatic set to true.
+func IsWholeStaticDepTag(depTag blueprint.DependencyTag) bool {
+	ccLibDepTag, ok := depTag.(libraryDependencyTag)
+	return ok && ccLibDepTag.static() && ccLibDepTag.wholeStatic
+}
+
+// IsCrtDepTag returns true if the depTag is CrtBeginDepTag or CrtEndDepTag.
+func IsCrtDepTag(depTag blueprint.DependencyTag) bool {
+	return depTag == CrtBeginDepTag || depTag == CrtEndDepTag
 }
 
 func IsHeaderDepTag(depTag blueprint.DependencyTag) bool {
@@ -1148,16 +1211,16 @@ type deviceHostConverter interface {
 // installer logic.
 type Module struct {
 	fuzz.FuzzModule
+	blueprint.ModuleUsesIncrementalWalkDeps
 
 	VendorProperties VendorProperties
 	Properties       BaseProperties
 	sourceProperties android.SourceProperties
 
 	// initialize before calling Init
-	hod         android.HostOrDeviceSupported
-	multilib    android.Multilib
-	testModule  bool
-	incremental bool
+	hod        android.HostOrDeviceSupported
+	multilib   android.Multilib
+	testModule bool
 
 	// Allowable SdkMemberTypes of this module type.
 	sdkMemberTypes []android.SdkMemberType
@@ -1178,6 +1241,7 @@ type Module struct {
 	coverage  *coverage
 	fuzzer    *fuzzer
 	sabi      *sabi
+	lfi       *Lfi
 	lto       *lto
 	afdo      *afdo
 	orderfile *orderfile
@@ -1204,8 +1268,6 @@ type Module struct {
 	// For apex variants, this is set as apex.min_sdk_version
 	apexSdkVersion android.ApiLevel
 
-	hideApexVariantFromMake bool
-
 	logtagsPaths android.Paths
 
 	WholeRustStaticlib bool
@@ -1222,12 +1284,6 @@ type Module struct {
 
 	converter deviceHostConverter
 }
-
-func (c *Module) IncrementalSupported() bool {
-	return c.incremental
-}
-
-var _ blueprint.Incremental = (*Module)(nil)
 
 func (c *Module) SetPreventInstall() {
 	c.Properties.PreventInstall = true
@@ -1249,6 +1305,16 @@ func (c *Module) RequiredModuleNames(ctx android.ConfigurableEvaluatorContext) [
 	} else if c.InRecovery() {
 		required = append(required, c.Properties.Target.Recovery.Required...)
 		required = removeListFromList(required, c.Properties.Target.Recovery.Exclude_required)
+	} else if c.InOtaRecoveryRamdisk() {
+		// Hybrid Inheritance: Fall back to recovery properties if ota_recovery ones are not defined.
+		if len(c.Properties.Target.Ota_recovery_ramdisk.Required) == 0 &&
+			len(c.Properties.Target.Ota_recovery_ramdisk.Exclude_required) == 0 {
+			required = append(required, c.Properties.Target.Recovery.Required...)
+			required = removeListFromList(required, c.Properties.Target.Recovery.Exclude_required)
+		} else {
+			required = append(required, c.Properties.Target.Ota_recovery_ramdisk.Required...)
+			required = removeListFromList(required, c.Properties.Target.Ota_recovery_ramdisk.Exclude_required)
+		}
 	}
 	return android.FirstUniqueStrings(required)
 }
@@ -1312,16 +1378,24 @@ func (c *Module) SdkVersion() string {
 	return String(c.Properties.Sdk_version)
 }
 
-func (c *Module) MinSdkVersion() string {
-	return String(c.Properties.Min_sdk_version)
+func (c *Module) MinSdkVersion(ctx android.ConfigurableEvaluatorContext) string {
+	return c.Properties.Min_sdk_version.GetOrDefault(c.ConfigurableEvaluator(ctx), "")
 }
 
-func (c *Module) SetSdkVersion(s string) {
-	c.Properties.Sdk_version = StringPtr(s)
+func (c *Module) SetSdkVersion(s *string) {
+	c.Properties.Sdk_version = s
+}
+
+func (c *Module) SetSdkAndPlatformVariantVisibleToMake() {
+	c.Properties.SdkAndPlatformVariantVisibleToMake = true
+}
+
+func (c *Module) SetSdkVariant() {
+	c.Properties.IsSdkVariant = true
 }
 
 func (c *Module) SetMinSdkVersion(s string) {
-	c.Properties.Min_sdk_version = StringPtr(s)
+	c.Properties.Min_sdk_version = proptools.NewSimpleConfigurable(s)
 }
 
 func (c *Module) SetStl(s string) {
@@ -1376,7 +1450,7 @@ func (c *Module) CrateName() string {
 	panic(fmt.Errorf("CrateName called on non-Rust module: %q", c.BaseModuleName()))
 }
 
-func (c *Module) ExportedCrateLinkDirs() []string {
+func (c *Module) ExportedCrateLinkDirs() ([]string, android.Paths) {
 	panic(fmt.Errorf("ExportedCrateLinkDirs called on non-Rust module: %q", c.BaseModuleName()))
 }
 
@@ -1536,6 +1610,9 @@ func (c *Module) Init() android.Module {
 	if c.sabi != nil {
 		c.AddProperties(c.sabi.props()...)
 	}
+	if c.lfi != nil {
+		c.AddProperties(c.lfi.Props(c.Binary())...)
+	}
 	if c.lto != nil {
 		c.AddProperties(c.lto.props()...)
 	}
@@ -1571,7 +1648,7 @@ func (c *Module) UseVndk() bool {
 
 func CanUseSdk(c LinkableInterface) bool {
 	return c.Module().Target().Os == android.Android && c.Target().NativeBridge == android.NativeBridgeDisabled &&
-		!c.InVendorOrProduct() && !c.InRamdisk() && !c.InRecovery() && !c.InVendorRamdisk()
+		!c.InVendorOrProduct() && !c.InRamdisk() && !c.InRecovery() && !c.InVendorRamdisk() && !c.InOtaRecoveryRamdisk()
 }
 
 func (c *Module) UseSdk() bool {
@@ -1581,7 +1658,7 @@ func (c *Module) UseSdk() bool {
 	return false
 }
 
-func (c *Module) isCoverageVariant() bool {
+func (c *Module) IsCoverageVariant() bool {
 	return c.coverage.Properties.IsCoverageVariant
 }
 
@@ -1593,13 +1670,36 @@ func (c *Module) IsLlndk() bool {
 	return c.VendorProperties.IsLLNDK
 }
 
+func (c *Module) SetVendorIsLlndk() {
+	c.VendorProperties.IsLLNDK = true
+}
+
 func (m *Module) NeedsLlndkVariants() bool {
-	lib := moduleVersionedInterface(m)
+	lib := ModuleVersionedInterface(m)
 	return lib != nil && (lib.HasLLNDKStubs() || lib.HasLLNDKHeaders())
 }
 
+func (m *Module) SplitAllImageVariants() bool {
+	// llndk_libraries.txt is created by a singleton that collates all the
+	// llndk libraries using VisitAllModules in GenerateAndroidBuildActions.
+	//
+	// When only the primary "core" variants are created, the "vendor" variants
+	// of llndk libraries are not available in VisitAllModules.
+	// Keep the frontloaded variant creation for llndk libraries.
+
+	// TODO(b/505014246): This is no longer needed if we move towards an explicit
+	// list of LLNDK libraries in the llndk_libraries_txt module.
+	return m.NeedsLlndkVariants()
+}
+
+func (c *Module) SplitAllVariants() bool {
+	// The vndk libraries use AddReverseVariationDependency to add themselves as deps of vndk apex.
+	// This is currently not supported by the migration to non primary variant pruning.
+	return c.IsVndkPrebuiltLibrary() || c.ModuleBase.SplitAllVariants()
+}
+
 func (m *Module) NeedsVendorPublicLibraryVariants() bool {
-	lib := moduleVersionedInterface(m)
+	lib := ModuleVersionedInterface(m)
 	return lib != nil && (lib.HasVendorPublicLibrary())
 }
 
@@ -1615,12 +1715,19 @@ func (c *Module) IsVndkPrebuiltLibrary() bool {
 	return false
 }
 
+func (c *Module) IsVndkPrebuiltLibraryEnabled() bool {
+	if vndkprebuilt, ok := c.linker.(*vndkPrebuiltLibraryDecorator); ok {
+		return Bool(vndkprebuilt.properties.Vndk.Enabled)
+	}
+	return false
+}
+
 func (c *Module) SdkAndPlatformVariantVisibleToMake() bool {
 	return c.Properties.SdkAndPlatformVariantVisibleToMake
 }
 
 func (c *Module) HasLlndkStubs() bool {
-	lib := moduleVersionedInterface(c)
+	lib := ModuleVersionedInterface(c)
 	return lib != nil && lib.HasLLNDKStubs()
 }
 
@@ -1633,7 +1740,7 @@ func (c *Module) StubsVersion() string {
 
 // isImplementationForLLNDKPublic returns true for any variant of a cc_library that has LLNDK stubs
 // and does not set llndk.vendor_available: false.
-func (c *Module) isImplementationForLLNDKPublic() bool {
+func (c *Module) IsImplementationForLLNDKPublic() bool {
 	library, _ := c.library.(*libraryDecorator)
 	return library != nil && library.HasLLNDKStubs() &&
 		!Bool(library.Properties.Llndk.Private)
@@ -1661,7 +1768,7 @@ func (c *Module) isFuzzer() bool {
 	return c.sanitize.isSanitizerEnabled(Fuzzer)
 }
 
-func (c *Module) isNDKStubLibrary() bool {
+func (c *Module) IsNDKStubLibrary() bool {
 	if _, ok := c.compiler.(*stubDecorator); ok {
 		return true
 	}
@@ -1685,9 +1792,101 @@ func (c *Module) HasStubsVariants() bool {
 	}
 	return false
 }
+func (c *Module) StubsSymbolFile() *string {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.Properties.Stubs.Symbol_file
+	}
+	return nil
+}
 
 func (c *Module) RustApexExclude() bool {
 	return false
+}
+
+func (c *Module) LlndkSymbolFile() *string {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.Properties.Llndk.Symbol_file
+	}
+	return nil
+}
+
+func (c *Module) OverrideExportIncludeDirs() []string {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.Properties.Llndk.Override_export_include_dirs
+	}
+	return nil
+}
+
+func (c *Module) ExportedIncludes(ctx android.ModuleContext) android.Paths {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.flagExporter.exportedIncludes(ctx.(ModuleContext))
+	}
+	return nil
+}
+
+func (c *Module) ExportedSystemIncludes(ctx android.ModuleContext) android.Paths {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.flagExporter.exportedSystemIncludes(ctx.(ModuleContext))
+	}
+	return nil
+}
+
+func (c *Module) ExportHeadersAsSystem() *bool {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.Properties.Llndk.Export_headers_as_system
+	}
+	return nil
+}
+
+func (c *Module) ShouldCreateSourceAbiDump() bool {
+	return c.sabi.shouldCreateSourceAbiDump()
+}
+
+func (c *Module) SetShouldCreateSourceAbiDump() {
+	if c.sabi != nil {
+		c.sabi.Properties.ShouldCreateSourceAbiDump = true
+	}
+}
+
+func (c *Module) SabiProperties() *SAbiProperties {
+	if c.sabi != nil {
+		return &c.sabi.Properties
+	}
+	return nil
+}
+
+func (c *Module) ExportedIncludeDirsForAbiCheck(ctx android.ModuleContext) []string {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.exportedIncludeDirsForAbiCheck(ctx.(ModuleContext))
+	}
+	return nil
+}
+
+func (c *Module) GetHeaderAbiCheckerProperties() HeaderAbiCheckerProperties {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.getHeaderAbiCheckerProperties(c)
+	}
+	return HeaderAbiCheckerProperties{}
+}
+
+func (c *Module) SymbolFileForAbiCheck(ctx android.ModuleContext) *string {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.symbolFileForAbiCheck(ctx.(ModuleContext))
+	}
+	return nil
+}
+
+func (c *Module) SetSAbiDiff(sAbiDiff android.Paths) {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		library.sAbiDiff = sAbiDiff
+	}
+}
+
+func (c *Module) SAbiDiff() android.Paths {
+	if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.sAbiDiff
+	}
+	return nil
 }
 
 func (c *Module) IsStubsImplementationRequired() bool {
@@ -1695,6 +1894,13 @@ func (c *Module) IsStubsImplementationRequired() bool {
 		return lib.IsStubsImplementationRequired()
 	}
 	return false
+}
+
+func (c *Module) IsSanitizerProductionSafe() bool {
+	if c.sanitize != nil {
+		return c.sanitize.isVariantOnProductionDevice()
+	}
+	return true
 }
 
 // If this is a stubs library, ImplementationModuleName returns the name of the module that contains
@@ -1747,7 +1953,54 @@ func isBionic(name string) bool {
 	return false
 }
 
+func (c *Module) checkBootstrapBinaryCantUseApexLibs(ctx ModuleContext, deps PathDeps) {
+	if !c.Bootstrap() {
+		return
+	}
+	if ctx.Host() {
+		return
+	}
+	// Recovery, ramdisk and vendor_ramdisk variants are installed to the root fs
+	// which is available before APEXes are mounted.
+	if ctx.inRecovery() || ctx.inRamdisk() || ctx.inVendorRamdisk() {
+		return
+	}
+	// Test modules/libraries are allowed to use APEX-only libraries for testing.
+	if c.testModule || c.testLibrary() {
+		return
+	}
+	// This check only applies to non-static binaries (executables).
+	if !c.Binary() || c.staticBinary() {
+		return
+	}
+
+	// This check is expensive because it walks the transitive dependencies, but it is only
+	// performed on the small number of bootstrap binaries in the system.
+	ctx.WalkDepsProxy(func(child, parent android.ModuleProxy) bool {
+		depTag := ctx.OtherModuleDependencyTag(child)
+		if libDepTag, ok := depTag.(libraryDependencyTag); (ok && libDepTag.shared()) || depTag == bundleInstallDepTag {
+			if info, ok := android.OtherModuleProvider(ctx, child, SharedLibraryInfoProvider); ok {
+				if info.ImplFromApex && !isBionic(ctx.OtherModuleName(child)) {
+					path := []string{}
+					for _, m := range ctx.GetProxyWalkPath() {
+						path = append(path, ctx.OtherModuleName(m))
+					}
+					ctx.ModuleErrorf("bootstrap modules cannot use libraries provided by APEXes; they are not available before APEXes are mounted: %s",
+						strings.Join(path, " -> "))
+					return false
+				}
+				return true
+			}
+		}
+		return false
+	})
+}
+
 func InstallToBootstrap(name string, config android.Config) bool {
+	// With Bionic in /system, no bootstrap needed
+	if config.GetBuildFlagBool("RELEASE_DEPRECATE_RUNTIME_APEX") {
+		return false
+	}
 	if name == "libclang_rt.hwasan" || name == "libc_hwasan" {
 		return true
 	}
@@ -1761,6 +2014,18 @@ func (c *Module) isCfiAssemblySupportEnabled() bool {
 
 func (c *Module) InstallInRoot() bool {
 	return c.installer != nil && c.installer.installInRoot()
+}
+
+func (c *Module) isLFIEnabled() bool {
+	return c.lfi != nil && c.lfi.MutatedProperties.LFIEnabled
+}
+
+func (c *Module) isLFIVariation() bool {
+	return c.lfi.IsLFIVariation()
+}
+
+func (c *Module) lfiUseRlbox() bool {
+	return c.lfi != nil && c.lfi.MutatedProperties.LFIUseRlbox
 }
 
 type baseModuleContext struct {
@@ -1834,10 +2099,10 @@ func (ctx *moduleContextImpl) sdkVersion() string {
 	return ""
 }
 
-func MinSdkVersion(mod VersionedLinkableInterface, ctxIsForPlatform bool, device bool,
+func MinSdkVersion(ctx android.ConfigurableEvaluatorContext, mod VersionedLinkableInterface, ctxIsForPlatform bool, device bool,
 	platformSdkVersion string) string {
 
-	ver := mod.MinSdkVersion()
+	ver := mod.MinSdkVersion(ctx)
 	if ver == "apex_inherit" && !ctxIsForPlatform {
 		ver = mod.ApexSdkVersion().String()
 	}
@@ -1891,7 +2156,7 @@ func (ctx *moduleContextImpl) minSdkVersion() string {
 	if ctx.ctx.Device() {
 		platformSdkVersion = ctx.ctx.Config().PlatformSdkVersion().String()
 	}
-	return MinSdkVersion(ctx.mod, CtxIsForPlatform(ctx.ctx), ctx.ctx.Device(), platformSdkVersion)
+	return MinSdkVersion(ctx.ctx, ctx.mod, CtxIsForPlatform(ctx.ctx), ctx.ctx.Device(), platformSdkVersion)
 }
 
 func (ctx *moduleContextImpl) isSdkVariant() bool {
@@ -1915,7 +2180,7 @@ func (ctx *moduleContextImpl) IsLlndk() bool {
 }
 
 func (ctx *moduleContextImpl) isImplementationForLLNDKPublic() bool {
-	return ctx.mod.isImplementationForLLNDKPublic()
+	return ctx.mod.IsImplementationForLLNDKPublic()
 }
 
 func (ctx *moduleContextImpl) isAfdoCompile(mctx ModuleContext) bool {
@@ -1935,7 +2200,7 @@ func (ctx *moduleContextImpl) isFuzzer() bool {
 }
 
 func (ctx *moduleContextImpl) isNDKStubLibrary() bool {
-	return ctx.mod.isNDKStubLibrary()
+	return ctx.mod.IsNDKStubLibrary()
 }
 
 func (ctx *moduleContextImpl) IsVendorPublicLibrary() bool {
@@ -1999,6 +2264,18 @@ func (ctx *moduleContextImpl) getOrCreateMakeVarsInfo() *CcMakeVarsInfo {
 	return ctx.mod.makeVarsInfo
 }
 
+func (ctx *moduleContextImpl) isLFIEnabled() bool {
+	return ctx.mod.isLFIEnabled()
+}
+
+func (ctx *moduleContextImpl) isLFIVariation() bool {
+	return ctx.mod.isLFIVariation()
+}
+
+func (ctx *moduleContextImpl) lfiUseRlbox() bool {
+	return ctx.mod.lfiUseRlbox()
+}
+
 func newBaseModule(hod android.HostOrDeviceSupported, multilib android.Multilib) *Module {
 	return &Module{
 		hod:      hod,
@@ -2016,10 +2293,10 @@ func newModule(hod android.HostOrDeviceSupported, multilib android.Multilib) *Mo
 	module.coverage = &coverage{}
 	module.fuzzer = &fuzzer{}
 	module.sabi = &sabi{}
+	module.lfi = &Lfi{}
 	module.lto = &lto{}
 	module.afdo = &afdo{}
 	module.orderfile = &orderfile{}
-	module.incremental = true
 	return module
 }
 
@@ -2115,6 +2392,8 @@ func GetSubnameProperty(actx android.ModuleContext, c LinkableInterface) string 
 		subName += RamdiskSuffix
 	} else if c.InVendorRamdisk() && !c.OnlyInVendorRamdisk() {
 		subName += VendorRamdiskSuffix
+	} else if c.ImageVariation().Variation == android.OtaRecoveryRamdiskVariation && !c.InstallInOtaRecoveryRamdisk() {
+		subName += OtaRecoveryRamdiskSuffix
 	} else if c.InRecovery() && !c.OnlyInRecovery() {
 		subName += RecoverySuffix
 	} else if c.IsSdkVariant() && (c.SdkAndPlatformVariantVisibleToMake() || c.SplitPerApiLevel()) {
@@ -2212,6 +2491,10 @@ func (c *Module) getSymbolInfo(ctx android.ModuleContext, t any, info *SymbolInf
 		info.Uninstallable = true
 	case *kernelHeadersDecorator:
 		c.getSymbolInfo(ctx, tt.libraryDecorator, info)
+	case *artlessDenylistDecorator:
+		c.getSymbolInfo(ctx, tt.libraryDecorator, info)
+	case *allArtlessDenylistsDecorator:
+		c.getSymbolInfo(ctx, tt.libraryDecorator, info)
 	}
 	return info
 }
@@ -2233,7 +2516,7 @@ func elfSymbolMappingDir(ctx android.ModuleContext) android.InstallPath {
 }
 
 // Generates the information to copy the symbols file to $PRODUCT_OUT/symbols directory based on
-// the symbols info. The actual copying is done in [CopySymbolsAndSetSymbolsInfoProvider].
+// the symbols info. The actual copying is done in [CopySymbolsAndAppendSymbolicOutputInfo].
 func getSymbolicOutputInfos(ctx android.ModuleContext, info *SymbolInfo) *android.SymbolicOutputInfo {
 
 	if info.Uninstallable || info.UnstrippedBinaryPath == nil {
@@ -2261,7 +2544,7 @@ func getSymbolicOutputInfos(ctx android.ModuleContext, info *SymbolInfo) *androi
 	}
 }
 
-func CopySymbolsAndSetSymbolsInfoProvider(ctx android.ModuleContext, symbolInfos *SymbolInfos) {
+func CopySymbolsAndAppendSymbolicOutputInfo(ctx android.ModuleContext, symbolInfos *SymbolInfos) {
 	if android.ShouldSkipAndroidMkProcessing(ctx, ctx.Module()) {
 		return
 	}
@@ -2301,14 +2584,14 @@ func CopySymbolsAndSetSymbolsInfoProvider(ctx android.ModuleContext, symbolInfos
 		})
 	}
 
-	android.SetProvider(ctx, android.SymbolInfosProvider, symbolicOutputInfos)
+	ctx.AppendSymbolicOutputInfo(symbolicOutputInfos)
 
 	ctx.ModulePhonyFiles(symbolicOutputInfos.SortedUniqueSymbolicOutputPaths()...)
 	ctx.ModulePhonyFiles(symbolicOutputInfos.SortedUniqueElfMappingProtoPaths()...)
 }
 
 func (c *Module) collectSymbolsInfo(ctx android.ModuleContext) {
-	if !c.hideApexVariantFromMake && !c.Properties.HideFromMake {
+	if !c.Properties.HideFromMake {
 		infos := &SymbolInfos{}
 		for _, feature := range c.features {
 			infos.AppendSymbols(c.getSymbolInfo(ctx, feature, c.baseSymbolInfo(ctx)))
@@ -2320,7 +2603,7 @@ func (c *Module) collectSymbolsInfo(ctx android.ModuleContext) {
 		}
 		infos.AppendSymbols(c.getSymbolInfo(ctx, c.installer, c.baseSymbolInfo(ctx)))
 
-		CopySymbolsAndSetSymbolsInfoProvider(ctx, infos)
+		CopySymbolsAndAppendSymbolicOutputInfo(ctx, infos)
 	}
 }
 
@@ -2342,11 +2625,19 @@ func (c *Module) stubLibraryMultipleApexViolation(ctx android.ModuleContext) boo
 
 	// Stub libraries should not have more than one apex_available
 	apexAvailable := android.FirstUniqueStrings(c.ApexAvailable())
+
+	// Allow the default combination of platform and non-updatable apex
+	if len(apexAvailable) == 2 &&
+		android.InList(android.AvailableToPlatform, apexAvailable) &&
+		android.InList(android.AvailableToAnyNonUpdatableApex, apexAvailable) {
+		return false
+	}
+
 	if len(apexAvailable) > 1 {
 		return true
 	}
 	// Stub libraries should not use the wildcard
-	if apexAvailable[0] == android.AvailableToAnyApex {
+	if android.InList(android.AvailableToAnyApex, apexAvailable) {
 		return true
 	}
 	// Default: no violation
@@ -2357,7 +2648,7 @@ func (c *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 	ctx := moduleContextFromAndroidModuleContext(actx, c)
 
 	c.logtagsPaths = android.PathsForModuleSrc(actx, c.Properties.Logtags)
-	android.SetProvider(ctx, android.LogtagsProviderKey, &android.LogtagsInfo{
+	actx.SetLogtagsInfo(&android.LogtagsInfo{
 		Logtags: c.logtagsPaths,
 	})
 
@@ -2368,7 +2659,7 @@ func (c *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 		testOnly = Bool(c.sourceProperties.Test_only)
 	}
 	// Keep before any early returns.
-	android.SetProvider(ctx, android.TestOnlyProviderKey, android.TestModuleInformation{
+	ctx.SetTestModuleInfo(&android.TestModuleInformation{
 		TestOnly:       testOnly,
 		TopLevelTarget: c.testModule,
 	})
@@ -2376,7 +2667,7 @@ func (c *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 	c.Properties.SubName = GetSubnameProperty(actx, c)
 	apexInfo, _ := android.ModuleProvider(actx, android.ApexInfoProvider)
 	if !apexInfo.IsForPlatform() {
-		c.hideApexVariantFromMake = true
+		c.HideFromMake()
 	}
 
 	c.makeLinkType = GetMakeLinkType(actx, c)
@@ -2385,6 +2676,8 @@ func (c *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 	if ctx.Failed() {
 		return
 	}
+
+	c.checkBootstrapBinaryCantUseApexLibs(ctx, deps)
 
 	for _, generator := range c.generators {
 		gen := generator.GeneratorSources(ctx)
@@ -2439,6 +2732,9 @@ func (c *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 	}
 	if c.fuzzer != nil {
 		flags = c.fuzzer.flags(ctx, flags)
+	}
+	if c.lfi != nil {
+		flags, deps = c.lfi.flags(ctx, flags, deps)
 	}
 	if c.lto != nil {
 		flags = c.lto.flags(ctx, flags)
@@ -2543,9 +2839,19 @@ func (c *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 		}
 	}
 
+	if c.Properties.HideFromMake {
+		c.ModuleBase.HideFromMake()
+	}
+
 	buildComplianceMetadataInfo(ctx, c, deps)
 
-	c.checkDoubleLoadableLibraries(ctx)
+	c.checkLinkType(ctx)
+	notDoubleLoadableReason := c.checkDoubleLoadableLibraries(ctx)
+
+	var fuzzDependencies depset.DepSet[FuzzLibraryInstall]
+	if c.library != nil && c.Shared() && c.outputFile.Valid() {
+		fuzzDependencies = PropagateSharedLibraryFuzzerDependencies(ctx, c.outputFile, c.isFuzzer())
+	}
 
 	if b, ok := c.compiler.(*baseCompiler); ok {
 		c.hasAidl = b.hasSrcExt(ctx, ".aidl")
@@ -2580,18 +2886,20 @@ func (c *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 			linkableInfo.SAbiDumpFiles = library.objs().sAbiDumpFiles
 		}
 	}
+	linkableInfo.FuzzDependencies = fuzzDependencies
+
 	android.SetProvider(ctx, LinkableInfoProvider, linkableInfo)
 	ccInfo := CcInfo{
-		IsPrebuilt:             c.IsPrebuilt(),
-		CmakeSnapshotSupported: proptools.Bool(c.Properties.Cmake_snapshot_supported),
-		HasLlndkStubs:          c.HasLlndkStubs(),
-		DataPaths:              c.DataPaths(),
-		VendorAvailable:        c.VendorAvailable(),
-		OdmAvailable:           c.OdmAvailable(),
-		ProductAvailable:       c.ProductAvailable(),
-		SdkMemberTypes:         c.sdkMemberTypes,
-		IsVendorPublicLibrary:  c.IsVendorPublicLibrary(),
-		DoubleLoadable:         Bool(c.VendorProperties.Double_loadable),
+		IsPrebuilt:              c.IsPrebuilt(),
+		CmakeSnapshotSupported:  proptools.Bool(c.Properties.Cmake_snapshot_supported),
+		HasLlndkStubs:           c.HasLlndkStubs(),
+		DataPaths:               c.DataPaths(),
+		VendorAvailable:         c.VendorAvailable(),
+		OdmAvailable:            c.OdmAvailable(),
+		ProductAvailable:        c.ProductAvailable(),
+		SdkMemberTypes:          c.sdkMemberTypes,
+		IsVendorPublicLibrary:   c.IsVendorPublicLibrary(),
+		NotDoubleLoadableReason: notDoubleLoadableReason,
 		LocalFlags: LocalOrGlobalFlagsInfo{
 			CommonFlags: c.flags.Local.CommonFlags,
 			CFlags:      c.flags.Local.CFlags,
@@ -2645,7 +2953,7 @@ func (c *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 			ccInfo.LinkerInfo.LibraryDecoratorInfo = &LibraryDecoratorInfo{
 				InjectBsslHash:      Bool(decorator.Properties.Inject_bssl_hash),
 				NdkSysrootPath:      decorator.ndkSysrootPath,
-				VndkFileName:        decorator.getLibNameHelper(c.BaseModuleName(), true, false) + ".so",
+				VndkFileName:        c.getVndkFileName(),
 				UniqueHostSoname:    decorator.Properties.Unique_host_soname,
 				StubsSymbolFilePath: decorator.stubsSymbolFilePath,
 			}
@@ -2673,8 +2981,7 @@ func (c *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 			ccInfo.LinkerInfo.StubDecoratorInfo = &StubDecoratorInfo{}
 		case *prebuiltLibraryLinker:
 			ccInfo.LinkerInfo.PrebuiltLibraryLinkerInfo = &PrebuiltLibraryLinkerInfo{
-				VndkFileName: c.linker.(*prebuiltLibraryLinker).getLibNameHelper(
-					c.BaseModuleName(), true, false) + ".so",
+				VndkFileName: c.getVndkFileName(),
 			}
 		}
 
@@ -2718,17 +3025,14 @@ func (c *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 	}
 	android.SetProvider(ctx, CcInfoProvider, &ccInfo)
 
-	android.SetProvider(ctx, android.TestSuiteSharedLibsInfoProvider, android.TestSuiteSharedLibsInfo{
-		MakeNames: c.Properties.AndroidMkSharedLibs,
-	})
-
 	// TODO: Refactor MakeLibName so we don't have to fake CommonModuleInfo like this
 	myCommonInfo := android.CommonModuleInfo{
 		BaseModuleName: c.BaseModuleName(),
 		Target:         ctx.Target(),
 	}
-	android.SetProvider(ctx, android.MakeNameInfoProvider, android.MakeNameInfo{
-		Name: MakeLibName(&ccInfo, linkableInfo, &myCommonInfo, ctx.ModuleName()),
+	ctx.SetMakeNamesInfo(&android.MakeNamesInfo{
+		SharedLibsMakeNames: c.Properties.AndroidMkSharedLibs,
+		MakeName:            MakeLibName(&ccInfo, linkableInfo, &myCommonInfo, ctx.ModuleName()),
 	})
 
 	c.setOutputFiles(ctx)
@@ -2737,63 +3041,58 @@ func (c *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 		android.SetProvider(ctx, CcMakeVarsInfoProvider, c.makeVarsInfo)
 	}
 
-	if !c.hideApexVariantFromMake && !c.Properties.HideFromMake {
+	if !c.Properties.HideFromMake {
 		c.collectSymbolsInfo(ctx)
+	} else {
+		// Historically, make packaging has been responsible for creating the
+		// checkbuild dependencies.
+		// If a module is hidden from make, it will be hidden from checkbuild as well.
+		// Port this behavior to soong-only checkbuild.
+		ctx.UncheckedModule()
 	}
-
-	ctx.FreeModuleAfterGenerateBuildActions()
 }
 
-func (c *Module) CleanupAfterBuildActions() {
-	// Clear as much of Module as possible to reduce memory usage.
-	c.generators = nil
-	c.installer = nil
-	c.features = nil
-	c.coverage = nil
-	c.fuzzer = nil
-	c.sabi = nil
-	c.lto = nil
-	c.afdo = nil
-	c.orderfile = nil
-
-	// TODO: these can be cleared after nativeBinaryInfoProperties and nativeLibInfoProperties are switched to
-	//  using providers.
-	// c.linker = nil
-	// c.stl = nil
-	// c.sanitize = nil
-	// c.library = nil
-
-	// TODO: this can be cleared after ccdeps.go is switched to using providers.
-	// c.compiler = nil
+func (c *Module) getVndkFileName() string {
+	if prebuilt, ok := c.linker.(*prebuiltLibraryLinker); ok {
+		return prebuilt.getLibNameHelper(
+			c.BaseModuleName(), true, false) + ".so"
+	} else if library, ok := c.linker.(*libraryDecorator); ok {
+		return library.getLibNameHelper(c.BaseModuleName(), true, false) + ".so"
+	}
+	panic(fmt.Errorf("getVndkFileName called on non-prebuiltLibraryLinker or non-libraryDecorator cc.linker module %s\n", c.Name()))
 }
 
 func CreateCommonLinkableInfo(ctx android.ModuleContext, mod VersionedLinkableInterface) *LinkableInfo {
+	sanitizeable := ctx.Module().(PlatformSanitizeable)
 	info := &LinkableInfo{
-		StaticExecutable:     mod.StaticExecutable(),
-		HasStubsVariants:     mod.HasStubsVariants(),
-		OutputFile:           mod.OutputFile(),
-		UnstrippedOutputFile: mod.UnstrippedOutputFile(),
-		CoverageOutputFile:   mod.CoverageOutputFile(),
-		LinkCoverage:         mod.LinkCoverage(),
-		Partition:            mod.Partition(),
-		IsStubs:              mod.IsStubs(),
-		CcLibrary:            mod.CcLibrary(),
-		CcLibraryInterface:   mod.CcLibraryInterface(),
-		RustLibraryInterface: mod.RustLibraryInterface(),
-		IsLlndk:              mod.IsLlndk(),
-		IsNdk:                mod.IsNdk(ctx.Config()),
-		HasNonSystemVariants: mod.HasNonSystemVariants(),
-		SubName:              mod.SubName(),
-		InVendorOrProduct:    mod.InVendorOrProduct(),
-		InRamdisk:            mod.InRamdisk(),
-		OnlyInRamdisk:        mod.OnlyInRamdisk(),
-		InVendorRamdisk:      mod.InVendorRamdisk(),
-		OnlyInVendorRamdisk:  mod.OnlyInVendorRamdisk(),
-		InRecovery:           mod.InRecovery(),
-		OnlyInRecovery:       mod.OnlyInRecovery(),
-		InVendor:             mod.InVendor(),
-		Installable:          mod.Installable(),
-		RelativeInstallPath:  mod.RelativeInstallPath(),
+		StaticExecutable:         mod.StaticExecutable(),
+		HasStubsVariants:         mod.HasStubsVariants(),
+		OutputFile:               mod.OutputFile(),
+		UnstrippedOutputFile:     mod.UnstrippedOutputFile(),
+		CoverageOutputFile:       mod.CoverageOutputFile(),
+		LinkCoverage:             mod.LinkCoverage(),
+		Partition:                mod.Partition(),
+		IsStubs:                  mod.IsStubs(),
+		CcLibrary:                mod.CcLibrary(),
+		CcLibraryInterface:       mod.CcLibraryInterface(),
+		RustLibraryInterface:     mod.RustLibraryInterface(),
+		IsLlndk:                  mod.IsLlndk(),
+		IsNdk:                    mod.IsNdk(ctx.Config()),
+		HasNonSystemVariants:     mod.HasNonSystemVariants(),
+		SubName:                  mod.SubName(),
+		IsHwasan:                 sanitizeable.IsSanitizerEnabled(Hwasan),
+		InVendorOrProduct:        mod.InVendorOrProduct(),
+		InRamdisk:                mod.InRamdisk(),
+		OnlyInRamdisk:            mod.OnlyInRamdisk(),
+		InVendorRamdisk:          mod.InVendorRamdisk(),
+		OnlyInVendorRamdisk:      mod.OnlyInVendorRamdisk(),
+		InOtaRecoveryRamdisk:     mod.InOtaRecoveryRamdisk(),
+		OnlyInOtaRecoveryRamdisk: mod.OnlyInOtaRecoveryRamdisk(),
+		InRecovery:               mod.InRecovery(),
+		OnlyInRecovery:           mod.OnlyInRecovery(),
+		InVendor:                 mod.InVendor(),
+		Installable:              mod.Installable(),
+		RelativeInstallPath:      mod.RelativeInstallPath(),
 		// TODO(b/362509506): remove this once all apex_exclude uses are switched to stubs.
 		RustApexExclude:                 mod.RustApexExclude(),
 		Bootstrap:                       mod.Bootstrap(),
@@ -2802,6 +3101,9 @@ func CreateCommonLinkableInfo(ctx android.ModuleContext, mod VersionedLinkableIn
 		Symlinks:                        mod.Symlinks(),
 		Header:                          mod.Header(),
 		IsVndkPrebuiltLibrary:           mod.IsVndkPrebuiltLibrary(),
+		SelectedStl:                     mod.SelectedStl(),
+		Xom:                             mod.Xom(),
+		XomDisabledByPath:               ctx.Config().XOMDisabledForPath(ctx.ModuleDir()),
 	}
 
 	vi := mod.VersionedInterface()
@@ -2814,6 +3116,12 @@ func CreateCommonLinkableInfo(ctx android.ModuleContext, mod VersionedLinkableIn
 		vi.AllStubsVersions()
 	}
 
+	if mod.IsLlndk() && !mod.IsVndkPrebuiltLibrary() {
+		// This matches the logic in llndkLibrariesTxtSingleton.GenerateBuildActions()
+		// which consumes this field.
+		info.LlndkTxtFilename = mod.LlndkFilename()
+	}
+
 	if !mod.PreventInstall() && fuzz.IsValid(ctx, mod.FuzzModuleStruct()) && mod.IsFuzzModule() {
 		info.FuzzSharedLibraries = mod.FuzzSharedLibraries()
 		fm := mod.FuzzPackagedModule()
@@ -2821,6 +3129,10 @@ func CreateCommonLinkableInfo(ctx android.ModuleContext, mod VersionedLinkableIn
 	}
 
 	return info
+}
+
+func (c *Module) LlndkFilename() string {
+	return c.getVndkFileName()
 }
 
 func (c *Module) setOutputFiles(ctx ModuleContext) {
@@ -2832,6 +3144,9 @@ func (c *Module) setOutputFiles(ctx ModuleContext) {
 	if c.linker != nil {
 		ctx.SetOutputFiles(android.PathsIfNonNil(c.linker.unstrippedOutputFilePath()), "unstripped")
 		ctx.SetOutputFiles(android.PathsIfNonNil(c.linker.strippedAllOutputFilePath()), "stripped_all")
+		for tag, paths := range c.linker.extraOutputFilePaths() {
+			ctx.SetOutputFiles(paths, tag)
+		}
 		defaultDistFiles := c.linker.defaultDistFiles()
 		if len(defaultDistFiles) > 0 {
 			ctx.SetOutputFiles(defaultDistFiles, android.DefaultDistTag)
@@ -2897,6 +3212,10 @@ func buildComplianceMetadataInfo(ctx ModuleContext, c *Module, deps PathDeps) {
 		headerLibDepNames = append(headerLibDepNames, dep.Name())
 	}
 	complianceMetadataInfo.SetListValue(android.ComplianceMetadataProp.HEADER_LIBS, android.FirstUniqueStrings(headerLibDepNames))
+
+	if p, ok := c.linker.(*prebuiltLibraryLinker); ok && len(p.SingleSource(ctx)) > 0 {
+		complianceMetadataInfo.SetPrebuiltSrc(ctx, p.SingleSource(ctx))
+	}
 }
 
 func (c *Module) maybeUnhideFromMake() {
@@ -2908,8 +3227,8 @@ func (c *Module) maybeUnhideFromMake() {
 	// is explicitly referenced via .bootstrap suffix or the module is marked with
 	// 'bootstrap: true').
 	if c.HasStubsVariants() && c.NotInPlatform() && !c.InRamdisk() &&
-		!c.InRecovery() && !c.InVendorOrProduct() && !c.static() && !c.isCoverageVariant() &&
-		c.IsStubs() && !c.InVendorRamdisk() {
+		!c.InRecovery() && !c.InVendorOrProduct() && !c.static() && !c.IsCoverageVariant() &&
+		c.IsStubs() && !c.InVendorRamdisk() && !c.InOtaRecoveryRamdisk() {
 		c.Properties.HideFromMake = false // unhide
 		// Note: this is still non-installable
 	}
@@ -2948,12 +3267,17 @@ func (c *Module) toolchain(ctx android.BaseModuleContext) config.Toolchain {
 }
 
 func (c *Module) begin(ctx BaseModuleContext) {
+
+	// Lfi only supports arm64 at the moment, disable the module if there's no toolchain.
+	if ctx.Target().LFI && !config.HasToolchainWithContext(ctx) {
+		c.Disable()
+		return
+	}
+
 	for _, generator := range c.generators {
 		generator.GeneratorInit(ctx)
 	}
-	if c.compiler != nil {
-		c.compiler.compilerInit(ctx)
-	}
+
 	if c.linker != nil {
 		c.linker.linkerInit(ctx)
 	}
@@ -2964,10 +3288,13 @@ func (c *Module) begin(ctx BaseModuleContext) {
 		c.sanitize.begin(ctx)
 	}
 	if c.coverage != nil {
-		c.coverage.begin(ctx)
+		c.coverage.begin(ctx, c.Binary(), c.testModule || c.testLibrary())
 	}
 	if c.afdo != nil {
 		c.afdo.begin(ctx)
+	}
+	if c.lfi != nil {
+		c.lfi.begin(ctx)
 	}
 	if c.lto != nil {
 		c.lto.begin(ctx)
@@ -3003,6 +3330,9 @@ func (c *Module) deps(ctx DepsContext) Deps {
 	}
 	if c.coverage != nil {
 		deps = c.coverage.deps(ctx, deps)
+	}
+	if c.lfi != nil {
+		deps = c.lfi.deps(ctx, deps)
 	}
 
 	deps.WholeStaticLibs = android.LastUniqueStrings(deps.WholeStaticLibs)
@@ -3041,6 +3371,10 @@ func (c *Module) deps(ctx DepsContext) Deps {
 			ctx.PropertyErrorf("export_generated_headers", "Generated header module not in generated_headers: '%s'", gen)
 		}
 	}
+
+	android.SetProvider(ctx, DepsInfoProvider, DepsInfo{
+		SharedLibs: deps.SharedLibs,
+	})
 
 	return deps
 }
@@ -3094,7 +3428,7 @@ func GetCrtVariations(ctx android.BottomUpMutatorContext,
 	}
 	if m.UseSdk() {
 		// Choose the CRT that best satisfies the min_sdk_version requirement of this module
-		minSdkVersion := m.MinSdkVersion()
+		minSdkVersion := m.MinSdkVersion(ctx)
 		if minSdkVersion == "" || minSdkVersion == "apex_inherit" {
 			minSdkVersion = m.SdkVersion()
 		}
@@ -3144,10 +3478,17 @@ func AddSharedLibDependenciesWithVersions(ctx android.BottomUpMutatorContext, mo
 		}
 	}
 
+	var modules []android.ModuleProxy
 	if far {
-		ctx.AddFarVariationDependencies(variations, depTag, name)
+		modules = ctx.AddFarVariationDependencies(variations, depTag, name)
 	} else {
-		ctx.AddVariationDependencies(variations, depTag, name)
+		modules = ctx.AddVariationDependencies(variations, depTag, name)
+	}
+
+	// If the dep is bundled, add "installDep" to the bundle library as well so that the bundle
+	// is installed.
+	if len(modules) > 0 && !modules[0].IsNil() {
+		addBundleDependencyIfBundled(ctx, modules[0])
 	}
 }
 
@@ -3190,41 +3531,6 @@ func FilterNdkLibs(c LinkableInterface, config android.Config, list []string) (n
 
 }
 
-func rewriteLibsForApiImports(c LinkableInterface, libs []string, replaceList map[string]string, config android.Config) ([]string, []string) {
-	nonVariantLibs := []string{}
-	variantLibs := []string{}
-
-	for _, lib := range libs {
-		replaceLibName := GetReplaceModuleName(lib, replaceList)
-		if replaceLibName == lib {
-			// Do not handle any libs which are not in API imports
-			nonVariantLibs = append(nonVariantLibs, replaceLibName)
-		} else if c.UseSdk() && inList(replaceLibName, *getNDKKnownLibs(config)) {
-			variantLibs = append(variantLibs, replaceLibName)
-		} else {
-			nonVariantLibs = append(nonVariantLibs, replaceLibName)
-		}
-	}
-
-	return nonVariantLibs, variantLibs
-}
-
-func (c *Module) shouldUseApiSurface() bool {
-	if c.Os() == android.Android && c.Target().NativeBridge != android.NativeBridgeEnabled {
-		if GetImageVariantType(c) == vendorImageVariant || GetImageVariantType(c) == productImageVariant {
-			// LLNDK Variant
-			return true
-		}
-
-		if c.Properties.IsSdkVariant {
-			// NDK Variant
-			return true
-		}
-	}
-
-	return false
-}
-
 func (c *Module) DepsMutator(actx android.BottomUpMutatorContext) {
 	if !c.Enabled(actx) {
 		return
@@ -3259,7 +3565,7 @@ func (c *Module) DepsMutator(actx android.BottomUpMutatorContext) {
 			depTag.reexportFlags = true
 		}
 
-		if c.isNDKStubLibrary() {
+		if c.IsNDKStubLibrary() {
 			variationExists := actx.OtherModuleDependencyVariantExists(nil, lib)
 			if variationExists {
 				actx.AddVariationDependencies(nil, depTag, lib)
@@ -3276,7 +3582,7 @@ func (c *Module) DepsMutator(actx android.BottomUpMutatorContext) {
 		}
 	}
 
-	if c.isNDKStubLibrary() {
+	if c.IsNDKStubLibrary() {
 		// NDK stubs depend on their implementation because the ABI dumps are
 		// generated from the implementation library.
 
@@ -3291,7 +3597,7 @@ func (c *Module) DepsMutator(actx android.BottomUpMutatorContext) {
 		c.Target().NativeBridge == android.NativeBridgeDisabled {
 		actx.AddVariationDependencies(
 			[]blueprint.Variation{{Mutator: "image", Variation: android.VendorVariation}},
-			llndkHeaderLibTag,
+			LlndkHeaderLibTag,
 			deps.LlndkHeaderLibs...)
 	}
 
@@ -3380,6 +3686,18 @@ func (c *Module) DepsMutator(actx android.BottomUpMutatorContext) {
 		AddSharedLibDependenciesWithVersions(ctx, c, variations, depTag, lib, "", false)
 	}
 
+	if len(deps.LfiLibs) > 0 {
+		// The lfi variation isn't added here because lfi is a post-deps mutator, it hasn't been
+		// created yet.
+		depVariations := []blueprint.Variation{
+			{"arch", "lfi_" + ctx.Arch().String()},
+			// This is a library -> binary dep, remove the link variation as binaries don't have it
+			{"link", ""},
+		}
+
+		ctx.AddVariationDependencies(depVariations, LFIDepTag, deps.LfiLibs...)
+	}
+
 	actx.AddVariationDependencies([]blueprint.Variation{
 		{Mutator: "link", Variation: "shared"},
 	}, dataLibDepTag, deps.DataLibs...)
@@ -3455,6 +3773,20 @@ func (c *Module) DepsMutator(actx android.BottomUpMutatorContext) {
 		)
 	}
 
+	ctx.AddHostToolDependencies("sbox", "dep_fixer")
+
+	if !c.Header() && !c.IsPrebuilt() && !proptools.Bool(c.Properties.Has_no_aidl_srcs) {
+		// Some cc modules have .aidl in their srcs.
+		// These are converted to .cpp files using aidl-cpp binary, so add that as a dependency.
+		// Exceptions include
+		// 1. Header and Prebuilt modules since they have no compile actions
+		// 2. aidl-cpp (itself)
+		// 3. Has_no_aidl_srcs: true, which will be set on transitive deps of aidl-cpp to prevent circular deps.
+		if ctx.OtherModuleExists("aidl-cpp") { // Check exists for minimal branches like main-build-tools
+			ctx.AddHostToolDependencies("aidl-cpp")
+		}
+	}
+
 }
 
 func BeginMutator(ctx android.BottomUpMutatorContext) {
@@ -3465,9 +3797,15 @@ func BeginMutator(ctx android.BottomUpMutatorContext) {
 
 // Whether a module can link to another module, taking into
 // account NDK linking.
-func checkLinkType(ctx android.BaseModuleContext, from LinkableInterface, to LinkableInterface,
-	tag blueprint.DependencyTag) {
+func checkLinkType(ctx android.BaseModuleContext, from LinkableInterface, to android.ModuleProxy) {
+	toLinkableInfo, ok := android.OtherModuleProvider(ctx, to, LinkableInfoProvider)
+	if !ok {
+		return
+	}
 
+	toCommonInfo := android.OtherModulePointerProviderOrDefault(ctx, to, android.CommonModuleInfoProvider)
+
+	tag := ctx.OtherModuleDependencyTag(to)
 	switch t := tag.(type) {
 	case dependencyTag:
 		if t != vndkExtDepTag {
@@ -3495,29 +3833,29 @@ func checkLinkType(ctx android.BaseModuleContext, from LinkableInterface, to Lin
 		// Vendor ramdisk code is not NDK
 		return
 	}
+	if from.InOtaRecoveryRamdisk() {
+		// Ota Recovery ramdisk code is not NDK
+		return
+	}
 	if from.InRecovery() {
 		// Recovery code is not NDK
 		return
 	}
-	// Change this to LinkableInterface if Rust gets NDK support, which stubDecorators are for
-	if c, ok := to.(*Module); ok {
-		if c.StubDecorator() {
-			// These aren't real libraries, but are the stub shared libraries that are included in
-			// the NDK.
-			return
-		}
+
+	if toLinkableInfo.IsNdk {
+		return
 	}
 
-	if strings.HasPrefix(ctx.ModuleName(), "libclang_rt.") && to.Module().Name() == "libc++" {
+	if strings.HasPrefix(ctx.ModuleName(), "libclang_rt.") && to.Name() == "libc++" {
 		// Bug: http://b/121358700 - Allow libclang_rt.* shared libraries (with sdk_version)
 		// to link to libc++ (non-NDK and without sdk_version).
 		return
 	}
 
-	if to.SdkVersion() == "" {
+	if toCommonInfo.SdkVersion == "" {
 		// NDK code linking to platform code is never okay.
 		ctx.ModuleErrorf("depends on non-NDK-built library %q",
-			ctx.OtherModuleName(to.Module()))
+			ctx.OtherModuleName(to))
 		return
 	}
 
@@ -3529,10 +3867,10 @@ func checkLinkType(ctx android.BaseModuleContext, from LinkableInterface, to Lin
 	// Current can link against anything.
 	if from.SdkVersion() != "current" {
 		// Otherwise we need to check.
-		if to.SdkVersion() == "current" {
+		if toCommonInfo.SdkVersion == "current" {
 			// Current can't be linked against by anything else.
 			ctx.ModuleErrorf("links %q built against newer API version %q",
-				ctx.OtherModuleName(to.Module()), "current")
+				ctx.OtherModuleName(to), "current")
 		} else {
 			fromApi, err := android.ApiLevelFromUserWithConfig(ctx.Config(), from.SdkVersion())
 			if err != nil {
@@ -3540,107 +3878,105 @@ func checkLinkType(ctx android.BaseModuleContext, from LinkableInterface, to Lin
 					"Invalid sdk_version value (must be int, preview or current): %q",
 					from.SdkVersion())
 			}
-			toApi, err := android.ApiLevelFromUserWithConfig(ctx.Config(), to.SdkVersion())
+			toApi, err := android.ApiLevelFromUserWithConfig(ctx.Config(), toCommonInfo.SdkVersion)
 			if err != nil {
 				ctx.PropertyErrorf("sdk_version",
 					"Invalid sdk_version value (must be int, preview or current): %q",
-					to.SdkVersion())
+					toCommonInfo.SdkVersion)
 			}
 
 			if toApi.GreaterThan(fromApi) {
 				ctx.ModuleErrorf("links %q built against newer API version %q",
-					ctx.OtherModuleName(to.Module()), to.SdkVersion())
+					ctx.OtherModuleName(to), toCommonInfo.SdkVersion)
 			}
 		}
 	}
 
 	// Also check that the two STL choices are compatible.
 	fromStl := from.SelectedStl()
-	toStl := to.SelectedStl()
+	toStl := toLinkableInfo.SelectedStl
 	if fromStl == "" || toStl == "" {
 		// Libraries that don't use the STL are unrestricted.
 	} else if fromStl == "ndk_system" || toStl == "ndk_system" {
 		// We can be permissive with the system "STL" since it is only the C++
 		// ABI layer, but in the future we should make sure that everyone is
 		// using either libc++ or nothing.
-	} else if getNdkStlFamily(from) != getNdkStlFamily(to) {
+	} else if getNdkStlFamily(fromStl) != getNdkStlFamily(toStl) {
 		ctx.ModuleErrorf("uses %q and depends on %q which uses incompatible %q",
-			from.SelectedStl(), ctx.OtherModuleName(to.Module()),
-			to.SelectedStl())
+			fromStl, ctx.OtherModuleName(to),
+			toStl)
 	}
 }
 
-func checkLinkTypeMutator(ctx android.BottomUpMutatorContext) {
-	if c, ok := ctx.Module().(*Module); ok {
-		ctx.VisitDirectDeps(func(dep android.Module) {
-			depTag := ctx.OtherModuleDependencyTag(dep)
-			ccDep, ok := dep.(LinkableInterface)
-			if ok {
-				checkLinkType(ctx, c, ccDep, depTag)
-			}
-		})
-	}
+func (c *Module) checkLinkType(ctx android.ModuleContext) {
+	ctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
+		checkLinkType(ctx, c, dep)
+	})
 }
 
 // Tests whether the dependent library is okay to be double loaded inside a single process.
 // If a library has a vendor variant and is a (transitive) dependency of an LLNDK library,
 // it is subject to be double loaded. Such lib should be explicitly marked as double_loadable: true
 // or as vndk-sp (vndk: { enabled: true, support_system_process: true}).
-func (c *Module) checkDoubleLoadableLibraries(ctx android.ModuleContext) {
-	check := func(child, parent android.ModuleProxy) bool {
-		ccInfo, ok := android.OtherModuleProvider(ctx, child, CcInfoProvider)
+func (c *Module) checkDoubleLoadableLibraries(ctx android.ModuleContext) string {
+	notDoubleLoadableReason := ""
+	ctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
+		ccInfo, ok := android.OtherModuleProvider(ctx, dep, CcInfoProvider)
 		if !ok {
-			return false
+			return
 		}
 
-		linkableInfo, ok := android.OtherModuleProvider(ctx, child, LinkableInfoProvider)
+		linkableInfo, ok := android.OtherModuleProvider(ctx, dep, LinkableInfoProvider)
 		if !ok || !linkableInfo.Shared {
-			return false
+			return
 		}
 
 		// These dependencies are not excercised at runtime. Tracking these will give us
 		// false negative, so skip.
-		depTag := ctx.OtherModuleDependencyTag(child)
+		depTag := ctx.OtherModuleDependencyTag(dep)
 		if IsHeaderDepTag(depTag) {
-			return false
+			return
 		}
 		if depTag == staticVariantTag {
-			return false
+			return
 		}
 		if depTag == StubImplDepTag {
-			return false
+			return
 		}
 		if depTag == android.RequiredDepTag {
-			return false
+			return
+		}
+		if depTag == android.PrebuiltDepTag {
+			return
+		}
+
+		if linkableInfo.IsLlndk {
+			return
 		}
 
 		// Even if target lib has no vendor variant, keep checking dependency
 		// graph in case it depends on vendor_available or product_available
 		// but not double_loadable transtively.
-		if !linkableInfo.HasNonSystemVariants {
-			return true
+		if ccInfo.NotDoubleLoadableReason != "" && notDoubleLoadableReason == "" {
+			notDoubleLoadableReason = ccInfo.NotDoubleLoadableReason
 		}
+	})
 
-		// The happy path. Keep tracking dependencies until we hit a non double-loadable
-		// one.
-		if ccInfo.DoubleLoadable {
-			return true
-		}
-
-		if linkableInfo.IsLlndk {
-			return false
-		}
-
+	if lib, ok := c.linker.(*libraryDecorator); ok && lib.shared() && lib.HasLLNDKStubs() && notDoubleLoadableReason != "" {
 		ctx.ModuleErrorf("links a library %q which is not LL-NDK, "+
-			"VNDK-SP, or explicitly marked as 'double_loadable:true'. "+
-			"Dependency list: %s", ctx.OtherModuleName(child), ctx.GetPathString(false))
-		return false
+			"VNDK-SP, or explicitly marked as 'double_loadable:true'.",
+			notDoubleLoadableReason)
 	}
-	if lib, ok := c.linker.(*libraryDecorator); ok && lib.shared() {
-		if lib.HasLLNDKStubs() {
-			ctx.WalkDepsProxy(check)
-		}
+
+	if c.IsLlndk() {
+		return ""
 	}
+
+	if !android.Bool(c.VendorProperties.Double_loadable) && c.HasNonSystemVariants() {
+		return ctx.ModuleName()
+	}
+
+	return notDoubleLoadableReason
 }
 
 func findApexSdkVersion(ctx android.BaseModuleContext, apexInfo android.ApexInfo) android.ApiLevel {
@@ -3661,7 +3997,7 @@ func findApexSdkVersion(ctx android.BaseModuleContext, apexInfo android.ApexInfo
 }
 
 // Convert dependencies to paths.  Returns a PathDeps containing paths
-func (c *Module) depsToPaths(ctx android.ModuleContext) PathDeps {
+func (c *Module) depsToPaths(ctx ModuleContext) PathDeps {
 	var depPaths PathDeps
 
 	var directStaticDeps []StaticLibraryInfo
@@ -3714,10 +4050,10 @@ func (c *Module) depsToPaths(ctx android.ModuleContext) PathDeps {
 
 		if !hasLinkableInfo {
 			// handling for a few module types that aren't cc Module but that are also supported
-			genRule, ok := android.OtherModuleProvider(ctx, dep, android.GeneratedSourceInfoProvider)
+			genRule := android.OtherModulePointerProviderOrDefault(ctx, dep, android.CommonModuleInfoProvider).GeneratedSource
 			switch depTag {
 			case genSourceDepTag:
-				if ok {
+				if genRule != nil {
 					depPaths.GeneratedSources = append(depPaths.GeneratedSources,
 						genRule.GeneratedSourceFiles...)
 				} else {
@@ -3726,7 +4062,7 @@ func (c *Module) depsToPaths(ctx android.ModuleContext) PathDeps {
 				// Support exported headers from a generated_sources dependency
 				fallthrough
 			case genHeaderDepTag, genHeaderExportDepTag:
-				if ok {
+				if genRule != nil {
 					depPaths.GeneratedDeps = append(depPaths.GeneratedDeps,
 						genRule.GeneratedDeps...)
 					dirs := genRule.GeneratedHeaderDirs
@@ -3758,6 +4094,14 @@ func (c *Module) depsToPaths(ctx android.ModuleContext) PathDeps {
 			return
 		}
 
+		if android.IsSourceDepTag(depTag) {
+			return
+		}
+
+		if depTag == android.HostToolDepTag {
+			return
+		}
+
 		if depTag == deviceForHostDepTag {
 			if !ctx.Config().IsEnvTrue("ART_USE_SIMULATOR") {
 				ctx.ModuleErrorf("cannot be used without ART_USE_SIMULATOR set")
@@ -3786,7 +4130,7 @@ func (c *Module) depsToPaths(ctx android.ModuleContext) PathDeps {
 			// The reuseObjTag dependency still exists because the LinkageMutator runs before the
 			// version mutator, so the stubs variant is created from the shared variant that
 			// already has the reuseObjTag dependency on the static variant.
-			if !c.library.BuildStubs() {
+			if !c.library.BuildStubs() && !(ctx.isLFIEnabled() && !ctx.isLFIVariation()) {
 				staticAnalogue, _ := android.OtherModuleProvider(ctx, dep, StaticLibraryInfoProvider)
 				objs := staticAnalogue.ReuseObjects
 				depPaths.Objs = depPaths.Objs.Append(objs)
@@ -3796,7 +4140,7 @@ func (c *Module) depsToPaths(ctx android.ModuleContext) PathDeps {
 			return
 		}
 
-		if depTag == llndkHeaderLibTag {
+		if depTag == LlndkHeaderLibTag {
 			depExporterInfo, _ := android.OtherModuleProvider(ctx, dep, FlagExporterInfoProvider)
 			depPaths.LlndkIncludeDirs = append(depPaths.LlndkIncludeDirs, depExporterInfo.IncludeDirs...)
 			depPaths.LlndkSystemIncludeDirs = append(depPaths.LlndkSystemIncludeDirs, depExporterInfo.SystemIncludeDirs...)
@@ -3884,12 +4228,31 @@ func (c *Module) depsToPaths(ctx android.ModuleContext) PathDeps {
 
 			case libDepTag.static():
 				if linkableInfo.RustLibraryInterface {
-					rlibDep := RustRlibDep{LibPath: linkFile.Path(), CrateName: linkableInfo.CrateName, LinkDirs: linkableInfo.ExportedCrateLinkDirs}
+					rlibDep := RustRlibDep{
+						LibPath:      linkFile.Path(),
+						CrateName:    linkableInfo.CrateName,
+						LinkDirs:     linkableInfo.ExportedCrateLinkDirs,
+						LinkDirsDeps: linkableInfo.ExportedCrateLinkDirsDeps,
+						IsHwasan:     linkableInfo.IsHwasan,
+					}
 					depPaths.RustRlibDeps = append(depPaths.RustRlibDeps, rlibDep)
 					depPaths.IncludeDirs = append(depPaths.IncludeDirs, depExporterInfo.IncludeDirs...)
 					if libDepTag.wholeStatic {
 						depPaths.ReexportedDirs = append(depPaths.ReexportedDirs, depExporterInfo.IncludeDirs...)
 						depPaths.ReexportedRustRlibDeps = append(depPaths.ReexportedRustRlibDeps, rlibDep)
+
+						// Normally CC collects static dep SABI dumps through the Objects structs sAbiDUmpFiles.
+						// Objects are normally collected for all CC static module dependencies for linking, and
+						// thus are already available to collect individual object file SABI dumps when calling the
+						// SABI dumper.
+
+						// Unlike CC modules, Rust static libs do not provide an Objects struct when they're dependents
+						// so we need to collect the SABI dumps for Rust modules here if the intention is to re-expose
+						// the Rust static library interface (such as when wrapping a rust_ffi_static in a cc_library).
+						if lib, ok := c.compiler.(*libraryDecorator); ok && Bool(lib.Properties.Use_whole_static_sabidumps) {
+							depPaths.WholeStaticLibObjs.sAbiDumpFiles = append(depPaths.WholeStaticLibObjs.sAbiDumpFiles,
+								linkableInfo.SAbiDumpFiles...)
+						}
 
 						// If whole_static, track this as we want to make sure that in a final linkage for a shared library,
 						// exported functions from the rust generated staticlib still exported.
@@ -3907,6 +4270,13 @@ func (c *Module) depsToPaths(ctx android.ModuleContext) PathDeps {
 							ctx.AddMissingDependencies([]string{depName})
 						}
 						return
+					}
+
+					if staticLibraryInfo.PrivateToBundle {
+						if _, isBundle := c.linker.(*bundleLibraryDecorator); !isBundle {
+							ctx.ModuleErrorf("static variant of %q is private to bundle", depName)
+							return
+						}
 					}
 
 					// Stubs lib doesn't link to the static lib dependencies. Don't set
@@ -3932,6 +4302,9 @@ func (c *Module) depsToPaths(ctx android.ModuleContext) PathDeps {
 							// error rule for the missing transitive
 							// dependency.
 							depPaths.WholeStaticLibsFromPrebuilts = append(depPaths.WholeStaticLibsFromPrebuilts, linkFile.Path())
+							depPaths.WholeStaticLibObjs.sAbiDumpFiles = append(depPaths.WholeStaticLibObjs.sAbiDumpFiles,
+								linkableInfo.SAbiDumpFiles...)
+
 						}
 						depPaths.WholeStaticLibsFromPrebuilts = append(depPaths.WholeStaticLibsFromPrebuilts,
 							staticLibraryInfo.WholeStaticLibsFromPrebuilts...)
@@ -3979,6 +4352,8 @@ func (c *Module) depsToPaths(ctx android.ModuleContext) PathDeps {
 					// Handle non-CC modules here
 					depPaths.StaticLibObjs.coverageFiles = append(depPaths.StaticLibObjs.coverageFiles,
 						linkableInfo.CoverageFiles...)
+					depPaths.StaticLibObjs.sAbiDumpFiles = append(depPaths.StaticLibObjs.sAbiDumpFiles,
+						linkableInfo.SAbiDumpFiles...)
 				}
 			}
 
@@ -4169,6 +4544,7 @@ func ChooseStubOrImpl(ctx android.ModuleContext, dep android.ModuleProxy) (Share
 			depExporterInfo = toUse.FlagExporterInfo
 		}
 	}
+
 	return sharedLibraryInfo, depExporterInfo
 }
 
@@ -4230,6 +4606,8 @@ func MakeLibName(ccInfo *CcInfo, linkableInfo *LinkableInfo, commonInfo *android
 		return libName + RamdiskSuffix
 	} else if linkableInfo.InVendorRamdisk && !linkableInfo.OnlyInVendorRamdisk {
 		return libName + VendorRamdiskSuffix
+	} else if linkableInfo.InOtaRecoveryRamdisk && !linkableInfo.OnlyInOtaRecoveryRamdisk {
+		return libName + OtaRecoveryRamdiskSuffix
 	} else if linkableInfo.InRecovery && !linkableInfo.OnlyInRecovery {
 		return libName + RecoverySuffix
 	} else if commonInfo.Target.NativeBridge == android.NativeBridgeEnabled {
@@ -4262,6 +4640,10 @@ func (c *Module) InstallInRamdisk() bool {
 
 func (c *Module) InstallInVendorRamdisk() bool {
 	return c.InVendorRamdisk()
+}
+
+func (c *Module) InstallInOtaRecoveryRamdisk() bool {
+	return c.InOtaRecoveryRamdisk()
 }
 
 func (c *Module) InstallInRecovery() bool {
@@ -4380,6 +4762,20 @@ func (c *Module) StaticExecutable() bool {
 	return false
 }
 
+func (c *Module) Xom() *bool {
+	if c.linker != nil {
+		return c.linker.Xom()
+	}
+	return nil
+}
+
+func (c *Module) TargetBundle() string {
+	if library, ok := c.linker.(libraryInterface); ok {
+		return library.targetBundle()
+	}
+	return ""
+}
+
 func (c *Module) Object() bool {
 	if o, ok := c.linker.(interface {
 		object() bool
@@ -4410,6 +4806,8 @@ func GetMakeLinkType(actx android.ModuleContext, c LinkableInterface) string {
 		return "native:ramdisk"
 	} else if c.InVendorRamdisk() {
 		return "native:vendor_ramdisk"
+	} else if c.InOtaRecoveryRamdisk() {
+		return "native:ota_recovery_ramdisk"
 	} else if c.InRecovery() {
 		return "native:recovery"
 	} else if c.Target().Os == android.Android && c.SdkVersion() != "" {
@@ -4446,6 +4844,15 @@ func (c *Module) ApexAvailableFor() []string {
 	}
 
 	return android.FirstUniqueStrings(list)
+}
+
+func (c *Module) CanHaveApexVariants() bool {
+	if c.linker != nil {
+		if _, isBundle := c.linker.(*bundleLibraryDecorator); isBundle {
+			return false
+		}
+	}
+	return c.ApexModuleBase.CanHaveApexVariants()
 }
 
 func (c *Module) EverInstallable() bool {
@@ -4495,6 +4902,7 @@ func (c *Module) GetDepInSameApexChecker() android.DepInSameApexChecker {
 	}
 }
 
+// @auto-generate: gob
 type CcDepInSameApexChecker struct {
 	Static           bool
 	HasStubsVariants bool
@@ -4511,6 +4919,9 @@ func (c CcDepInSameApexChecker) OutgoingDepIsInSameApex(depTag blueprint.Depende
 		// This dependency is for optimization (reuse *.o from the static lib). It doesn't
 		// actually mean that the static lib (and its dependencies) are copied into the
 		// APEX.
+		return false
+	}
+	if depTag == bundleDepTag {
 		return false
 	}
 
@@ -4564,7 +4975,7 @@ func (c *Module) MinSdkVersionSupported(ctx android.BaseModuleContext) android.A
 		return android.MinApiLevel
 	}
 
-	minSdkVersion := c.MinSdkVersion()
+	minSdkVersion := c.MinSdkVersion(ctx)
 	if minSdkVersion == "apex_inherit" {
 		return android.MinApiLevel
 	}
@@ -4663,7 +5074,7 @@ func (c *Module) typ() moduleType {
 			return staticLibrary
 		}
 		return sharedLibrary
-	} else if c.isNDKStubLibrary() {
+	} else if c.IsNDKStubLibrary() {
 		return ndkLibrary
 	}
 	return unknownType
@@ -4711,6 +5122,7 @@ func DefaultsFactory(props ...interface{}) android.Module {
 		&TidyProperties{},
 		&CoverageProperties{},
 		&SAbiProperties{},
+		&LFIProperties{},
 		&LTOProperties{},
 		&AfdoProperties{},
 		&OrderfileProperties{},

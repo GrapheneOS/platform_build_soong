@@ -38,6 +38,8 @@ import (
 	"android/soong/android"
 )
 
+//go:generate go run ../../blueprint/gobtools/codegen
+
 var pctx = android.NewPackageContext("android/soong/etc")
 
 // TODO(jungw): Now that it handles more than the ones in etc/, consider renaming this file.
@@ -98,6 +100,7 @@ func RegisterPrebuiltEtcBuildComponents(ctx android.RegistrationContext) {
 
 }
 
+// @auto-generate: gob
 type PrebuiltEtcInfo struct {
 	// Returns the base install directory, such as "etc", "usr/share".
 	BaseDir string
@@ -108,6 +111,7 @@ type PrebuiltEtcInfo struct {
 var PrebuiltEtcInfoProvider = blueprint.NewProvider[PrebuiltEtcInfo]()
 
 // If this provider is set, it means this module was converted from PRODUCT_COPY_FILES
+// @auto-generate: gob
 type ProductCopyFilesModuleInfo struct {
 	// The entries as they would've appeared in PRODUCT_COPY_FILES, that is, src:dst
 	ProductCopyFileEntries []string
@@ -194,13 +198,18 @@ type prebuiltSubdirProperties struct {
 	Relative_install_path *string `android:"arch_variant"`
 }
 
-type prebuiltRootProperties struct {
+type PrebuiltRootProperties struct {
 	// Install this module to the root directory, without partition subdirs.  When this module is
 	// added to PRODUCT_PACKAGES, this module will be installed to $PRODUCT_OUT/root, which will
 	// then be copied to the root of system.img. When this module is packaged by other modules like
 	// android_filesystem, this module will be installed to the root ("/"), unlike normal
 	// prebuilt_root modules which are installed to the partition subdir (e.g. "/system/").
 	Install_in_root *bool
+}
+
+type PrebuiltZipProperties struct {
+	// Source zip of this prebuilt.
+	Src_zip proptools.Configurable[string] `android:"path,arch_variant,replace_instead_of_append"`
 }
 
 type PrebuiltEtcModule interface {
@@ -223,9 +232,12 @@ type PrebuiltEtc struct {
 
 	// rootProperties is used to return the value of the InstallInRoot() method. Currently, only
 	// prebuilt_avb and prebuilt_root modules use this.
-	rootProperties prebuiltRootProperties
+	rootProperties PrebuiltRootProperties
 
 	subdirProperties prebuiltSubdirProperties
+
+	// Only added for certain module types
+	zipProperties PrebuiltZipProperties
 
 	sourceFilePaths android.Paths
 	outputFilePaths android.WritablePaths
@@ -341,6 +353,9 @@ func (p *PrebuiltEtc) RecoveryVariantNeeded(ctx android.ImageInterfaceContext) b
 	return proptools.Bool(p.properties.Recovery_available) || p.ModuleBase.InstallInRecovery()
 }
 
+func (p *PrebuiltEtc) OtaRecoveryRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
+	return false
+}
 func (p *PrebuiltEtc) ExtraImageVariations(ctx android.ImageInterfaceContext) []string {
 	return nil
 }
@@ -423,6 +438,11 @@ func (p *PrebuiltEtc) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		ctx.PropertyErrorf("dsts", "dsts is set. Must use srcs")
 	}
 
+	srcZipProperty := p.zipProperties.Src_zip.Get(ctx)
+	if srcZipProperty.IsPresent() && len(srcsProperty) > 0 {
+		ctx.PropertyErrorf("src_zip", "Cannot set src_zip when srcs is set")
+	}
+
 	// Check that `sub_dir` and `relative_install_path` are not set at the same time.
 	if p.subdirProperties.Sub_dir != nil && p.subdirProperties.Relative_install_path != nil {
 		ctx.PropertyErrorf("sub_dir", "relative_install_path is set. Cannot set sub_dir")
@@ -436,7 +456,9 @@ func (p *PrebuiltEtc) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	filename := proptools.String(p.properties.Filename)
 	filenameFromSrc := proptools.Bool(p.properties.Filename_from_src)
 	if srcProperty.IsPresent() {
-		p.sourceFilePaths = android.PathsForModuleSrc(ctx, []string{srcProperty.Get()})
+		src := srcProperty.Get()
+		p.sourceFilePaths = android.PathsForModuleSrc(ctx, []string{src})
+
 		// If the source was not found, set a fake source path to
 		// support AllowMissingDependencies executions.
 		if len(p.sourceFilePaths) == 0 {
@@ -463,15 +485,25 @@ func (p *PrebuiltEtc) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		}
 		p.outputFilePaths = android.WritablePaths{android.PathForModuleOut(ctx, filename)}
 
+		var extraZip android.Path
+		if srcZipProperty.IsPresent() {
+			extraZip = android.PathForModuleSrc(ctx, srcZipProperty.Get())
+		}
+
 		ip := installProperties{
 			filename:       filename,
 			sourceFilePath: p.sourceFilePaths[0],
 			outputFilePath: p.outputFilePaths[0],
 			installDirPath: baseInstallDirPath,
 			symlinks:       p.properties.Symlinks,
+			extraZip:       extraZip,
 		}
 		installs = append(installs, ip)
 		p.installDirPaths = append(p.installDirPaths, baseInstallDirPath)
+
+		// Build compliance metadata
+		ctx.ComplianceMetadataInfo().SetPrebuiltSrc(ctx, src)
+
 	} else if len(srcsProperty) > 0 {
 		p.usedSrcsProperty = true
 		if filename != "" {
@@ -491,6 +523,7 @@ func (p *PrebuiltEtc) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		if len(dstsProperty) > 0 && len(p.sourceFilePaths) != len(dstsProperty) {
 			ctx.PropertyErrorf("dsts", "Must have one entry in dsts per source file")
 		}
+
 		for i, src := range p.sourceFilePaths {
 			var filename string
 			var installDirPath android.InstallPath
@@ -515,6 +548,14 @@ func (p *PrebuiltEtc) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 			installs = append(installs, ip)
 			p.installDirPaths = append(p.installDirPaths, installDirPath)
 		}
+
+		// Build compliance metadata
+		// Iterate through srcs and set CIPD_SRC accordingly.
+		// Note: only the metadata for the last cipd source will be counted.
+		for _, s := range srcsProperty {
+			ctx.ComplianceMetadataInfo().SetPrebuiltSrc(ctx, s)
+		}
+
 	} else if ctx.Config().AllowMissingDependencies() {
 		// If no srcs was set and AllowMissingDependencies is enabled then
 		// mark the module as missing dependencies and set a fake source path
@@ -534,7 +575,11 @@ func (p *PrebuiltEtc) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		installs = append(installs, ip)
 		p.installDirPaths = append(p.installDirPaths, baseInstallDirPath)
 	} else {
-		ctx.PropertyErrorf("src", "missing prebuilt source file")
+		if ctx.Config().AllowMissingDependencies() {
+			ctx.AddMissingDependencies([]string{"missing_prebuilt_source_file"})
+		} else {
+			ctx.PropertyErrorf("src", "missing prebuilt source file")
+		}
 		return
 	}
 
@@ -586,6 +631,7 @@ type installProperties struct {
 	outputFilePath android.WritablePath
 	installDirPath android.InstallPath
 	symlinks       []string
+	extraZip       android.Path
 }
 
 // utility function to add install rules to the build graph.
@@ -595,13 +641,18 @@ func (ip *installProperties) addInstallRules(ctx android.ModuleContext, validati
 	// This ensures that outputFilePath has the correct name for others to
 	// use, as the source file may have a different name.
 	ctx.Build(pctx, android.BuildParams{
-		Rule:        android.Cp,
+		Rule:        android.CpRule,
 		Output:      ip.outputFilePath,
 		Input:       ip.sourceFilePath,
 		Validations: validations,
 	})
 
-	installPath := ctx.InstallFile(ip.installDirPath, ip.filename, ip.outputFilePath)
+	var installPath android.InstallPath
+	if ip.extraZip != nil {
+		installPath = ctx.InstallFileWithExtraFilesZip(ip.installDirPath, ip.filename, ip.outputFilePath, ip.extraZip)
+	} else {
+		installPath = ctx.InstallFile(ip.installDirPath, ip.filename, ip.outputFilePath)
+	}
 	for _, sl := range ip.symlinks {
 		ctx.InstallSymlink(ip.installDirPath, sl, installPath)
 	}
@@ -886,6 +937,7 @@ func PrebuiltFirmwareFactory() android.Module {
 	module := &PrebuiltEtc{}
 	module.socInstallDirBase = "firmware"
 	InitPrebuiltEtcModule(module, "etc/firmware")
+	module.AddProperties(&module.zipProperties)
 	// This module is device-only
 	android.InitAndroidArchModule(module, android.DeviceSupported, android.MultilibFirst)
 	android.InitDefaultableModule(module)

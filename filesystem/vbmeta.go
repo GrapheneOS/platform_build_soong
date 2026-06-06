@@ -28,18 +28,22 @@ import (
 	"android/soong/android"
 )
 
+//go:generate go run ../../blueprint/gobtools/codegen
+
 func init() {
 	android.RegisterModuleType("vbmeta", VbmetaFactory)
 	pctx.HostBinToolVariable("avbtool", "avbtool")
+	pctx.HostBinToolVariable("avb_openssl", "avb_openssl")
 }
 
 var (
+	// avbtool looks for "avb_openssl" in the same directory as itself before falling back to "openssl" in PATH.
+	// By declaring "${avb_openssl}" in CommandDeps, Soong places it in the same directory as avbtool in the sandbox,
+	// so avbtool can find it automatically.
 	extractPublicKeyRule = pctx.AndroidStaticRule("avb_extract_public_key",
 		blueprint.RuleParams{
-			Command: `${avbtool} extract_public_key --key $in --output $out`,
-			CommandDeps: []string{
-				"${avbtool}",
-			},
+			Command:     "${avbtool} extract_public_key --key $in --output $out",
+			CommandDeps: []string{"${avbtool}", "${avb_openssl}"},
 		})
 )
 
@@ -91,6 +95,10 @@ type VbmetaProperties struct {
 
 	// List of key-value pair of avb properties
 	Avb_properties []avbProperty
+
+	// Determines if the module is auto-generated from Soong or not. If the module is
+	// auto-generated, it does not use generic config.
+	Is_auto_generated *bool
 }
 
 type avbProperty struct {
@@ -119,6 +127,7 @@ type ChainedPartitionProperties struct {
 	Private_key *string `android:"path"`
 }
 
+// @auto-generate: gob
 type vbmetaPartitionInfo struct {
 	// Name of the partition
 	Name string
@@ -144,6 +153,7 @@ type vbmetaPartitionInfo struct {
 	AbOtaBootloaderPartition bool
 }
 
+// @auto-generate: gob
 type vbmetaPartitionInfos []vbmetaPartitionInfo
 
 var vbmetaPartitionProvider = blueprint.NewProvider[vbmetaPartitionInfo]()
@@ -171,6 +181,7 @@ var vbmetaChainedPartitionDep = chainedPartitionDep{}
 func (v *vbmeta) DepsMutator(ctx android.BottomUpMutatorContext) {
 	ctx.AddVariationDependencies(ctx.Config().AndroidFirstDeviceTarget.Variations(), vbmetaPartitionDep, v.properties.Partitions.GetOrDefault(ctx, nil)...)
 	ctx.AddVariationDependencies(ctx.Config().AndroidFirstDeviceTarget.Variations(), vbmetaChainedPartitionDep, v.properties.Chained_partitions...)
+	ctx.AddHostToolDependencies("avbtool", "avb_openssl")
 }
 
 func (v *vbmeta) installFileName() string {
@@ -211,6 +222,8 @@ var includeDescriptorsFromImgOrder = []string{
 func (v *vbmeta) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	builder := android.NewRuleBuilder(pctx, ctx)
 	cmd := builder.Command().BuiltTool("avbtool").Text("make_vbmeta_image")
+	cmd.ImplicitTool(ctx.Config().PrebuiltBuildTool(ctx, "toybox"))
+	cmd.ImplicitTool(ctx.Config().HostToolPath(ctx, "avb_openssl"))
 
 	key := android.PathForModuleSrc(ctx, proptools.String(v.properties.Private_key))
 	cmd.FlagWithInput("--key ", key)
@@ -225,6 +238,11 @@ func (v *vbmeta) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	if ril < 0 {
 		ctx.PropertyErrorf("rollback_index_location", "must be 0, 1, 2, ...")
 		return
+	}
+
+	if v.partitionName() == "vbmeta" && ctx.Config().Eng() {
+		// https://source.corp.google.com/h/googleplex-android/platform/build/+/0cf7c289634e9aad9720cb45bb42ad0d338f7802:core/Makefile;l=5057-5060;drc=0e426f646784e2d233098f6aa0f7444070b1049f;bpv=1;bpt=0
+		cmd.Flag("--set_hashtree_disabled_flag")
 	}
 
 	for _, avb_prop := range v.properties.Avb_properties {
@@ -287,22 +305,28 @@ func (v *vbmeta) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		})
 	}
 
-	sort.SliceStable(includeDescriptorsFromImages, func(i, j int) bool {
-		iName := includeDescriptorsFromImages[i].Name
-		jName := includeDescriptorsFromImages[j].Name
-		iIndex := slices.Index(includeDescriptorsFromImgOrder, iName)
-		jIndex := slices.Index(includeDescriptorsFromImgOrder, jName)
-		if iIndex < 0 && jIndex < 0 {
-			return iName < jName
-		}
-		if iIndex < 0 {
-			return false
-		}
-		if jIndex < 0 {
-			return true
-		}
-		return iIndex < jIndex
-	})
+	// This is the order that make listed the partitions in. The order is important because
+	// it ends up being encoded in the output file. Maintain the order so that the resultant
+	// files are easier to compare.
+	// https://cs.android.com/android/platform/superproject/main/+/main:build/make/core/Makefile;l=4833;drc=a951ebf0198006f7fd38073a05c442d0eb92f97b
+	if v.partitionName() == "vbmeta" {
+		sort.SliceStable(includeDescriptorsFromImages, func(i, j int) bool {
+			iName := includeDescriptorsFromImages[i].Name
+			jName := includeDescriptorsFromImages[j].Name
+			iIndex := slices.Index(includeDescriptorsFromImgOrder, iName)
+			jIndex := slices.Index(includeDescriptorsFromImgOrder, jName)
+			if iIndex < 0 && jIndex < 0 {
+				return iName < jName
+			}
+			if iIndex < 0 {
+				return false
+			}
+			if jIndex < 0 {
+				return true
+			}
+			return iIndex < jIndex
+		})
+	}
 
 	for _, partition := range includeDescriptorsFromImages {
 		cmd.FlagWithInput("--include_descriptors_from_image ", partition.Output)
@@ -377,7 +401,7 @@ func (v *vbmeta) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	// libavb expects to be able to read the maximum vbmeta size, so we must provide a partition
 	// which matches this or the read will fail.
-	builder.Command().Text("truncate").
+	builder.Command().BuiltTool("truncate").
 		FlagWithArg("-s ", strconv.Itoa(vbmetaMaxSize)).
 		Output(output)
 
@@ -427,6 +451,11 @@ func (v *vbmeta) buildPropFileForMiscInfo(ctx android.ModuleContext) android.Pat
 	ctx.VisitDirectDepsProxyWithTag(vbmetaPartitionDep, func(child android.ModuleProxy) {
 		if info, ok := android.OtherModuleProvider(ctx, child, vbmetaPartitionProvider); ok {
 			partitionDepNames = append(partitionDepNames, info.Name)
+			if info.Name == "tzsw" {
+				// The tzsw partition is a bootloader partition that is signed with avb and its
+				// hashtree descriptors are included in vbmeta.img
+				bootloaderPartitions = append(bootloaderPartitions, info.Output)
+			}
 		} else if info, ok := android.OtherModuleProvider(ctx, child, vbmetaPartitionsProvider); ok {
 			for _, vbmetaPartition := range info {
 				if vbmetaPartition.AbOtaBootloaderPartition {
@@ -447,13 +476,20 @@ func (v *vbmeta) buildPropFileForMiscInfo(ctx android.ModuleContext) android.Pat
 		addStr(fmt.Sprintf("avb_%s", v.partitionName()), strings.Join(android.SortedUniqueStrings(partitionDepNames), " "))
 	}
 
-	includeDescriptors := ""
-	if len(bootloaderPartitions) > 0 {
-		for _, p := range bootloaderPartitions {
-			includeDescriptors += fmt.Sprintf("--include_descriptors_from_image %s ", p.String())
-		}
+	var args []string
+	for _, p := range bootloaderPartitions {
+		args = append(args, "--include_descriptors_from_image "+p.String())
 	}
-	addStr(fmt.Sprintf("avb_%s_args", v.partitionName()), fmt.Sprintf("%s--padding_size 4096 --rollback_index %s", includeDescriptors, v.rollbackIndexString(ctx)))
+	args = append(args, "--padding_size 4096")
+
+	// We only need the flag in top-level vbmeta.img.
+	// https://cs.android.com/android/platform/superproject/main/+/main:build/make/core/Makefile;l=4917;drc=a951ebf0198006f7fd38073a05c442d0eb92f97b
+	if ctx.Config().Eng() && v.partitionName() == "vbmeta" {
+		args = append(args, "--set_hashtree_disabled_flag")
+	}
+
+	args = append(args, "--rollback_index "+v.rollbackIndexString(ctx))
+	addStr(fmt.Sprintf("avb_%s_args", v.partitionName()), strings.Join(args, " "))
 
 	sort.Strings(lines)
 
@@ -467,8 +503,9 @@ func (v *vbmeta) rollbackIndexCommand(ctx android.ModuleContext) string {
 	if v.properties.Rollback_index != nil {
 		return fmt.Sprintf("%d", *v.properties.Rollback_index)
 	} else {
+		toybox := ctx.Config().PrebuiltBuildTool(ctx, "toybox").String()
 		// Take the first line and remove the newline char
-		return "$(date -d 'TZ=\"GMT\" " + ctx.Config().PlatformSecurityPatch() + "' +%s | head -1 | tr -d '\n'" + ")"
+		return "$(" + toybox + " date -d 'TZ=\"GMT\" " + ctx.Config().PlatformSecurityPatch() + "' +%s | " + toybox + " head -1 | " + toybox + " tr -d '\n'" + ")"
 	}
 }
 

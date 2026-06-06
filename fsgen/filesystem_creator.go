@@ -1,4 +1,4 @@
-// Copyright (C) 2024 The Android Open Source Project
+// Copyright (C) 2026 The Android Open Source Project
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -23,7 +23,10 @@ import (
 	"strings"
 
 	"android/soong/android"
+	"android/soong/cc"
+	"android/soong/etc"
 	"android/soong/filesystem"
+	"android/soong/genrule"
 	"android/soong/kernel"
 
 	"github.com/google/blueprint"
@@ -49,6 +52,9 @@ type generatedPartitionData struct {
 	// and the module couldn't be created.
 	supported   bool
 	handwritten bool
+	// diffRef is true if the module does not build an image but used only for the file list diff
+	// reference.
+	diffRef bool
 }
 
 type allGeneratedPartitionData []generatedPartitionData
@@ -56,7 +62,7 @@ type allGeneratedPartitionData []generatedPartitionData
 func (d allGeneratedPartitionData) moduleNames() []string {
 	var result []string
 	for _, data := range d {
-		if data.supported {
+		if data.supported && !data.diffRef {
 			result = append(result, data.moduleName)
 		}
 	}
@@ -66,7 +72,7 @@ func (d allGeneratedPartitionData) moduleNames() []string {
 func (d allGeneratedPartitionData) types() []string {
 	var result []string
 	for _, data := range d {
-		if data.supported {
+		if data.supported && !data.diffRef {
 			result = append(result, data.partitionType)
 		}
 	}
@@ -76,7 +82,7 @@ func (d allGeneratedPartitionData) types() []string {
 func (d allGeneratedPartitionData) unsupportedTypes() []string {
 	var result []string
 	for _, data := range d {
-		if !data.supported {
+		if !data.supported && !data.diffRef {
 			result = append(result, data.partitionType)
 		}
 	}
@@ -95,7 +101,7 @@ func (d allGeneratedPartitionData) names() []string {
 
 func (d allGeneratedPartitionData) nameForType(ty string) string {
 	for _, data := range d {
-		if data.supported && data.partitionType == ty {
+		if data.supported && !data.diffRef && data.partitionType == ty {
 			return data.moduleName
 		}
 	}
@@ -126,15 +132,17 @@ type filesystemCreatorProps struct {
 	Vbmeta_module_names    []string `blueprint:"mutated"`
 	Vbmeta_partition_names []string `blueprint:"mutated"`
 
-	Boot_image               string `blueprint:"mutated" android:"path_device_first"`
-	Boot_16k_image           string `blueprint:"mutated" android:"path_device_first"`
-	Vendor_boot_image        string `blueprint:"mutated" android:"path_device_first"`
-	Vendor_boot_debug_image  string `blueprint:"mutated" android:"path_device_first"`
-	Vendor_kernel_boot_image string `blueprint:"mutated" android:"path_device_first"`
-	Init_boot_image          string `blueprint:"mutated" android:"path_device_first"`
-	Super_image              string `blueprint:"mutated" android:"path_device_first"`
-	Radio_image              string `blueprint:"mutated" android:"path_device_first"`
-	Bootloader               string `blueprint:"mutated" android:"path_device_first"`
+	Boot_image                     string `blueprint:"mutated" android:"path_device_first"`
+	Boot_16k_image                 string `blueprint:"mutated" android:"path_device_first"`
+	Vendor_boot_image              string `blueprint:"mutated" android:"path_device_first"`
+	Vendor_boot_debug_image        string `blueprint:"mutated" android:"path_device_first"`
+	Vendor_boot_test_harness_image string `blueprint:"mutated" android:"path_device_first"`
+	Vendor_kernel_boot_image       string `blueprint:"mutated" android:"path_device_first"`
+	Init_boot_image                string `blueprint:"mutated" android:"path_device_first"`
+	Super_image                    string `blueprint:"mutated" android:"path_device_first"`
+	Radio_image                    string `blueprint:"mutated" android:"path_device_first"`
+	Bootloader                     string `blueprint:"mutated" android:"path_device_first"`
+	Tzsw                           string `blueprint:"mutated" android:"path_device_first"`
 }
 
 type filesystemCreator struct {
@@ -157,6 +165,7 @@ func filesystemCreatorFactory() android.Module {
 		createFsGenState(ctx, generatedPrebuiltEtcModuleNames, avbpubkeyGenerated)
 		module.createAvbKeyFilegroups(ctx)
 		module.createMiscFilegroups(ctx)
+		module.createProductConfigDistGenrules(ctx)
 		module.createInternalModules(ctx)
 		module.createBackgroundPicturesForRecovery(ctx)
 	})
@@ -168,6 +177,10 @@ func shouldEnableFilesystemCreator(ctx android.ConfigContext) bool {
 	if ctx.Config().HasUnbundledBuildApps() || ctx.Config().UnbundledBuild() {
 		// unbundled builds don't build a device. The android_device's dist artifacts
 		// would conflict with the dist artifacts from the unbundled singleton.
+		return false
+	}
+	if ctx.Config().IsEnvTrue("SOONG_CIPD_ONLY_MODE") {
+		// Not creating the filesystem modules causes the mutators that set properties on them to fail later.
 		return false
 	}
 	// We create the filsystem modules even if soong-only mode isn't enabled, so we at least
@@ -196,11 +209,23 @@ func generatedPartitions(ctx android.EarlyModuleContext) allGeneratedPartitionDa
 		if ctx.Config().SoongDefinedSystemImage() == "" {
 			panic("PRODUCT_SOONG_DEFINED_SYSTEM_IMAGE must be set if USE_SOONG_DEFINED_SYSTEM_IMAGE is true")
 		}
+		if ctx.Config().ProductSystemPrebuiltModule() != "" {
+			panic("PRODUCT_SYSTEM_PREBUILT_MODULE must not be set if USE_SOONG_DEFINED_SYSTEM_IMAGE is true")
+		}
 		result = append(result, generatedPartitionData{
 			partitionType: "system",
 			moduleName:    ctx.Config().SoongDefinedSystemImage(),
 			supported:     true,
 			handwritten:   true,
+		})
+		// Add a separate generated module for file list comparison, with the "system" partition type.
+		// This does not create an image, but provides the list of installed files from PRODUCT_PACKAGES.
+		result = append(result, generatedPartitionData{
+			partitionType: "system",
+			moduleName:    generatedModuleName(ctx.Config(), "system_filelist_check_image"),
+			supported:     true,
+			handwritten:   false,
+			diffRef:       true,
 		})
 	} else {
 		addGenerated("system")
@@ -212,7 +237,10 @@ func generatedPartitions(ctx android.EarlyModuleContext) allGeneratedPartitionDa
 	if ctx.DeviceConfig().BuildingVendorImage() && ctx.DeviceConfig().VendorPath() == "vendor" {
 		addGenerated("vendor")
 	}
-	if ctx.DeviceConfig().BuildingProductImage() && ctx.DeviceConfig().ProductPath() == "product" {
+	// Auto generate product filesystem even if BuildingProductimage is false.
+	// The autogenerated partition will be an info only dep for apexkeys.txt
+	// generation in android_device.
+	if ctx.DeviceConfig().ProductPath() == "product" {
 		addGenerated("product")
 	}
 	if ctx.DeviceConfig().BuildingOdmImage() && ctx.DeviceConfig().OdmPath() == "odm" {
@@ -236,11 +264,16 @@ func generatedPartitions(ctx android.EarlyModuleContext) allGeneratedPartitionDa
 	if buildingVendorBootImage(partitionVars) {
 		addGenerated("vendor_ramdisk")
 	}
+	if buildingVendorRamdiskFragmentDlkm(ctx, partitionVars) {
+		addGenerated("vendor_ramdisk_fragment_dlkm")
+	}
 	if buildingDebugVendorBootImage(partitionVars) {
 		addGenerated("vendor_ramdisk-debug")
+		addGenerated("vendor_ramdisk-test-harness")
 	}
 	if buildingDebugRamdiskImage(partitionVars) {
 		addGenerated("debug_ramdisk")
+		addGenerated("test_harness_ramdisk")
 	}
 	if buildingVendorKernelBootImage(partitionVars) {
 		addGenerated("vendor_kernel_ramdisk")
@@ -257,6 +290,16 @@ func (f *filesystemCreator) createInternalModules(ctx android.LoadHookContext) {
 	for i := range partitions {
 		f.createPartition(ctx, partitions, &partitions[i])
 	}
+
+	// Filter out file list diff reference from the partitions list for other image creations
+	// to avoid it being included in system_other, vbmeta, super image, etc.
+	var validPartitions allGeneratedPartitionData
+	for _, p := range partitions {
+		if !p.diffRef {
+			validPartitions = append(validPartitions, p)
+		}
+	}
+
 	// Create android_info.prop
 	f.createAndroidInfo(ctx)
 
@@ -270,19 +313,27 @@ func (f *filesystemCreator) createInternalModules(ctx android.LoadHookContext) {
 			f.properties.Unsupported_partition_types = append(f.properties.Unsupported_partition_types, "boot")
 		}
 	}
+	var vendorRamdiskFragmentModules []string
 	if buildingVendorBootImage(partitionVars) {
-		if createVendorBootImage(ctx, dtbImg) {
+		if exists, fragments := createVendorBootImage(ctx, dtbImg); exists {
 			f.properties.Vendor_boot_image = ":" + generatedModuleNameForPartition(ctx.Config(), "vendor_boot")
+			vendorRamdiskFragmentModules = fragments
 		} else {
 			f.properties.Unsupported_partition_types = append(f.properties.Unsupported_partition_types, "vendor_boot")
 		}
 	}
 	if buildingDebugVendorBootImage(partitionVars) {
-		if createVendorBootDebugImage(ctx, dtbImg) {
+		if createVendorBootDebugImage(ctx, dtbImg, vendorRamdiskFragmentModules) {
 			f.properties.Vendor_boot_debug_image = ":" + generatedModuleNameForPartition(ctx.Config(), "vendor_boot-debug")
 		} else {
 			f.properties.Unsupported_partition_types = append(f.properties.Unsupported_partition_types, "vendor_boot-debug")
 		}
+		if createVendorBootTestHarnessImage(ctx, dtbImg, vendorRamdiskFragmentModules) {
+			f.properties.Vendor_boot_test_harness_image = ":" + generatedModuleNameForPartition(ctx.Config(), "vendor_boot-test-harness")
+		} else {
+			f.properties.Unsupported_partition_types = append(f.properties.Unsupported_partition_types, "vendor_boot-test-harness")
+		}
+
 	}
 
 	if buildingVendorKernelBootImage(partitionVars) {
@@ -307,20 +358,55 @@ func (f *filesystemCreator) createInternalModules(ctx android.LoadHookContext) {
 		}
 	}
 
-	var systemOtherImageName string
-	if buildingSystemOtherImage(partitionVars) {
-		systemModule := partitions.nameForType("system")
-		systemOtherImageName = generatedModuleNameForPartition(ctx.Config(), "system_other")
+	if ctx.Config().UseBuildTimeDexopt() {
+		f.createBuildTimeDexoptModule(ctx, validPartitions)
+
+		// When build-time dexopt is enabled, we intercept the standard partition
+		// image generation and insert a "dexopt merger" module. This merger
+		// takes the original image and injects the compilation artifacts
+		// (from system_other) back into it before finalizing.
+		for _, partitionType := range []string{"system", "system_ext", "product", "vendor", "odm"} {
+			if partitionType == "system" && ctx.Config().ProductSystemPrebuiltModule() != "" ||
+				partitionType == "system_ext" && ctx.Config().ProductSystemExtPrebuiltModule() != "" {
+				continue
+			}
+			if moduleName := validPartitions.nameForType(partitionType); moduleName != "" {
+				mergerModuleName := generatedModuleNameForPartition(ctx.Config(), partitionType) + "_dexopt"
+				mergerProps := &filesystem.DexoptMergerProperties{
+					Base_image:           proptools.StringPtr(moduleName),
+					Dexopt_artifacts_zip: proptools.StringPtr(fmt.Sprintf(":%s{.%s_dexopt_artifacts_zip}", generatedModuleNameForPartition(ctx.Config(), "system_other"), partitionType)),
+				}
+				mergerBaseProps := generateBaseProps(proptools.StringPtr(mergerModuleName), ctx.Config())
+				mergerModule := ctx.CreateModule(filesystem.DexoptMergerFactory, mergerBaseProps, mergerProps)
+				mergerModule.HideFromMake()
+
+				// Update validPartitions to reflect the intermediate module, and add the final merger module.
+				for i, p := range validPartitions {
+					if p.partitionType == partitionType && p.moduleName == moduleName {
+						validPartitions[i] = generatedPartitionData{
+							partitionType: partitionType,
+							moduleName:    mergerModuleName,
+							supported:     true,
+							handwritten:   false,
+							diffRef:       false,
+						}
+						break
+					}
+				}
+			}
+		}
+	} else if buildingSystemOtherImage(partitionVars) {
+		systemModule := validPartitions.nameForType("system")
 		ctx.CreateModule(
 			filesystem.SystemOtherImageFactory,
 			&filesystem.SystemOtherImageProperties{
 				System_image:                    &systemModule,
-				Preinstall_dexpreopt_files_from: partitions.moduleNames(),
+				Preinstall_dexpreopt_files_from: validPartitions.moduleNames(),
 			},
 			&struct {
 				Name *string
 			}{
-				Name: proptools.StringPtr(systemOtherImageName),
+				Name: proptools.StringPtr(generatedModuleNameForPartition(ctx.Config(), "system_other")),
 			},
 		)
 	}
@@ -329,13 +415,26 @@ func (f *filesystemCreator) createInternalModules(ctx android.LoadHookContext) {
 		// Add this to soongGeneratedPartitions. fsgen uses this to create the deps of vbmeta images.
 		// vbmeta_system of some products chain pvmfw, and adding this
 		// here ensures that this chain will be present in the autogenerated vbmeta images.
-		partitions = append(partitions,
+		validPartitions = append(validPartitions,
 			generatedPartitionData{
 				partitionType: "pvmfw",
 				moduleName:    strings.TrimPrefix(*pvmfwProperties.Image, ":"),
 				supported:     true,
 				handwritten:   true,
 			})
+	}
+	if tzsw, ok := f.createTzsw(ctx); ok {
+		// Add this to soongGeneratedPartitions. fsgen uses this to create the deps of vbmeta images.
+		// vbmeta_system of some products chain pvmfw, and adding this
+		// here ensures that this chain will be present in the autogenerated vbmeta images.
+		validPartitions = append(validPartitions,
+			generatedPartitionData{
+				partitionType: "tzsw",
+				moduleName:    tzsw,
+				supported:     true,
+				handwritten:   false,
+			})
+		f.properties.Tzsw = tzsw
 	}
 
 	if radioImgModuleName := createRadioImg(ctx); radioImgModuleName != "" {
@@ -345,21 +444,26 @@ func (f *filesystemCreator) createInternalModules(ctx android.LoadHookContext) {
 		f.properties.Bootloader = bootloader
 	}
 
-	for _, x := range f.createVbmetaPartitions(ctx, partitions) {
+	for _, x := range f.createVbmetaPartitions(ctx, validPartitions) {
 		f.properties.Vbmeta_module_names = append(f.properties.Vbmeta_module_names, x.moduleName)
 		f.properties.Vbmeta_partition_names = append(f.properties.Vbmeta_partition_names, x.partitionName)
 	}
 
+	var systemOtherImageName string
+	if buildingSystemOtherImage(partitionVars) {
+		systemOtherImageName = generatedModuleNameForPartition(ctx.Config(), "system_other")
+	}
+
 	var superImageSubpartitions []string
 	if buildingSuperImage(partitionVars) {
-		superImageSubpartitions = createSuperImage(ctx, partitions, partitionVars, systemOtherImageName)
+		superImageSubpartitions = createSuperImage(ctx, validPartitions, partitionVars, systemOtherImageName)
 		f.properties.Super_image = ":" + generatedModuleNameForPartition(ctx.Config(), "super")
 	} else if partitionVars.ProductUseDynamicPartitions {
-		createSuperImage(ctx, partitions, partitionVars, systemOtherImageName)
+		createSuperImage(ctx, validPartitions, partitionVars, systemOtherImageName)
 	}
 
 	ctx.Config().Get(fsGenStateOnceKey).(*FsGenState).soongGeneratedPartitions = partitions
-	f.createDeviceModule(ctx, partitions, f.properties.Vbmeta_module_names, superImageSubpartitions)
+	f.createDeviceModule(ctx, validPartitions, f.properties.Vbmeta_module_names, superImageSubpartitions)
 }
 
 func generatedModuleName(cfg android.Config, suffix string) string {
@@ -382,6 +486,10 @@ func buildingSystemExtImage(partitionVars android.PartitionVariables) bool {
 	return partitionVars.PartitionQualifiedVariables["system_ext"].BuildingImage
 }
 
+func buildingProductImage(partitionVars android.PartitionVariables) bool {
+	return partitionVars.PartitionQualifiedVariables["product"].BuildingImage
+}
+
 func buildingSystemOtherImage(partitionVars android.PartitionVariables) bool {
 	// TODO: Recreate this logic from make instead of just depending on the final result variable:
 	// https://cs.android.com/android/platform/superproject/main/+/main:build/make/core/board_config.mk;l=429;drc=15a0df840e7093f65518003ab80cf24a3d9e8e6a
@@ -390,28 +498,59 @@ func buildingSystemOtherImage(partitionVars android.PartitionVariables) bool {
 
 func (f *filesystemCreator) createBootloader(ctx android.LoadHookContext) (string, bool) {
 	partitionVars := ctx.Config().ProductVariables().PartitionVarsForSoongMigrationOnlyDoNotUse
-	bootloaderPath := partitionVars.PrebuiltBootloader
-	if filePath := android.ExistentPathForSource(ctx, partitionVars.BootloaderFilePath, "bootloader.img"); filePath.Valid() {
-		bootloaderPath = filePath.String()
+	var bootloaderSrc string
+	path := partitionVars.BootloaderFilePath
+
+	if android.SrcIsModule(path) != "" {
+		bootloaderSrc = path
+	} else if filePath := android.ExistentPathForSource(ctx, path, "bootloader.img"); filePath.Valid() {
+		bootloaderSrc = filePath.String()
 	}
-	if len(bootloaderPath) == 0 {
+	if bootloaderSrc == "" {
 		return "", false
 	}
 
+	boardPlatform := proptools.String(ctx.Config().ProductVariables().BoardPlatform)
+
 	bootloaderModuleName := generatedModuleName(ctx.Config(), "bootloader")
 	bootloaderProps := filesystem.PrebuiltBootloaderProperties{
-		Src:               proptools.StringPtr(bootloaderPath),
+		Src:               &bootloaderSrc,
 		Ab_ota_partitions: partitionVars.AbOtaBootloaderPartitions,
-		Unpack_tool:       proptools.StringPtr(fmt.Sprintf("vendor/google_devices/%s/prebuilts/misc_bins/fbimg/fbpacktool.py", proptools.String(ctx.Config().ProductVariables().BoardPlatform))),
+		Unpack_tool:       proptools.StringPtr(fmt.Sprintf("vendor/google_devices/%s/prebuilts/misc_bins/fbimg/fbpacktool.py", boardPlatform)),
+		Unpack_tool_deps:  []string{fmt.Sprintf("vendor/google_devices/%s/prebuilts/misc_bins/fbimg/*.py", boardPlatform)},
 	}
-	ctx.CreateModuleInDirectory(filesystem.PrebuiltBootloaderFactory, ".",
+
+	ctx.CreateModuleInDirectory(
+		filesystem.PrebuiltBootloaderFactory,
+		".",
 		&struct {
 			Name *string
 		}{
 			Name: &bootloaderModuleName,
 		},
-		&bootloaderProps)
+		&bootloaderProps,
+	)
 	return bootloaderModuleName, true
+}
+
+func (f *filesystemCreator) createTzsw(ctx android.LoadHookContext) (string, bool) {
+	partitionVars := ctx.Config().ProductVariables().PartitionVarsForSoongMigrationOnlyDoNotUse
+	if len(partitionVars.BoardPrebuiltTzswImagePath) == 0 {
+		return "", false
+	}
+
+	tzswModuleName := generatedModuleName(ctx.Config(), "tzsw")
+	props := filesystem.PrebuiltTzswProperties{
+		Src: proptools.StringPtr(partitionVars.BoardPrebuiltTzswImagePath),
+	}
+	ctx.CreateModuleInDirectory(filesystem.PrebuiltTzswFactory, ".",
+		&struct {
+			Name *string
+		}{
+			Name: &tzswModuleName,
+		},
+		&props)
+	return tzswModuleName, true
 }
 
 func (f *filesystemCreator) createReleaseToolsFilegroup(ctx android.LoadHookContext) (string, bool) {
@@ -510,7 +649,11 @@ func (f *filesystemCreator) createDeviceModule(
 		partitionProps.Vendor_partition_name = proptools.StringPtr(modName)
 	}
 	if modName := partitions.nameForType("product"); modName != "" && !android.InList("product", superImageSubPartitions) {
-		partitionProps.Product_partition_name = proptools.StringPtr(modName)
+		if buildingProductImage(partitionVars) {
+			partitionProps.Product_partition_name = proptools.StringPtr(modName)
+		} else {
+			infoPartitionProps.Product_partition_name = proptools.StringPtr(modName)
+		}
 	}
 	if modName := partitions.nameForType("odm"); modName != "" && !android.InList("odm", superImageSubPartitions) {
 		partitionProps.Odm_partition_name = proptools.StringPtr(modName)
@@ -542,6 +685,9 @@ func (f *filesystemCreator) createDeviceModule(
 	if f.properties.Vendor_boot_debug_image != "" {
 		partitionProps.Vendor_boot_debug_partition_name = proptools.StringPtr(generatedModuleNameForPartition(ctx.Config(), "vendor_boot-debug"))
 	}
+	if f.properties.Vendor_boot_test_harness_image != "" {
+		partitionProps.Vendor_boot_test_harness_partition_name = proptools.StringPtr(generatedModuleNameForPartition(ctx.Config(), "vendor_boot-test-harness"))
+	}
 	if f.properties.Init_boot_image != "" {
 		partitionProps.Init_boot_partition_name = proptools.StringPtr(generatedModuleNameForPartition(ctx.Config(), "init_boot"))
 	} else if partitionVars.BuildingRamdiskImage {
@@ -555,21 +701,44 @@ func (f *filesystemCreator) createDeviceModule(
 		partitionProps.Vendor_kernel_ramdisk_partition_name = proptools.StringPtr(modName)
 	}
 
+	// This property is only set in Soong-only builds as not all custom partitions has been
+	// converted to Soong. Unconditionally setting this property will lead to missing
+	// dependencies error.
+	if !ctx.Config().KatiEnabled() {
+		partitionProps.Custom_partitions = partitionVars.CustomImagesPartitions
+	}
+
 	partitionProps.Vbmeta_partitions = vbmetaPartitions
 
+	var targetFilesExtras []filesystem.TargetFilesExtraProp
+	if ctx.Config().VendorConfig("desktop_firmware_shellball_signed").String("target") != "" {
+		targetFilesExtras = append(targetFilesExtras, filesystem.TargetFilesExtraProp{
+			Src: proptools.StringPtr(":desktop-firmware-zip-signed"),
+			Dst: proptools.StringPtr("SIGNED_PREBUILTS/ap-ec-fw-signed.zip"),
+		})
+	}
+
 	deviceProps := &filesystem.DeviceProperties{
-		Main_device:                         proptools.BoolPtr(true),
-		Ab_ota_updater:                      proptools.BoolPtr(partitionVars.AbOtaUpdater),
-		Ab_ota_partitions:                   partitionVars.AbOtaPartitions,
-		Ab_ota_postinstall_config:           partitionVars.AbOtaPostInstallConfig,
-		Android_info:                        proptools.StringPtr(generatedModuleName(ctx.Config(), "android_info.prop")),
-		Kernel_version:                      ctx.Config().ProductVariables().BoardKernelVersion,
-		Partial_ota_update_partitions:       partitionVars.BoardPartialOtaUpdatePartitionsList,
-		Flash_block_size:                    proptools.StringPtr(partitionVars.BoardFlashBlockSize),
-		Bootloader_in_update_package:        proptools.BoolPtr(partitionVars.BootloaderInUpdatePackage),
-		Precompiled_sepolicy_without_vendor: proptools.StringPtr(":precompiled_sepolicy_without_vendor"),
-		Vendor_blobs_license:                vendorBlobsLicenseProp,
-		InfoPartitionProps:                  *infoPartitionProps,
+		Main_device:                          proptools.BoolPtr(true),
+		Ab_ota_updater:                       proptools.BoolPtr(partitionVars.AbOtaUpdater),
+		Ab_ota_partitions:                    partitionVars.AbOtaPartitions,
+		Ab_ota_postinstall_config:            partitionVars.AbOtaPostInstallConfig,
+		Android_info:                         proptools.StringPtr(generatedModuleName(ctx.Config(), "android_info.prop")),
+		Kernel_version:                       ctx.Config().ProductVariables().BoardKernelVersion,
+		Partial_ota_update_partitions:        partitionVars.BoardPartialOtaUpdatePartitionsList,
+		Flash_block_size:                     proptools.StringPtr(partitionVars.BoardFlashBlockSize),
+		Bootloader_in_update_package:         proptools.BoolPtr(partitionVars.BootloaderInUpdatePackage),
+		Precompiled_sepolicy_without_vendor:  proptools.StringPtr(":precompiled_sepolicy_without_vendor"),
+		Vendor_blobs_license:                 vendorBlobsLicenseProp,
+		InfoPartitionProps:                   *infoPartitionProps,
+		Minimal_font_footprint:               proptools.BoolPtr(partitionVars.MinimalFontFootprint),
+		Stage_device_files:                   getstageDeviceFileProps(ctx),
+		Product_restrict_vendor_files:        proptools.StringPtr(partitionVars.ProductRestrictVendorFiles),
+		Vendor_product_restrict_vendor_files: proptools.StringPtr(partitionVars.VendorProductRestrictVendorFiles),
+		Vendor_exception_paths:               partitionVars.VendorExceptionPaths,
+		Vendor_exception_modules:             partitionVars.VendorExceptionModules,
+		Additional_update_package_files:      partitionVars.AdditionalUpdatePackageFiles,
+		Target_files_extras:                  targetFilesExtras,
 	}
 
 	if buildingInitBootImage(partitionVars) {
@@ -595,13 +764,16 @@ func (f *filesystemCreator) createDeviceModule(
 	if pvmfwProperties := getPvmfwProperties(ctx); pvmfwProperties != nil {
 		deviceProps.Pvmfw = *pvmfwProperties
 	}
+	if f.properties.Tzsw != "" {
+		deviceProps.Tzsw = proptools.StringPtr(f.properties.Tzsw)
+	}
 
 	if f.properties.Radio_image != "" {
 		deviceProps.Radio_partition_name = &f.properties.Radio_image
 	}
 
-	if ramdisk16kModuleName := createRamdisk16k(ctx); ramdisk16kModuleName != "" {
-		deviceProps.Ramdisk_16k = &ramdisk16kModuleName
+	if ctx.Config().SoongDefinedSystemImage() != "" {
+		deviceProps.System_filelist_diff_ref = proptools.StringPtr(generatedModuleName(ctx.Config(), "system_filelist_check_image"))
 	}
 
 	ctx.CreateModule(filesystem.AndroidDeviceFactory, baseProps, partitionProps, deviceProps)
@@ -665,7 +837,7 @@ func getPvmfwProperties(ctx android.LoadHookContext) *filesystem.PvmfwProperties
 
 	return &filesystem.PvmfwProperties{
 		Image:          proptools.StringPtr(":" + image),
-		Binary:         proptools.StringPtr(":" + bin),
+		Binary_name:    proptools.StringPtr(bin),
 		Avbkey:         proptools.StringPtr(":" + avbkey),
 		Partition_size: partitionSize,
 	}
@@ -677,11 +849,19 @@ func createRamdisk16k(ctx android.LoadHookContext) string {
 	if kernelPath == "" {
 		return ""
 	}
+
 	name := generatedModuleNameForPartition(ctx.Config(), "ramdisk_16k")
 	props := filesystem.Ramdisk16kImgProperties{
-		Srcs:   partitionVars.BoardKernelModules16K,
-		Load:   partitionVars.BoardKernelModulesLoad16K,
-		Kernel: proptools.StringPtr(kernelPath),
+		System_dep: proptools.StringPtr(fmt.Sprintf(":%s{.modules.zip}", generatedModuleName(ctx.Config(), "system_dlkm-kernel-modules"))),
+		Kernel:     proptools.StringPtr(kernelPath),
+	}
+
+	if partitionVars.BoardKernelModulesZip != "" {
+		props.Zip.Src = &partitionVars.BoardKernelModulesZip
+		props.Zip.Extra_blocked_modules = partitionVars.BoardKernelModulesZipExtraBlocked16kModules
+	} else {
+		props.Srcs = partitionVars.BoardKernelModules16K
+		props.Load = partitionVars.BoardKernelModulesLoad16K
 	}
 
 	ctx.CreateModuleInDirectory(
@@ -858,6 +1038,16 @@ func partitionSpecificFsProps(ctx android.EarlyModuleContext, partitions allGene
 		} else if len(partitionVars.ProductFsCompression) > 0 {
 			ctx.ModuleErrorf("Unrecognized PRODUCT_FS_COMPRESSION value %s", partitionVars.ProductFsCompression)
 		}
+		if s, err := strconv.ParseInt(partitionVars.BoardF2fsBlockSize, 10, 64); err == nil {
+			fsProps.F2fs_blocksize = proptools.Int64Ptr(s)
+		} else if len(partitionVars.BoardF2fsBlockSize) > 0 {
+			ctx.ModuleErrorf("Unrecognized BOARD_F2FS_BLOCKSIZE value %s", partitionVars.BoardF2fsBlockSize)
+		}
+		if s, err := strconv.ParseBool(partitionVars.BoardF2fsPackedSsa); err == nil {
+			fsProps.Support_f2fs_packedssa = proptools.BoolPtr(s)
+		} else if len(partitionVars.BoardF2fsPackedSsa) > 0 {
+			ctx.ModuleErrorf("Unrecognized BOARD_F2FS_PACKED_SSA value %s", partitionVars.BoardF2fsPackedSsa)
+		}
 
 	case "ramdisk":
 		// Following the logic in https://cs.android.com/android/platform/superproject/main/+/c3c5063df32748a8806ce5da5dd0db158eab9ad9:build/make/core/Makefile;l=1307
@@ -908,22 +1098,47 @@ func partitionSpecificFsProps(ctx android.EarlyModuleContext, partitions allGene
 		fsProps.Security_patch = proptools.StringPtr(partitionVars.OdmDlkmSecurityPatch)
 		fsProps.Stem = proptools.StringPtr("odm_dlkm.img")
 	case "vendor_ramdisk":
-		if recoveryName := partitions.nameForType("recovery"); recoveryName != "" {
+		if recoveryName := partitions.nameForType("recovery"); recoveryName != "" && !ctx.DeviceConfig().BoardIncludeRecoveryRamdiskInVendorBoot() {
 			fsProps.Include_files_of = []string{recoveryName}
 		}
 		fsProps.Stem = proptools.StringPtr("vendor_ramdisk.img")
 	case "vendor_ramdisk-debug":
-		if recoveryName := partitions.nameForType("recovery"); recoveryName != "" {
-			fsProps.Include_files_of = []string{recoveryName}
-		}
 		fsProps.Include_files_of = append(
 			fsProps.Include_files_of,
 			generatedModuleNameForPartition(ctx.Config(), "vendor_ramdisk"),
+		)
+		if recoveryName := partitions.nameForType("recovery"); recoveryName != "" && !ctx.DeviceConfig().BoardIncludeRecoveryRamdiskInVendorBoot() {
+			fsProps.Include_files_of = append(
+				fsProps.Include_files_of,
+				recoveryName,
+			)
+		}
+		fsProps.Include_files_of = append(
+			fsProps.Include_files_of,
 			generatedModuleNameForPartition(ctx.Config(), "debug_ramdisk"),
 		)
 		fsProps.Stem = proptools.StringPtr("vendor_ramdisk-debug.img")
+	case "vendor_ramdisk-test-harness":
+		fsProps.Include_files_of = append(
+			fsProps.Include_files_of,
+			generatedModuleNameForPartition(ctx.Config(), "vendor_ramdisk"),
+		)
+		if recoveryName := partitions.nameForType("recovery"); recoveryName != "" && !ctx.DeviceConfig().BoardIncludeRecoveryRamdiskInVendorBoot() {
+			fsProps.Include_files_of = append(
+				fsProps.Include_files_of,
+				recoveryName,
+			)
+		}
+		fsProps.Include_files_of = append(
+			fsProps.Include_files_of,
+			generatedModuleNameForPartition(ctx.Config(), "debug_ramdisk"),
+			generatedModuleNameForPartition(ctx.Config(), "test_harness_ramdisk"),
+		)
+		fsProps.Stem = proptools.StringPtr("vendor_ramdisk-test-harness.img")
 	case "vendor_kernel_ramdisk":
 		fsProps.Stem = proptools.StringPtr("vendor_kernel_ramdisk.img")
+	case "vendor_ramdisk_fragment_dlkm":
+		fsProps.Ramdisk_fragment_name = proptools.StringPtr("dlkm")
 	}
 }
 
@@ -934,18 +1149,22 @@ var (
 		"odm_dlkm",
 		"vendor_ramdisk",
 		"vendor_ramdisk-debug",
+		"vendor_ramdisk-test-harness",
 		"vendor_kernel_ramdisk",
+		"vendor_ramdisk_fragment_dlkm",
 	}
 )
 
 // Creates a soong module to build the given partition.
 func (f *filesystemCreator) createPartition(ctx android.LoadHookContext, partitions allGeneratedPartitionData, partition *generatedPartitionData) {
-	// Nextgen team's handwritten soong system image, don't need to create anything ourselves
-	if partition.partitionType == "system" && ctx.Config().UseSoongSystemImage() {
+	// Handwritten images, don't need to create anything
+	if partition.handwritten {
 		return
 	}
 
-	baseProps := generateBaseProps(proptools.StringPtr(partition.moduleName), ctx.Config())
+	moduleName := partition.moduleName
+
+	baseProps := generateBaseProps(proptools.StringPtr(moduleName), ctx.Config())
 
 	fsProps, supported := generateFsProps(ctx, partitions, partition.partitionType)
 	if !supported {
@@ -961,22 +1180,90 @@ func (f *filesystemCreator) createPartition(ctx android.LoadHookContext, partiti
 		}
 	}
 
+	if partitionType == "vendor" {
+		if microdroidVendorImage := proptools.String(ctx.Config().ProductVariables().MicrodroidVendorImageModule); microdroidVendorImage != "" {
+			microdroidVendorDigestModuleName := generatedModuleName(ctx.Config(), "microdroid_vendor_digest")
+			ctx.CreateModule(cc.GenRuleFactory, &struct {
+				Name             *string
+				Srcs             []string
+				Out              []string
+				Cmd              *string
+				Tools            []string
+				Vendor           *bool
+				Compile_multilib *string
+			}{
+				Name:             proptools.StringPtr(microdroidVendorDigestModuleName),
+				Srcs:             []string{}, // Populated in setDepsMutator to handle namespace resolution
+				Out:              []string{"microdroid_vendor_root_digest"},
+				Cmd:              proptools.StringPtr(`$(location avbtool) print_partition_digests --image $(in) | tr -d '\n' | sed -E 's/.*: //g' > $(out)`),
+				Tools:            []string{"avbtool"},
+				Vendor:           proptools.BoolPtr(true),
+				Compile_multilib: proptools.StringPtr("first"),
+			})
+			fsProps.Microdroid_vendor_root_digest = proptools.StringPtr(":" + microdroidVendorDigestModuleName)
+		}
+	}
+
 	if android.InList(partitionType, partitionsWithKernelModules) {
 		f.createPrebuiltKernelModules(ctx, partitionType)
+	}
+	if partitionType == "vendor_ramdisk_fragment_dlkm" {
+		partitionType = "vendor_ramdisk"
+	}
+
+	prebuiltProps := &struct {
+		Prebuilt_module_name *string
+	}{}
+
+	if partitionType == "system" {
+		prebuiltProps.Prebuilt_module_name = proptools.StringPtr(ctx.Config().ProductSystemPrebuiltModule())
+	} else if partitionType == "system_ext" {
+		prebuiltProps.Prebuilt_module_name = proptools.StringPtr(ctx.Config().ProductSystemExtPrebuiltModule())
+	}
+
+	if proptools.String(prebuiltProps.Prebuilt_module_name) != "" {
+		if ctx.Config().ProductDex2oatPrebuiltModule() == "" {
+			panic("PRODUCT_DEX2OAT_PREBUILT_MODULE must be set if PRODUCT_SYSTEM_PREBUILT_MODULE or PRODUCT_SYSTEM_EXT_PREBUILT_MODULE is set")
+		}
+		if !ctx.Config().UseBuildTimeDexopt() {
+			panic("USE_BUILD_TIME_DEXOPT must be true if PRODUCT_SYSTEM_PREBUILT_MODULE or PRODUCT_SYSTEM_EXT_PREBUILT_MODULE is set")
+		}
 	}
 
 	var module android.Module
 	if partitionType == "system" {
-		module = ctx.CreateModule(filesystem.SystemImageFactory, baseProps, fsProps)
+		module = ctx.CreateModule(filesystem.SystemImageFactory, baseProps, fsProps, prebuiltProps)
 	} else {
 		// Explicitly set the partition.
 		fsProps.Partition_type = proptools.StringPtr(partitionType)
-		module = ctx.CreateModule(filesystem.FilesystemFactory, baseProps, fsProps)
+		module = ctx.CreateModule(filesystem.FilesystemFactory, baseProps, fsProps, prebuiltProps)
 	}
 	module.HideFromMake()
+
 	if partitionType == "vendor" {
 		f.createVendorBuildProp(ctx)
 	}
+}
+
+func (f *filesystemCreator) createBuildTimeDexoptModule(ctx android.LoadHookContext, partitions allGeneratedPartitionData) {
+	if !ctx.Config().UseBuildTimeDexopt() {
+		return
+	}
+
+	moduleName := generatedModuleNameForPartition(ctx.Config(), "system_other")
+	baseProps := generateBaseProps(proptools.StringPtr(moduleName), ctx.Config())
+
+	props := &filesystem.SystemOtherDex2oatImageProperties{}
+
+	props.System_image = proptools.StringPtr(partitions.nameForType("system"))
+	props.System_ext_image = proptools.StringPtr(partitions.nameForType("system_ext"))
+	props.Product_image = proptools.StringPtr(partitions.nameForType("product"))
+	props.Vendor_image = proptools.StringPtr(partitions.nameForType("vendor"))
+	props.Odm_image = proptools.StringPtr(partitions.nameForType("odm"))
+
+	props.Apex_manifest_proto = proptools.StringPtr(":apex_manifest_proto_file")
+
+	ctx.CreateModule(filesystem.SystemOtherDex2oatImageFactory, baseProps, props)
 }
 
 // Creates filegroups for the files specified in BOARD_(partition_)AVB_KEY_PATH
@@ -1069,6 +1356,78 @@ func (f *filesystemCreator) createMiscFilegroups(ctx android.LoadHookContext) {
 			},
 		)
 	}
+
+	for partitionType, specificVars := range partitionVars.PartitionQualifiedVariables {
+		if specificVars.BoardErofsCompressHints != "" {
+			dir := filepath.Dir(specificVars.BoardErofsCompressHints)
+			base := filepath.Base(specificVars.BoardErofsCompressHints)
+			ctx.CreateModuleInDirectory(
+				android.FileGroupFactory,
+				dir,
+				&struct {
+					Name       *string
+					Srcs       []string
+					Visibility []string
+				}{
+					Name:       proptools.StringPtr(fmt.Sprintf("soong_generated_%s_erofs_compress_hints_filegroup", partitionType)),
+					Srcs:       []string{base},
+					Visibility: []string{"//visibility:public"},
+				},
+			)
+		}
+	}
+}
+
+// Creates genrules for dist rules defined in product config
+// One genrule will be created per goal.
+func (f *filesystemCreator) createProductConfigDistGenrules(ctx android.LoadHookContext) {
+	if ctx.Config().KatiEnabled() {
+		// Skip in soong+make builds to prevent duplicate dist rules.
+		return
+	}
+	partitionVars := ctx.Config().ProductVariables().PartitionVarsForSoongMigrationOnlyDoNotUse
+
+	dstToSrcs := map[string]string{}
+	for _, entry := range partitionVars.AllDistSrcDstPairs {
+		split := strings.Split(entry, ":")
+		src, dst := split[0], split[1]
+		dstToSrcs[dst] = src
+	}
+	goalToDst := map[string][]string{}
+	goalToSrcs := map[string][]string{}
+	for _, entry := range partitionVars.AllDistGoalOutputPairs {
+		split := strings.Split(entry, ":")
+		goal, dst := split[0], split[1]
+		src := dstToSrcs[dst]
+		if !strings.HasPrefix(src, ctx.Config().OutDir()) {
+			// check src file is not under out/.
+			// Disting generated files is not supported at the moment (it will cause missing dependency errors).
+			goalToDst[goal] = append(goalToDst[goal], dst)
+			goalToSrcs[goal] = append(goalToSrcs[goal], dstToSrcs[dst])
+		}
+	}
+
+	for goal, srcs := range goalToSrcs {
+		ctx.CreateModuleInDirectory(
+			genrule.GenRuleFactory,
+			".",
+			&struct {
+				Name       *string
+				Srcs       []string
+				Out        []string
+				Cmd        *string
+				Dist       android.Dist
+				Visibility []string
+			}{
+				Name:       proptools.StringPtr("soong_generated_dist_genrule_for_goal_" + goal),
+				Srcs:       srcs,
+				Out:        goalToDst[goal],
+				Cmd:        proptools.StringPtr("in_files=($(in)); out_files=($(out)); for i in $${!in_files[@]}; do cp $${in_files[i]} $${out_files[i]}; done"),
+				Dist:       android.Dist{Targets: []string{goal}},
+				Visibility: []string{"//visibility:public"},
+			},
+		)
+	}
 }
 
 // createPrebuiltKernelModules creates `prebuilt_kernel_modules`. These modules will be added to deps of the
@@ -1078,61 +1437,108 @@ func (f *filesystemCreator) createPrebuiltKernelModules(ctx android.LoadHookCont
 	fsGenState := ctx.Config().Get(fsGenStateOnceKey).(*FsGenState)
 	name := generatedModuleName(ctx.Config(), fmt.Sprintf("%s-kernel-modules", partitionType))
 	partitionVars := ctx.Config().ProductVariables().PartitionVarsForSoongMigrationOnlyDoNotUse
-	props := &struct {
+	commonProps := &struct {
 		Name                  *string
-		Srcs                  []string
-		Src_filenames_to_load []string
-		Srcs_16k              []string
-		System_deps           []string
 		System_dlkm_specific  *bool
 		Vendor_dlkm_specific  *bool
 		Odm_dlkm_specific     *bool
 		Vendor_ramdisk        *bool
 		Vendor_kernel_ramdisk *bool
-		Load_by_default       *bool
-		Blocklist_file        *string
-		Options_file          *string
-		Strip_debug_symbols   *bool
 	}{
 		Name: proptools.StringPtr(name),
 	}
+	props := &kernel.PrebuiltKernelModulesProperties{}
+
+	hasSrcs := []bool{false}
+	setSrcs := func(srcs []string) {
+		if len(srcs) > 0 {
+			props.Srcs = android.NewSimpleConfigurable(srcs)
+			hasSrcs[0] = true
+		}
+	}
+
+	if partitionVars.BoardKernelModulesZip != "" {
+		// This can be either a source file from the top of the tree, or a module reference.
+		// The source file case happens to work because we create these modules in the root
+		// directory.
+		props.Zip.Src = &partitionVars.BoardKernelModulesZip
+		hasSrcs[0] = true
+	}
+
 	switch partitionType {
 	case "system_dlkm":
-		props.Srcs = android.ExistentPathsForSources(ctx, partitionVars.SystemKernelModules).Strings()
-		props.System_dlkm_specific = proptools.BoolPtr(true)
-		if len(partitionVars.SystemKernelLoadModules) == 0 {
-			// Create empty modules.load file for system
-			// https://source.corp.google.com/h/googleplex-android/platform/build/+/ef55daac9954896161b26db4f3ef1781b5a5694c:core/Makefile;l=695-700;drc=549fe2a5162548bd8b47867d35f907eb22332023;bpv=1;bpt=0
-			props.Load_by_default = proptools.BoolPtr(false)
-		}
-		if blocklistFile := partitionVars.SystemKernelBlocklistFile; blocklistFile != "" {
-			props.Blocklist_file = proptools.StringPtr(blocklistFile)
-		}
+		commonProps.System_dlkm_specific = proptools.BoolPtr(true)
 		props.Strip_debug_symbols = proptools.BoolPtr(false)
+
+		if partitionVars.BoardKernelModulesZip != "" {
+			props.Zip.Load_file = proptools.StringPtr("system_dlkm.modules.load")
+			props.Zip.Blocklist_file = proptools.StringPtr("system_dlkm.modules.blocklist")
+		} else {
+			setSrcs(android.ExistentPathsForSources(ctx, partitionVars.SystemKernelModules).Strings())
+			if len(partitionVars.SystemKernelLoadModules) == 0 {
+				// Create empty modules.load file for system
+				// https://source.corp.google.com/h/googleplex-android/platform/build/+/ef55daac9954896161b26db4f3ef1781b5a5694c:core/Makefile;l=695-700;drc=549fe2a5162548bd8b47867d35f907eb22332023;bpv=1;bpt=0
+				props.Load_by_default = proptools.BoolPtr(false)
+			}
+			if blocklistFile := partitionVars.SystemKernelBlocklistFile; blocklistFile != "" {
+				props.Blocklist_file = proptools.StringPtr(blocklistFile)
+			}
+		}
 	case "vendor_dlkm":
-		props.Srcs = android.ExistentPathsForSources(ctx, partitionVars.VendorKernelModules).Strings()
-		props.Src_filenames_to_load = partitionVars.VendorKernelModulesLoad
-		props.Srcs_16k = android.ExistentPathsForSources(ctx, partitionVars.VendorKernelModules2ndStage16kbMode).Strings()
-		if len(partitionVars.SystemKernelModules) > 0 {
-			props.System_deps = []string{":" + generatedModuleName(ctx.Config(), "system_dlkm-kernel-modules") + "{.modules}"}
-		}
-		props.Vendor_dlkm_specific = proptools.BoolPtr(true)
-		if blocklistFile := partitionVars.VendorKernelBlocklistFile; blocklistFile != "" {
-			props.Blocklist_file = proptools.StringPtr(blocklistFile)
-		}
+		commonProps.Vendor_dlkm_specific = proptools.BoolPtr(true)
 		if partitionVars.DoNotStripVendorModules {
 			props.Strip_debug_symbols = proptools.BoolPtr(false)
 		}
-	case "odm_dlkm":
-		props.Srcs = android.ExistentPathsForSources(ctx, partitionVars.OdmKernelModules).Strings()
-		props.Odm_dlkm_specific = proptools.BoolPtr(true)
-		if blocklistFile := partitionVars.OdmKernelBlocklistFile; blocklistFile != "" {
-			props.Blocklist_file = proptools.StringPtr(blocklistFile)
+
+		if partitionVars.BoardKernelModulesZip != "" {
+			setSrcs(android.ExistentPathsForSources(ctx, partitionVars.BoardKernelModulesZipExtraVendorKernelModules).Strings())
+			props.Zip.Load_file = proptools.StringPtr("vendor_dlkm.modules.load")
+			props.Zip.Blocklist_file = proptools.StringPtr("vendor_dlkm.modules.blocklist")
+			// TODO: Should probably remove the device name from this file
+			props.Zip.Srcs_16k_cfg_file = proptools.StringPtr(fmt.Sprintf("init.insmod.%s.cfg", ctx.Config().DeviceName()))
+			// unconditionally add this dep when using a zip, as we don't know if there are actually
+			// kernel modules for the system or not until execution time.
+			props.System_dep = proptools.StringPtr(":" + generatedModuleName(ctx.Config(), "system_dlkm-kernel-modules") + "{.modules.zip}")
+		} else {
+			setSrcs(android.ExistentPathsForSources(ctx, partitionVars.VendorKernelModules).Strings())
+			props.Src_filenames_to_load = partitionVars.VendorKernelModulesLoad
+			props.Srcs_16k = android.ExistentPathsForSources(ctx, partitionVars.VendorKernelModules2ndStage16kbMode).Strings()
+			if len(partitionVars.SystemKernelModules) > 0 {
+				props.System_dep = proptools.StringPtr(":" + generatedModuleName(ctx.Config(), "system_dlkm-kernel-modules") + "{.modules.zip}")
+			}
+			if blocklistFile := partitionVars.VendorKernelBlocklistFile; blocklistFile != "" {
+				props.Blocklist_file = proptools.StringPtr(blocklistFile)
+			}
 		}
+	case "odm_dlkm":
+		commonProps.Odm_dlkm_specific = proptools.BoolPtr(true)
 		props.Strip_debug_symbols = proptools.BoolPtr(false)
-	case "vendor_ramdisk", "vendor_ramdisk-debug":
-		props.Srcs = android.ExistentPathsForSources(ctx, partitionVars.VendorRamdiskKernelModules).Strings()
-		props.Vendor_ramdisk = proptools.BoolPtr(true)
+
+		if partitionVars.BoardKernelModulesZip != "" {
+			props.Zip.Load_file = proptools.StringPtr("odm_dlkm.modules.load")
+			props.Zip.Blocklist_file = proptools.StringPtr("odm_dlkm.modules.blocklist")
+		} else {
+			setSrcs(android.ExistentPathsForSources(ctx, partitionVars.OdmKernelModules).Strings())
+			if blocklistFile := partitionVars.OdmKernelBlocklistFile; blocklistFile != "" {
+				props.Blocklist_file = proptools.StringPtr(blocklistFile)
+			}
+		}
+	case "vendor_ramdisk", "vendor_ramdisk-debug", "vendor_ramdisk-test-harness", "vendor_ramdisk_fragment_dlkm":
+		commonProps.Vendor_ramdisk = proptools.BoolPtr(true)
+
+		if partitionType == "vendor_ramdisk" && buildingVendorRamdiskFragmentDlkm(ctx, partitionVars) {
+			// Skip including the kernel modules in vendor_ramdisk.
+			// The kernel modules will come from the dlkm ramdisk fragment.
+			return
+		}
+
+		if partitionVars.BoardKernelModulesZip != "" {
+			// Pixels don't use BOARD_VENDOR_RAMDISK_KERNEL_MODULES
+			return
+		}
+
+		setSrcs(android.ExistentPathsForSources(ctx, partitionVars.VendorRamdiskKernelModules).Strings())
+
 		if blocklistFile := partitionVars.VendorRamdiskKernelBlocklistFile; blocklistFile != "" {
 			props.Blocklist_file = proptools.StringPtr(blocklistFile)
 		}
@@ -1143,25 +1549,77 @@ func (f *filesystemCreator) createPrebuiltKernelModules(ctx android.LoadHookCont
 			props.Strip_debug_symbols = proptools.BoolPtr(false)
 		}
 	case "vendor_kernel_ramdisk":
-		props.Srcs = android.ExistentPathsForSources(ctx, partitionVars.VendorKernelRamdiskKernelModules).Strings()
-		props.Vendor_kernel_ramdisk = proptools.BoolPtr(true)
+		commonProps.Vendor_kernel_ramdisk = proptools.BoolPtr(true)
 		props.Strip_debug_symbols = proptools.BoolPtr(false)
+		if partitionVars.BoardKernelModulesZip != "" {
+			props.Zip.Load_file = proptools.StringPtr("vendor_kernel_boot.modules.load")
+			props.Zip.Extra_loads = partitionVars.BoardKernelModulesZipExtraVendorKernelRamdiskLoads
+		} else {
+			setSrcs(android.ExistentPathsForSources(ctx, partitionVars.VendorKernelRamdiskKernelModules).Strings())
+		}
 	default:
 		ctx.ModuleErrorf("DLKM is not supported for %s\n", partitionType)
 	}
 
-	if len(props.Srcs) == 0 {
+	if !hasSrcs[0] {
 		return // do not generate `prebuilt_kernel_modules` if there are no sources
 	}
 
 	kernelModule := ctx.CreateModuleInDirectory(
 		kernel.PrebuiltKernelModulesFactory,
 		".", // create in root directory for now
+		commonProps,
 		props,
 	)
 	kernelModule.HideFromMake()
 	// Add to deps
 	(*fsGenState.fsDeps[partitionType])[name] = defaultDepCandidateProps(ctx.Config())
+
+	if !ctx.Config().KatiEnabled() && partitionType == "vendor_ramdisk_fragment_dlkm" && len(partitionVars.VendorRamdiskRecoveryKernelModulesLoad) > 0 {
+		genModuleName := generatedModuleName(ctx.Config(), "vendor_ramdisk-modules.load.recovery.gen")
+		var basenames []string
+		for _, filename := range partitionVars.VendorRamdiskRecoveryKernelModulesLoad {
+			base := filepath.Base(filename)
+			if base != "" && base != "." {
+				basenames = append(basenames, base)
+			}
+		}
+		ctx.CreateModuleInDirectory(
+			genrule.GenRuleFactory,
+			".",
+			&struct {
+				Name *string
+				Out  []string
+				Cmd  *string
+			}{
+				Name: proptools.StringPtr(genModuleName),
+				Out:  []string{"modules.load.recovery"},
+				Cmd:  proptools.StringPtr(fmt.Sprintf("printf '%%s\\n' %s > $(out)", strings.Join(basenames, " "))),
+			},
+		)
+
+		recoveryModuleName := generatedModuleName(ctx.Config(), "vendor_ramdisk-modules.load.recovery")
+		ctx.CreateModule(etc.PrebuiltLibFactory, &struct {
+			Name                                      *string
+			Src                                       proptools.Configurable[string]
+			Relative_install_path                     *string
+			Vendor_ramdisk                            *bool
+			Install_path_skip_first_stage_ramdisk_dir *bool
+			Install_in_root                           *bool
+			Filename                                  *string
+		}{
+			Name:                  proptools.StringPtr(recoveryModuleName),
+			Src:                   proptools.NewSimpleConfigurable(":" + genModuleName),
+			Relative_install_path: proptools.StringPtr("modules"),
+			Vendor_ramdisk:        proptools.BoolPtr(true),
+			Install_path_skip_first_stage_ramdisk_dir: proptools.BoolPtr(true),
+			Install_in_root: proptools.BoolPtr(true),
+			Filename:        proptools.StringPtr("modules.load.recovery"),
+		})
+
+		// Add to deps of vendor_ramdisk
+		(*fsGenState.fsDeps["vendor_ramdisk"])[recoveryModuleName] = defaultDepCandidateProps(ctx.Config())
+	}
 }
 
 // Create an android_info module. This will be used to create /vendor/build.prop
@@ -1308,6 +1766,7 @@ type filesystemBaseProperty struct {
 	Compile_multilib        *string
 	Native_bridge_supported *bool
 	Visibility              []string
+	Unchecked_module        *bool
 }
 
 func generateBaseProps(namePtr *string, config android.Config) *filesystemBaseProperty {
@@ -1317,6 +1776,9 @@ func generateBaseProps(namePtr *string, config android.Config) *filesystemBasePr
 		Native_bridge_supported: proptools.BoolPtr(config.ProductVariables().NativeBridgeArch != nil),
 		// The vbmeta modules are currently in the root directory and depend on the partitions
 		Visibility: []string{"//.", "//build/soong:__subpackages__"},
+		// Don't build this module on checkbuilds, the soong-built partitions are still in-progress
+		// and sometimes don't build.
+		Unchecked_module: proptools.BoolPtr(true),
 	}
 }
 
@@ -1326,7 +1788,7 @@ func generateFsProps(ctx android.EarlyModuleContext, partitions allGeneratedPart
 	partitionVars := ctx.Config().ProductVariables().PartitionVarsForSoongMigrationOnlyDoNotUse
 	var avbInfo avbInfo
 	var fsType string
-	if strings.Contains(partitionType, "ramdisk") {
+	if strings.Contains(partitionType, "ramdisk") || (partitionType == "recovery" && ctx.DeviceConfig().BoardIncludeRecoveryRamdiskInVendorBoot()) {
 		fsType = "compressed_cpio"
 	} else {
 		specificPartitionVars := partitionVars.PartitionQualifiedVariables[partitionType]
@@ -1337,31 +1799,89 @@ func generateFsProps(ctx android.EarlyModuleContext, partitions allGeneratedPart
 		}
 	}
 
-	fsProps.Type = proptools.StringPtr(fsType)
-	if filesystem.GetFsTypeFromString(ctx, *fsProps.Type).IsUnknown() {
+	fsProps.Type = proptools.NewSimpleConfigurable(fsType)
+	if partitionType == "recovery" && ctx.DeviceConfig().BoardIncludeRecoveryRamdiskInVendorBoot() {
+		fsProps.Ramdisk_fragment_name = proptools.StringPtr("recovery")
+	}
+	if filesystem.GetFsTypeFromString(ctx, fsType).IsUnknown() {
 		// Currently the android_filesystem module type only supports a handful of FS types like ext4, erofs
 		return nil, false
 	}
 
-	if *fsProps.Type == "erofs" {
-		if partitionVars.BoardErofsCompressor != "" {
-			fsProps.Erofs.Compressor = proptools.StringPtr(partitionVars.BoardErofsCompressor)
+	switch fsType {
+	case "erofs":
+		specificPartitionVars := partitionVars.PartitionQualifiedVariables[partitionType]
+		compressor := partitionVars.BoardErofsCompressor
+		if specificPartitionVars.BoardErofsCompressor != "" {
+			compressor = specificPartitionVars.BoardErofsCompressor
 		}
-		if partitionVars.BoardErofsCompressorHints != "" {
-			fsProps.Erofs.Compress_hints = proptools.StringPtr(":soong_generated_board_erofs_compress_hints_filegroup")
+		if compressor != "" && compressor != "none" {
+			fsProps.Erofs.Compressor = proptools.NewSimpleConfigurable(compressor)
+
+			hints := partitionVars.BoardErofsCompressorHints
+			hintsFilegroup := "soong_generated_board_erofs_compress_hints_filegroup"
+			if specificPartitionVars.BoardErofsCompressHints != "" {
+				hints = specificPartitionVars.BoardErofsCompressHints
+				hintsFilegroup = fmt.Sprintf("soong_generated_%s_erofs_compress_hints_filegroup", partitionType)
+			}
+			if hints != "" {
+				fsProps.Erofs.Compress_hints = proptools.NewSimpleConfigurable(":" + hintsFilegroup)
+			}
+		} else if compressor == "none" {
+			fsProps.Erofs.Compressor = proptools.NewSimpleConfigurable("none")
 		}
 		if s, err := strconv.ParseBool(partitionVars.BoardErofsShareDupBlocks); err == nil {
 			fsProps.Share_dup_blocks = proptools.BoolPtr(s)
 		}
-	} else if *fsProps.Type == "ext4" {
+		if partitionVars.BoardErofsEnableDedupe != "" {
+			s, err := strconv.ParseBool(partitionVars.BoardErofsEnableDedupe)
+			if err != nil {
+				panic(fmt.Sprintf("erofs enable dedupe must be a bool, got %s", partitionVars.BoardErofsEnableDedupe))
+			}
+			fsProps.Erofs.Enable_dedupe = proptools.BoolPtr(s)
+		}
+		if len(partitionVars.BoardErofsPclusterSize) > 0 {
+			parsed, err := strconv.ParseInt(partitionVars.BoardErofsPclusterSize, 10, 64)
+			if err != nil {
+				panic(fmt.Sprintf("erofs pcluster size must be an int, got %s", partitionVars.BoardErofsPclusterSize))
+			}
+			fsProps.Erofs.Pcluster_size = &parsed
+		}
+		// BOARD_*IMAGE_PCLUSTER_SIZE overrides BOARD_EROFS_PCLUSTER_SIZE
+		if len(specificPartitionVars.BoardErofsPclusterSize) > 0 {
+			parsed, err := strconv.ParseInt(specificPartitionVars.BoardErofsPclusterSize, 10, 64)
+			if err != nil {
+				panic(fmt.Sprintf("%s erofs pcluster size must be an int, got %s", partitionType, specificPartitionVars.BoardErofsPclusterSize))
+			}
+			fsProps.Erofs.Pcluster_size = &parsed
+		}
+		if len(partitionVars.BoardErofsBlockSize) > 0 {
+			parsed, err := strconv.ParseInt(partitionVars.BoardErofsBlockSize, 10, 64)
+			if err != nil {
+				panic(fmt.Sprintf("erofs pcluster size must be an int, got %s", partitionVars.BoardErofsBlockSize))
+			}
+			fsProps.Erofs.Block_size = &parsed
+		}
+		// BOARD_*IMAGE_EROFS_BLOCKSIZE overrides BOARD_EROFS_BLOCKSIZE
+		if len(specificPartitionVars.BoardErofsBlockSize) > 0 {
+			parsed, err := strconv.ParseInt(specificPartitionVars.BoardErofsBlockSize, 10, 64)
+			if err != nil {
+				panic(fmt.Sprintf("%s erofs block size must be an int, got %s", partitionType, specificPartitionVars.BoardErofsBlockSize))
+			}
+			fsProps.Erofs.Block_size = &parsed
+		}
+		if specificPartitionVars.BoardErofsEnableDedupe != "" {
+			s, err := strconv.ParseBool(specificPartitionVars.BoardErofsEnableDedupe)
+			if err != nil {
+				panic(fmt.Sprintf("%s erofs enable dedupe must be a bool, got %s", partitionType, specificPartitionVars.BoardErofsEnableDedupe))
+			}
+			fsProps.Erofs.Enable_dedupe = proptools.BoolPtr(s)
+		}
+	case "ext4":
 		if s, err := strconv.ParseBool(partitionVars.BoardExt4ShareDupBlocks); err == nil {
 			fsProps.Share_dup_blocks = proptools.BoolPtr(s)
 		}
 	}
-
-	// Don't build this module on checkbuilds, the soong-built partitions are still in-progress
-	// and sometimes don't build.
-	fsProps.Unchecked_module = proptools.BoolPtr(true)
 
 	// BOARD_AVB_ENABLE
 	fsProps.Use_avb = avbInfo.avbEnable
@@ -1374,6 +1894,10 @@ func generateFsProps(ctx android.EarlyModuleContext, partitions allGeneratedPart
 	// BOARD_AVB_SYSTEM_ROLLBACK_INDEX_LOCATION
 	fsProps.Rollback_index_location = avbInfo.avbRollbackIndexLocation
 	fsProps.Avb_hash_algorithm = avbInfo.avbHashAlgorithm
+
+	// Do not use a fixed timestamp.
+	// This prevents a full push on the first adb sync.
+	fsProps.No_use_fixed_timestamp = proptools.BoolPtr(true)
 
 	fsProps.Partition_name = proptools.StringPtr(partitionType)
 
@@ -1395,7 +1919,19 @@ func generateFsProps(ctx android.EarlyModuleContext, partitions allGeneratedPart
 
 	}
 
+	fsProps.Enable_host_init_verifier_check = proptools.BoolPtr(false)
+
 	partitionSpecificFsProps(ctx, partitions, fsProps, partitionType)
+
+	// When USE_BUILD_TIME_DEXOPT is enabled, we skip packaging the initial
+	// filesystem image because the dexopt merger will re-package the partition
+	// image after injecting the dexopt artifacts.
+	if ctx.Config().UseBuildTimeDexopt() {
+		switch partitionType {
+		case "system", "system_ext", "product", "vendor", "odm":
+			fsProps.Skip_packaging = proptools.BoolPtr(true)
+		}
+	}
 
 	return fsProps, true
 }
@@ -1432,14 +1968,16 @@ func getAvbInfo(config android.Config, partitionType string) avbInfo {
 				}
 				result.avbRollbackIndex = &parsed
 			}
+			// The global BoardAvbAlgorithm should only apply to vbmeta.
+			if partitionVars.BoardAvbAlgorithm != "" {
+				result.avbAlgorithm = proptools.StringPtr(partitionVars.BoardAvbAlgorithm)
+			}
 		}
 		if specificPartitionVars.BoardAvbKeyPath != "" {
 			result.avbKeyPath = proptools.StringPtr(specificPartitionVars.BoardAvbKeyPath)
 		}
 		if specificPartitionVars.BoardAvbAlgorithm != "" {
 			result.avbAlgorithm = proptools.StringPtr(specificPartitionVars.BoardAvbAlgorithm)
-		} else if partitionVars.BoardAvbAlgorithm != "" {
-			result.avbAlgorithm = proptools.StringPtr(partitionVars.BoardAvbAlgorithm)
 		}
 		if specificPartitionVars.BoardAvbRollbackIndex != "" {
 			parsed, err := strconv.ParseInt(specificPartitionVars.BoardAvbRollbackIndex, 10, 64)
@@ -1475,24 +2013,11 @@ func getAvbInfo(config android.Config, partitionType string) avbInfo {
 	return result
 }
 
-func (f *filesystemCreator) createFileListDiffTest(ctx android.ModuleContext, partitionType string, partitionModuleName string) android.Path {
-	partitionImage := ctx.GetDirectDepProxyWithTag(partitionModuleName, generatedFilesystemDepTag)
-	filesystemInfo, ok := android.OtherModuleProvider(ctx, partitionImage, filesystem.FilesystemProvider)
-	if !ok {
-		ctx.ModuleErrorf("Expected module %s to provide FileysystemInfo", partitionModuleName)
-		return nil
-	}
+func (f *filesystemCreator) createSoongMakeFileListDiffTest(ctx android.ModuleContext, partitionType string, partitionModuleName string) android.Path {
+	fileListFile := filesystem.GetFileListFile(ctx, partitionModuleName, generatedFilesystemDepTag)
 	makeFileList := android.PathForArbitraryOutput(ctx, fmt.Sprintf("target/product/%s/obj/PACKAGING/%s_intermediates/file_list.txt", ctx.Config().DeviceName(), partitionType))
-	diffTestResultFile := android.PathForModuleOut(ctx, fmt.Sprintf("diff_test_%s.txt", partitionModuleName))
-
-	builder := android.NewRuleBuilder(pctx, ctx)
-	builder.Command().BuiltTool("file_list_diff").
-		Input(makeFileList).
-		Input(filesystemInfo.FileListFile).
-		Text(partitionModuleName)
-	builder.Command().Text("touch").Output(diffTestResultFile)
-	builder.Build(partitionModuleName+" diff test", partitionModuleName+" diff test")
-	return diffTestResultFile
+	diffTestTimestamp := android.PathForModuleOut(ctx, fmt.Sprintf("diff_test_%s.timestamp", partitionModuleName))
+	return filesystem.CreateFileListDiffTest(ctx, diffTestTimestamp, makeFileList, fileListFile, partitionModuleName)
 }
 
 func createFailingCommand(ctx android.ModuleContext, message string) android.Path {
@@ -1500,7 +2025,7 @@ func createFailingCommand(ctx android.ModuleContext, message string) android.Pat
 	hasher.Write([]byte(message))
 	filename := fmt.Sprintf("failing_command_%x.txt", hasher.Sum(nil))
 	file := android.PathForModuleOut(ctx, filename)
-	builder := android.NewRuleBuilder(pctx, ctx)
+	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
 	builder.Command().Textf("echo %s", proptools.NinjaAndShellEscape(message))
 	builder.Command().Text("exit 1 #").Output(file)
 	builder.Build("failing command "+filename, "failing command "+filename)
@@ -1509,8 +2034,8 @@ func createFailingCommand(ctx android.ModuleContext, message string) android.Pat
 
 func createVbmetaDiff(ctx android.ModuleContext, vbmetaModuleName string, vbmetaPartitionName string) android.Path {
 	vbmetaModule := ctx.GetDirectDepProxyWithTag(vbmetaModuleName, generatedVbmetaPartitionDepTag)
-	outputFilesProvider, ok := android.OtherModuleProvider(ctx, vbmetaModule, android.OutputFilesProvider)
-	if !ok {
+	outputFilesProvider := android.GetOutputFiles(ctx, vbmetaModule)
+	if outputFilesProvider == nil {
 		ctx.ModuleErrorf("Expected module %s to provide OutputFiles", vbmetaModule)
 	}
 	if len(outputFilesProvider.DefaultOutputFiles) != 1 {
@@ -1525,7 +2050,7 @@ func createVbmetaDiff(ctx android.ModuleContext, vbmetaModuleName string, vbmeta
 }
 
 func createDiffTest(ctx android.ModuleContext, diffTestResultFile android.WritablePath, file1 android.Path, file2 android.Path) {
-	builder := android.NewRuleBuilder(pctx, ctx)
+	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
 	builder.Command().Text("diff").
 		Input(file1).
 		Input(file2)
@@ -1545,7 +2070,7 @@ func (f *filesystemCreator) DepsMutator(ctx android.BottomUpMutatorContext) {
 		return
 	}
 	for _, name := range ctx.Config().Get(fsGenStateOnceKey).(*FsGenState).soongGeneratedPartitions.names() {
-		if ctx.Config().Get(fsGenStateOnceKey).(*FsGenState).soongGeneratedPartitions.typeForName(name) == "pvmfw" {
+		if android.InList(ctx.Config().Get(fsGenStateOnceKey).(*FsGenState).soongGeneratedPartitions.typeForName(name), []string{"pvmfw", "tzsw"}) {
 			ctx.AddFarVariationDependencies(ctx.Config().AndroidFirstDeviceTarget.Variations(), generatedFilesystemDepTag, name)
 		} else {
 			ctx.AddDependency(ctx.Module(), generatedFilesystemDepTag, name)
@@ -1588,13 +2113,15 @@ func (f *filesystemCreator) GenerateAndroidBuildActions(ctx android.ModuleContex
 	for _, partitionType := range partitions.types() {
 		if android.InList(partitionType, []string{
 			"debug_ramdisk",
+			"test_harness_ramdisk",
 			"vendor_ramdisk-debug",
+			"vendor_ramdisk-test-harness",
 			"vendor_kernel_ramdisk",
 			"pvmfw",
 		}) {
 			continue // Make packaging does not create a filter file for this partition.
 		}
-		diffTestFile := f.createFileListDiffTest(ctx, partitionType, partitions.nameForType(partitionType))
+		diffTestFile := f.createSoongMakeFileListDiffTest(ctx, partitionType, partitions.nameForType(partitionType))
 		diffTestFiles = append(diffTestFiles, diffTestFile)
 		ctx.Phony(fmt.Sprintf("soong_generated_%s_filesystem_test", partitionType), diffTestFile)
 	}
@@ -1649,11 +2176,18 @@ func generateBpContent(ctx android.EarlyModuleContext, partitionType string) str
 	if !fsTypeSupported {
 		return ""
 	}
+	if partitionType == "tzsw" {
+		return "" // TODO: Add support for autogenerating an Android.bp file for tzsw
+	}
 
 	baseProps := generateBaseProps(proptools.StringPtr(generatedModuleNameForPartition(ctx.Config(), partitionType)), ctx.Config())
 	deps := fsGenState.fsDeps[partitionType]
 	highPriorityDeps := fsGenState.generatedPrebuiltEtcModuleNames
-	depProps := generateDepStruct(*deps, highPriorityDeps)
+	var overriddenDeps []string
+	if deps, ok := fsGenState.overriddenModuleNames[partitionType]; ok {
+		overriddenDeps = deps
+	}
+	depProps := generateDepStruct(*deps, highPriorityDeps, overriddenDeps)
 
 	result, err := proptools.RepackProperties([]interface{}{baseProps, fsProps, depProps})
 	if err != nil {

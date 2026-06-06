@@ -26,8 +26,12 @@ import (
 // variants that enforce backwards compatibility.
 type sdkTransitionMutator struct{}
 
-func (sdkTransitionMutator) Split(ctx android.BaseModuleContext) []string {
+func (sdkTransitionMutator) split(ctx android.BaseModuleContext) []string {
 	if ctx.Os() != android.Android {
+		return []string{""}
+	}
+
+	if ctx.Target().LFI {
 		return []string{""}
 	}
 
@@ -51,9 +55,36 @@ func (sdkTransitionMutator) Split(ctx android.BaseModuleContext) []string {
 				return []string{""}
 			}
 		}
+	// AllArtlessBlockedSymbolFiles is an arch-variant file group that "wraps" a
+	// list of cc_library targets' tagged outputs. Unlike normal filegroups, it
+	// it is OS and arch-variant, and would otherwise get a sdk:"" split that
+	// prevents usage from CTS (which is always sdk:"sdk").
+	//
+	// The list of symbols is a part of API contract and effectively AlwaysSDK,
+	// so treat it as such here.
+	case *AllArtlessBlockedSymbolFiles:
+		return []string{"sdk"}
 	}
 
 	return []string{""}
+}
+
+func (s sdkTransitionMutator) Split(ctx android.BaseModuleContext) []string {
+	allSplits := s.split(ctx)
+	if ctx.Config().GetBuildFlagBool("RELEASE_SOONG_SDK_VARIANT_ON_DEMAND") {
+		return allSplits[0:1]
+	} else {
+		return allSplits
+	}
+}
+
+func (s sdkTransitionMutator) SplitOnDemand(ctx android.BaseModuleContext) []string {
+	allSplits := s.split(ctx)
+	if len(allSplits) <= 1 || !ctx.Config().GetBuildFlagBool("RELEASE_SOONG_SDK_VARIANT_ON_DEMAND") {
+		return nil
+	} else {
+		return allSplits[1:]
+	}
 }
 
 func (sdkTransitionMutator) OutgoingTransition(ctx android.OutgoingTransitionContext, sourceVariation string) string {
@@ -80,6 +111,8 @@ func (sdkTransitionMutator) IncomingTransition(ctx android.IncomingTransitionCon
 				return incomingVariation
 			}
 		}
+	case *AllArtlessBlockedSymbolFiles:
+		return "sdk"
 	}
 	_, usesUnbundledVariantDepTag := ctx.DepTag().(android.UsesUnbundledVariantDepTag)
 	// If we've reached this point, the module doesn't have an sdk variant. If we're adding
@@ -102,26 +135,25 @@ func (sdkTransitionMutator) Mutate(ctx android.BottomUpMutatorContext, variation
 	}
 
 	switch m := ctx.Module().(type) {
-	case LinkableInterface:
-		ccModule, isCcModule := ctx.Module().(*Module)
+	case VersionedLinkableInterface:
 		if m.AlwaysSdk() {
 			if variation != "sdk" {
 				ctx.ModuleErrorf("tried to create variation %q for module with AlwaysSdk set, expected \"sdk\"", variation)
 			}
 
-			ccModule.Properties.IsSdkVariant = true
+			m.SetSdkVariant()
 		} else if m.UseSdk() || m.SplitPerApiLevel() {
 			if variation == "" {
 				// Clear the sdk_version property for the platform (non-SDK) variant so later code
 				// doesn't get confused by it.
-				ccModule.Properties.Sdk_version = nil
+				m.SetSdkVersion(nil)
 			} else {
 				// Mark the SDK variant.
-				ccModule.Properties.IsSdkVariant = true
+				m.SetSdkVariant()
 
 				// SDK variant never gets installed because the variant is to be embedded in
 				// APKs, not to be installed to the platform.
-				ccModule.Properties.PreventInstall = true
+				m.SetPreventInstall()
 			}
 
 			if ctx.Config().HasUnbundledBuildApps() {
@@ -129,21 +161,19 @@ func (sdkTransitionMutator) Mutate(ctx android.BottomUpMutatorContext, variation
 					// For an unbundled apps build, hide the platform variant from Make
 					// so that other Make modules don't link against it, but against the
 					// SDK variant.
-					ccModule.Properties.HideFromMake = true
+					m.SetHideFromMake()
 				}
 			} else {
 				if variation == "sdk" {
 					// For a platform build, mark the SDK variant so that it gets a ".sdk" suffix when
 					// exposed to Make.
-					ccModule.Properties.SdkAndPlatformVariantVisibleToMake = true
+					m.SetSdkAndPlatformVariantVisibleToMake()
 				}
 			}
 		} else {
-			if isCcModule {
-				// Clear the sdk_version property for modules that don't have an SDK variant so
-				// later code doesn't get confused by it.
-				ccModule.Properties.Sdk_version = nil
-			}
+			// Clear the sdk_version property for modules that don't have an SDK variant so
+			// later code doesn't get confused by it.
+			m.SetSdkVersion(nil)
 		}
 	}
 }

@@ -24,6 +24,8 @@ import (
 	"github.com/google/blueprint"
 )
 
+//go:generate go run ../../blueprint/gobtools/codegen
+
 // Enforces visibility rules between modules.
 //
 // Multi stage process:
@@ -231,6 +233,7 @@ type PartitionTypeInterface interface {
 	PartitionType() string
 }
 
+// @auto-generate: gob
 type PartitionTypeInfo struct {
 	// Identifies which partition this is for //visibility:any_system_image (and others) visibility
 	// checks, and will be used in the future for API surface checks.
@@ -285,7 +288,7 @@ func registerVisibilityMutators(ctx RegistrationContext) {
 // The rule checker needs to be registered before defaults expansion to correctly check that
 // //visibility:xxx isn't combined with other packages in the same list in any one module.
 func RegisterVisibilityRuleChecker(ctx RegisterMutatorsContext) {
-	ctx.BottomUp("visibilityRuleChecker", visibilityRuleChecker)
+	ctx.BottomUp("visibilityRuleChecker", visibilityRuleChecker).SkipRerunOnDemand()
 }
 
 // Registers the function that gathers the visibility rules for each module.
@@ -546,7 +549,7 @@ func visibilityRuleEnforcer(ctx BottomUpMutatorContext) {
 
 		rule := effectiveVisibilityRules(ctx.Config(), depQualified)
 		if !rule.matches(qualified) {
-			ctx.ModuleErrorf("depends on %s which is not visible to this module\nYou may need to add %q to its visibility", depQualified, "//"+ctx.ModuleDir())
+			ctx.ContinuableModuleErrorf("depends on %s which is not visible to this module\nYou may need to add %q to its visibility", depQualified, "//"+ctx.ModuleDir())
 		}
 	})
 }

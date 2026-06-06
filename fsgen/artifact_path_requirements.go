@@ -16,7 +16,6 @@ package fsgen
 
 import (
 	"fmt"
-	"maps"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -84,18 +83,19 @@ func matchMakePatterns(path string, patterns []string) (bool, string) {
 
 // This implements "filter" and "filter-out" make functions.
 // It also returns unused patterns to check any unused allowed list for the strict enforcement.
-func filterPatterns(patterns []string, files map[string]bool, filterOut bool) (map[string]bool, []string) {
+func filterPatterns(patterns []string, entries []string, filterOut bool) ([]string, []string) {
 	usedPatterns := make(map[string]bool)
-	ret := make(map[string]bool)
-	for file := range files {
-		if ok, pattern := matchMakePatterns(file, patterns); ok {
+	var ret []string
+
+	for _, entry := range entries {
+		if ok, pattern := matchMakePatterns(entry, patterns); ok {
 			usedPatterns[pattern] = true
 			if !filterOut {
-				ret[file] = true
+				ret = append(ret, entry)
 			}
 		} else {
 			if filterOut {
-				ret[file] = true
+				ret = append(ret, entry)
 			}
 		}
 	}
@@ -131,15 +131,15 @@ func (s *artifactPathRequirementsVerifierSingleton) GenerateBuildActions(ctx and
 	allOffendingFiles := make(map[string]bool)
 	installedModulesOfMakefile := make(map[string][]string)
 	installedFilesOfMakefile := make(map[string]map[string]bool)
-	internalOffendingFiles := make(map[string]map[string]bool)
-	externalOffendingFiles := make(map[string]map[string]bool)
+	internalOffendingFiles := make(map[string][]string)
+	externalOffendingFiles := make(map[string][]string)
+	externalOffendingProps := make(map[string][]string)
+	externalOffendingFcms := make(map[string][]string)
 	internalUnusedAllowedList := make(map[string][]string)
 	externalUnusedAllowedList := make(map[string][]string)
 	for _, makefile := range partitionVars.ArtifactPathRequirementProducts {
 		installedModulesOfMakefile[makefile] = productInstalledModules(ctx, makefile)
 		installedFilesOfMakefile[makefile] = make(map[string]bool)
-		internalOffendingFiles[makefile] = make(map[string]bool)
-		externalOffendingFiles[makefile] = make(map[string]bool)
 	}
 
 	ctx.VisitAllModulesOrProxies(func(m android.ModuleOrProxy) {
@@ -157,9 +157,9 @@ func (s *artifactPathRequirementsVerifierSingleton) GenerateBuildActions(ctx and
 			return
 		}
 
-		if installInfo, ok := android.OtherModuleProvider(ctx, m, android.InstallFilesProvider); ok {
+		if installInfo := info.InstallFiles; installInfo != nil {
 			for _, ps := range installInfo.TransitivePackagingSpecs.ToList() {
-				if ps.SkipInstall() || ps.Partition() == "" {
+				if ps.SkipInstall() || ps.Partition() == "" || ps.InstallInSanitizerDir() {
 					continue
 				}
 				installedFile := filepath.Join(ps.Partition(), ps.RelPathInPackage())
@@ -178,52 +178,82 @@ func (s *artifactPathRequirementsVerifierSingleton) GenerateBuildActions(ctx and
 
 		// Verify that the product only produces files inside its path requirements.
 		allowedPatterns := resolveMakeRelativePaths(ctx.DeviceConfig(), partitionVars.ArtifactPathAllowedListOfMakefile[makefile], "")
-		offendingFiles, _ := filterPatterns(append(pathPatterns, staticAllowedPatterns...), installedFilesOfMakefile[makefile], true)
+		offendingFiles, _ := filterPatterns(append(pathPatterns, staticAllowedPatterns...), android.SortedKeys(installedFilesOfMakefile[makefile]), true)
 		internalOffendingFiles[makefile], internalUnusedAllowedList[makefile] = filterPatterns(allowedPatterns, offendingFiles, true)
 
 		// Optionally verify that nothing else produces files inside this artifact path requirement.
 		if enforcement == "" || enforcement == "false" {
 			continue
 		}
-		extraFiles, _ := filterPatterns(android.SortedKeys(installedFilesOfMakefile[makefile]), allInstalledFiles, true)
+		extraFiles, _ := filterPatterns(android.SortedKeys(installedFilesOfMakefile[makefile]), android.SortedKeys(allInstalledFiles), true)
 		allowedPatterns = resolveMakeRelativePaths(ctx.DeviceConfig(), partitionVars.ArtifactPathRequirementAllowedList, "")
 		offendingFiles, _ = filterPatterns(pathPatterns, extraFiles, false)
-		maps.Copy(allOffendingFiles, offendingFiles)
+		for _, f := range offendingFiles {
+			allOffendingFiles[f] = true
+		}
 		externalOffendingFiles[makefile], externalUnusedAllowedList[makefile] = filterPatterns(allowedPatterns, offendingFiles, true)
+
+		// For the artifact path enforced devices, verify that no external makefiles add contents inside the 'system' artifact path.
+		if android.InList("system/%", pathPatterns) {
+			var allowedSysprops []string
+			for _, prop := range partitionVars.ArtifactPathRequirementSyspropAllowedList {
+				allowedSysprops = append(allowedSysprops, prop+"=%")
+			}
+			// Check for PRODUCT_SYSTEM_PROPERTIES
+			externalOffendingProps[makefile], _ = filterPatterns(append(partitionVars.SystemPropertiesOfMakefile[makefile], allowedSysprops...), partitionVars.ProductSystemProperties, true)
+			// Check for PRODUCT_SYSTEM_DEFAULT_PROPERTIES
+			moreOffendingEntries, _ := filterPatterns(append(partitionVars.SystemDefaultPropertiesOfMakefile[makefile], allowedSysprops...), partitionVars.ProductSystemDefaultProperties, true)
+			externalOffendingProps[makefile] = append(externalOffendingProps[makefile], moreOffendingEntries...)
+
+			// Check for DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE
+			externalOffendingFcms[makefile], _ = filterPatterns(partitionVars.DeviceFcmFileOfMakefile[makefile], ctx.Config().DeviceFrameworkCompatibilityMatrixFile(), true)
+		}
 	}
 
 	// Show offending files
 	for _, makefile := range android.SortedKeys(internalOffendingFiles) {
-		offending := internalOffendingFiles[makefile]
+		sort.Strings(internalOffendingFiles[makefile])
 		errMsg := fmt.Sprintf("%s produces files outside its artifact path requirement.\n", makefile)
 		errMsg += fmt.Sprintf("Allowed paths are %s\n", strings.Join(resolveMakeRelativePaths(ctx.DeviceConfig(), partitionVars.ArtifactPathRequirementsOfMakefile[makefile], "*"), ", "))
-		printListAndError(ctx, android.SortedKeys(offending), errMsg)
+		printListAndError(ctx, internalOffendingFiles[makefile], errMsg)
 	}
 	for _, makefile := range android.SortedKeys(internalUnusedAllowedList) {
-		unusedAllowedList := internalUnusedAllowedList[makefile]
-		sort.Strings(unusedAllowedList)
-		if !partitionVars.ArtifactPathRequirementsIsRelaxedOfMakefile[makefile] {
+		sort.Strings(internalUnusedAllowedList[makefile])
+		if !partitionVars.ArtifactPathRequirementsIsRelaxedOfMakefile[makefile] && !ctx.Config().KatiEnabled() {
+			// Skip this check for KatiEnabled build that has Android.mk
 			errMsg := fmt.Sprintf("%s includes redundant allowed entries in its artifact path requirement.\n", makefile)
 			errMsg += "If the modules are defined in Android.mk, They might be missing from the verification. Define the modules in Android.bp instead.\n"
 			errMsg += "Otherwise, remove the redundant allowed entries.\n"
-			printListAndError(ctx, unusedAllowedList, errMsg)
+			printListAndError(ctx, internalUnusedAllowedList[makefile], errMsg)
 		}
 	}
 	if enforcement != "" && enforcement != "false" {
 		for _, makefile := range android.SortedKeys(externalOffendingFiles) {
-			offending := externalOffendingFiles[makefile]
+			sort.Strings(externalOffendingFiles[makefile])
 			errMsg := fmt.Sprintf("Device makefile produces files inside %s's artifact path requirement.\n", makefile)
 			errMsg += "Consider adding these files to outside of the artifact path requirement instead.\n"
-			printListAndError(ctx, android.SortedKeys(offending), errMsg)
+			printListAndError(ctx, externalOffendingFiles[makefile], errMsg)
 		}
-		if enforcement != "relaxed" {
+		for _, makefile := range android.SortedKeys(externalOffendingProps) {
+			sort.Strings(externalOffendingProps[makefile])
+			errMsg := fmt.Sprintf("Device makefile has PRODUCT_SYSTEM_PROPERTIES or PRODUCT_SYSTEM_DEFAULT_PROPERTIES that add properties to the 'system' partition, which is against %s's artifact path requirement.\n", makefile)
+			errMsg += "Please use PRODUCT_PRODUCT_PROPERTIES or PRODUCT_SYSTEM_EXT_PROPERTIES to add them to a different partition instead."
+			printListAndError(ctx, externalOffendingProps[makefile], errMsg)
+		}
+		for _, makefile := range android.SortedKeys(externalOffendingFcms) {
+			sort.Strings(externalOffendingFcms[makefile])
+			errMsg := fmt.Sprintf("Device makefile has DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE that adds the FCM files to the 'system' partition, which is against %s's artifact path requirement.\n", makefile)
+			errMsg += "Please define a vintf_compatibility_matrix module in Android.bp for each FCM file with 'system_ext_specific: true' or the other partition that implements the feature. Then add each of these vintf_compatibility_matrix modules to PRODUCT_PACKAGES."
+			printListAndError(ctx, externalOffendingFcms[makefile], errMsg)
+		}
+		if enforcement != "relaxed" && !ctx.Config().KatiEnabled() {
+			// Skip this check for KatiEnabled build that has Android.mk
 			for _, makefile := range android.SortedKeys(externalUnusedAllowedList) {
-				unusedAllowedList := externalUnusedAllowedList[makefile]
-				sort.Strings(unusedAllowedList)
+				sort.Strings(externalUnusedAllowedList[makefile])
 				errMsg := fmt.Sprintf("Device makefile includes redundant artifact path requirement allowed list entries in %s.\n", makefile)
 				errMsg += "If the modules are defined in Android.mk, They might be missing from the verification. Define the modules in Android.bp instead.\n"
 				errMsg += "Otherwise, remove the redundant allowed entries.\n"
-				printListAndError(ctx, unusedAllowedList, errMsg)
+				printListAndError(ctx, externalUnusedAllowedList[makefile], errMsg)
 			}
 		}
 	}

@@ -28,8 +28,10 @@ var (
 
 	// Command to generate SBOM in Soong.
 	genSbomRule = pctx.AndroidStaticRule("genSbomRule", blueprint.RuleParams{
-		Command:     "rm -rf $out && ${genSbom} --output_file ${out} --metadata ${in} --product_out ${productOut} --soong_out ${soongOut} --build_version \"$$(cat ${buildFingerprintFile})\" --product_mfr \"${productManufacturer}\" --json ${unbundledModule}",
-		CommandDeps: []string{"${genSbom}"},
+		Command:         "rm -rf $out && ${genSbom} --output_file ${out} --metadata ${in} --product_out ${productOut} --soong_out ${soongOut} --build_version \"$$(cat ${buildFingerprintFile})\" --product_mfr \"${productManufacturer}\" --json ${unbundledModule}",
+		CommandDeps:     []string{"${genSbom}"},
+		Pool:            midmemPool,
+		SandboxDisabled: true,
 	}, "productOut", "soongOut", "buildFingerprintFile", "productManufacturer", "unbundledModule")
 )
 
@@ -99,7 +101,7 @@ func (this *sbomSingleton) GenerateBuildActions(ctx SingletonContext) {
 }
 
 func BuildUnbundledSbom(ctx ModuleContext, module ModuleProxy) {
-	if metadataInfo, ok := OtherModuleProvider(ctx, module, ComplianceMetadataProvider); ok && len(metadataInfo.filesContained) > 0 {
+	if metadataInfo := GetComplianceMetadata(ctx, module); metadataInfo != nil && len(metadataInfo.filesContained) > 0 {
 		buildFingerprintFile := ctx.Config().BuildFingerprintFile(ctx)
 		metadataDb := PathForOutput(ctx, "compliance-metadata", ctx.Config().DeviceProduct(), "compliance-metadata.db")
 		productOut := filepath.Join(ctx.Config().OutDir(), "target", "product", String(ctx.Config().productVariables.DeviceName))

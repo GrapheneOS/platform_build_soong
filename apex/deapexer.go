@@ -78,6 +78,12 @@ func deapex(ctx android.ModuleContext, apexFile android.Path, deapexerProps Deap
 		command := builder.Command()
 		command.
 			Tool(android.PathForSource(ctx, "build/soong/scripts/unpack-prebuilt-apex.sh")).
+			// Add unpack-prebuilt-apex.sh tools as implicit dependencies.
+			ImplicitBuiltTool("rm").
+			ImplicitBuiltTool("mkdir").
+			ImplicitBuiltTool("echo").
+			ImplicitBuiltTool("touch").
+			ImplicitBuiltTool("find").
 			BuiltTool("deapexer").
 			BuiltTool("debugfs").
 			BuiltTool("fsck.erofs").

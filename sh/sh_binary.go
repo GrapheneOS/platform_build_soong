@@ -27,6 +27,8 @@ import (
 	"android/soong/tradefed"
 )
 
+//go:generate go run ../../blueprint/gobtools/codegen
+
 // sh_binary is for shell scripts (and batch files) that are installed as
 // executable files into .../bin/
 //
@@ -41,6 +43,7 @@ func init() {
 	registerShBuildComponents(android.InitRegistrationContext)
 }
 
+// @auto-generate: gob
 type ShBinaryInfo struct {
 	SubDir     string
 	OutputFile android.Path
@@ -73,7 +76,7 @@ var PrepareForTestWithShBuildComponents = android.GroupFixturePreparers(
 
 type shBinaryProperties struct {
 	// Source file of this prebuilt.
-	Src *string `android:"path,arch_variant"`
+	Src proptools.Configurable[string] `android:"path,arch_variant,replace_instead_of_append"`
 
 	// optional subdirectory under which this file is installed into
 	Sub_dir *string `android:"arch_variant"`
@@ -106,6 +109,9 @@ type shBinaryProperties struct {
 	Vendor_ramdisk_available *bool
 
 	// Make this module available when building for recovery.
+	Ota_recovery_ramdisk_available *bool
+
+	// Make this module available when building for recovery.
 	Recovery_available *bool
 
 	// The name of the image this module is built for
@@ -122,7 +128,7 @@ type TestProperties struct {
 
 	// the name of the test configuration (for example "AndroidTest.xml") that should be
 	// installed with the module.
-	Test_config *string `android:"path,arch_variant"`
+	Test_config proptools.Configurable[string] `android:"path,arch_variant,replace_instead_of_append"`
 
 	// list of files or filegroup modules that provide data that should be installed alongside
 	// the test.
@@ -251,7 +257,7 @@ func (s *ShBinary) ProductVariantNeeded(ctx android.ImageInterfaceContext) bool 
 }
 
 func (s *ShBinary) CoreVariantNeeded(ctx android.ImageInterfaceContext) bool {
-	return !s.InstallInRecovery() && !s.InstallInRamdisk() && !s.InstallInVendorRamdisk() && !s.ModuleBase.InstallInVendor()
+	return !s.InstallInRecovery() && !s.InstallInRamdisk() && !s.InstallInVendorRamdisk() && !s.ModuleBase.InstallInOtaRecoveryRamdisk() && !s.ModuleBase.InstallInVendor()
 }
 
 func (s *ShBinary) RamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
@@ -260,6 +266,10 @@ func (s *ShBinary) RamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool 
 
 func (s *ShBinary) VendorRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
 	return proptools.Bool(s.properties.Vendor_ramdisk_available) || s.InstallInVendorRamdisk()
+}
+
+func (s *ShBinary) OtaRecoveryRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
+	return proptools.Bool(s.properties.Ota_recovery_ramdisk_available) || s.ModuleBase.InstallInOtaRecoveryRamdisk()
 }
 
 func (s *ShBinary) DebugRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
@@ -292,6 +302,12 @@ func (s *ShBinary) InstallInVendorRamdisk() bool {
 		(proptools.Bool(s.properties.Vendor_ramdisk_available) && s.properties.ImageVariation == android.VendorRamdiskVariation)
 }
 
+// Overrides ModuleBase.InstallInOtaRecoveryRamdisk() so that the install rule respects
+// Ota_recovery_ramdisk_available property for vendor ramdisk variant
+func (s *ShBinary) InstallInOtaRecoveryRamdisk() bool {
+	return s.InOtaRecoveryRamdisk()
+}
+
 // Overrides ModuleBase.InstallInRecovery() so that the install rule respects
 // Recovery_available property for recovery variant
 func (s *ShBinary) InstallInRecovery() bool {
@@ -300,11 +316,17 @@ func (s *ShBinary) InstallInRecovery() bool {
 }
 
 func (s *ShBinary) generateAndroidBuildActions(ctx android.ModuleContext) {
-	if s.properties.Src == nil {
-		ctx.PropertyErrorf("src", "missing prebuilt source file")
+	src := s.properties.Src.Get(ctx)
+
+	if src.IsEmpty() {
+		if ctx.Config().AllowMissingDependencies() {
+			ctx.AddMissingDependencies([]string{"missing_prebuilt_source_file"})
+		} else {
+			ctx.PropertyErrorf("src", "missing prebuilt source file")
+		}
 	}
 
-	s.sourceFilePath = android.PathForModuleSrc(ctx, proptools.String(s.properties.Src))
+	s.sourceFilePath = android.PathForModuleSrc(ctx, src.Get())
 	filename := proptools.String(s.properties.Filename)
 	filenameFromSrc := proptools.Bool(s.properties.Filename_from_src)
 	if filename == "" {
@@ -525,7 +547,7 @@ func (s *ShTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 				}
 				relocatedLib := android.PathForModuleOut(ctx, "relocated").Join(ctx, relPath)
 				ctx.Build(pctx, android.BuildParams{
-					Rule:   android.Cp,
+					Rule:   android.CpRule,
 					Input:  linkableInfo.OutputFile.Path(),
 					Output: relocatedLib,
 				})
@@ -634,6 +656,7 @@ func (s *ShTest) AndroidMkEntries() []android.AndroidMkEntries {
 
 func initShBinaryModule(s *ShBinary) {
 	s.AddProperties(&s.properties)
+	s.SetCreateAllSupportedOsVariants(proptools.BoolPtr(true))
 }
 
 // sh_binary is for a shell script or batch file to be installed as an

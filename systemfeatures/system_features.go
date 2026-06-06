@@ -20,9 +20,7 @@ import (
 	"strings"
 
 	"android/soong/android"
-	"android/soong/genrule"
-
-	"github.com/google/blueprint/proptools"
+	"android/soong/java/config"
 )
 
 var (
@@ -42,23 +40,29 @@ type javaSystemFeaturesSrcs struct {
 	properties struct {
 		// The fully qualified class name for the generated code, e.g., com.android.Foo
 		Full_class_name string
-		// Whether to generate only a simple metadata class with details about the full API surface.
-		// This is useful for tools that rely on the mapping from feature names to their generated
-		// method names, but don't want the fully generated API class (e.g., for linting).
-		Metadata_only *bool
 	}
-	outputFiles android.WritablePaths
+
+	// Explicitly generated Java sources.
+	outputSrcs android.Paths
+
+	// Implicitly generated Proguard flags corresponding to any optimized read-only system features.
+	outputProguardFlags android.Paths
 }
 
-var _ genrule.SourceFileGenerator = (*javaSystemFeaturesSrcs)(nil)
+var _ android.SourceFileGenerator = (*javaSystemFeaturesSrcs)(nil)
 var _ android.SourceFileProducer = (*javaSystemFeaturesSrcs)(nil)
+
+func (m *javaSystemFeaturesSrcs) DepsMutator(ctx android.BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("systemfeatures-gen-tool")
+}
 
 func (m *javaSystemFeaturesSrcs) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	// Create a file name appropriate for the given fully qualified (w/ package) class name.
 	classNameParts := strings.Split(m.properties.Full_class_name, ".")
 	outputDir := android.PathForModuleGen(ctx)
-	outputFileName := classNameParts[len(classNameParts)-1] + ".java"
-	outputFile := android.PathForModuleGen(ctx, outputFileName).OutputPath
+	outputSrcFileName := classNameParts[len(classNameParts)-1] + ".java"
+	outputSrcFile := android.PathForModuleGen(ctx, outputSrcFileName)
+	outputProguardFlagsFile := android.PathForModuleGen(ctx, "proguard.options")
 
 	// Collect all RELEASE_SYSTEM_FEATURE_$K:$V build flags into a list of "$K:$V" pairs.
 	var features []string
@@ -72,37 +76,40 @@ func (m *javaSystemFeaturesSrcs) GenerateAndroidBuildActions(ctx android.ModuleC
 	sort.Strings(features)
 
 	rule := android.NewRuleBuilder(pctx, ctx)
-	rule.Command().Text("rm -rf").Text(outputDir.String())
-	rule.Command().Text("mkdir -p").Text(outputDir.String())
-	ruleCmd := rule.Command().
+	rule.Command().BuiltTool("rm").Flag("-rf").Text(outputDir.String())
+	rule.Command().BuiltTool("mkdir").Flag("-p").Text(outputDir.String())
+	ruleCmd := rule.Command()
+	ruleCmd.Text(fmt.Sprintf("PATH=%s:$PATH", ruleCmd.PathForTool(config.JavaToolchain(ctx)))).
 		BuiltTool("systemfeatures-gen-tool").
 		Flag(m.properties.Full_class_name).
 		FlagForEachArg("--feature=", features).
-		FlagWithArg("--readonly=", fmt.Sprint(ctx.Config().ReleaseUseSystemFeatureBuildFlags())).
-		FlagWithArg("--metadata-only=", fmt.Sprint(proptools.Bool(m.properties.Metadata_only)))
+		Flag("--readonly=true")
 
-	if ctx.Config().ReleaseUseSystemFeatureXmlForUnavailableFeatures() {
-		if featureXmlFiles := uniquePossibleFeatureXmlPaths(ctx); len(featureXmlFiles) > 0 {
-			ruleCmd.FlagWithInputList("--unavailable-feature-xml-files=", featureXmlFiles, ",")
-		}
+	if featureXmlFiles := uniquePossibleFeatureXmlPaths(ctx); len(featureXmlFiles) > 0 {
+		ruleCmd.FlagWithInputList("--unavailable-feature-xml-files=", featureXmlFiles, ",")
 	}
 
-	ruleCmd.FlagWithOutput(" > ", outputFile)
-	rule.Build(ctx.ModuleName(), "Generating systemfeatures srcs filegroup")
+	ruleCmd.FlagWithOutput("--output=", outputSrcFile)
+	ruleCmd.FlagWithOutput("--output-proguard-rules=", outputProguardFlagsFile)
+	rule.Build("generate_systemfeatures_srcs", "Generating systemfeatures srcs filegroup")
 
-	m.outputFiles = append(m.outputFiles, outputFile)
+	m.outputSrcs = android.Paths{outputSrcFile}
+	m.outputProguardFlags = android.Paths{outputProguardFlagsFile}
+
+	ctx.SetOutputFiles(m.outputSrcs, "")
+	ctx.SetOutputFiles(m.outputProguardFlags, ".proguardFlagsFiles")
 }
 
 func (m *javaSystemFeaturesSrcs) Srcs() android.Paths {
-	return m.outputFiles.Paths()
+	return m.outputSrcs
 }
 
 func (m *javaSystemFeaturesSrcs) GeneratedSourceFiles() android.Paths {
-	return m.outputFiles.Paths()
+	return m.outputSrcs
 }
 
 func (m *javaSystemFeaturesSrcs) GeneratedDeps() android.Paths {
-	return m.outputFiles.Paths()
+	return m.outputSrcs
 }
 
 func (m *javaSystemFeaturesSrcs) GeneratedHeaderDirs() android.Paths {
@@ -112,7 +119,6 @@ func (m *javaSystemFeaturesSrcs) GeneratedHeaderDirs() android.Paths {
 func JavaSystemFeaturesSrcsFactory() android.Module {
 	module := &javaSystemFeaturesSrcs{}
 	module.AddProperties(&module.properties)
-	module.properties.Metadata_only = proptools.BoolPtr(false)
 	android.InitAndroidModule(module)
 	return module
 }
