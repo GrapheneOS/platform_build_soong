@@ -3,7 +3,8 @@ package dexpreopt
 import "android/soong/android"
 
 func init() {
-	android.InitRegistrationContext.RegisterParallelSingletonType("dexpreopt_tools_zip_singleton", dexpreoptToolsZipSingletonFactory)
+	android.InitRegistrationContext.RegisterParallelSingletonType("dexpreopt_tools_zip_singleton", dexpreoptToolsZipSingletonFactory).
+		AddToolDeps("soong_zip", "symlink_resolver")
 }
 
 func dexpreoptToolsZipSingletonFactory() android.Singleton {

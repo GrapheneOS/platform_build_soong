@@ -15,7 +15,8 @@
 package android
 
 func init() {
-	InitRegistrationContext.RegisterParallelSingletonType("test_mapping_zip_singleton", testMappingZipSingletonFactory)
+	InitRegistrationContext.RegisterParallelSingletonType("test_mapping_zip_singleton", testMappingZipSingletonFactory).
+		AddToolDeps("soong_zip")
 }
 
 func testMappingZipSingletonFactory() Singleton {

@@ -32,7 +32,7 @@ import (
 //go:generate go run ../../blueprint/gobtools/codegen
 
 func init() {
-	android.InitRegistrationContext.RegisterParallelSingletonType("device_tests_jacoco_zip", deviceTestsJacocoZipSingletonFactory)
+	android.InitRegistrationContext.RegisterParallelSingletonType("device_tests_jacoco_zip", deviceTestsJacocoZipSingletonFactory).AddToolDeps("soong_zip")
 }
 
 var (
