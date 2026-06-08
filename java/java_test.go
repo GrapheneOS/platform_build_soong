@@ -49,7 +49,7 @@ var prepareForJavaTest = android.GroupFixturePreparers(
 	// Get the CC build components but not default modules.
 	cc.PrepareForTestWithCcBuildComponents,
 	// Deps of cc modules.
-	android.PrepareForTestWithHostTools("sbox", "dep_fixer", "aidl-cpp", "aidl"),
+	android.PrepareForTestWithHostTools("sbox", "dep_fixer", "aidl-cpp", "aidl", "ndk_api_coverage_parser"),
 	// Include all the default java modules.
 	PrepareForTestWithDexpreopt,
 	// Include aconfig modules.

@@ -2564,6 +2564,10 @@ func (mod *Module) DepsMutator(actx android.BottomUpMutatorContext) {
 	actx.AddFarVariationDependencies(ctx.Config().BuildOSTarget.Variations(), procMacroDepTag, deps.ProcMacros...)
 
 	mod.afdo.addDep(ctx, actx)
+
+	if mod.IsStubs() {
+		ctx.AddHostToolDependencies("ndk_api_coverage_parser")
+	}
 }
 
 func BeginMutator(ctx android.BottomUpMutatorContext) {
