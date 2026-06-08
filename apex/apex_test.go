@@ -1780,7 +1780,7 @@ func TestRuntimeApexShouldInstallHwasanIfLibcDependsOnIt(t *testing.T) {
 	t.Parallel()
 	result := android.GroupFixturePreparers(
 		prepareForTestOfRuntimeApexWithHwasan,
-		android.PrepareForTestWithHostTools("sbox", "dep_fixer", "aidl-cpp"),
+		android.PrepareForTestWithHostTools("sbox", "dep_fixer", "aidl-cpp", "ndk_api_coverage_parser"),
 	).RunTestWithBp(t, `
 		cc_library {
 			name: "libc",
@@ -1837,7 +1837,7 @@ func TestRuntimeApexShouldInstallHwasanIfHwaddressSanitized(t *testing.T) {
 	t.Parallel()
 	result := android.GroupFixturePreparers(
 		prepareForTestOfRuntimeApexWithHwasan,
-		android.PrepareForTestWithHostTools("sbox", "dep_fixer", "aidl-cpp"),
+		android.PrepareForTestWithHostTools("sbox", "dep_fixer", "aidl-cpp", "ndk_api_coverage_parser"),
 		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
 			variables.SanitizeDevice = []string{"hwaddress"}
 		}),
