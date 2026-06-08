@@ -507,6 +507,21 @@ func gatherRequiredDepsForTest() string {
 		`, extra, hostSupported)
 	}
 
+	coreModules := []string{
+		"framework-annotations-lib",
+	}
+
+	for _, coreModule := range coreModules {
+		bp += fmt.Sprintf(`
+			java_library {
+				name: "%s",
+				host_supported: true,
+				srcs: ["a.java"],
+				sdk_version: "core_current",
+			}
+		`, coreModule)
+	}
+
 	type droidstubsStruct struct {
 		name        string
 		apiSurface  string
