@@ -57,6 +57,10 @@ func PrebuiltRadioImgFactory() android.Module {
 	return module
 }
 
+func (p *prebuiltRadioImg) DepsMutator(ctx android.BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("sbox")
+}
+
 func (p *prebuiltRadioImg) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	var radioFiles android.Paths
 	input := android.PathForModuleSrc(ctx, proptools.String(p.properties.Src))
@@ -78,7 +82,7 @@ func (p *prebuiltRadioImg) partitionFiles(ctx android.ModuleContext) android.Pat
 	}
 	var radioFiles android.Paths
 	unpackedDir := android.PathForModuleOut(ctx, "unpack_radio")
-	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled().Sbox(
+	builder := android.NewRuleBuilder(pctx, ctx).Sbox(
 		unpackedDir,
 		android.PathForModuleOut(ctx, "unpack_radio.textproto"),
 	)
@@ -87,6 +91,7 @@ func (p *prebuiltRadioImg) partitionFiles(ctx android.ModuleContext) android.Pat
 		unpackedImg := unpackedDir.Join(ctx, partition+".img")
 		cmd := builder.Command()
 		cmd.
+			PrebuiltBuildTool(ctx, "py3-cmd").
 			Input(android.PathForModuleSrc(ctx, proptools.String(p.properties.Unpack_tool))).
 			Textf(" --output-dir=%s ", cmd.PathForOutput(unpackedDir)).
 			Input(input).
