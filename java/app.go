@@ -1298,7 +1298,7 @@ func (a *AndroidApp) generateAndroidBuildActions(ctx android.ModuleContext) {
 		}
 		if a.preinstallAllowlist.Valid() {
 			allowlistInstallPath := android.PathForModuleInstall(ctx, "etc", "sysconfig")
-			allowlistInstallFilename := a.installApkName + "_preinstall_allowlist.xml"
+			allowlistInstallFilename := "preinstalled-packages-" + a.installApkName + ".xml"
 			ctx.InstallFile(allowlistInstallPath, allowlistInstallFilename, a.preinstallAllowlist.Path())
 		}
 

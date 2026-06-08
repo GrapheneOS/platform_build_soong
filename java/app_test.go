@@ -4681,8 +4681,8 @@ func TestPreinstallAllowlist(t *testing.T) {
 	if expectedPackageName != overrideActualPackageName {
 		t.Errorf("expected override package name to be %q; got %q", expectedPackageName, overrideActualPackageName)
 	}
-	app.Output("out/target/product/test_device/system/etc/sysconfig/foo_preinstall_allowlist.xml")
-	overrideApp.Output("out/target/product/test_device/system/etc/sysconfig/bar_preinstall_allowlist.xml")
+	app.Output("out/target/product/test_device/system/etc/sysconfig/preinstalled-packages-foo.xml")
+	overrideApp.Output("out/target/product/test_device/system/etc/sysconfig/preinstalled-packages-bar.xml")
 }
 
 func TestPrivappAllowlistAndroidMk(t *testing.T) {
