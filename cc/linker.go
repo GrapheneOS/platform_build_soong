@@ -634,12 +634,6 @@ func (linker *baseLinker) linkerFlags(ctx ModuleContext, flags Flags) Flags {
 	for _, flag := range ldflags {
 		flag = strings.TrimSpace(flag)
 
-		// TODO(b/475013705): Remove after cronet switches to linker_scripts property.
-		// (see CheckBadLinkerFlags)
-		if after, ok := strings.CutPrefix(flag, "-Wl,--script,"); ok {
-			flags.LdFlagsDeps = append(flags.LdFlagsDeps, android.PathForSource(ctx, after))
-		}
-
 		// TODO(b/475013705): Remove after vendor code switches to linker_scripts property.
 		// (see CheckBadLinkerFlags)
 		if noLinkerFilesRe.MatchString(flag) {
