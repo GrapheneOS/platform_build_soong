@@ -25,6 +25,7 @@ from api.env import BuildContext
 from interface.registry import TOOLS
 from interface.schema import get_docstring_summary
 from interface.errors import ToolError
+from api.build import BuildError
 import interface.defs
 
 # Configure logging to stderr to avoid corrupting stdout
@@ -247,6 +248,20 @@ class MCPServer:
 
             tb = traceback.format_exc()
             return self.create_error(request_id, -32603, f"Tool execution failed: {e}\n{tb}")
+
+        except BuildError as e:
+            # Format the structured failures as a JSON text block
+            serialized_failures = [dataclasses.asdict(f) for f in e.failures] if e.failures else []
+            failures_json = json.dumps(serialized_failures, indent=2)
+            content = [
+                {"type": "text", "text": f"Error -32603: {e}"},
+                {"type": "text", "text": f"--- Structured Failures ---\n{failures_json}"}
+            ]
+            if output_text:
+                content.append({"type": "text", "text": f"--- Output ---\n{output_text}"})
+            if error_text:
+                content.append({"type": "text", "text": f"--- Stderr ---\n{error_text}"})
+            return self.create_error(request_id, -32603, str(e), content=content)
 
         except ToolError as e:
             # Clean Tool Error (no traceback)

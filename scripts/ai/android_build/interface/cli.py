@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import argparse
+import dataclasses
 import os
 import sys
 import json
@@ -35,7 +36,7 @@ if str(sdk_root) not in sys.path:
 from interface.errors import ToolError
 from api.constants import find_repo_root
 from api.env import BuildContext
-from api.build import ProgressCallbackType
+from api.build import ProgressCallbackType, BuildError
 # Import defs to ensure tools are registered
 import interface.defs
 from interface.registry import TOOLS
@@ -302,6 +303,16 @@ def main() -> None:
 
         print(json.dumps(response, indent=2))
 
+    except BuildError as e:
+        error_response = {
+            "status": "error",
+            "message": str(e),
+            "failures": [dataclasses.asdict(f) for f in e.failures] if e.failures else []
+        }
+        if debug_mode:
+            error_response["traceback"] = traceback.format_exc()
+        print(json.dumps(error_response, indent=2))
+        sys.exit(1)
     except Exception as e:
         error_response = {
             "status": "error",

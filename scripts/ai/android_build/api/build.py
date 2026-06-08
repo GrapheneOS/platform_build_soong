@@ -26,10 +26,11 @@ ProgressCallbackType = Callable[[float, Optional[float], Optional[float]], None]
 
 class BuildError(ToolError):
     """Custom exception for build failures."""
-    def __init__(self, message: str, exit_code: int, logs: str) -> None:
+    def __init__(self, message: str, exit_code: int, logs: str, failures: Optional[list["BuildFailure"]] = None) -> None:
         super().__init__(message)
         self.exit_code = exit_code
         self.logs = logs
+        self.failures = failures
 
 @dataclasses.dataclass(frozen=True)
 class BuildFailure:
