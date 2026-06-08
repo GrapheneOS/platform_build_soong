@@ -26,6 +26,7 @@ import (
 // @auto-generate: gob
 type bootloaderInfo struct {
 	bootloaderImg android.Path
+	shaFile       android.Path
 }
 
 var bootloaderInfoProvider = blueprint.NewProvider[bootloaderInfo]()
@@ -75,8 +76,10 @@ func (p *prebuiltBootloader) GenerateAndroidBuildActions(ctx android.ModuleConte
 	ctx.SetOutputFiles(bootloaderPartitionFiles, "bootloader_partitions")
 
 	android.SetProvider(ctx, vbmetaPartitionsProvider, p.vbmetaPartitions)
+	bootloaderSha := android.PathForModuleSrc(ctx, proptools.String(p.properties.Src)+".sha1")
 	android.SetProvider(ctx, bootloaderInfoProvider, bootloaderInfo{
 		bootloaderImg: bootloader,
+		shaFile:       bootloaderSha,
 	})
 }
 
