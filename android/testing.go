@@ -40,6 +40,8 @@ func newTestContextForFixture(config Config) *TestContext {
 		Context: &Context{blueprint.NewContext(), config},
 	}
 
+	ctx.SetIsUnitTest(true)
+
 	ctx.postDeps = append(ctx.postDeps, registerPathDepsMutator)
 
 	ctx.SetFs(ctx.config.fs)

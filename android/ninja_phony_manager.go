@@ -15,6 +15,7 @@
 package android
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -43,6 +44,18 @@ func (m *moduleContext) CreateNinjaPhonyOnce(name string, globs []string) Path {
 	if len(globs) == 0 {
 		return nil
 	}
+
+	// Prevent whole-tree globs because they are very slow.
+	// Exempt unit tests because there are many existing unit tests that place modules at the root
+	// of the virtual filesystem, which leads to whole-tree globs.
+	if !m.bp.IsUnitTest() {
+		for _, glob := range globs {
+			if strings.HasPrefix(glob, "**") || strings.HasPrefix(glob, "./**") {
+				panic(fmt.Sprintf("%s: Whole tree globs are not allowed: %s", m.ModuleName(), glob))
+			}
+		}
+	}
+
 	depsUnique := uniquelist.Make(globs)
 	if m.ninjaPhonies == nil {
 		m.ninjaPhonies = make(map[string]NinjaPhoniesGlobsInfo)
