@@ -25,5 +25,8 @@
 
     <!-- Prevent anyone from mixing @TestApi and @SystemApi(PRIVILEGED_APPS) on the same item -->
     <issue name="OverlappingApiSurfaces" severity="error"/>
+
+    <!-- Prevent anyone from added new uses of @hide -->
+    <issue name="DeprecatedSurfaceDocTag" severity="error-when-new"/>
   </issues>
 </config>
