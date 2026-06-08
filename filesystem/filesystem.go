@@ -66,6 +66,7 @@ func registerBuildComponents(ctx android.RegistrationContext) {
 	ctx.RegisterModuleType("android_filesystem_dexopt_merger", DexoptMergerFactory)
 	ctx.RegisterModuleType("android_system_other_image", SystemOtherImageFactory)
 	ctx.RegisterModuleType("ramdisk_16k_image", Ramdisk16kImgFactory)
+	ctx.RegisterModuleType("prebuilt_tzsw", PrebuiltTzswFactory)
 }
 
 func registerMutators(ctx android.RegistrationContext) {
