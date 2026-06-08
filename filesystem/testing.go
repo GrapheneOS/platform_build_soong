@@ -39,6 +39,7 @@ var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 		"soong_zip",
 		"symbols_map",
 		"check_partition_sizes",
+		"file_list_diff",
 	),
 	android.SetBuildDateFileEnvVarForTests(),
 	android.PrepareForTestWithHostTools(

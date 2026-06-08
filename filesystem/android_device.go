@@ -367,7 +367,7 @@ func (a *androidDevice) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	a.hostInitVerifierCheckDepsMutator(ctx)
-	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes")
+	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff")
 }
 
 func (a *androidDevice) addDepsForTargetFilesMetadata(ctx android.BottomUpMutatorContext) {
@@ -2408,12 +2408,12 @@ func (a *androidDevice) checkRadioVersion(ctx android.ModuleContext) android.Wri
 }
 
 func CreateFileListDiffTest(ctx android.ModuleContext, diffTestResultFile android.WritablePath, makeFileList android.Path, soongFileList android.Path, soongPartitionModuleName string) android.Path {
-	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	builder := android.NewRuleBuilder(pctx, ctx)
 	builder.Command().BuiltTool("file_list_diff").
 		Input(makeFileList).
 		Input(soongFileList).
 		Text(soongPartitionModuleName)
-	builder.Command().Text("touch").Output(diffTestResultFile)
+	builder.Command().BuiltTool("touch").Output(diffTestResultFile)
 	builder.Build(soongPartitionModuleName+" diff test", "Installed file list diff test")
 	return diffTestResultFile
 }
