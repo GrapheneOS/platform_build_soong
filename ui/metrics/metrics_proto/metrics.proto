@@ -580,8 +580,14 @@ message SandboxMetrics {
   optional uint32 total_rules = 1;
   // The number of rules with sandboxing disabled.
   optional uint32 disabled_rules = 2;
+  // The number of RBE-enabled rules
+  optional uint32 remoted_rules = 4;
   // Detailed information about each action.
   repeated SandboxAction actions = 3;
+  // total number of ninja "build" statements, i.e. actions
+  optional uint32 total_builds = 5;
+  // number of RBE-enabled ninja "build" statements.
+  optional uint32 remoted_builds = 6;
 }
 
 message SandboxAction {

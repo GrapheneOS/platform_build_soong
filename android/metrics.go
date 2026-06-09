@@ -163,6 +163,9 @@ func collectMetrics(ctx *Context, config Config, eventHandler *metrics.EventHand
 		metrics.SandboxMetrics = &soong_metrics_proto.SandboxMetrics{
 			TotalRules:    proto.Uint32(uint32(sandboxMetrics.TotalRules())),
 			DisabledRules: proto.Uint32(uint32(sandboxMetrics.DisabledRules())),
+			RemotedRules:  proto.Uint32(uint32(sandboxMetrics.RemotedRules())),
+			TotalBuilds:   proto.Uint32(uint32(sandboxMetrics.TotalBuilds())),
+			RemotedBuilds: proto.Uint32(uint32(sandboxMetrics.RemotedBuilds())),
 		}
 		for _, rule := range sandboxMetrics.Actions() {
 			metrics.SandboxMetrics.Actions = append(metrics.SandboxMetrics.Actions, &soong_metrics_proto.SandboxAction{
