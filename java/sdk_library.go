@@ -1558,7 +1558,7 @@ func (module *SdkLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext)
 		module.SkipInstall()
 	}
 
-	module.stem = proptools.StringDefault(module.overridableProperties.Stem, ctx.ModuleName())
+	module.stem = module.overridableProperties.Stem.GetOrDefault(ctx, ctx.ModuleName())
 
 	module.provideHiddenAPIPropertyInfo(ctx)
 

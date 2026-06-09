@@ -229,7 +229,7 @@ func (r *robolectricTest) GenerateAndroidBuildActions(ctx android.ModuleContext)
 		r.extraDepCombinedJars = append(r.extraDepCombinedJars, instrumentedApp.ImplementationAndResourcesJars...)
 	}
 
-	r.stem = proptools.StringDefault(r.overridableProperties.Stem, ctx.ModuleName())
+	r.stem = r.overridableProperties.Stem.GetOrDefault(ctx, ctx.ModuleName())
 	r.classLoaderContexts = r.usesLibrary.classLoaderContextForUsesLibDeps(ctx)
 	r.dexpreopter.disableDexpreopt()
 	javaInfo := r.compile(ctx)

@@ -1351,7 +1351,7 @@ func (j *Library) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		}
 	}
 
-	j.stem = proptools.StringDefault(j.overridableProperties.Stem, ctx.ModuleName())
+	j.stem = j.overridableProperties.Stem.GetOrDefault(ctx, ctx.ModuleName())
 
 	proguardSpecInfo := j.collectProguardSpecInfo(ctx)
 	android.SetProvider(ctx, ProguardSpecInfoProvider, proguardSpecInfo)
@@ -2503,7 +2503,7 @@ func (j *Binary) IDEInfo(ctx android.BaseModuleContext, dpInfo *android.IdeInfo)
 }
 
 func (j *Binary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
-	j.stem = proptools.StringDefault(j.overridableProperties.Stem, ctx.ModuleName())
+	j.stem = j.overridableProperties.Stem.GetOrDefault(ctx, ctx.ModuleName())
 
 	var wrapperRuntimeHostToolDeps []blueprint.HostTool
 
