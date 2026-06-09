@@ -33,10 +33,14 @@ Subcommands:
       Lists all flags in a specific package.
   describe-flag <fully_qualified_name>
       Dumps the full textproto description of a flag.
-  all-flags
+  all-flags [aconfig_dump_flags]
       Prints all flags with their permissions and status.
+      Supports aconfig dump-cache arguments (e.g. --filter, --format).
+      Run 'printflags all-flags --help' to see these arguments.
 
-If no subcommand is specified, it defaults to 'all-flags'."
+If no subcommand is specified, it defaults to 'all-flags'.
+You can also pass aconfig dump-cache arguments directly to printflags,
+e.g. 'printflags --filter package:android.adpf'"
 
 subcommand="${1:-all-flags}"
 case "$subcommand" in
@@ -61,7 +65,7 @@ case "$subcommand" in
         $aconfig dump-cache --cache "$flags_file" --filter="fully_qualified_name:$2" --format=textproto
         ;;
     all-flags)
-        $aconfig dump-cache --cache "$flags_file"
+        $aconfig dump-cache --cache "$flags_file" "${@:2}"
         ;;
     *)
 	# Preserve old behavior for backwards compatiblity.
