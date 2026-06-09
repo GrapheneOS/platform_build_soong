@@ -1849,6 +1849,10 @@ func (mod *Module) depsToPaths(ctx android.ModuleContext) (PathDeps, []string) {
 		depTag := ctx.OtherModuleDependencyTag(dep)
 		modStdLinkage := mod.compiler.stdLinkage(ctx.Device())
 
+		if depTag == android.HostToolDepTag {
+			return
+		}
+
 		if _, exists := skipModuleList[depName]; exists {
 			return
 		}
