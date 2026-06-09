@@ -88,6 +88,14 @@ type RustInfo struct {
 	DocPartsDir                   android.OptionalPath
 }
 
+// @auto-generate: gob
+type rustProtoInfo struct {
+	protoFiles  android.Paths
+	includeDirs []string
+}
+
+var RustProtoInfoProvider = blueprint.NewProvider[rustProtoInfo]()
+
 var RustInfoProvider = blueprint.NewProvider[*RustInfo]()
 
 func init() {
@@ -612,6 +620,9 @@ type PathDeps struct {
 	depIncludePaths       android.Paths
 	depGeneratedHeaders   android.Paths
 	depSystemIncludePaths android.Paths
+
+	RustProtoDeps        android.Paths
+	RustProtoIncludeDirs []string
 
 	CrtBegin android.Paths
 	CrtEnd   android.Paths
@@ -1854,6 +1865,11 @@ func (mod *Module) depsToPaths(ctx android.ModuleContext) (PathDeps, []string) {
 			//Handle Rust Modules
 			makeLibName := rustMakeLibName(rustInfo, linkableInfo, commonInfo, depName+rustInfo.RustSubName)
 
+			if protoInfo, hasProtoInfo := android.OtherModuleProvider(ctx, dep, RustProtoInfoProvider); hasProtoInfo {
+				depPaths.RustProtoDeps = append(depPaths.RustProtoDeps, protoInfo.protoFiles...)
+				depPaths.RustProtoIncludeDirs = append(depPaths.RustProtoIncludeDirs, protoInfo.includeDirs...)
+			}
+
 			switch {
 			case depTag == dylibDepTag:
 				dylib := rustInfo.CompilerInfo.LibraryInfo
@@ -2271,6 +2287,9 @@ func (mod *Module) depsToPaths(ctx android.ModuleContext) (PathDeps, []string) {
 	depPaths.reexportedCcRlibDeps = android.FirstUniqueFunc(depPaths.reexportedCcRlibDeps, cc.EqRustRlibDeps)
 	depPaths.reexportedWholeCcRlibDeps = android.FirstUniqueFunc(depPaths.reexportedWholeCcRlibDeps, cc.EqRustRlibDeps)
 	depPaths.ccRlibDeps = android.FirstUniqueFunc(depPaths.ccRlibDeps, cc.EqRustRlibDeps)
+
+	depPaths.RustProtoDeps = android.FirstUniquePaths(depPaths.RustProtoDeps)
+	depPaths.RustProtoIncludeDirs = android.FirstUniqueStrings(depPaths.RustProtoIncludeDirs)
 
 	makeNames := append(mod.transitiveAndroidMkSharedLibs.ToList(), mod.Properties.AndroidMkDylibs...)
 	return depPaths, makeNames

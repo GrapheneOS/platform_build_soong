@@ -21,6 +21,7 @@ func init() {
 	SourceProviderInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(SourceProviderInfo) })
 	ProcMacroInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(ProcMacroInfo) })
 	RustInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(RustInfo) })
+	rustProtoInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(rustProtoInfo) })
 	RustFlagExporterInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(RustFlagExporterInfo) })
 	RustDepInSameApexCheckerGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(RustDepInSameApexChecker) })
 	RustImplementationDepInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(RustImplementationDepInfo) })
@@ -902,6 +903,128 @@ var RustInfoGobRegId int16
 
 func (r RustInfo) GetTypeId() int16 {
 	return RustInfoGobRegId
+}
+
+func (r rustProtoInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
+	var err error
+
+	if r.protoFiles == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.protoFiles)); err != nil {
+			return err
+		}
+		for val1 := 0; val1 < len(r.protoFiles); val1++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.protoFiles[val1]); err != nil {
+				return err
+			}
+		}
+	}
+
+	if r.includeDirs == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.includeDirs)); err != nil {
+			return err
+		}
+		for val2 := 0; val2 < len(r.includeDirs); val2++ {
+			if err = gobtools.EncodeString(buf, r.includeDirs[val2]); err != nil {
+				return err
+			}
+		}
+	}
+	return err
+}
+
+func (r rustProtoInfo) CustomHash(hasher *proptools.Hasher) error {
+	hasher.WriteString(":rust.rustProtoInfo")
+	hasher.WriteInt(2)
+	hasher.WriteString(":rust.android.Paths")
+	hasher.WriteString(":.[]Path")
+	hasher.WriteInt(len(r.protoFiles))
+	for val1 := 0; val1 < len(r.protoFiles); val1++ {
+		hasher.WriteString("android/soong/android:android.Path")
+		val2 := r.protoFiles[val1] == nil
+		if val2 {
+			hasher.WriteByte(0)
+		} else {
+			if v := reflect.ValueOf(r.protoFiles[val1]); v.Kind() == reflect.Ptr {
+				if v.IsNil() {
+					panic(fmt.Errorf("nil pointer is not supported in interface"))
+				} else {
+					val3 := r.protoFiles[val1] == nil
+					if val3 {
+						hasher.WriteByte(0)
+					} else {
+						val4 := func(hasher *proptools.Hasher) error {
+							return r.protoFiles[val1].(proptools.CustomHash).CustomHash(hasher)
+						}
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val4); err != nil {
+							return err
+						}
+					}
+				}
+			} else {
+				r.protoFiles[val1].(proptools.CustomHash).CustomHash(hasher)
+			}
+		}
+	}
+	hasher.WriteString(":.[]string")
+	hasher.WriteInt(len(r.includeDirs))
+	for val5 := 0; val5 < len(r.includeDirs); val5++ {
+		hasher.WriteString(":.string")
+		hasher.WriteString(r.includeDirs[val5])
+	}
+	return nil
+}
+
+func (r *rustProtoInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
+	var err error
+
+	var val3 int
+	err = gobtools.DecodeInt(buf, &val3)
+	if err != nil {
+		return err
+	}
+	if val3 != -1 {
+		r.protoFiles = make([]android.Path, val3)
+		for val4 := 0; val4 < int(val3); val4++ {
+			if val6, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+				return err
+			} else if val6 == nil {
+				r.protoFiles[val4] = nil
+			} else {
+				r.protoFiles[val4] = val6.(android.Path)
+			}
+		}
+	}
+
+	var val8 int
+	err = gobtools.DecodeInt(buf, &val8)
+	if err != nil {
+		return err
+	}
+	if val8 != -1 {
+		r.includeDirs = make([]string, val8)
+		for val9 := 0; val9 < int(val8); val9++ {
+			err = gobtools.DecodeString(buf, &r.includeDirs[val9])
+			if err != nil {
+				return err
+			}
+		}
+	}
+
+	return err
+}
+
+var rustProtoInfoGobRegId int16
+
+func (r rustProtoInfo) GetTypeId() int16 {
+	return rustProtoInfoGobRegId
 }
 
 func (r RustFlagExporterInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {

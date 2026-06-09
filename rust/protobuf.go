@@ -112,6 +112,12 @@ func (proto *protobufDecorator) GenerateSource(ctx ModuleContext, deps PathDeps)
 		protoFlags.Flags = append(protoFlags.Flags, "-I"+include.String())
 	}
 
+	// Add transitive proto dependencies from Rust libraries
+	for _, include := range deps.RustProtoIncludeDirs {
+		protoFlags.Flags = append(protoFlags.Flags, "-I"+include)
+	}
+	protoFlags.Deps = append(protoFlags.Deps, deps.RustProtoDeps...)
+
 	// Append raw proto_flags (can contain $OUT_DIR)
 	protoFlags.Flags = append(protoFlags.Flags, proto.Properties.Proto_flags...)
 
@@ -214,6 +220,25 @@ func (proto *protobufDecorator) GenerateSource(ctx ModuleContext, deps PathDeps)
 
 	android.SetProvider(ctx, cc.FlagExporterInfoProvider, cc.FlagExporterInfo{
 		IncludeDirs: android.PathsForModuleSrc(ctx, proto.Properties.Exported_include_dirs),
+	})
+
+	var protoIncludeDirs []string
+	for _, d := range android.PathsForModuleSrc(ctx, proto.Properties.Exported_include_dirs) {
+		protoIncludeDirs = append(protoIncludeDirs, d.String())
+	}
+
+	for _, protoFile := range append(protoFiles, grpcFiles...) {
+		rel := protoFile.Rel()
+		protoBase := strings.TrimSuffix(protoFile.String(), rel)
+		if protoBase != "" {
+			protoIncludeDirs = append(protoIncludeDirs, protoBase)
+		}
+	}
+	protoIncludeDirs = android.FirstUniqueStrings(protoIncludeDirs)
+
+	android.SetProvider(ctx, RustProtoInfoProvider, rustProtoInfo{
+		protoFiles:  append(protoFiles, grpcFiles...),
+		includeDirs: protoIncludeDirs,
 	})
 
 	// mod_stem.rs is the entry-point for our library modules, so this is what we return.
