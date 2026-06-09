@@ -74,7 +74,7 @@ type Context struct {
 
 // NewContext initializes a compilation Context. It extracts and parses property files,
 // classpaths, boot images, and shared libraries from the provided Filesystem.
-func NewContext(bootImageDir HostPath, toolPaths map[string]ToolPath, fs Filesystem) (*Context, error) {
+func NewContext(bootImageDir HostPath, toolPaths map[string]ToolPath, fs Filesystem, bootconfig string) (*Context, error) {
 	ctx := Context{
 		BootImageDir:    bootImageDir,
 		ToolPaths:       toolPaths,
@@ -82,7 +82,7 @@ func NewContext(bootImageDir HostPath, toolPaths map[string]ToolPath, fs Filesys
 		Fs:              fs,
 	}
 
-	props, err := loadProperties(fs)
+	props, err := loadProperties(fs, bootconfig)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load properties: %w", err)
 	}
@@ -113,7 +113,6 @@ func NewContext(bootImageDir HostPath, toolPaths map[string]ToolPath, fs Filesys
 		return nil, fmt.Errorf("failed to init shared libraries: %w", err)
 	}
 	ctx.SharedLibraries = sharedLibs
-
 	return &ctx, nil
 }
 

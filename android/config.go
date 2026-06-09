@@ -1228,6 +1228,14 @@ func (c *config) ProductVariables() ProductVariables {
 	return c.productVariables
 }
 
+func (c *config) Bootconfig() []string {
+	return c.productVariables.InternalBootconfig
+}
+
+func (c *config) BootconfigFile() string {
+	return String(c.productVariables.InternalBootconfigFile)
+}
+
 func (c *config) BuildId() string {
 	return String(c.productVariables.BuildId)
 }

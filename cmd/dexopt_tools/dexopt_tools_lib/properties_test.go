@@ -1,6 +1,7 @@
 package dexopt_tools_lib
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -64,7 +65,7 @@ ro.product.build.version.sdk=34
 		},
 	}
 
-	props, err := loadProperties(fs)
+	props, err := loadProperties(fs, "")
 	if err != nil {
 		t.Fatalf("loadProperties failed: %v", err)
 	}
@@ -77,6 +78,99 @@ ro.product.build.version.sdk=34
 	}
 	if props["ro.vendor.build.version.sdk"] != "34" {
 		t.Errorf("expected 34, got %v", props["ro.vendor.build.version.sdk"])
+	}
+}
+
+func TestLoadPropertiesWithBootconfig(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "prop_test_bootconfig")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	fs := &mockFsForProps{
+		hostRoot: tempDir,
+		files: map[string]string{
+			"/system/build.prop": `
+import /product/build_${ro.boot.hardware}.prop
+`,
+			"/product/build_generic_hardware.prop": `
+ro.product.device=generic_device
+`,
+		},
+	}
+
+	// Test successful resolution with bootconfig
+	props, err := loadProperties(fs, `androidboot.hardware="generic_hardware" androidboot.console=ttyS0`)
+	if err != nil {
+		t.Fatalf("loadProperties failed: %v", err)
+	}
+
+	if props["ro.boot.hardware"] != "generic_hardware" {
+		t.Errorf("expected generic_hardware, got %v", props["ro.boot.hardware"])
+	}
+	if props["ro.boot.console"] != "ttyS0" {
+		t.Errorf("expected ttyS0, got %v", props["ro.boot.console"])
+	}
+	if props["ro.product.device"] != "generic_device" {
+		t.Errorf("expected generic_device, got %v", props["ro.product.device"])
+	}
+
+	// Test loading bootconfig from file (simulated on test caller side)
+	bootconfigFile := filepath.Join(tempDir, "bootconfig.txt")
+	err = os.WriteFile(bootconfigFile, []byte(`androidboot.hardware="generic_hardware" androidboot.console=ttyS0`), 0644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(bootconfigFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	propsFromFile, err := loadProperties(fs, string(content))
+	if err != nil {
+		t.Fatalf("loadProperties failed: %v", err)
+	}
+	if propsFromFile["ro.boot.hardware"] != "generic_hardware" {
+		t.Errorf("expected generic_hardware, got %v", propsFromFile["ro.boot.hardware"])
+	}
+
+	// Test skipped import on resolution failure and check warnings
+	var warnings []string
+	oldLogger := logger
+	logger = func(format string, v ...interface{}) {
+		warnings = append(warnings, fmt.Sprintf(format, v...))
+	}
+	defer func() { logger = oldLogger }()
+
+	fs2 := &mockFsForProps{
+		hostRoot: tempDir,
+		files: map[string]string{
+			"/system/build.prop": `
+import /product/build_${ro.boot.hardware}.prop
+ro.system.status=ready
+`,
+		},
+	}
+	props2, err := loadProperties(fs2, "") // No bootconfig, so ro.boot.hardware is missing
+	if err != nil {
+		t.Fatalf("loadProperties failed: %v", err)
+	}
+	if props2["ro.system.status"] != "ready" {
+		t.Errorf("expected ready, got %v", props2["ro.system.status"])
+	}
+
+	expectedWarnings := []string{
+		`Warning: missing property "ro.boot.hardware" required to resolve import path "/product/build_${ro.boot.hardware}.prop"`,
+		`Warning: skipping import "/product/build_${ro.boot.hardware}.prop" due to resolution failure`,
+	}
+
+	if len(warnings) != len(expectedWarnings) {
+		t.Fatalf("expected %d warnings, got %d", len(expectedWarnings), len(warnings))
+	}
+	for i, w := range warnings {
+		if w != expectedWarnings[i] {
+			t.Errorf("expected warning %q, got %q", expectedWarnings[i], w)
+		}
 	}
 }
 
@@ -99,12 +193,33 @@ func TestResolveImportPath(t *testing.T) {
 	props := map[string]string{
 		"ro.build.version.sdk": "34",
 	}
-	path, err := resolveImportPath("/vendor/etc/build_${ro.build.version.sdk}.prop", props)
-	if err != nil {
-		t.Fatal(err)
+	path, success := resolveImportPath("/vendor/etc/build_${ro.build.version.sdk}.prop", props)
+	if !success {
+		t.Fatal("expected success")
 	}
 	if path != "/vendor/etc/build_34.prop" {
 		t.Errorf("expected /vendor/etc/build_34.prop, got %v", path)
+	}
+
+	// Test resolution failure and check warnings
+	var warnings []string
+	oldLogger := logger
+	logger = func(format string, v ...interface{}) {
+		warnings = append(warnings, fmt.Sprintf(format, v...))
+	}
+	defer func() { logger = oldLogger }()
+
+	_, success2 := resolveImportPath("/vendor/etc/build_${ro.boot.hardware}.prop", props)
+	if success2 {
+		t.Fatal("expected failure")
+	}
+
+	expectedWarning := `Warning: missing property "ro.boot.hardware" required to resolve import path "/vendor/etc/build_${ro.boot.hardware}.prop"`
+	if len(warnings) != 1 {
+		t.Fatalf("expected 1 warning, got %d", len(warnings))
+	}
+	if warnings[0] != expectedWarning {
+		t.Errorf("expected warning %q, got %q", expectedWarning, warnings[0])
 	}
 }
 

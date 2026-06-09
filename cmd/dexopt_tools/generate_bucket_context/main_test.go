@@ -254,3 +254,66 @@ func TestRun_PullError(t *testing.T) {
 		t.Errorf("expected pull error, got: %v", err)
 	}
 }
+
+func TestRun_WithBootconfig(t *testing.T) {
+	tempDir := must2(os.MkdirTemp("", "generate_bucket_test_bootconfig"))
+	defer os.RemoveAll(tempDir)
+
+	hostRoot := filepath.Join(tempDir, "host_root")
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/app/MyApp"), 0755))
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/etc/classpaths"), 0755))
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/framework/arm64"), 0755))
+	must(os.MkdirAll(filepath.Join(hostRoot, "product/etc"), 0755))
+
+	// Mock build.prop with unresolved import
+	buildProp := `ro.product.cpu.abilist=arm64-v8a
+ro.product.cpu.abilist64=arm64-v8a
+ro.build.version.sdk=34
+ro.build.version.codename=REL
+ro.build.version.known_codenames=REL
+ro.bionic.arch=arm64-v8a
+import /product/etc/build_${ro.boot.hardware}.prop
+`
+	must(os.WriteFile(filepath.Join(hostRoot, "system/build.prop"), []byte(buildProp), 0644))
+
+	// Mock the imported prop file
+	must(os.WriteFile(filepath.Join(hostRoot, "product/etc/build_generic_hardware.prop"), []byte("ro.product.device=generic_device"), 0644))
+
+	// Mock bootclasspath.pb
+	must(os.WriteFile(filepath.Join(hostRoot, "system/etc/classpaths/bootclasspath.pb"), []byte("pb content"), 0644))
+
+	// Mock boot.art etc.
+	must(os.WriteFile(filepath.Join(hostRoot, "system/framework/arm64/boot.art"), []byte("art content"), 0644))
+
+	// Mock APK
+	must(createApkWithDex(filepath.Join(hostRoot, "system/app/MyApp/MyApp.apk")))
+
+	// Mock tools
+	derivePath := filepath.Join(tempDir, "derive_classpath")
+	must(os.WriteFile(derivePath, []byte("#!/bin/bash\necho \"export DEX2OATBOOTCLASSPATH /system/framework/core-oj.jar\"\necho \"export BOOTCLASSPATH /system/framework/core-oj.jar\"\n"), 0755))
+
+	aapt2Path := filepath.Join(tempDir, "aapt2")
+	must(os.WriteFile(aapt2Path, []byte("#!/bin/bash\necho \"targetSdkVersion:'34'\"\n"), 0755))
+
+	cfg := config{
+		Partition:           "system",
+		NumBuckets:          1,
+		OutDir:              filepath.Join(tempDir, "out"),
+		Threads:             1,
+		DeriveClasspathPath: derivePath,
+		Aapt2Path:           aapt2Path,
+		Bootconfig:          `androidboot.hardware="generic_hardware"`,
+	}
+
+	fs := &mockFs{hostRoot: hostRoot}
+
+	if err := run(fs, cfg, tempDir); err != nil {
+		t.Fatalf("run failed: %v", err)
+	}
+
+	// Verify output
+	outFiles := must2(os.ReadDir(cfg.OutDir))
+	if len(outFiles) != 2 { // 1 bucket + 1 dexopt bucket
+		t.Errorf("expected 2 outputs but was %d", len(outFiles))
+	}
+}

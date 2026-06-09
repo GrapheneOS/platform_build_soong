@@ -19,10 +19,13 @@ package dexopt_tools_lib
 import (
 	"bufio"
 	"fmt"
+	"log"
 	"os"
 	"regexp"
 	"strings"
 )
+
+var logger = log.Printf
 
 var (
 	importRegex = regexp.MustCompile(`^import\s+([^\s]+)(?:\s+(.*))?$`)
@@ -30,8 +33,23 @@ var (
 	varRegex    = regexp.MustCompile(`\$\{(.*?)\}`)
 )
 
-func loadProperties(fs Filesystem) (map[string]string, error) {
+func loadProperties(fs Filesystem, bootconfig string) (map[string]string, error) {
 	props := make(map[string]string)
+
+	// Parse bootconfig string first to support resolving import statements with "ro.boot."
+	// properties which may be set by "androidboot." bootconfig.
+	for _, entry := range strings.Fields(bootconfig) {
+		if !strings.HasPrefix(entry, "androidboot.") {
+			continue
+		}
+		parts := strings.SplitN(entry, "=", 2)
+		if len(parts) < 2 {
+			continue
+		}
+		value := strings.Trim(parts[1], "\"\n\r\t ")
+		roKey := "ro.boot." + strings.TrimPrefix(parts[0], "androidboot.")
+		props[roKey] = value
+	}
 
 	configs := []struct {
 		path     string
@@ -96,9 +114,10 @@ func loadPropertiesFromFile(fs Filesystem, devicePath DevicePath, keyFilter stri
 				importFilter = match[2]
 			}
 
-			resolvedPath, err := resolveImportPath(importPath, props)
-			if err != nil {
-				return err
+			resolvedPath, success := resolveImportPath(importPath, props)
+			if !success {
+				logger("Warning: skipping import %q due to resolution failure", importPath)
+				continue
 			}
 
 			if err := loadPropertiesFromFile(fs, DevicePath(resolvedPath), importFilter, props, false); err != nil {
@@ -129,18 +148,22 @@ func loadPropertiesFromFile(fs Filesystem, devicePath DevicePath, keyFilter stri
 	return scanner.Err()
 }
 
-func resolveImportPath(importPath string, props map[string]string) (string, error) {
-	var resolveErr error
+func resolveImportPath(importPath string, props map[string]string) (string, bool) {
+	success := true
 	resolved := varRegex.ReplaceAllStringFunc(importPath, func(match string) string {
 		key := match[2 : len(match)-1]
 		val, ok := props[key]
 		if !ok {
-			resolveErr = fmt.Errorf("missing property %q required to resolve import path %q", key, importPath)
+			logger("Warning: missing property %q required to resolve import path %q", key, importPath)
+			success = false
 			return ""
 		}
 		return val
 	})
-	return resolved, resolveErr
+	if !success || resolved == "" {
+		return "", false
+	}
+	return resolved, true
 }
 
 func checkFilter(key string, keyFilter string) bool {

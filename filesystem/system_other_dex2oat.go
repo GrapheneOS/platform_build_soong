@@ -154,6 +154,8 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 		}
 	})
 
+	bootconfig := strings.Join(ctx.Config().Bootconfig(), " ")
+
 	const numBuckets = 16
 	commonDir := android.PathForModuleOut(ctx, "common")
 	commonZip := commonDir.Join(ctx, "common_art_context.zip")
@@ -162,6 +164,14 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 		BuiltTool("dexopt_generate_common_context").
 		FlagWithInput("--system-img ", systemImg).
 		FlagWithOutput("--out-zip ", commonZip)
+	if bootconfig != "" {
+		commonCmd.FlagWithArg("--bootconfig ", proptools.ShellEscapeIncludingSpaces(bootconfig))
+	}
+
+	if configFile := ctx.Config().BootconfigFile(); configFile != "" {
+		configFilePath := android.PathForSource(ctx, configFile)
+		commonCmd.FlagWithInput("--bootconfig-file ", configFilePath)
+	}
 
 	if systemExtImg != nil {
 		commonCmd.FlagWithInput("--system-ext-img ", systemExtImg)
@@ -231,6 +241,14 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 			FlagWithArg("--num-buckets ", fmt.Sprintf("%d", numBuckets)).
 			Flag("--out-dir ").OutputDir().
 			ImplicitOutputs(bucketZips)
+		if bootconfig != "" {
+			bucketCmd.FlagWithArg("--bootconfig ", proptools.ShellEscapeIncludingSpaces(bootconfig))
+		}
+
+		if configFile := ctx.Config().BootconfigFile(); configFile != "" {
+			configFilePath := android.PathForSource(ctx, configFile)
+			bucketCmd.FlagWithInput("--bootconfig-file ", configFilePath)
+		}
 
 		if p.prebuilt {
 			bucketCmd.Flag("--is-prebuilt")

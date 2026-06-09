@@ -72,6 +72,8 @@ type config struct {
 	ApexManifestProtoPath string
 	DebugfsPath           string
 	IsPrebuilt            bool
+	Bootconfig            string
+	BootconfigFile        string
 }
 
 func parseConfig() config {
@@ -92,6 +94,8 @@ func parseConfig() config {
 	flag.StringVar(&cfg.ApexManifestProtoPath, "apex-manifest-proto-path", "", "Path to apex_manifest.proto.")
 	flag.StringVar(&cfg.DebugfsPath, "debugfs-path", "", "Path to debugfs tool.")
 	flag.BoolVar(&cfg.IsPrebuilt, "is-prebuilt", false, "Whether it's a prebuilt build.")
+	flag.StringVar(&cfg.Bootconfig, "bootconfig", "", "Space-separated bootconfig parameters.")
+	flag.StringVar(&cfg.BootconfigFile, "bootconfig-file", "", "Path to bootconfig file.")
 	flag.Parse()
 	return cfg
 }
@@ -248,7 +252,16 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 		"derive_classpath": dexopt_tools_lib.ToolPath(cfg.DeriveClasspathPath),
 	}
 
-	ctx, err := dexopt_tools_lib.NewContext(dexopt_tools_lib.HostPath(filepath.Join(tempDir, "boot_images")), toolPaths, fs)
+	bootconfig := cfg.Bootconfig
+	if cfg.BootconfigFile != "" {
+		if content, err := os.ReadFile(cfg.BootconfigFile); err == nil {
+			bootconfig = bootconfig + " " + string(content)
+		} else {
+			return fmt.Errorf("failed to read bootconfig file %s: %v", cfg.BootconfigFile, err)
+		}
+	}
+
+	ctx, err := dexopt_tools_lib.NewContext(dexopt_tools_lib.HostPath(filepath.Join(tempDir, "boot_images")), toolPaths, fs, bootconfig)
 	if err != nil {
 		return fmt.Errorf("failed to initialize context: %v", err)
 	}
@@ -299,13 +312,6 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 		supportedIsas[isas[idx]] = true
 	}
 	defaultIsa := isas[0]
-
-	for k := range ctx.Properties {
-		if strings.HasPrefix(k, "dalvik.vm.isa.") && strings.HasSuffix(k, ".features") {
-			parts := strings.Split(k, ".")
-			supportedIsas[parts[3]] = true
-		}
-	}
 
 	excludeList := make(map[string]bool)
 	stayInPartitionList := make(map[string]bool)
