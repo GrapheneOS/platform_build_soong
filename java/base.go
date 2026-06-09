@@ -107,6 +107,13 @@ type CommonProperties struct {
 	// List of annotation processor options to pass in.
 	Annotation_processor_flags []string
 
+	// Relative path showing where the Room schema is in the source tree
+	Room_schema_dir *string `android:"path,arch_variant"`
+
+	// Whether to export generated Room schemas to the module's intermediate
+	// "room_schemas" output directory. Cannot be specified simultaneously with room_schema_dir.
+	Export_room_schema *bool `android:"arch_variant"`
+
 	// list of java libraries that will be in the classpath
 	Libs proptools.Configurable[[]string] `android:"arch_variant"`
 
@@ -1333,8 +1340,51 @@ func (j *Module) computeAllowedDirectDeps(ctx android.ModuleContext, flags javaB
 	return flags
 }
 
+func (j *Module) roomSchemaDir() *string {
+	return j.properties.Room_schema_dir
+}
+
+func (j *Module) usesRoom() bool {
+	return j.roomSchemaDir() != nil || proptools.Bool(j.properties.Export_room_schema)
+}
+
+func (j *Module) setupRoomSchemaProcessing(ctx android.ModuleContext, flags javaBuilderFlags) javaBuilderFlags {
+	if j.roomSchemaDir() != nil && proptools.Bool(j.properties.Export_room_schema) {
+		ctx.PropertyErrorf("export_room_schema", "cannot be specified simultaneously with room_schema_dir")
+		return flags
+	}
+
+	schemaOutDir := android.PathForModuleOut(ctx, "room_schemas")
+
+	var schemaDeps android.Paths
+	if srcDir := j.roomSchemaDir(); srcDir != nil {
+		schemaSrcDir := android.PathForModuleSrc(ctx, *srcDir)
+		schemaSrcFiles := ctx.GlobFiles(filepath.Join(schemaSrcDir.String(), "**/*.json"), nil)
+		for _, srcFile := range schemaSrcFiles {
+			rel := android.Rel(ctx, schemaSrcDir.String(), srcFile.String())
+			dstFile := schemaOutDir.Join(ctx, rel)
+			android.CopyFileRule(ctx, srcFile, dstFile)
+			schemaDeps = append(schemaDeps, dstFile)
+		}
+	}
+
+	if len(schemaDeps) > 0 {
+		flags.processorPath = append(flags.processorPath, schemaDeps...)
+		flags.javacFlagsDeps = append(flags.javacFlagsDeps, schemaDeps...)
+		flags.kotlincDeps = append(flags.kotlincDeps, schemaDeps...)
+	}
+
+	j.properties.Annotation_processor_flags = append(
+		j.properties.Annotation_processor_flags, "room.schemaLocation="+schemaOutDir.String())
+
+	return flags
+}
+
+// TODO(b/521882214): Once all modules have fully migrated to room_schema_dir or export_room_schema,
+// add a check prohibiting -Aroom.schemaLocation or room.schemaLocation in javacflags and annotation_processor_flags.
 func (j *Module) collectJavacFlags(
 	ctx android.ModuleContext, flags javaBuilderFlags, srcFiles android.Paths) javaBuilderFlags {
+
 	// javac flags.
 	javacFlags := j.properties.Javacflags
 	var needsDebugInfo bool
@@ -1379,6 +1429,10 @@ func (j *Module) collectJavacFlags(
 			javacFlags = append(javacFlags, "@"+patchPathFlagFile.String())
 			flags.javacFlagsDeps = append(flags.javacFlagsDeps, patchPathFlagFile)
 		}
+	}
+
+	if j.usesRoom() {
+		flags = j.setupRoomSchemaProcessing(ctx, flags)
 	}
 
 	if !srcFiles.HasExt(".kt") || !j.useKsp() {
