@@ -15,6 +15,7 @@
 import subprocess
 import re
 import dataclasses
+import tempfile
 from typing import Any, Callable, Optional
 from pathlib import Path
 from .env import BuildContext
@@ -37,8 +38,8 @@ class BuildFailure:
     """Represents a specific failure in the build."""
     message: str
     target: Optional[str] = None
-    command: Optional[str] = None
     outputs: Optional[str] = None
+    path_to_command: Optional[Path] = None
 
 @dataclasses.dataclass(frozen=True)
 class BuildResult:
@@ -52,34 +53,49 @@ def strip_ansi_codes(text: str) -> str:
     ansi_escape = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
     return ansi_escape.sub('', text)
 
-def parse_build_error_proto(binary_content: bytes) -> list[BuildFailure]:
+def parse_build_error_proto(binary_content: bytes, temp_dir: Optional[Path] = None) -> list[BuildFailure]:
     """
     Parses the binary out/build_error protobuf file into structured BuildFailures.
     Returns a list of BuildFailure objects.
     """
     try:
-        build_error = build_error_pb2.BuildError()  # type: ignore
+        build_error = build_error_pb2.BuildError()
         build_error.ParseFromString(binary_content)
     except Exception as e:
         return [BuildFailure(message=f"Failed to parse out/build_error protobuf: {e}")]
 
     structured_failures = []
+    command_counter = 0
 
     # 1. Parse individual action compilation failures
     for err in build_error.action_errors:
         clean_output = strip_ansi_codes(err.output.strip() if err.output else "")
 
+        command_val = err.command.strip() if err.command else None
+        path_to_command = None
+
+        if temp_dir and command_val:
+            filename = "command.txt" if command_counter == 0 else f"command.{command_counter}.txt"
+            command_counter += 1
+            command_file = temp_dir / filename
+            command_file.write_text(command_val, encoding='utf-8')
+            path_to_command = command_file
+
         failure = BuildFailure(
             target=err.description.strip() if err.description else "",
-            command=err.command.strip() if err.command else "",
             outputs=", ".join(err.artifacts) if err.artifacts else "",
-            message=clean_output or (err.error.strip() if err.error else "Build action failed.")
+            message=clean_output or (err.error.strip() if err.error else "Build action failed."),
+            path_to_command=path_to_command
         )
         structured_failures.append(failure)
 
     # 2. Parse general build error messages
     for msg in build_error.error_messages:
-        structured_failures.append(BuildFailure(message=msg.strip()))
+        msg_clean = msg.strip()
+        # Skip redundant Ninja status/summary messages
+        if msg_clean.startswith("ninja:"):
+            continue
+        structured_failures.append(BuildFailure(message=msg_clean))
 
     if structured_failures:
         return structured_failures
@@ -121,10 +137,19 @@ def _create_failed_result(ctx: BuildContext, exit_code: int) -> BuildResult:
 
     failure_details: list[BuildFailure] = [BuildFailure(message="No out/build_error protobuf found.")]
 
+    # Create a unique temp directory for this build's commands
+    temp_dir = None
+    try:
+        temp_dir_str = tempfile.mkdtemp(prefix="build_failures_")
+        temp_dir = Path(temp_dir_str)
+    except Exception as e:
+         # Fallback to not using temp files if mkdtemp fails
+         pass
+
     if build_error_path.exists():
         try:
             with open(build_error_path, "rb") as f:
-                failure_details = parse_build_error_proto(f.read())
+                failure_details = parse_build_error_proto(f.read(), temp_dir=temp_dir)
         except Exception as e:
             failure_details = [BuildFailure(message=f"Failed to read out/build_error protobuf: {e}")]
 
