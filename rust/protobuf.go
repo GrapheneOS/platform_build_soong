@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/google/blueprint/proptools"
+
 	"android/soong/android"
 	"android/soong/cc"
 )
@@ -59,6 +61,9 @@ type ProtobufProperties struct {
 
 	// List of exported include paths containing proto files for dependent rust_protobuf modules.
 	Exported_include_dirs []string
+
+	// Flag to specify if canonical path from root should be used for string names
+	Canonical_path_from_root *bool `android:"arch_variant"`
 }
 
 type protobufDecorator struct {
@@ -85,8 +90,20 @@ func (proto *protobufDecorator) GenerateSource(ctx ModuleContext, deps PathDeps)
 
 	protoPluginPath := ctx.Config().HostToolPath(ctx, "protoc-gen-rs")
 
-	protoFlags := android.ProtoFlags{}
-	protoFlags.Flags = append(protoFlags.Flags, defaultProtobufFlags...)
+	var protoProps android.ProtoProperties
+	var includeDirs []string
+	for _, dir := range extractIncludeDirs(proto.Properties.Proto_flags) {
+		// This check is currently needed as android.GetProtoFlags expect all include_dirs
+		// to be source paths.
+		// TODO(jihoonkang): remove once all rust_protobuf modules remove $OUT_DIR hack.
+		if !strings.Contains(dir, "$") {
+			includeDirs = append(includeDirs, dir)
+		}
+	}
+	protoProps.Proto.Include_dirs = includeDirs
+	protoProps.Proto.Canonical_path_from_root = proptools.BoolPtr(proptools.BoolDefault(proto.Properties.Canonical_path_from_root, false))
+
+	protoFlags := android.GetProtoFlags(ctx, &protoProps)
 	protoFlags.Flags = append(protoFlags.Flags, "--plugin=protoc-gen-rs="+protoPluginPath.String())
 	protoFlags.Deps = append(protoFlags.Deps, protoPluginPath)
 
@@ -95,6 +112,7 @@ func (proto *protobufDecorator) GenerateSource(ctx ModuleContext, deps PathDeps)
 		protoFlags.Flags = append(protoFlags.Flags, "-I"+include.String())
 	}
 
+	// Append raw proto_flags (can contain $OUT_DIR)
 	protoFlags.Flags = append(protoFlags.Flags, proto.Properties.Proto_flags...)
 
 	grpcProtoFlags := protoFlags.Clone()
@@ -275,4 +293,22 @@ func NewRustProtobuf(hod android.HostOrDeviceSupported) (*Module, *protobufDecor
 	module := NewSourceProviderModule(hod, protobuf, false, false)
 
 	return module, protobuf
+}
+
+func extractIncludeDirs(flags []string) []string {
+	var dirs []string
+	for i := 0; i < len(flags); i++ {
+		flag := flags[i]
+		var dir string
+		if flag == "-I" && i+1 < len(flags) {
+			dir = flags[i+1]
+			i++
+		} else if strings.HasPrefix(flag, "-I") {
+			dir = strings.TrimSpace(strings.TrimPrefix(flag, "-I"))
+		}
+		if dir != "" {
+			dirs = append(dirs, dir)
+		}
+	}
+	return dirs
 }

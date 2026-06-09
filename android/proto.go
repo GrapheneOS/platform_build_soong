@@ -82,6 +82,9 @@ func GetProtoFlags(ctx ModuleContext, p *ProtoProperties) ProtoFlags {
 	// Create a phony only once for each include dir to save on ninja file size.
 	// (saves ~145 MB at time of writing)
 	createPhonyForIncludeDir := func(deps *Paths, includeDir string) {
+		if includeDir == "." {
+			return
+		}
 		phonyName := fmt.Sprintf("protoIncDir_%s", strings.ReplaceAll(includeDir, "/", "__"))
 		phony := ctx.CreateNinjaPhonyOnce(CNPOArgs{
 			Name:  phonyName,
