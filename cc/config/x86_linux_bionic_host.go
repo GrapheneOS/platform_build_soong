@@ -111,7 +111,7 @@ func (t *toolchainLinuxBionic) Cppflags() string {
 
 func (t *toolchainLinuxBionic) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	return FlagsWithDeps{
-		Flags: "${config.LinuxBionicLdflags}",
+		Flags: []string{"${config.LinuxBionicLdflags}"},
 	}
 }
 
@@ -123,7 +123,7 @@ func (t *toolchainLinuxBionic) ToolchainCflags() string {
 
 func (t *toolchainLinuxBionic) ToolchainLdflags() FlagsWithDeps {
 	return FlagsWithDeps{
-		Flags: "-m64",
+		Flags: []string{"-m64"},
 	}
 }
 

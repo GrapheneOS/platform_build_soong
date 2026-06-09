@@ -15,6 +15,8 @@
 package config
 
 import (
+	"strings"
+
 	"android/soong/android"
 )
 
@@ -22,8 +24,8 @@ type toolchainLFIArm64 struct {
 	toolchainLFI
 	toolchain64Bit
 
-	toolchainLdflags string
-	toolchainCflags  string
+	toolchainLdflags []string
+	toolchainCflags  []string
 }
 
 func (t *toolchainLFIArm64) Name() string {
@@ -48,12 +50,12 @@ func (t *toolchainLFIArm64) Cppflags() string {
 
 func (t *toolchainLFIArm64) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	return FlagsWithDeps{
-		Flags: "${config.Arm64Ldflags}",
+		Flags: []string{"${config.Arm64Ldflags}"},
 	}
 }
 
 func (t *toolchainLFIArm64) ToolchainCflags() string {
-	return t.toolchainCflags
+	return strings.Join(t.toolchainCflags, " ")
 }
 
 func (t *toolchainLFIArm64) ToolchainLdflags() FlagsWithDeps {

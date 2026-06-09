@@ -77,8 +77,8 @@ type toolchainRiscv64 struct {
 	toolchainBionic
 	toolchain64Bit
 
-	ldflags         string
-	toolchainCflags string
+	ldflags         []string
+	toolchainCflags []string
 }
 
 func (t *toolchainRiscv64) Name() string {
@@ -108,7 +108,7 @@ func (t *toolchainRiscv64) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 }
 
 func (t *toolchainRiscv64) ToolchainCflags() string {
-	return t.toolchainCflags
+	return strings.Join(t.toolchainCflags, " ")
 }
 
 func (toolchainRiscv64) LibclangRuntimeLibraryArch() string {
@@ -128,11 +128,11 @@ func riscv64ToolchainFactory(arch android.Arch) Toolchain {
 
 	extraLdflags := variantOrDefault(riscv64CpuVariantLdflags, arch.CpuVariant)
 	return &toolchainRiscv64{
-		ldflags: strings.Join([]string{
+		ldflags: []string{
 			"${config.Riscv64Ldflags}",
 			extraLdflags,
-		}, " "),
-		toolchainCflags: strings.Join(toolchainCflags, " "),
+		},
+		toolchainCflags: toolchainCflags,
 	}
 }
 

@@ -247,8 +247,8 @@ var (
 type toolchainArm struct {
 	toolchainBionic
 	toolchain32Bit
-	ldflags         string
-	toolchainCflags string
+	ldflags         []string
+	toolchainCflags []string
 }
 
 func (t *toolchainArm) Name() string {
@@ -270,7 +270,7 @@ func (t *toolchainArm) ndkTriple() string {
 }
 
 func (t *toolchainArm) ToolchainCflags() string {
-	return t.toolchainCflags
+	return strings.Join(t.toolchainCflags, " ")
 }
 
 func (t *toolchainArm) Cflags() string {
@@ -312,8 +312,8 @@ func armToolchainFactory(arch android.Arch) Toolchain {
 		variantOrDefault(armCpuVariantCflagsVar, arch.CpuVariant))
 
 	return &toolchainArm{
-		ldflags:         "${config.ArmLdflags}",
-		toolchainCflags: strings.Join(toolchainCflags, " "),
+		ldflags:         []string{"${config.ArmLdflags}"},
+		toolchainCflags: toolchainCflags,
 	}
 }
 

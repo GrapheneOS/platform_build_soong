@@ -93,12 +93,12 @@ func linuxBionicArm64ToolchainFactory(arch android.Arch) Toolchain {
 	ret := toolchainLinuxBionicArm64{}
 
 	// add the extra ld and lld flags
-	ret.toolchainArm64.toolchainLdflags = strings.Join([]string{
+	ret.toolchainArm64.toolchainLdflags = []string{
 		"${config.Arm64Ldflags}",
 		"${config.LinuxBionicArm64Ldflags}",
 		extraLdflags,
-	}, " ")
-	ret.toolchainArm64.toolchainCflags = strings.Join(toolchainCflags, " ")
+	}
+	ret.toolchainArm64.toolchainCflags = toolchainCflags
 	return &ret
 }
 

@@ -424,7 +424,7 @@ func transformSrctoCrate(ctx android.ModuleContext, main android.Path, deps Path
 	inputs = append(inputs, main)
 
 	// Collect rustc flags
-	rustcFlags = append(rustcFlags, flags.GlobalRustFlags.Flags)
+	rustcFlags = append(rustcFlags, flags.GlobalRustFlags.Flags...)
 	implicits = append(implicits, flags.GlobalRustFlags.Deps...)
 	rustcFlags = append(rustcFlags, flags.RustFlags...)
 	if t.crateType != "" {
@@ -462,9 +462,9 @@ func transformSrctoCrate(ctx android.ModuleContext, main android.Path, deps Path
 		earlyLinkFlags = "-Wl,--as-needed"
 	}
 
-	linkFlags = append(linkFlags, flags.GlobalLinkFlags.Flags)
+	linkFlags = append(linkFlags, flags.GlobalLinkFlags.Flags...)
 	implicits = append(implicits, flags.GlobalLinkFlags.Deps...)
-	linkFlags = append(linkFlags, flags.LinkFlags.Flags)
+	linkFlags = append(linkFlags, flags.LinkFlags.Flags...)
 	implicits = append(implicits, flags.LinkFlags.Deps...)
 	linkerScriptFlags = append(linkerScriptFlags, flags.LinkerScriptFlags...)
 
@@ -654,7 +654,7 @@ func Rustdoc(ctx ModuleContext, main android.Path, deps PathDeps,
 	var implicits android.Paths
 
 	rustdocFlags := slices.Clone(flags.RustdocFlags)
-	rustdocFlags = append(rustdocFlags, flags.GlobalRustFlags.Flags)
+	rustdocFlags = append(rustdocFlags, flags.GlobalRustFlags.Flags...)
 	implicits = append(implicits, flags.GlobalRustFlags.Deps...)
 	rustdocFlags = append(rustdocFlags, "--sysroot=/dev/null")
 

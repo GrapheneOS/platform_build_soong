@@ -249,12 +249,12 @@ func makeVarsToolchain(ctx android.MakeVarsContext, secondPrefix string,
 	}, " "))
 	ldFlags := toolchain.Ldflags(&FakeToolchainFlagsContext{ctx})
 	toolchainLdFlags := toolchain.ToolchainLdflags()
-	ctx.Strict(clangPrefix+"GLOBAL_LDFLAGS", strings.Join([]string{
-		fmt.Sprintf("${config.%sGlobalLdflags}", hod),
-		ldFlags.Flags,
-		toolchainLdFlags.Flags,
-		productExtraLdflags,
-	}, " "))
+	var allLdFlags []string
+	allLdFlags = append(allLdFlags, fmt.Sprintf("${config.%sGlobalLdflags}", hod))
+	allLdFlags = append(allLdFlags, ldFlags.Flags...)
+	allLdFlags = append(allLdFlags, toolchainLdFlags.Flags...)
+	allLdFlags = append(allLdFlags, productExtraLdflags)
+	ctx.Strict(clangPrefix+"GLOBAL_LDFLAGS", strings.Join(allLdFlags, " "))
 
 	if target.Os.Class == android.Device {
 		for variable, value := range sanitizerVariables {
