@@ -16,6 +16,7 @@ package android
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/blueprint"
@@ -46,6 +47,14 @@ type ProtoFlags struct {
 	OutTypeFlag           string
 	OutParams             []string
 	Deps                  Paths
+}
+
+func (f ProtoFlags) Clone() ProtoFlags {
+	clone := f
+	clone.Flags = slices.Clone(f.Flags)
+	clone.Deps = slices.Clone(f.Deps)
+	clone.OutParams = slices.Clone(f.OutParams)
+	return clone
 }
 
 type protoDependencyTag struct {
