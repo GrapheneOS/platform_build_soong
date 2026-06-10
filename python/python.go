@@ -36,6 +36,7 @@ import (
 
 // @auto-generate: gob
 type PythonLibraryInfo struct {
+	DirectSrcFiles     android.Paths
 	SrcsPathMappings   depset.DepSet[pathMapping]
 	DataPathMappings   depset.DepSet[pathMapping]
 	SrcsZip            depset.DepSet[android.Path]
@@ -428,6 +429,7 @@ func (p *PythonLibraryModule) GenerateAndroidBuildActions(ctx android.ModuleCont
 	})
 
 	p.libraryInfo = PythonLibraryInfo{
+		DirectSrcFiles:     expandedSrcs,
 		SrcsPathMappings:   srcsPathMappingsDepSetBuilder.Build(),
 		DataPathMappings:   dataPathMappingsDepSetBuilder.Build(),
 		SrcsZip:            srcsZipDepSetBuilder.Build(),
