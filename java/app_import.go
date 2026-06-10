@@ -591,8 +591,10 @@ func (a *AndroidAppImport) generateAndroidBuildActions(ctx android.ModuleContext
 	src := a.prebuilt.SingleSource(ctx)
 	ctx.ComplianceMetadataInfo().SetPrebuiltSrc(ctx, src)
 
+	a.dexpreopter.isDexpreoptDisabled = a.dexpreopter.dexpreoptDisabled(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName()))
+
 	android.SetProvider(ctx, DexpreoptInfoProvider, DexpreoptInfo{
-		DexpreoptDisabled: a.dexpreopter.dexpreoptDisabled(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())),
+		DexpreoptDisabled: a.dexpreopter.isDexpreoptDisabled,
 		OdexOnSystemOther: a.dexpreopter.odexOnSystemOther(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())),
 		InstallFileName:   a.outputFile.Base(),
 	})

@@ -47,6 +47,8 @@ func main() {
 		profmanPath           = flag.String("profman-path", "", "Path to profman tool.")
 		debugfsPath           = flag.String("debugfs-path", "", "Path to debugfs tool.")
 		apexManifestProtoPath = flag.String("apex-manifest-proto-path", "", "Path to apex_manifest.proto.")
+		bootconfig            = flag.String("bootconfig", "", "Space-separated bootconfig parameters.")
+		bootconfigFile        = flag.String("bootconfig-file", "", "Path to bootconfig file.")
 	)
 	flag.Parse()
 
@@ -89,13 +91,22 @@ func main() {
 	}
 
 	fs := dexopt_tools_lib.NewZipFilesystem(dexopt_tools_lib.HostPath(tempDir), partitionImgs, toolPaths, dexopt_tools_lib.HostPath(*apexManifestProtoPath))
-	if err := run(fs, toolPaths, dexopt_tools_lib.HostPath(filepath.Join(tempDir, "boot_images")), tempDir, *outZip); err != nil {
+	if err := run(fs, toolPaths, dexopt_tools_lib.HostPath(filepath.Join(tempDir, "boot_images")), tempDir, *outZip, *bootconfig, *bootconfigFile); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(fs dexopt_tools_lib.Filesystem, toolPaths map[string]dexopt_tools_lib.ToolPath, bootImageDir dexopt_tools_lib.HostPath, tempDir string, outZipPath string) error {
-	ctx, err := dexopt_tools_lib.NewContext(bootImageDir, toolPaths, fs)
+func run(fs dexopt_tools_lib.Filesystem, toolPaths map[string]dexopt_tools_lib.ToolPath, bootImageDir dexopt_tools_lib.HostPath, tempDir string, outZipPath string, bootconfig string, bootconfigFile string) error {
+	mergedBootconfig := bootconfig
+	if bootconfigFile != "" {
+		if content, err := os.ReadFile(bootconfigFile); err == nil {
+			mergedBootconfig = mergedBootconfig + " " + string(content)
+		} else {
+			return fmt.Errorf("failed to read bootconfig file %s: %w", bootconfigFile, err)
+		}
+	}
+
+	ctx, err := dexopt_tools_lib.NewContext(bootImageDir, toolPaths, fs, mergedBootconfig)
 	if err != nil {
 		return fmt.Errorf("failed to initialize context: %v", err)
 	}

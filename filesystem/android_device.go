@@ -172,6 +172,9 @@ type DeviceProperties struct {
 
 	// List of files to be added to the update package (img.zip) and target files zip.
 	Additional_update_package_files []string
+
+	// The zip file containing the dexopt symbols.
+	Dexopt_symbols_zip *string `android:"path"`
 }
 
 type PvmfwProperties struct {

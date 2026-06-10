@@ -72,6 +72,8 @@ type config struct {
 	ApexManifestProtoPath string
 	DebugfsPath           string
 	IsPrebuilt            bool
+	Bootconfig            string
+	BootconfigFile        string
 }
 
 func parseConfig() config {
@@ -92,6 +94,8 @@ func parseConfig() config {
 	flag.StringVar(&cfg.ApexManifestProtoPath, "apex-manifest-proto-path", "", "Path to apex_manifest.proto.")
 	flag.StringVar(&cfg.DebugfsPath, "debugfs-path", "", "Path to debugfs tool.")
 	flag.BoolVar(&cfg.IsPrebuilt, "is-prebuilt", false, "Whether it's a prebuilt build.")
+	flag.StringVar(&cfg.Bootconfig, "bootconfig", "", "Space-separated bootconfig parameters.")
+	flag.StringVar(&cfg.BootconfigFile, "bootconfig-file", "", "Path to bootconfig file.")
 	flag.Parse()
 	return cfg
 }
@@ -248,7 +252,16 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 		"derive_classpath": dexopt_tools_lib.ToolPath(cfg.DeriveClasspathPath),
 	}
 
-	ctx, err := dexopt_tools_lib.NewContext(dexopt_tools_lib.HostPath(filepath.Join(tempDir, "boot_images")), toolPaths, fs)
+	bootconfig := cfg.Bootconfig
+	if cfg.BootconfigFile != "" {
+		if content, err := os.ReadFile(cfg.BootconfigFile); err == nil {
+			bootconfig = bootconfig + " " + string(content)
+		} else {
+			return fmt.Errorf("failed to read bootconfig file %s: %v", cfg.BootconfigFile, err)
+		}
+	}
+
+	ctx, err := dexopt_tools_lib.NewContext(dexopt_tools_lib.HostPath(filepath.Join(tempDir, "boot_images")), toolPaths, fs, bootconfig)
 	if err != nil {
 		return fmt.Errorf("failed to initialize context: %v", err)
 	}
@@ -276,29 +289,29 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 		bootImages = append(bootImages, fmt.Sprintf("boot-%s.art", extName))
 	}
 
-	primaryArch := ctx.GetProperty("ro.bionic.arch")
-	secondaryArch := ctx.GetProperty("ro.bionic.2nd_arch")
-	defaultIsa := abiToIsa[primaryArch]
-	if defaultIsa == "" {
-		defaultIsa = primaryArch
+	var isas []string
+
+	// Grab the first ISA from the 64bit and 32bit lists to filter out native bridge ISAs
+	if abilist64 := ctx.GetProperty("ro.product.cpu.abilist64"); abilist64 != "" {
+		isas = append(isas, strings.Split(abilist64, ",")[0])
 	}
+
+	if abilist32 := ctx.GetProperty("ro.product.cpu.abilist32"); abilist32 != "" {
+		isas = append(isas, strings.Split(abilist32, ",")[0])
+	}
+
+	if len(isas) == 0 {
+		return fmt.Errorf("no supported ISAs found in abilist64 or abilist32")
+	}
+
 	supportedIsas := make(map[string]bool)
-	if primaryArch != "" {
-		supportedIsas[defaultIsa] = true
-	}
-	if secondaryArch != "" {
-		if isa, ok := abiToIsa[secondaryArch]; ok {
-			supportedIsas[isa] = true
-		} else {
-			supportedIsas[secondaryArch] = true
+	for idx, isa := range isas {
+		if mappedIsa, ok := abiToIsa[isa]; ok {
+			isas[idx] = mappedIsa
 		}
+		supportedIsas[isas[idx]] = true
 	}
-	for k := range ctx.Properties {
-		if strings.HasPrefix(k, "dalvik.vm.isa.") && strings.HasSuffix(k, ".features") {
-			parts := strings.Split(k, ".")
-			supportedIsas[parts[3]] = true
-		}
-	}
+	defaultIsa := isas[0]
 
 	excludeList := make(map[string]bool)
 	stayInPartitionList := make(map[string]bool)
@@ -522,7 +535,7 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 		for _, isa := range targetIsas {
 			// Using standard string concatenation for paths since this must match the expected format string exactly
 			appOutDir := fmt.Sprintf("%s/%s/%s/oat/%s", p.partitionName, app.AppType, appId, isa)
-			if bid == "dexopt" && p.partitionName != "system" {
+			if bid == "dexopt" {
 				appOutDir = fmt.Sprintf("%s/%s/oat/%s", app.AppType, appId, isa)
 			}
 
@@ -608,9 +621,9 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 			if rscs := p.ctx.GetProperty("dalvik.vm.dex2oat-resolve-startup-strings"); rscs != "" {
 				dex2oatCmd = append(dex2oatCmd, "--resolve-startup-const-strings="+rscs)
 			}
-			if p.ctx.GetProperty("debug.generate-debug-info") == "true" {
-				dex2oatCmd = append(dex2oatCmd, "--generate-debug-info")
-			}
+			dex2oatCmd = append(dex2oatCmd, "--oat-symbols="+appOutDir+"/"+appId+".symbols.odex")
+			dex2oatCmd = append(dex2oatCmd, "--generate-debug-info")
+			dex2oatCmd = append(dex2oatCmd, "--strip")
 			if p.ctx.GetProperty("dalvik.vm.dex2oat-minidebuginfo") == "true" {
 				dex2oatCmd = append(dex2oatCmd, "--generate-mini-debug-info")
 			}

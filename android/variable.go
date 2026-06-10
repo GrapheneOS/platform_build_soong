@@ -595,6 +595,9 @@ type ProductVariables struct {
 	ProductSystemPrebuiltModule    *string `json:",omitempty"`
 	ProductSystemExtPrebuiltModule *string `json:",omitempty"`
 	ProductDex2oatPrebuiltModule   *string `json:",omitempty"`
+
+	InternalBootconfig     []string `json:",omitempty"`
+	InternalBootconfigFile *string  `json:",omitempty"`
 }
 
 type CompatibilityTestcaseJSON struct {
@@ -703,8 +706,6 @@ type PartitionVariables struct {
 	InitBootSecurityPatch             string   `json:",omitempty"`
 	BoardIncludeDtbInBootimg          bool     `json:",omitempty"`
 	InternalKernelCmdline             []string `json:",omitempty"`
-	InternalBootconfig                []string `json:",omitempty"`
-	InternalBootconfigFile            string   `json:",omitempty"`
 	BoardPrebuiltBootImage            string   `json:",omitempty"`
 	BoardKernelPath16k                string   `json:",omitempty"`
 	BoardPrebuiltDtboImage            string   `json:",omitempty"`

@@ -112,7 +112,7 @@ func TestDexPreopt(t *testing.T) {
 	wantInstalls := android.RuleBuilderInstalls{
 		{android.PathForOutput(ctx, "test/oat/arm/package.odex"), "/system/app/test/oat/arm/test.odex"},
 		{android.PathForOutput(ctx, "test/oat/arm/package.vdex"), "/system/app/test/oat/arm/test.vdex"},
-		{android.PathForOutput(ctx, "test/oat/arm/package.symbols.odex"), "/symbols/system/app/test/oat/arm/test.symbols.odex"},
+		{android.PathForOutput(ctx, "test/oat/arm/package.symbols.odex"), "/symbols/dexopt/system/app/test/oat/arm/test.symbols.odex"},
 	}
 
 	installs := append(rule.Installs(), symbols...)
@@ -179,7 +179,7 @@ func TestDexPreoptSystemOther(t *testing.T) {
 			wantInstalls := android.RuleBuilderInstalls{
 				{android.PathForOutput(ctx, name+"/oat/arm/package.odex"), fmt.Sprintf("/%s/app/test/oat/arm/%s.odex", mt.expectedPartition, name)},
 				{android.PathForOutput(ctx, name+"/oat/arm/package.vdex"), fmt.Sprintf("/%s/app/test/oat/arm/%s.vdex", mt.expectedPartition, name)},
-				{android.PathForOutput(ctx, name+"/oat/arm/package.symbols.odex"), fmt.Sprintf("/symbols/%s/app/test/oat/arm/%s.symbols.odex", mt.expectedPartition, name)},
+				{android.PathForOutput(ctx, name+"/oat/arm/package.symbols.odex"), fmt.Sprintf("/symbols/dexopt/%s/app/test/oat/arm/%s.symbols.odex", mt.expectedPartition, name)},
 			}
 
 			installs := append(rule.Installs(), symbols...)
@@ -215,7 +215,7 @@ func TestDexPreoptApexSystemServerJars(t *testing.T) {
 	wantInstalls := android.RuleBuilderInstalls{
 		{android.PathForOutput(ctx, "service-A/dexpreopt/oat/arm/javalib.odex"), "/system/framework/oat/arm/apex@com.android.apex1@javalib@service-A.jar@classes.odex"},
 		{android.PathForOutput(ctx, "service-A/dexpreopt/oat/arm/javalib.vdex"), "/system/framework/oat/arm/apex@com.android.apex1@javalib@service-A.jar@classes.vdex"},
-		{android.PathForOutput(ctx, "service-A/dexpreopt/oat/arm/javalib.symbols.odex"), "/symbols/system/framework/oat/arm/apex@com.android.apex1@javalib@service-A.jar@classes.symbols.odex"},
+		{android.PathForOutput(ctx, "service-A/dexpreopt/oat/arm/javalib.symbols.odex"), "/symbols/dexopt/system/framework/oat/arm/apex@com.android.apex1@javalib@service-A.jar@classes.symbols.odex"},
 	}
 
 	installs := append(rule.Installs(), symbols...)
@@ -251,7 +251,7 @@ func TestDexPreoptApexSystemServerJarsSystemExt(t *testing.T) {
 	wantInstalls := android.RuleBuilderInstalls{
 		{android.PathForOutput(ctx, "service-A/dexpreopt/oat/arm/javalib.odex"), "/system_ext/framework/oat/arm/apex@com.android.apex1@javalib@service-A.jar@classes.odex"},
 		{android.PathForOutput(ctx, "service-A/dexpreopt/oat/arm/javalib.vdex"), "/system_ext/framework/oat/arm/apex@com.android.apex1@javalib@service-A.jar@classes.vdex"},
-		{android.PathForOutput(ctx, "service-A/dexpreopt/oat/arm/javalib.symbols.odex"), "/symbols/system_ext/framework/oat/arm/apex@com.android.apex1@javalib@service-A.jar@classes.symbols.odex"},
+		{android.PathForOutput(ctx, "service-A/dexpreopt/oat/arm/javalib.symbols.odex"), "/symbols/dexopt/system_ext/framework/oat/arm/apex@com.android.apex1@javalib@service-A.jar@classes.symbols.odex"},
 	}
 
 	installs := append(rule.Installs(), symbols...)
@@ -280,7 +280,7 @@ func TestDexPreoptStandaloneSystemServerJars(t *testing.T) {
 	wantInstalls := android.RuleBuilderInstalls{
 		{android.PathForOutput(ctx, "service-A/dexpreopt/oat/arm/javalib.odex"), "/system/framework/oat/arm/service-A.odex"},
 		{android.PathForOutput(ctx, "service-A/dexpreopt/oat/arm/javalib.vdex"), "/system/framework/oat/arm/service-A.vdex"},
-		{android.PathForOutput(ctx, "service-A/dexpreopt/oat/arm/javalib.symbols.odex"), "/symbols/system/framework/oat/arm/service-A.symbols.odex"},
+		{android.PathForOutput(ctx, "service-A/dexpreopt/oat/arm/javalib.symbols.odex"), "/symbols/dexopt/system/framework/oat/arm/service-A.symbols.odex"},
 	}
 
 	installs := append(rule.Installs(), symbols...)
@@ -306,7 +306,7 @@ func TestDexPreoptSystemExtSystemServerJars(t *testing.T) {
 	wantInstalls := android.RuleBuilderInstalls{
 		{android.PathForOutput(ctx, "service-A/dexpreopt/oat/arm/javalib.odex"), "/system_ext/framework/oat/arm/service-A.odex"},
 		{android.PathForOutput(ctx, "service-A/dexpreopt/oat/arm/javalib.vdex"), "/system_ext/framework/oat/arm/service-A.vdex"},
-		{android.PathForOutput(ctx, "service-A/dexpreopt/oat/arm/javalib.symbols.odex"), "/symbols/system_ext/framework/oat/arm/service-A.symbols.odex"},
+		{android.PathForOutput(ctx, "service-A/dexpreopt/oat/arm/javalib.symbols.odex"), "/symbols/dexopt/system_ext/framework/oat/arm/service-A.symbols.odex"},
 	}
 
 	installs := append(rule.Installs(), symbols...)
@@ -332,7 +332,7 @@ func TestDexPreoptApexStandaloneSystemServerJars(t *testing.T) {
 	wantInstalls := android.RuleBuilderInstalls{
 		{android.PathForOutput(ctx, "service-A/dexpreopt/oat/arm/javalib.odex"), "/system/framework/oat/arm/apex@com.android.apex1@javalib@service-A.jar@classes.odex"},
 		{android.PathForOutput(ctx, "service-A/dexpreopt/oat/arm/javalib.vdex"), "/system/framework/oat/arm/apex@com.android.apex1@javalib@service-A.jar@classes.vdex"},
-		{android.PathForOutput(ctx, "service-A/dexpreopt/oat/arm/javalib.symbols.odex"), "/symbols/system/framework/oat/arm/apex@com.android.apex1@javalib@service-A.jar@classes.symbols.odex"},
+		{android.PathForOutput(ctx, "service-A/dexpreopt/oat/arm/javalib.symbols.odex"), "/symbols/dexopt/system/framework/oat/arm/apex@com.android.apex1@javalib@service-A.jar@classes.symbols.odex"},
 	}
 
 	installs := append(rule.Installs(), symbols...)
@@ -359,7 +359,7 @@ func TestDexPreoptProfile(t *testing.T) {
 		{android.PathForOutput(ctx, "test/oat/arm/package.art"), "/system/app/test/oat/arm/test.art"},
 		{android.PathForOutput(ctx, "test/oat/arm/package.odex"), "/system/app/test/oat/arm/test.odex"},
 		{android.PathForOutput(ctx, "test/oat/arm/package.vdex"), "/system/app/test/oat/arm/test.vdex"},
-		{android.PathForOutput(ctx, "test/oat/arm/package.symbols.odex"), "/symbols/system/app/test/oat/arm/test.symbols.odex"},
+		{android.PathForOutput(ctx, "test/oat/arm/package.symbols.odex"), "/symbols/dexopt/system/app/test/oat/arm/test.symbols.odex"},
 	}
 
 	installs := append(rule.Installs(), symbols...)
