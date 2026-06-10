@@ -321,6 +321,7 @@ var (
 	Awk     = pctx.HostToolFunc(prebuiltSymlinkHostTool("awk", "one-true-awk"))
 	Python3 = pctx.HostToolFunc(prebuiltSymlinkHostTool("python3", "py3-cmd"))
 	ZipInfo = pctx.HostToolFunc(prebuiltSymlinkHostTool("zipinfo", "ziptool"))
+	Openssl = pctx.HostToolFunc(prebuiltSymlinkHostTool("openssl", "openssl"))
 )
 
 var commonToyboxSymlinks = map[string]blueprint.HostTool{
@@ -405,6 +406,8 @@ func getSpecialHostTool(toolName string) (blueprint.HostTool, bool) {
 		return Bash, true
 	case "sh":
 		return Sh, true
+	case "openssl":
+		return Openssl, true
 	}
 	return blueprint.HostTool{}, false
 }
