@@ -198,13 +198,13 @@ build nothing: phony
 
             # First failure
             self.assertIsNotNone(result[0].path_to_command)
-            path1 = result[0].path_to_command or Path("")
+            path1 = Path(result[0].path_to_command) if result[0].path_to_command else Path("")
             self.assertEqual(path1.name, "command.txt")
             self.assertEqual(path1.read_text(), "javac -g file1.java")
 
             # Second failure
             self.assertIsNotNone(result[1].path_to_command)
-            path2 = result[1].path_to_command or Path("")
+            path2 = Path(result[1].path_to_command) if result[1].path_to_command else Path("")
             self.assertEqual(path2.name, "command.1.txt")
             self.assertEqual(path2.read_text(), "javac -g file2.java")
 
