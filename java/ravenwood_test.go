@@ -211,6 +211,7 @@ func TestRavenwoodTest(t *testing.T) {
 		etc.PrepareForTestWithPrebuiltEtc,
 		aconfig.PrepareForTestWithAconfigBuildComponents,
 		prepareRavenwoodRuntime,
+		android.FixtureAddTextFile("ravenwood.sysprop", "key=value"),
 	).RunTestWithBp(t, `
 		cc_library_shared {
 			name: "jni-lib1",
@@ -280,6 +281,12 @@ func TestRavenwoodTest(t *testing.T) {
 				name: "app1",
 			},
 		}
+		android_ravenwood_test {
+			name: "ravenwood-test-with-sysprop",
+			data: [
+				"ravenwood.sysprop",
+			],
+		}
 	`)
 
 	// Verify that our test depends on underlying libs
@@ -309,6 +316,8 @@ func TestRavenwoodTest(t *testing.T) {
 	module.Output(installPathPrefix + "/ravenwood-test/ravenwood-res-apks/ravenwood-target-res.apk")
 	module.Output(installPathPrefix + "/ravenwood-test/data/file1.txt")
 	module.Output(installPathPrefix + "/ravenwood-test/data2/sub/file2")
+	syspropOutput := module.Output(installPathPrefix + "/ravenwood-test/ravenwood.sysprop")
+	android.AssertStringDoesContain(t, "ravenwood-test sysprop input", syspropOutput.Input.String(), ".intermediates")
 
 	// Check the IDE info
 	dpInfo := getIdeInfo(ctx, module.Module())
@@ -325,10 +334,16 @@ func TestRavenwoodTest(t *testing.T) {
 	// Now check the "ravenwood-test-empty" module
 	module = ctx.ModuleForTests(t, "ravenwood-test-empty", "android_common")
 	module.Output(installPathPrefix + "/ravenwood-test-empty/ravenwood.properties")
+	syspropOutputEmpty := module.Output(installPathPrefix + "/ravenwood-test-empty/ravenwood.sysprop")
+	android.AssertStringDoesContain(t, "ravenwood-test-empty sysprop input", syspropOutputEmpty.Input.String(), ".intermediates")
 
 	module = ctx.ModuleForTests(t, "ravenwood-test-import", "android_common")
 	module.Output(installPathPrefix + "/ravenwood-test-import/ravenwood.properties")
 	module.Output(installPathPrefix + "/ravenwood-test-import/ravenwood-res-apks/ravenwood-res.apk")
+
+	module = ctx.ModuleForTests(t, "ravenwood-test-with-sysprop", "android_common")
+	syspropOutputWith := module.Output(installPathPrefix + "/ravenwood-test-with-sysprop/ravenwood.sysprop")
+	android.AssertStringEquals(t, "ravenwood-test-with-sysprop sysprop input", "ravenwood.sysprop", syspropOutputWith.Input.String())
 
 	// ravenwood-runtime*.so are included in the runtime, so it shouldn't be emitted.
 	for _, o := range module.AllOutputs() {
@@ -349,11 +364,13 @@ func TestRavenwoodTest(t *testing.T) {
 		"ravenwood-test",
 		"ravenwood-test-empty",
 		"ravenwood-test-import",
+		"ravenwood-test-with-sysprop",
 	}
 	expectedTopLevelTests := []string{
 		"ravenwood-test",
 		"ravenwood-test-empty",
 		"ravenwood-test-import",
+		"ravenwood-test-with-sysprop",
 	}
 	assertTestOnlyAndTopLevel(t, ctx, expectedTestOnlyModules, expectedTopLevelTests)
 }
