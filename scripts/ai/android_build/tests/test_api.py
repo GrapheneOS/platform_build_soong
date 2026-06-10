@@ -177,6 +177,37 @@ build nothing: phony
         self.assertEqual(result[0].message, "error at line 1")
         self.assertEqual(result[1].message, "general error")
 
+    def test_parse_build_error_proto_with_temp_dir(self) -> None:
+        import tempfile
+        from pathlib import Path
+        pb = build_error_pb2.BuildError()
+        err1 = pb.action_errors.add()
+        err1.description = "//my:target1"
+        err1.command = "javac -g file1.java"
+        err1.output = "error 1"
+
+        err2 = pb.action_errors.add()
+        err2.description = "//my:target2"
+        err2.command = "javac -g file2.java"
+        err2.output = "error 2"
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            temp_path = Path(tmpdir)
+            result = parse_build_error_proto(pb.SerializeToString(), temp_dir=temp_path)
+            self.assertEqual(len(result), 2)
+
+            # First failure
+            self.assertIsNotNone(result[0].path_to_command)
+            path1 = result[0].path_to_command or Path("")
+            self.assertEqual(path1.name, "command.txt")
+            self.assertEqual(path1.read_text(), "javac -g file1.java")
+
+            # Second failure
+            self.assertIsNotNone(result[1].path_to_command)
+            path2 = result[1].path_to_command or Path("")
+            self.assertEqual(path2.name, "command.1.txt")
+            self.assertEqual(path2.read_text(), "javac -g file2.java")
+
     def test_parse_build_error_proto_malformed(self) -> None:
         binary_content = b"malformed binary protobuf"
         result = parse_build_error_proto(binary_content)
@@ -184,7 +215,7 @@ build nothing: phony
         self.assertIn("Failed to parse out/build_error protobuf", result[0].message)
 
     def test_parse_build_error_proto_ansi(self) -> None:
-        pb = build_error_pb2.BuildError()  # type: ignore
+        pb = build_error_pb2.BuildError()
         err = pb.action_errors.add()
         err.description = "//my:target"
         err.output = "\x1b[31;1mFAILED: //.:target\x1b[0m\nsome_file.cpp:1: \x1b[31merror:\x1b[0m undeclared identifier"
