@@ -57,6 +57,7 @@ bootstrap_go_package {
         "fuzz.go",
         "gen.go",
         "generated_java_library.go",
+        "java_stats_log_library.go",
         "genrule.go",
         "genrule_combiner.go",
         "hiddenapi.go",
