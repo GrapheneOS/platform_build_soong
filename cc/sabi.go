@@ -22,7 +22,6 @@ import (
 	"strings"
 
 	"android/soong/android"
-	"android/soong/cc/config"
 
 	"github.com/google/blueprint"
 )
@@ -117,13 +116,10 @@ func (sabi *sabi) props() []interface{} {
 }
 
 func (sabi *sabi) flags(ctx ModuleContext, flags Flags) Flags {
-	// Filter out flags which libTooling don't understand.
-	// This is here for legacy reasons and future-proof, in case the version of libTooling and clang
-	// diverge.
-	flags.Local.ToolingCFlags = config.ClangLibToolingFilterUnknownCflags(flags.Local.CFlags)
-	flags.Global.ToolingCFlags = config.ClangLibToolingFilterUnknownCflags(flags.Global.CFlags)
-	flags.Local.ToolingCppFlags = config.ClangLibToolingFilterUnknownCflags(flags.Local.CppFlags)
-	flags.Global.ToolingCppFlags = config.ClangLibToolingFilterUnknownCflags(flags.Global.CppFlags)
+	flags.Local.ToolingCFlags = flags.Local.CFlags
+	flags.Global.ToolingCFlags = flags.Global.CFlags
+	flags.Local.ToolingCppFlags = flags.Local.CppFlags
+	flags.Global.ToolingCppFlags = flags.Global.CppFlags
 	return flags
 }
 

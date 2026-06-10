@@ -32,10 +32,6 @@ import (
 //go:generate go run ../../blueprint/gobtools/codegen
 
 var (
-	// Any C flags added by sanitizer which libTooling tools may not
-	// understand also need to be added to ClangLibToolingUnknownCflags in
-	// cc/config/clang.go
-
 	asanCflags = []string{
 		"-fno-omit-frame-pointer",
 	}
