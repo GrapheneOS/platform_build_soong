@@ -587,7 +587,7 @@ func CommonLinkerFlags(ctx android.ModuleContext, flags Flags, toolchain config.
 	}
 
 	ldFlags := toolchain.Ldflags(ctx)
-	flags.Global.LdFlags = append(flags.Global.LdFlags, ldFlags.Flags)
+	flags.Global.LdFlags = append(flags.Global.LdFlags, ldFlags.Flags...)
 	flags.LdFlagsDeps = append(flags.LdFlagsDeps, ldFlags.Deps...)
 
 	if !toolchain.Bionic() && ctx.Os() != android.LinuxMusl && !toolchain.Lfi() {
@@ -612,7 +612,7 @@ func CommonLinkerFlags(ctx android.ModuleContext, flags Flags, toolchain config.
 		flags.Local.LdFlags = append(flags.Local.LdFlags, XomFlags(ctx)...)
 	}
 	toolchainLdFlags := toolchain.ToolchainLdflags()
-	flags.Global.LdFlags = append(flags.Global.LdFlags, toolchainLdFlags.Flags)
+	flags.Global.LdFlags = append(flags.Global.LdFlags, toolchainLdFlags.Flags...)
 	flags.LdFlagsDeps = append(flags.LdFlagsDeps, toolchainLdFlags.Deps...)
 	return flags
 }

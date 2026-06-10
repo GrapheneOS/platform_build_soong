@@ -118,12 +118,12 @@ func LinuxX86Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 		filepath.Join(linuxGccRoot, linuxGccTriple, "lib32", "*"),
 	})
 	return FlagsWithDeps{
-		Flags: strings.Join([]string{
+		Flags: []string{
 			"-m32",
 			"-B" + linuxGccRoot + "/lib/gcc/" + linuxGccTriple + "/" + linuxGccVersion + "/32",
 			"-L" + linuxGccRoot + "/lib/gcc/" + linuxGccTriple + "/" + linuxGccVersion + "/32",
 			"-L" + linuxGccRoot + "/" + linuxGccTriple + "/lib32",
-		}, " "),
+		},
 		Deps: android.Paths{depsPhony},
 	}
 }
@@ -136,12 +136,12 @@ func LinuxX8664Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 		filepath.Join(linuxGccRoot, linuxGccTriple, "lib64", "*"),
 	})
 	return FlagsWithDeps{
-		Flags: strings.Join([]string{
+		Flags: []string{
 			"-m64",
 			"-B" + linuxGccRoot + "/lib/gcc/" + linuxGccTriple + "/" + linuxGccVersion,
 			"-L" + linuxGccRoot + "/lib/gcc/" + linuxGccTriple + "/" + linuxGccVersion,
 			"-L" + linuxGccRoot + "/" + linuxGccTriple + "/lib64",
-		}, " "),
+		},
 		Deps: android.Paths{depsPhony},
 	}
 }
@@ -214,13 +214,13 @@ func (t *toolchainLinuxX8664) Cppflags() string {
 
 func (t *toolchainLinuxX86) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	return FlagsWithDeps{
-		Flags: "${config.LinuxLdflags}",
+		Flags: []string{"${config.LinuxLdflags}"},
 	}.Append(LinuxX86Ldflags(ctx))
 }
 
 func (t *toolchainLinuxX8664) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	preflags := FlagsWithDeps{
-		Flags: "${config.LinuxLdflags}",
+		Flags: []string{"${config.LinuxLdflags}"},
 	}
 	return preflags.Append(LinuxX8664Ldflags(ctx))
 }
@@ -267,7 +267,7 @@ func (toolchainGlibc) Cflags() string {
 
 func (toolchainGlibc) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	return FlagsWithDeps{
-		Flags: "${config.LinuxGlibcLdflags}",
+		Flags: []string{"${config.LinuxGlibcLdflags}"},
 	}
 }
 
@@ -339,7 +339,7 @@ func (toolchainMusl) Cflags() string {
 
 func (toolchainMusl) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	return FlagsWithDeps{
-		Flags: "${config.LinuxMuslLdflags}",
+		Flags: []string{"${config.LinuxMuslLdflags}"},
 	}
 }
 

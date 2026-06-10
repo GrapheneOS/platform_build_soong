@@ -130,7 +130,7 @@ func WindowsX86Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 		filepath.Join(windowsGccRoot, windowsGccTriple, "lib32", "*"),
 	})
 	return FlagsWithDeps{
-		Flags: strings.Join([]string{
+		Flags: []string{
 			"-m32",
 			"-Wl,--large-address-aware",
 			"-L${config.WindowsGccRoot}/${config.WindowsGccTriple}/lib32",
@@ -140,7 +140,7 @@ func WindowsX86Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 			"-B${config.WindowsGccRoot}/lib/gcc/${config.WindowsGccTriple}/4.8.3/32",
 			"-L${config.WindowsGccRoot}/lib/gcc/${config.WindowsGccTriple}/4.8.3/32",
 			"-B${config.WindowsGccRoot}/${config.WindowsGccTriple}/lib32",
-		}, " "),
+		},
 		Deps: android.Paths{depsPhony},
 	}
 }
@@ -153,7 +153,7 @@ func WindowsX8664Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 		filepath.Join(windowsGccRoot, windowsGccTriple, "lib64", "*"),
 	})
 	return FlagsWithDeps{
-		Flags: strings.Join([]string{
+		Flags: []string{
 			"-m64",
 			"-L${config.WindowsGccRoot}/${config.WindowsGccTriple}/lib64",
 			"-Wl,--high-entropy-va",
@@ -163,7 +163,7 @@ func WindowsX8664Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 			"-B${config.WindowsGccRoot}/lib/gcc/${config.WindowsGccTriple}/4.8.3",
 			"-L${config.WindowsGccRoot}/lib/gcc/${config.WindowsGccTriple}/4.8.3",
 			"-B${config.WindowsGccRoot}/${config.WindowsGccTriple}/lib64",
-		}, " "),
+		},
 		Deps: android.Paths{depsPhony},
 	}
 }
@@ -221,7 +221,7 @@ func (t *toolchainWindows) ToolchainCflags() string {
 
 func (t *toolchainWindows) ToolchainLdflags() FlagsWithDeps {
 	return FlagsWithDeps{
-		Flags: "-B" + filepath.Join("${config.WindowsGccRoot}", "${config.WindowsGccTriple}", "bin"),
+		Flags: []string{"-B" + filepath.Join("${config.WindowsGccRoot}", "${config.WindowsGccTriple}", "bin")},
 	}
 }
 
@@ -255,14 +255,14 @@ func (t *toolchainWindowsX8664) Cppflags() string {
 
 func (t *toolchainWindowsX86) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	preflags := FlagsWithDeps{
-		Flags: "${config.WindowsLdflags}",
+		Flags: []string{"${config.WindowsLdflags}"},
 	}
 	return preflags.Append(WindowsX86Ldflags(ctx))
 }
 
 func (t *toolchainWindowsX8664) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	preflags := FlagsWithDeps{
-		Flags: "${config.WindowsLdflags}",
+		Flags: []string{"${config.WindowsLdflags}"},
 	}
 	return preflags.Append(WindowsX8664Ldflags(ctx))
 }

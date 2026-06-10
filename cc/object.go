@@ -132,7 +132,7 @@ func (object *objectLinker) linkerDeps(ctx DepsContext, deps Deps) Deps {
 
 func (object *objectLinker) linkerFlags(ctx ModuleContext, flags Flags) Flags {
 	toolchainLdFlags := ctx.toolchain().ToolchainLdflags()
-	flags.Global.LdFlags = append(flags.Global.LdFlags, toolchainLdFlags.Flags)
+	flags.Global.LdFlags = append(flags.Global.LdFlags, toolchainLdFlags.Flags...)
 	flags.LdFlagsDeps = append(flags.LdFlagsDeps, toolchainLdFlags.Deps...)
 
 	if lds := android.OptionalPathForModuleSrc(ctx, object.Properties.Linker_script); lds.Valid() {

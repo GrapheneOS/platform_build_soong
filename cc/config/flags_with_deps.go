@@ -17,24 +17,23 @@ package config
 import (
 	"android/soong/android"
 	"slices"
-	"strings"
 )
 
 type FlagsWithDeps struct {
-	Flags string
+	Flags []string
 	Deps  android.Paths
 }
 
 func (f FlagsWithDeps) Append(other FlagsWithDeps) FlagsWithDeps {
 	return FlagsWithDeps{
-		Flags: f.Flags + " " + other.Flags,
+		Flags: slices.Concat(f.Flags, other.Flags),
 		Deps:  slices.Concat(f.Deps, other.Deps),
 	}
 }
 
 func (f FlagsWithDeps) AppendNoDeps(flags ...string) FlagsWithDeps {
 	return FlagsWithDeps{
-		Flags: f.Flags + " " + strings.Join(flags, " "),
+		Flags: slices.Concat(f.Flags, flags),
 		Deps:  f.Deps,
 	}
 }

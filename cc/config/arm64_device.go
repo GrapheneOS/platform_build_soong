@@ -167,8 +167,8 @@ type toolchainArm64 struct {
 	toolchainBionic
 	toolchain64Bit
 
-	toolchainLdflags string
-	toolchainCflags  string
+	toolchainLdflags []string
+	toolchainCflags  []string
 }
 
 func (t *toolchainArm64) Name() string {
@@ -193,12 +193,12 @@ func (t *toolchainArm64) Cppflags() string {
 
 func (t *toolchainArm64) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	return FlagsWithDeps{
-		Flags: "${config.Arm64Ldflags}",
+		Flags: []string{"${config.Arm64Ldflags}"},
 	}
 }
 
 func (t *toolchainArm64) ToolchainCflags() string {
-	return t.toolchainCflags
+	return strings.Join(t.toolchainCflags, " ")
 }
 
 func (t *toolchainArm64) ToolchainLdflags() FlagsWithDeps {
@@ -219,7 +219,7 @@ func arm64ToolchainFactory(arch android.Arch) Toolchain {
 	}
 }
 
-func arm64ToolchainFlags(arch android.Arch) (string, string) {
+func arm64ToolchainFlags(arch android.Arch) ([]string, []string) {
 	// Error now rather than having a confusing Ninja error
 	if _, ok := arm64ArchVariantCflags[arch.ArchVariant]; !ok {
 		panic(fmt.Sprintf("Unknown ARM64 architecture version: %q", arch.ArchVariant))
@@ -238,7 +238,7 @@ func arm64ToolchainFlags(arch android.Arch) (string, string) {
 	for _, feature := range arch.ArchFeatures {
 		extraLdflags = append(extraLdflags, arm64ArchFeatureLdflags[feature]...)
 	}
-	return strings.Join(toolchainCflags, " "), strings.Join(extraLdflags, " ")
+	return toolchainCflags, extraLdflags
 }
 
 func init() {
