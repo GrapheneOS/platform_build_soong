@@ -34,12 +34,13 @@ func mockTestModuleFactory() Module {
 	module := &mockTestModule{
 		testSuites: []string{"my-custom-suite", "general-tests"},
 	}
-	InitAndroidModule(module)
+	InitAndroidArchModule(module, HostSupported, MultilibFirst)
 	return module
 }
 
 func TestTestMappingZip_GenerateSuiteIndex(t *testing.T) {
 	result := GroupFixturePreparers(
+		PrepareForTestWithArchMutator,
 		FixtureRegisterWithContext(func(ctx RegistrationContext) {
 			ctx.RegisterModuleType("mock_test", mockTestModuleFactory)
 			ctx.RegisterParallelSingletonType("test_mapping_zip_singleton", testMappingZipSingletonFactory)
@@ -88,6 +89,7 @@ func TestTestMappingZip_GenerateSuiteIndex(t *testing.T) {
 
 func TestTestMappingZip_NoDeviceProduct(t *testing.T) {
 	GroupFixturePreparers(
+		PrepareForTestWithArchMutator,
 		FixtureRegisterWithContext(func(ctx RegistrationContext) {
 			ctx.RegisterModuleType("mock_test", mockTestModuleFactory)
 			ctx.RegisterParallelSingletonType("test_mapping_zip_singleton", testMappingZipSingletonFactory)
