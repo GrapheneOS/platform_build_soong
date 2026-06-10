@@ -302,20 +302,30 @@ func (r *ravenwoodTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	// All JNI libraries included in the runtime
 	var runtimeJniModuleNames map[string]bool
 
-	utils := ctx.GetDirectDepsProxyWithTag(ravenwoodUtilsTag)[0]
-	for _, installFile := range android.GetInstallFiles(
-		ctx, utils).InstallFiles {
-		installDeps = append(installDeps, installFile)
+	utilsList := ctx.GetDirectDepsProxyWithTag(ravenwoodUtilsTag)
+	if len(utilsList) > 0 {
+		utils := utilsList[0]
+		for _, installFile := range android.GetInstallFiles(
+			ctx, utils).InstallFiles {
+			installDeps = append(installDeps, installFile)
+		}
+	} else {
+		reportMissing(ctx, ravenwoodUtilsName)
 	}
 
-	runtime := ctx.GetDirectDepsProxyWithTag(ravenwoodRuntimeTag)[0]
-	for _, installFile := range android.GetInstallFiles(
-		ctx, runtime).InstallFiles {
-		installDeps = append(installDeps, installFile)
-	}
-	jniDeps, ok := android.OtherModuleProvider(ctx, runtime, ravenwoodLibgroupJniDepProvider)
-	if ok {
-		runtimeJniModuleNames = jniDeps.names
+	runtimeList := ctx.GetDirectDepsProxyWithTag(ravenwoodRuntimeTag)
+	if len(runtimeList) > 0 {
+		runtime := runtimeList[0]
+		for _, installFile := range android.GetInstallFiles(
+			ctx, runtime).InstallFiles {
+			installDeps = append(installDeps, installFile)
+		}
+		jniDeps, ok := android.OtherModuleProvider(ctx, runtime, ravenwoodLibgroupJniDepProvider)
+		if ok {
+			runtimeJniModuleNames = jniDeps.names
+		}
+	} else {
+		reportMissing(ctx, ravenwoodRuntimeName)
 	}
 
 	// Also remember what JNI libs are in the runtime.
