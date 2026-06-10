@@ -58,6 +58,15 @@ type testOwnershipModule struct {
 }
 
 func (t *testOwnershipModule) GenerateAndroidBuildActions(ctx ModuleContext) {
+	if t.properties.Test_module == nil {
+		ctx.PropertyErrorf("test_module", "test_module must be specified")
+		return
+	}
+
+	if t.properties.Team != nil {
+		ctx.PropertyErrorf("team", "top-level team is not supported on test_ownership modules; define team on test module %q instead", *t.properties.Test_module)
+	}
+
 	// TODO(b/521206316): Enforce duplicate binding checks for 'test_module'.
 	for i, classOwner := range t.properties.Class_owners {
 		if classOwner.Class_pattern == nil {
@@ -74,9 +83,6 @@ func (t *testOwnershipModule) GenerateAndroidBuildActions(ctx ModuleContext) {
 }
 
 func (t *testOwnershipModule) DepsMutator(ctx BottomUpMutatorContext) {
-	if t.properties.Team != nil {
-		ctx.AddDependency(ctx.Module(), nil, *t.properties.Team)
-	}
 	for _, classOwner := range t.properties.Class_owners {
 		if classOwner.Team != nil {
 			ctx.AddDependency(ctx.Module(), nil, *classOwner.Team)
