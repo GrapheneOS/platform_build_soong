@@ -3787,6 +3787,10 @@ func (c *Module) DepsMutator(actx android.BottomUpMutatorContext) {
 		}
 	}
 
+	if c.IsStubs() {
+		ctx.AddHostToolDependencies("ndk_api_coverage_parser")
+	}
+
 }
 
 func BeginMutator(ctx android.BottomUpMutatorContext) {

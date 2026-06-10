@@ -1596,7 +1596,7 @@ func (a *androidDevice) addMiscInfo(ctx android.ModuleContext) android.Path {
 		return strings.TrimSuffix(pem.String(), ".x509.pem")
 	}
 
-	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	builder := android.NewRuleBuilder(pctx, ctx)
 	miscInfo := android.PathForModuleOut(ctx, "misc_info.txt")
 	builder.Command().
 		Textf("rm -f %s", miscInfo).
@@ -1605,7 +1605,8 @@ func (a *androidDevice) addMiscInfo(ctx android.ModuleContext) android.Path {
 		Textf("&& echo build_type=%s >> %s", buildType(), miscInfo).
 		Textf("&& echo default_system_dev_certificate=%s >> %s", defaultAppCertificate(), miscInfo).
 		Textf("&& echo root_dir=%s >> %s", android.PathForModuleInPartitionInstall(ctx, "root"), miscInfo).
-		ImplicitOutput(miscInfo)
+		ImplicitOutput(miscInfo).
+		ImplicitBuiltTool("rm")
 	if ctx.Config().ProductVariables().PartitionVarsForSoongMigrationOnlyDoNotUse.TargetUserimagesSparseExtDisabled {
 		builder.Command().Textf(`echo "build_non_sparse_super_partition=true" >> %s`, miscInfo)
 	}
@@ -1676,7 +1677,7 @@ func (a *androidDevice) addMiscInfo(ctx android.ModuleContext) android.Path {
 	}
 	for _, partition := range android.SortedKeys(fsInfos) {
 		if fsInfos[partition].PropFileForMiscInfo != nil {
-			builder.Command().Text("cat").Input(fsInfos[partition].PropFileForMiscInfo).Textf(" >> %s", miscInfo)
+			builder.Command().Text("cat").Input(fsInfos[partition].PropFileForMiscInfo).Textf(" >> %s", miscInfo).ImplicitBuiltTool("cat")
 		}
 	}
 	if len(a.partitionProps.Vbmeta_partitions) > 0 {
@@ -1689,7 +1690,7 @@ func (a *androidDevice) addMiscInfo(ctx android.ModuleContext) android.Path {
 		for _, vbmetaPartitionName := range a.partitionProps.Vbmeta_partitions {
 			img := ctx.GetDirectDepProxyWithTag(vbmetaPartitionName, filesystemDepTag)
 			if provider, ok := android.OtherModuleProvider(ctx, img, vbmetaPartitionProvider); ok {
-				builder.Command().Text("cat").Input(provider.PropFileForMiscInfo).Textf(" >> %s", miscInfo)
+				builder.Command().Text("cat").Input(provider.PropFileForMiscInfo).Textf(" >> %s", miscInfo).ImplicitBuiltTool("cat")
 				if provider.FilesystemPartitionType != "" { // the top-level vbmeta.img
 					allChainedVbmetaPartitionTypes = append(allChainedVbmetaPartitionTypes, provider.FilesystemPartitionType)
 				}
@@ -1717,7 +1718,7 @@ func (a *androidDevice) addMiscInfo(ctx android.ModuleContext) android.Path {
 		superPartition := ctx.GetDirectDepProxyWithTag(*superPartitionName, superPartitionDepTag)
 		if info, ok := android.OtherModuleProvider(ctx, superPartition, SuperImageProvider); ok {
 			// cat dynamic_partition_info.txt
-			builder.Command().Text("cat").Input(info.DynamicPartitionsInfo).Textf(" >> %s", miscInfo)
+			builder.Command().Text("cat").Input(info.DynamicPartitionsInfo).Textf(" >> %s", miscInfo).ImplicitBuiltTool("cat")
 			if info.AbUpdate {
 				builder.Command().Textf("echo ab_update=true >> %s", miscInfo)
 			}
@@ -1740,7 +1741,7 @@ func (a *androidDevice) addMiscInfo(ctx android.ModuleContext) android.Path {
 		bootImg := ctx.GetDirectDepProxyWithTag(proptools.String(bootImgName), filesystemDepTag)
 		bootImgInfo, _ := android.OtherModuleProvider(ctx, bootImg, BootimgInfoProvider)
 		// cat avb_ metadata of the boot images
-		builder.Command().Text("cat").Input(bootImgInfo.PropFileForMiscInfo).Textf(" >> %s", miscInfo)
+		builder.Command().Text("cat").Input(bootImgInfo.PropFileForMiscInfo).Textf(" >> %s", miscInfo).ImplicitBuiltTool("cat")
 	}
 
 	if proptools.String(a.deviceProps.Flash_block_size) != "" {
@@ -1755,7 +1756,7 @@ func (a *androidDevice) addMiscInfo(ctx android.ModuleContext) android.Path {
 	if a.deviceProps.Dtbo_image != nil {
 		dtbo := ctx.GetDirectDepProxyWithTag(*a.deviceProps.Dtbo_image, dtboDepTag)
 		if info, ok := android.OtherModuleProvider(ctx, dtbo, DtboImgInfoProvider); ok {
-			builder.Command().Text("cat").Input(info.PropFileForMiscInfo).Textf(" >> %s", miscInfo)
+			builder.Command().Text("cat").Input(info.PropFileForMiscInfo).Textf(" >> %s", miscInfo).ImplicitBuiltTool("cat")
 		} else {
 			ctx.ModuleErrorf("Could not write dtbo properties in misc_info.txt")
 		}
@@ -1768,7 +1769,7 @@ func (a *androidDevice) addMiscInfo(ctx android.ModuleContext) android.Path {
 			builder.Command().Textf("echo pvmfw_size= >> %s", miscInfo)
 		}
 		fingerprintFile := ctx.Config().BuildFingerprintFile(ctx)
-		builder.Command().Textf("echo avb_pvmfw_add_hash_footer_args=--prop com.android.build.pvmfw.fingerprint:$(cat %s) >> %s", fingerprintFile.String(), miscInfo).Implicit(fingerprintFile)
+		builder.Command().Textf("echo avb_pvmfw_add_hash_footer_args=--prop com.android.build.pvmfw.fingerprint:$(cat %s) >> %s", fingerprintFile.String(), miscInfo).Implicit(fingerprintFile).ImplicitBuiltTool("cat")
 	}
 	var avbSignedCustomPartitionNames, unsignedCustomPartitionNames []string
 	for _, customPartition := range a.customPartitionFilesystemInfos {
@@ -1776,7 +1777,7 @@ func (a *androidDevice) addMiscInfo(ctx android.ModuleContext) android.Path {
 		if customPartition.SignedOutputPath != nil {
 			avbSignedCustomPartitionNames = append(avbSignedCustomPartitionNames, partitionName)
 			if customPartition.PropFileForMiscInfo != nil {
-				builder.Command().Text("cat").Input(customPartition.PropFileForMiscInfo).Textf(" >> %s", miscInfo)
+				builder.Command().Text("cat").Input(customPartition.PropFileForMiscInfo).Textf(" >> %s", miscInfo).ImplicitBuiltTool("cat")
 			}
 			builder.Command().Textf("echo avb_%s_image_list=%s >> %s", partitionName, customPartition.SignedOutputPath.Base(), miscInfo).Implicit(customPartition.SignedOutputPath)
 		} else {
@@ -1792,7 +1793,7 @@ func (a *androidDevice) addMiscInfo(ctx android.ModuleContext) android.Path {
 	}
 
 	// Sort and dedup
-	builder.Command().Textf("sort -u %s -o %s", miscInfo, miscInfo)
+	builder.Command().Textf("sort -u %s -o %s", miscInfo, miscInfo).ImplicitBuiltTool("sort")
 
 	builder.Build("misc_info", "Building misc_info")
 

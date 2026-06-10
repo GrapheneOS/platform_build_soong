@@ -85,7 +85,7 @@ def run_build(ctx: BuildContext, args: BuildArgs, progress_callback: Optional[bu
              # Return result for structured reporting before error
              # Actual build error
              msg = "Build Failed:\n" + "\n".join([f"{f.message} (Target: {f.target})" if f.target else f.message for f in failures]) if failures else "Build Failed"
-             raise ToolError(msg)
+             raise build.BuildError(msg, result.exit_code, logs="", failures=failures)
 
     return dataclasses.asdict(result)
 

@@ -388,6 +388,62 @@ class TestMCPServer(unittest.TestCase):
             TOOLS.clear()
             TOOLS.update(original_tools)
 
+    def test_build_tool_error_handling(self) -> None:
+        from interface.registry import TOOLS, ToolDefinition
+        from interface.schema import ToolArgs
+        from api.build import BuildError, BuildFailure
+
+        @dataclasses.dataclass(frozen=True)
+        class BuildErrorArgs(ToolArgs):
+            product: str = "p"
+            release: str = "r"
+            variant: str = "v"
+
+        def build_error_tool(ctx: BuildContext, args: BuildErrorArgs, progress_callback: Optional[ProgressCallbackType] = None) -> None:
+            failures = [
+                BuildFailure(message="AudioService.java:1111: error: cannot find symbol", target="core_unboosted")
+            ]
+            raise BuildError("Compilation failed", exit_code=1, logs="", failures=failures)
+
+        # Inject into TOOLS
+        original_tools = TOOLS.copy()
+        TOOLS["build_error_tool"] = ToolDefinition("build_error_tool", BuildErrorArgs, build_error_tool)
+
+        try:
+            input_data = (
+                '{"jsonrpc": "2.0", "id": 102, "method": "tools/call", '
+                '"params": {"name": "build_error_tool", "arguments": {"product": "p", "release": "r", "variant": "v"}}}\n'
+            )
+
+            mock_stdin = io.StringIO(input_data)
+            mock_stdout = io.StringIO()
+
+            with patch('sys.stdin', mock_stdin), patch('sys.stdout', mock_stdout):
+                server = MCPServer()
+                try:
+                    server.run()
+                except SystemExit:
+                    pass
+
+            output = mock_stdout.getvalue().strip()
+            response = json.loads(output)
+
+            self.assertEqual(response.get("id"), 102)
+            self.assertIn("result", response)
+            result = response["result"]
+            self.assertTrue(result.get("isError"), "Result should have isError: True")
+
+            content_text = "".join(c["text"] for c in result.get("content", []))
+            self.assertIn("Compilation failed", content_text)
+            self.assertIn("--- Structured Failures ---", content_text)
+            self.assertIn("AudioService.java:1111", content_text)
+            self.assertIn("core_unboosted", content_text)
+
+        finally:
+            # Restore TOOLS
+            TOOLS.clear()
+            TOOLS.update(original_tools)
+
 
 if __name__ == "__main__":
     unittest.main()

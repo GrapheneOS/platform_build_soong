@@ -534,6 +534,7 @@ func (dbj *dexpreoptBootJars) DepsMutator(ctx android.BottomUpMutatorContext) {
 		"dex2oatd",
 		"merge_zips",
 		"soong_zip",
+		dexpreopt.Dex2oatModuleName(ctx.Config()),
 	)
 
 	if !ctx.Config().UnbundledBuild() {
