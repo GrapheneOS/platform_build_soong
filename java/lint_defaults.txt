@@ -33,8 +33,6 @@
 --disable_check ServiceCast
 --disable_check SoonBlockedPrivateApi
 --disable_check SuspiciousImport
-# TODO(b/495789580): Re-enable ThreadConstraint
---disable_check ThreadConstraint
 --disable_check UnusedResources
 --disable_check ViewConstructor
 # Disable NewApi checks for the platform since platform is the one that implements
@@ -114,7 +112,7 @@
 --warning_check WrongCall                          # 21 occurences in 3 modules
 --warning_check WrongConstant                      # 894 occurences in 126 modules
 --warning_check WrongManifestParent                # 10 occurences in 4 modules
---warning_check WrongThread                        # 14 occurences in 6 modules
+--warning_check ThreadConstraint                   # 14 occurences in 6 modules
 --warning_check WrongViewCast                      # 1 occurences in 1 modules
 
 --warning_check CoarseFineLocation
