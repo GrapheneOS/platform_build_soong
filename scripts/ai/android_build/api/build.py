@@ -39,7 +39,7 @@ class BuildFailure:
     message: str
     target: Optional[str] = None
     outputs: Optional[str] = None
-    path_to_command: Optional[Path] = None
+    path_to_command: Optional[str] = None
 
 @dataclasses.dataclass(frozen=True)
 class BuildResult:
@@ -79,7 +79,7 @@ def parse_build_error_proto(binary_content: bytes, temp_dir: Optional[Path] = No
             command_counter += 1
             command_file = temp_dir / filename
             command_file.write_text(command_val, encoding='utf-8')
-            path_to_command = command_file
+            path_to_command = str(command_file)
 
         failure = BuildFailure(
             target=err.description.strip() if err.description else "",
