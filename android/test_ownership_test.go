@@ -49,6 +49,48 @@ var testOwnershipTests = []struct {
 			`),
 		},
 	},
+	{
+		name: "missing class_pattern in class_owners",
+		fs: map[string][]byte{
+			"Android.bp": []byte(`
+				test_ownership {
+					name: "invalid_owner",
+					test_module: "MyTestModule",
+					class_owners: [
+						{
+							team: "my_team",
+						},
+					],
+				}
+				team {
+					name: "my_team",
+					trendy_team_id: "999",
+				}
+			`),
+		},
+		expectedErrors: []string{
+			`class_pattern must be specified`,
+		},
+	},
+	{
+		name: "missing both team and component_id in class_owners",
+		fs: map[string][]byte{
+			"Android.bp": []byte(`
+				test_ownership {
+					name: "invalid_owner",
+					test_module: "MyTestModule",
+					class_owners: [
+						{
+							class_pattern: "com.example.Test",
+						},
+					],
+				}
+			`),
+		},
+		expectedErrors: []string{
+			`At least one of team or component_id must be specified`,
+		},
+	},
 }
 
 func TestTestOwnership(t *testing.T) {
