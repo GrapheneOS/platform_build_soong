@@ -26,7 +26,3 @@ bootstrap_go_package {
         "soong-android",
     ],
 }
-
-dexpreopt_tools_zip {
-    name: "dexpreopt_tools_zip",
-}
