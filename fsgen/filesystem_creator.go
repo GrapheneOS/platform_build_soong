@@ -2079,6 +2079,7 @@ func (f *filesystemCreator) DepsMutator(ctx android.BottomUpMutatorContext) {
 	for _, vbmetaModule := range f.properties.Vbmeta_module_names {
 		ctx.AddDependency(ctx.Module(), generatedVbmetaPartitionDepTag, vbmetaModule)
 	}
+	ctx.AddHostToolDependencies("file_list_diff")
 }
 
 func (f *filesystemCreator) GenerateAndroidBuildActions(ctx android.ModuleContext) {
