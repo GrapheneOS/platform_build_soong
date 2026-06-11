@@ -73,8 +73,6 @@ var ClangUnknownCflags = sorted([]string{
 	"--enable-stdcall-fixup",
 })
 
-var ClangLibToolingUnknownCflags = sorted([]string{})
-
 // List of tidy checks that should be disabled globally. When the compiler is
 // updated, some checks enabled by this module may be disabled if they have
 // become more strict, or if they are a new match for a wildcard group like
@@ -108,10 +106,6 @@ func ClangRewriteTidyChecks(checks []string) []string {
 	// remove the enabling argument from the list.
 	result, _ := android.FilterList(checks, ClangTidyDisableChecks)
 	return result
-}
-
-func ClangLibToolingFilterUnknownCflags(libToolingFlags []string) []string {
-	return android.RemoveListFromList(libToolingFlags, ClangLibToolingUnknownCflags)
 }
 
 func sorted(list []string) []string {
