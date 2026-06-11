@@ -1543,6 +1543,7 @@ func (f *filesystemCreator) createPrebuiltKernelModules(ctx android.LoadHookCont
 		}
 
 		setSrcs(android.ExistentPathsForSources(ctx, partitionVars.VendorRamdiskKernelModules).Strings())
+		props.Src_filenames_to_load = partitionVars.VendorRamdiskKernelLoadModules
 
 		if blocklistFile := partitionVars.VendorRamdiskKernelBlocklistFile; blocklistFile != "" {
 			props.Blocklist_file = proptools.StringPtr(blocklistFile)
@@ -1582,13 +1583,6 @@ func (f *filesystemCreator) createPrebuiltKernelModules(ctx android.LoadHookCont
 
 	if !ctx.Config().KatiEnabled() && partitionType == "vendor_ramdisk_fragment_dlkm" && len(partitionVars.VendorRamdiskRecoveryKernelModulesLoad) > 0 {
 		genModuleName := generatedModuleName(ctx.Config(), "vendor_ramdisk-modules.load.recovery.gen")
-		var basenames []string
-		for _, filename := range partitionVars.VendorRamdiskRecoveryKernelModulesLoad {
-			base := filepath.Base(filename)
-			if base != "" && base != "." {
-				basenames = append(basenames, base)
-			}
-		}
 		ctx.CreateModuleInDirectory(
 			genrule.GenRuleFactory,
 			".",
@@ -1599,7 +1593,7 @@ func (f *filesystemCreator) createPrebuiltKernelModules(ctx android.LoadHookCont
 			}{
 				Name: proptools.StringPtr(genModuleName),
 				Out:  []string{"modules.load.recovery"},
-				Cmd:  proptools.StringPtr(fmt.Sprintf("printf '%%s\\n' %s > $(out)", strings.Join(basenames, " "))),
+				Cmd:  proptools.StringPtr(fmt.Sprintf("printf '%%s\\n' %s > $(out)", strings.Join(partitionVars.VendorRamdiskRecoveryKernelModulesLoad, " "))),
 			},
 		)
 
