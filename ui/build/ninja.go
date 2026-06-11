@@ -91,6 +91,7 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 			//"-d", "trace",
 			"-d", "keepdepfile",
 			"-d", "keeprsp",
+			"--max_rbe_retries", "2",
 			//"-d", "stats",
 			"--frontend_file", fifo,
 			"--local_jobs", strconv.Itoa(config.Parallel()),
