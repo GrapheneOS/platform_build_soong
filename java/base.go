@@ -395,7 +395,7 @@ type OverridableProperties struct {
 	// To override a module with this property set, overriding module might need to set this as well.
 	// Otherwise, both the overridden and the overriding modules will have the same output name, which
 	// can cause the duplicate output error.
-	Stem *string
+	Stem proptools.Configurable[string] `android:"replace_instead_of_append"`
 
 	// if not blank, set the minimum version of the sdk that the compiled artifacts will run against.
 	// Defaults to sdk_version if not set. See sdk_version for possible values.

@@ -1122,7 +1122,7 @@ func (a *AndroidLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) 
 		a.HideFromMake()
 	}
 
-	a.stem = proptools.StringDefault(a.overridableProperties.Stem, ctx.ModuleName())
+	a.stem = a.overridableProperties.Stem.GetOrDefault(ctx, ctx.ModuleName())
 
 	ctx.CheckbuildFile(a.aapt.proguardOptionsFile)
 	ctx.CheckbuildFile(a.aapt.exportPackage)
