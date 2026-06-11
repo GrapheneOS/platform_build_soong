@@ -173,6 +173,7 @@ func commonDefaultModules() string {
 		cc_library {
 			name: "libc",
 			defaults: ["linux_bionic_supported"],
+			native_bridge_supported: true,
 			no_libcrt: true,
 			nocrt: true,
 			stl: "none",
@@ -188,6 +189,7 @@ func commonDefaultModules() string {
 		cc_library {
 			name: "libm",
 			defaults: ["linux_bionic_supported"],
+			native_bridge_supported: true,
 			no_libcrt: true,
 			nocrt: true,
 			stl: "none",
@@ -248,6 +250,7 @@ func commonDefaultModules() string {
 		cc_library {
 			name: "libdl",
 			defaults: ["linux_bionic_supported"],
+			native_bridge_supported: true,
 			no_libcrt: true,
 			nocrt: true,
 			stl: "none",
@@ -417,6 +420,7 @@ func commonDefaultModules() string {
 
 		cc_library_headers {
 			name: "liblog_headers",
+			native_bridge_supported: true,
 			sdk_version: "minimum",
 		}
 

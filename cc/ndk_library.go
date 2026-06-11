@@ -630,20 +630,24 @@ func newStubLibrary() *Module {
 			// Create an empty denylist to satisfy all_artless_denylists, which
 			// unconditionally adds dependencies for all NDK libraries.
 			props := &struct {
-				Name *string
+				Name                    *string
+				Native_bridge_supported *bool
 			}{
-				Name: proptools.StringPtr(libName + "_denylist"),
+				Name:                    proptools.StringPtr(libName + "_denylist"),
+				Native_bridge_supported: proptools.BoolPtr(true),
 			}
 			ctx.CreateModule(ArtlessDenylistFactory, props)
 			return
 		}
 		if stub.properties.Symbol_file != nil {
 			props := &struct {
-				Name        *string
-				Symbol_file *string `android:"path"`
+				Name                    *string
+				Symbol_file             *string `android:"path"`
+				Native_bridge_supported *bool
 			}{
-				Name:        proptools.StringPtr(libName + "_denylist"),
-				Symbol_file: stub.properties.Symbol_file,
+				Name:                    proptools.StringPtr(libName + "_denylist"),
+				Symbol_file:             stub.properties.Symbol_file,
+				Native_bridge_supported: proptools.BoolPtr(true),
 			}
 			ctx.CreateModule(ArtlessDenylistFactory, props)
 		}
