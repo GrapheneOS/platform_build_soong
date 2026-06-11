@@ -1,11 +1,14 @@
 package dexopt_tools_lib
 
 import (
+	"fmt"
+	"path/filepath"
 	"testing"
 )
 
 // A simple mock for Context to test CLC encoding
 func TestEncodeClc(t *testing.T) {
+	hostRoot := t.TempDir()
 	ctx := &Context{
 		SharedLibraries: map[string]*SharedLibrary{
 			"libA": {
@@ -19,7 +22,13 @@ func TestEncodeClc(t *testing.T) {
 				Deps: []string{"libA"},
 			},
 		},
-		Fs: &mockFsForProps{hostRoot: "/mock_host"},
+		Fs: &mockFsForProps{
+			hostRoot: hostRoot,
+			files: map[string]string{
+				"/system/framework/libA.jar": "mock jar A content",
+				"/system/framework/libB.jar": "mock jar B content",
+			},
+		},
 	}
 
 	classpath := []DevicePath{DevicePath("/system/framework/foo.jar"), DevicePath("/system/framework/bar.jar")}
@@ -35,7 +44,10 @@ func TestEncodeClc(t *testing.T) {
 		t.Errorf("expected %q, got %q", expected, res)
 	}
 
-	expectedFiles := []string{"/mock_host/system/framework/libB.jar", "/mock_host/system/framework/libA.jar"}
+	expectedFiles := []string{
+		filepath.Join(hostRoot, "system/framework/libB.jar"),
+		filepath.Join(hostRoot, "system/framework/libA.jar"),
+	}
 	if len(files) != len(expectedFiles) {
 		t.Errorf("expected %d files, got %d", len(expectedFiles), len(files))
 	} else {
@@ -52,7 +64,10 @@ func TestEncodeClc(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expectedHost := "PCL[/system/framework/foo.jar:/system/framework/bar.jar]{PCL[/mock_host/system/framework/libB.jar]{PCL[/mock_host/system/framework/libA.jar]}}"
+	expectedHost := fmt.Sprintf("PCL[/system/framework/foo.jar:/system/framework/bar.jar]{PCL[%s]{PCL[%s]}}",
+		filepath.Join(hostRoot, "system/framework/libB.jar"),
+		filepath.Join(hostRoot, "system/framework/libA.jar"),
+	)
 	if resHost != expectedHost {
 		t.Errorf("expected %q, got %q", expectedHost, resHost)
 	}
@@ -76,5 +91,27 @@ func TestEncodeSharedLibraries_MissingLib(t *testing.T) {
 	_, _, err := EncodeSharedLibraries(ctx, []string{"missingLib"}, false)
 	if err == nil {
 		t.Errorf("expected error for missing library")
+	}
+}
+
+func TestEncodeSharedLibraries_PullFailure(t *testing.T) {
+	hostRoot := t.TempDir()
+	ctx := &Context{
+		SharedLibraries: map[string]*SharedLibrary{
+			"libA": {
+				Name: "libA",
+				Path: DevicePath("/system/framework/libA.jar"),
+				Deps: []string{},
+			},
+		},
+		Fs: &mockFsForProps{
+			hostRoot: hostRoot,
+			files:    map[string]string{}, // Empty, so pulling libA will fail
+		},
+	}
+
+	_, _, err := EncodeSharedLibraries(ctx, []string{"libA"}, false)
+	if err == nil {
+		t.Errorf("expected error due to pull failure")
 	}
 }

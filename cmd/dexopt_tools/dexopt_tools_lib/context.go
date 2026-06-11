@@ -26,7 +26,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
 	"strings"
 )
 
@@ -326,20 +325,6 @@ func (ctx *Context) InitSharedLibraries() (map[string]*SharedLibrary, error) {
 				}
 			}
 		}
-	}
-
-	var libraryPaths []DevicePath
-	for _, lib := range res {
-		libraryPaths = append(libraryPaths, lib.Path)
-	}
-
-	// Enforce determinism by sorting extracted map values before pulling.
-	sort.Slice(libraryPaths, func(i, j int) bool {
-		return libraryPaths[i] < libraryPaths[j]
-	})
-
-	if _, err := ctx.Fs.PullFiles(libraryPaths); err != nil {
-		return nil, err
 	}
 
 	return res, nil
