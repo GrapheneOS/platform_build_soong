@@ -1,56 +1,19 @@
 package dexpreopt
 
-import (
-	"android/soong/android"
-
-	"github.com/google/blueprint"
-)
+import "android/soong/android"
 
 func init() {
-	android.InitRegistrationContext.RegisterModuleType("dexpreopt_tools_zip", DexpreoptToolsZipFactory)
+	android.InitRegistrationContext.RegisterParallelSingletonType("dexpreopt_tools_zip_singleton", dexpreoptToolsZipSingletonFactory).
+		AddToolDeps("soong_zip", "symlink_resolver")
 }
 
-type dexpreoptToolsZipModule struct {
-	android.ModuleBase
+func dexpreoptToolsZipSingletonFactory() android.Singleton {
+	return &dexpreoptToolsZipSingleton{}
 }
 
-func DexpreoptToolsZipFactory() android.Module {
-	m := &dexpreoptToolsZipModule{}
-	android.InitAndroidArchModule(m, android.HostSupported, android.MultilibFirst)
-	return m
-}
+type dexpreoptToolsZipSingleton struct{}
 
-type dexpreoptToolsDepTagType struct {
-	blueprint.DependencyTag
-}
-
-var dexpreoptToolsDepTag = dexpreoptToolsDepTagType{}
-
-func (dexpreoptToolsDepTagType) ExcludeFromVisibilityEnforcement() {}
-
-func (m *dexpreoptToolsZipModule) DepsMutator(ctx android.BottomUpMutatorContext) {
-	tools := []string{
-		"dexpreopt_gen",
-		"dexdump",
-		"oatdump",
-		"profman",
-		"dex2oatd",
-		"aapt2",
-		"soong_zip",
-		"zip2zip",
-		"manifest_check",
-		"construct_context",
-	}
-	ctx.AddDependency(ctx.Module(), dexpreoptToolsDepTag, tools...)
-
-	// Add BuiltTool dependencies
-	ctx.AddHostToolDependencies("soong_zip")
-}
-
-func (m *dexpreoptToolsZipModule) GenerateAndroidBuildActions(ctx android.ModuleContext) {
-	if ctx.ModuleName() != "dexpreopt_tools_zip" || ctx.ModuleDir() != "build/soong/dexpreopt" {
-		ctx.ModuleErrorf("Multiple dexpreopt_tools_zip modules are not supported.")
-	}
+func (s *dexpreoptToolsZipSingleton) GenerateBuildActions(ctx android.SingletonContext) {
 	// The mac build doesn't build dex2oat, so create the zip file only if the build OS is linux.
 	if !ctx.Config().BuildOS.Linux() {
 		return
@@ -59,26 +22,40 @@ func (m *dexpreoptToolsZipModule) GenerateAndroidBuildActions(ctx android.Module
 	if global.DisablePreopt {
 		return
 	}
+	config := GetCachedGlobalSoongConfig(ctx)
+	if config == nil {
+		return
+	}
+
+	deps := android.Paths{
+		ctx.Config().HostToolPath(ctx, "dexpreopt_gen"),
+		ctx.Config().HostToolPath(ctx, "dexdump"),
+		ctx.Config().HostToolPath(ctx, "oatdump"),
+		config.Profman,
+		config.Dex2oat,
+		config.Aapt,
+		config.SoongZip,
+		config.Zip2zip,
+		config.ManifestCheck,
+		config.ConstructContext,
+		config.UffdGcFlag,
+	}
 
 	out := android.PathForOutput(ctx, "dexpreopt_tools.zip")
-	builder := android.NewRuleBuilder(pctx, ctx)
+	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
 
 	cmd := builder.Command().BuiltTool("soong_zip").
 		Flag("-d").
 		FlagWithOutput("-o ", out).
 		Flag("-j")
 
-	ctx.VisitDirectDepsProxyWithTag(dexpreoptToolsDepTag, func(tool android.ModuleProxy) {
-		installFiles := android.GetInstallFiles(ctx, tool).InstallFiles
-		// Some of the dexpreopt tools like dex2oatd is a symlink to dex2oatd64.
-		// Include both the symlink source and target in the zip file.
-		cmd.FlagForEachInput("-f ", installFiles.Paths())
-	})
+	for _, dep := range deps {
+		cmd.FlagWithInput("-f ", dep)
+	}
 
-	// getUffdGcFlagPath is created by a singleton.
-	// TODO(b/515499924): Add a check that the singleton does not get skipped if `dexpreopt_tools_zip`
-	// is requested in partial analysis.
-	cmd.FlagWithInput("-f ", getUffdGcFlagPath(ctx))
+	// This reads through a symlink to include the file it points to. This isn't great for
+	// build reproducibility, will need to be revisited later.
+	cmd.Text("-f $(").BuiltTool("symlink_resolver").Input(config.Dex2oat).Text(")")
 
 	builder.Build("dexpreopt_tools_zip", "building dexpreopt_tools.zip")
 
