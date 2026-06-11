@@ -18,8 +18,9 @@ import (
 	"android/soong/android"
 	"android/soong/genrule"
 	"fmt"
-	"github.com/google/blueprint/proptools"
 	"strings"
+
+	"github.com/google/blueprint/proptools"
 )
 
 // javaStatsLogLibrary represents a Soong module that generates a Java API wrapper
@@ -27,6 +28,15 @@ import (
 // code generation (via a dynamic genrule) and compilation (via a dynamic java_library).
 type javaStatsLogLibrary struct {
 	android.ModuleBase
+
+	// Implements ApexModule (via ApexModuleBase) to allow Soong's APEX mutators to
+	// successfully traverse the dependency graph through this module type. Even though
+	// this module type does not end up directly inside an APEX, it acts as a factory
+	// for the dynamically generated java_library that will. Implementing ApexModule
+	// ensures that APEX variant propagation and apex_available validation checks do
+	// not fail during the build graph evaluation.
+	android.ApexModuleBase
+
 	properties JavaStatsLogLibraryProperties
 }
 
@@ -42,9 +52,6 @@ type JavaStatsLogLibraryProperties struct {
 	// The name of the generated java class (passed to --javaClass)
 	Class_name string
 
-	// Lowest API level to support (passed to --minApiLevel)
-	Min_api_level *string
-
 	// Include support for logging WorkSource objects (passed to --worksource)
 	Worksource_support *bool
 
@@ -54,11 +61,26 @@ type JavaStatsLogLibraryProperties struct {
 	// sdk_version of the generated java_library
 	Sdk_version *string
 
-	// min_sdk_version of the generated java_library
+	// platform_apis of the generated java_library
+	Platform_apis *bool
+
+	// min_sdk_version of the generated java_library (also passed to stats-log-api-gen as --minApiLevel)
 	Min_sdk_version *string
 
-	// apex_available targets for the generated java_library
-	Apex_available []string
+	// Path to the vendor proto file (passed to --vendor-proto)
+	Vendor_proto *string
+
+	// Additional source file dependency targets (like proto filegroups) required for code generation
+	Srcs []string
+
+	// Additional library dependencies to compile against
+	Libs []string
+
+	// system_modules of the generated java_library
+	System_modules *string
+
+	// host_supported of the generated java_library and genrule
+	Host_supported *bool
 }
 
 // JavaStatsLogLibraryFactory initializes and returns a new javaStatsLogLibrary module instance.
@@ -68,6 +90,7 @@ func JavaStatsLogLibraryFactory() android.Module {
 	m := &javaStatsLogLibrary{}
 	m.AddProperties(&m.properties)
 	android.InitAndroidModule(m)
+	android.InitApexModule(m)
 	// Register the load hook to dynamically generate the build targets.
 	android.AddLoadHook(m, func(ctx android.LoadHookContext) { javaStatsLogLibraryHook(ctx, m) })
 	return m
@@ -94,7 +117,7 @@ func (m *javaStatsLogLibrary) GenerateAndroidBuildActions(ctx android.ModuleCont
 // a dynamic java_library module to compile the generated Java source file.
 func javaStatsLogLibraryHook(ctx android.LoadHookContext, m *javaStatsLogLibrary) {
 	baseName := m.BaseModuleName()
-	genruleName := baseName + "-gen"
+	genruleName := baseName + "-java-gen"
 	packageName := m.properties.Package_name
 	className := m.properties.Class_name
 	moduleName := m.properties.Module_name
@@ -114,8 +137,20 @@ func javaStatsLogLibraryHook(ctx android.LoadHookContext, m *javaStatsLogLibrary
 	cmd := fmt.Sprintf("$(location stats-log-api-gen) --java $(out) --module %s --javaPackage %s --javaClass %s",
 		moduleName, packageName, className)
 
-	if m.properties.Min_api_level != nil {
-		cmd += fmt.Sprintf(" --minApiLevel %s", *m.properties.Min_api_level)
+	// stats-log-api-gen `--minApiLevel` flag is configured using the `min_sdk_version` property.
+	// We decode `min_sdk_version` to an SdkSpec to handle integers, codenames, and special specs.
+	if m.properties.Min_sdk_version != nil {
+		sdkSpec := android.SdkSpecFrom(ctx, proptools.String(m.properties.Min_sdk_version))
+		if !sdkSpec.ApiLevel.IsPreview() {
+			apiLevel := sdkSpec.ApiLevel.FinalOrFutureInt()
+
+			// stats-log-api-gen does not support --minApiLevel values below 29 (Android Q)
+			// as stats logging was introduced in Q.
+			if apiLevel < 29 {
+				ctx.PropertyErrorf("min_sdk_version", "must be at least Q (29) or higher")
+			}
+			cmd += fmt.Sprintf(" --minApiLevel %d", apiLevel)
+		}
 	}
 	if m.properties.Non_static != nil && *m.properties.Non_static {
 		cmd += " --nonStatic"
@@ -127,12 +162,18 @@ func javaStatsLogLibraryHook(ctx android.LoadHookContext, m *javaStatsLogLibrary
 	// 3. Map java package to the output directory path required by Soong output structures.
 	outPath := strings.ReplaceAll(packageName, ".", "/") + "/" + className + ".java"
 
+	// Append the vendor proto argument if configured.
+	if m.properties.Vendor_proto != nil {
+		cmd += fmt.Sprintf(" --vendor-proto %s", *m.properties.Vendor_proto)
+	}
+
 	// Define properties for the dynamic genrule module.
 	type genruleProps struct {
 		Name  *string
 		Tools []string
 		Cmd   *string
 		Out   []string
+		Srcs  []string
 	}
 
 	// 4. Register the dynamic genrule module to run the code generator.
@@ -141,6 +182,7 @@ func javaStatsLogLibraryHook(ctx android.LoadHookContext, m *javaStatsLogLibrary
 		Tools: []string{"stats-log-api-gen"},
 		Cmd:   proptools.StringPtr(cmd),
 		Out:   []string{outPath},
+		Srcs:  m.properties.Srcs,
 	})
 
 	// Define properties for the dynamic java_library module.
@@ -149,8 +191,11 @@ func javaStatsLogLibraryHook(ctx android.LoadHookContext, m *javaStatsLogLibrary
 		Srcs            []string
 		Libs            []string
 		Sdk_version     *string
+		Platform_apis   *bool
 		Min_sdk_version *string
 		Apex_available  []string
+		System_modules  *string
+		Host_supported  *bool
 	}
 
 	// Link androidx.annotation annotations as shared header dependencies.
@@ -159,6 +204,13 @@ func javaStatsLogLibraryHook(ctx android.LoadHookContext, m *javaStatsLogLibrary
 	// We use 'Libs' instead of 'Static_libs' to make them compile-time dependencies only
 	// and prevent duplicate class conflicts during static linking.
 	libs := []string{"androidx.annotation_annotation"}
+	libs = append(libs, m.properties.Libs...)
+
+	// Automatically link the Stats HAL AIDL Java library if we are generating
+	// code for vendor atoms, which requires VendorAtom and VendorAtomValue symbols.
+	if m.properties.Vendor_proto != nil && !android.InList("android.frameworks.stats-V2-java", libs) {
+		libs = append(libs, "android.frameworks.stats-V2-java")
+	}
 
 	// 5. Register the dynamic java_library module referencing the genrule output as its source.
 	ctx.CreateModule(LibraryFactory, &javaLibraryProperties{
@@ -166,7 +218,16 @@ func javaStatsLogLibraryHook(ctx android.LoadHookContext, m *javaStatsLogLibrary
 		Srcs:            []string{":" + genruleName},
 		Libs:            libs,
 		Sdk_version:     m.properties.Sdk_version,
+		Platform_apis:   m.properties.Platform_apis,
 		Min_sdk_version: m.properties.Min_sdk_version,
-		Apex_available:  m.properties.Apex_available,
+		Apex_available:  m.ApexProperties.Apex_available,
+		System_modules:  m.properties.System_modules,
+		Host_supported:  m.properties.Host_supported,
 	})
+}
+
+// MinSdkVersionSupported implements android.ApexModule to satisfy the APEX packaging interface.
+// Returning android.MinApiLevel declares compatibility with any APEX's min_sdk_version check.
+func (m *javaStatsLogLibrary) MinSdkVersionSupported(ctx android.BaseModuleContext) android.ApiLevel {
+	return android.MinApiLevel
 }
