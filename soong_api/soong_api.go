@@ -180,6 +180,7 @@ func (c *soongApiSingleton) GenerateBuildActions(ctx android.SingletonContext) {
 		c.fillTeamMetadata(ctx, m, &record)
 		c.fillTestMetadata(ctx, m, &record, commonInfo)
 		c.fillLanguageMetadata(ctx, m, &record)
+		c.fillSourceModuleDeps(ctx, m, &record)
 		c.fillCipdMetadata(ctx, m, &record)
 		c.fillOverrideMetadata(ctx, m, &record)
 
@@ -342,11 +343,6 @@ func (c *soongApiSingleton) fillLanguageMetadata(ctx android.SingletonContext, m
 			}
 		}
 
-		// Capture logical source module dependencies (e.g. filegroup, genrule) generically
-		if android.IsSourceDepTag(tag) {
-			record.SrcModuleDeps = append(record.SrcModuleDeps, depName)
-		}
-
 		if isCc || isRust {
 			var depFiles []string
 			if depLinkable, ok := android.OtherModuleProvider(ctx, dep, cc.LinkableInfoProvider); ok {
@@ -382,6 +378,16 @@ func (c *soongApiSingleton) fillLanguageMetadata(ctx android.SingletonContext, m
 					record.StaticLibFiles = append(record.StaticLibFiles, depFiles...)
 				}
 			}
+		}
+	})
+}
+
+// fillSourceModuleDeps extracts logical source module dependencies (e.g. filegroup, genrule) generically.
+func (c *soongApiSingleton) fillSourceModuleDeps(ctx android.SingletonContext, m android.ModuleProxy, record *SoongApiModuleRecord) {
+	ctx.VisitDirectDepsProxies(m, func(dep android.ModuleProxy) {
+		tag := ctx.OtherModuleDependencyTag(dep)
+		if android.IsSourceDepTag(tag) {
+			record.SrcModuleDeps = append(record.SrcModuleDeps, ctx.ModuleName(dep))
 		}
 	})
 }
