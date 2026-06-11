@@ -15,6 +15,8 @@
 package android
 
 import (
+	"fmt"
+
 	"github.com/google/blueprint"
 )
 
@@ -56,9 +58,16 @@ type testOwnershipModule struct {
 }
 
 func (t *testOwnershipModule) GenerateAndroidBuildActions(ctx ModuleContext) {
-	// TODO(b/521206316): Add full properties validation, specifically ensuring that:
-	// 1. Each entry in class_owners provides at least one of 'team' or 'component_id'.
-	// 2. Duplicate binding checks are enforced for 'test_module'.
+	// TODO(b/521206316): Enforce duplicate binding checks for 'test_module'.
+	for i, classOwner := range t.properties.Class_owners {
+		if classOwner.Class_pattern == nil {
+			ctx.PropertyErrorf(fmt.Sprintf("class_owners[%d].class_pattern", i), "class_pattern must be specified")
+		}
+		if classOwner.Team == nil && classOwner.Component_id == nil {
+			ctx.PropertyErrorf(fmt.Sprintf("class_owners[%d]", i), "At least one of team or component_id must be specified")
+		}
+	}
+
 	SetProvider(ctx, TestOwnershipInfoProvider, TestOwnershipInfo{
 		Properties: t.properties,
 	})
