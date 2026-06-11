@@ -17,6 +17,7 @@ package android
 import (
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/google/blueprint"
@@ -24,7 +25,8 @@ import (
 
 var (
 	// Command line tool to generate SBOM in Soong
-	genSbom = pctx.HostBinToolVariable("genSbom", "gen_sbom")
+	genSbom        = pctx.HostBinToolVariable("genSbom", "gen_sbom")
+	soongApiServer = pctx.HostBinToolVariable("soongApiServer", "soong_api_server")
 
 	// Command to generate SBOM in Soong.
 	genSbomRule = pctx.AndroidStaticRule("genSbomRule", blueprint.RuleParams{
@@ -33,6 +35,13 @@ var (
 		Pool:            midmemPool,
 		SandboxDisabled: true,
 	}, "productOut", "soongOut", "buildFingerprintFile", "productManufacturer", "unbundledModule")
+
+	genSbomWithSnapiRule = pctx.AndroidStaticRule("genSbomWithSnapiRule", blueprint.RuleParams{
+		Command:         "rm -rf $out && ${genSbom} --output_file ${out} --metadata ${in} --product_out ${productOut} --soong_out ${soongOut} --build_version \"$$(cat ${buildFingerprintFile})\" --product_mfr \"${productManufacturer}\" --json ${unbundledModule} --snapi_db ${snapiDb}",
+		CommandDeps:     []string{"${genSbom}", "${soongApiServer}"},
+		Pool:            midmemPool,
+		SandboxDisabled: true,
+	}, "productOut", "soongOut", "buildFingerprintFile", "productManufacturer", "unbundledModule", "snapiDb")
 )
 
 func init() {
@@ -91,10 +100,33 @@ func (this *sbomSingleton) GenerateBuildActions(ctx SingletonContext) {
 			},
 		})
 
+		snapiSbomFile := PathForOutput(ctx, "sbom", ctx.Config().DeviceProduct(), "snapi-sbom.spdx.json")
+		snapiSbomImplicits := slices.Clone(implicits)
+		soongApiDb := PathForOutput(ctx, "soong_api", ctx.Config().DeviceProduct(), "soong_api.db")
+		snapiSbomImplicits = append(snapiSbomImplicits, soongApiDb)
+		ctx.Build(pctx, BuildParams{
+			Rule:      genSbomWithSnapiRule,
+			Input:     metadataDb,
+			Implicits: snapiSbomImplicits,
+			Output:    snapiSbomFile,
+			Args: map[string]string{
+				"productOut":           productOut,
+				"soongOut":             ctx.Config().soongOutDir,
+				"buildFingerprintFile": buildFingerprintFile.String(),
+				"productManufacturer":  ctx.Config().ProductVariables().ProductManufacturer,
+				"snapiDb":              soongApiDb.String(),
+			},
+		})
+
 		ctx.Build(pctx, BuildParams{
 			Rule:   blueprint.Phony,
 			Inputs: []Path{sbomFile},
 			Output: PathForPhony(ctx, "sbom"),
+		})
+		ctx.Build(pctx, BuildParams{
+			Rule:   blueprint.Phony,
+			Inputs: []Path{snapiSbomFile},
+			Output: PathForPhony(ctx, "sbom-snapi"),
 		})
 		ctx.DistForGoalWithFilename("droid", sbomFile, "sbom/sbom.spdx.json")
 	}
