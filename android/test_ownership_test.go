@@ -91,6 +91,38 @@ var testOwnershipTests = []struct {
 			`At least one of team or component_id must be specified`,
 		},
 	},
+	{
+		name: "missing test_module",
+		fs: map[string][]byte{
+			"Android.bp": []byte(`
+				test_ownership {
+					name: "invalid_owner",
+				}
+			`),
+		},
+		expectedErrors: []string{
+			`test_module must be specified`,
+		},
+	},
+	{
+		name: "top_level_team_specified",
+		fs: map[string][]byte{
+			"Android.bp": []byte(`
+				test_ownership {
+					name: "invalid_owner",
+					test_module: "MyTestModule",
+					team: "my_team",
+				}
+				team {
+					name: "my_team",
+					trendy_team_id: "999",
+				}
+			`),
+		},
+		expectedErrors: []string{
+			`top-level team is not supported on test_ownership modules; define team on test module "MyTestModule" instead`,
+		},
+	},
 }
 
 func TestTestOwnership(t *testing.T) {
