@@ -3409,3 +3409,69 @@ func TestJavaLibraryExports(t *testing.T) {
 		t.Errorf("expected 1 exported jar containing \"bar\", but got %v", exportedJars)
 	}
 }
+
+func TestRoomSchemaProcessing(t *testing.T) {
+	bp := `
+		android_library {
+			name: "foo",
+			srcs: ["a.java"],
+			room_schema_dir: "schemas",
+		}
+	`
+	fixture := android.GroupFixturePreparers(
+		prepareForJavaTest,
+		android.FixtureMergeMockFs(android.MockFS{
+			"schemas/1.json": nil,
+		}),
+	)
+
+	result := fixture.RunTestWithBp(t, bp)
+
+	foo := result.ModuleForTests(t, "foo", "android_common")
+	javac := foo.Rule("javac")
+
+	android.AssertStringDoesContain(t, "javac flags should contain room.schemaLocation",
+		javac.Args["javacFlags"], "-Aroom.schemaLocation=out/soong/.intermediates/foo/android_common/room_schemas")
+
+	copyRule := foo.Output("1.json")
+	android.AssertStringEquals(t, "copy source should be schemas/1.json",
+		"schemas/1.json", copyRule.Input.String())
+}
+
+func TestRoomSchemaMutualExclusion(t *testing.T) {
+	bp := `
+		android_library {
+			name: "foo",
+			srcs: ["a.java"],
+			room_schema_dir: "schemas",
+			export_room_schema: true,
+		}
+	`
+	fixture := android.GroupFixturePreparers(
+		prepareForJavaTest,
+	)
+
+	fixture.ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern("cannot be specified simultaneously with room_schema_dir")).
+		RunTestWithBp(t, bp)
+}
+
+func TestExportRoomSchema(t *testing.T) {
+	bp := `
+		android_library {
+			name: "foo",
+			srcs: ["a.java"],
+			export_room_schema: true,
+		}
+	`
+	fixture := android.GroupFixturePreparers(
+		prepareForJavaTest,
+	)
+
+	result := fixture.RunTestWithBp(t, bp)
+
+	foo := result.ModuleForTests(t, "foo", "android_common")
+	javac := foo.Rule("javac")
+
+	android.AssertStringDoesContain(t, "javac flags should contain room.schemaLocation",
+		javac.Args["javacFlags"], "-Aroom.schemaLocation=out/soong/.intermediates/foo/android_common/room_schemas")
+}
