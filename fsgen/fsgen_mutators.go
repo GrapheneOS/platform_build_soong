@@ -102,7 +102,7 @@ func (m *moduleToInstallationProps) GetFromModuleName(name string) (string, inst
 		return "", installationProperties{}, false
 	}
 	// If the name has a fully qualified module name format, get it from the fully qualified module name
-	if strings.HasPrefix("//", name) {
+	if strings.HasPrefix(name, "//") {
 		prop, ok := m.GetFromFullyQualifiedModuleName(name)
 		return name, prop, ok
 	}
