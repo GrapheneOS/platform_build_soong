@@ -163,6 +163,7 @@ var PrepareForTestWithAndroidBuildComponents = GroupFixturePreparers(
 	PrepareForTestWithPrebuilts,
 	PrepareForTestWithPrebuiltToybox,
 	PrepareForTestWithVisibility,
+	PrepareForTestWithFileExtension,
 	PrepareForTestVintfFragmentModules,
 )
 

@@ -146,3 +146,13 @@ func (fg *fileGroup) IDEInfo(ctx BaseModuleContext, dpInfo *IdeInfo) {
 		}
 	}
 }
+
+func (fg *fileGroup) TrackFileExtensions(ctx BottomUpMutatorContext) {
+	set := CollectExtensions(ctx, fg.properties.Srcs)
+	set = set.Merge(CollectExtensions(ctx, fg.properties.Device_first_srcs))
+	set = set.Merge(CollectExtensions(ctx, fg.properties.Device_common_srcs))
+
+	set = MergeFileExtensionsFromSourceDeps(ctx, set)
+
+	SetFileExtensionProvider(ctx, set)
+}
