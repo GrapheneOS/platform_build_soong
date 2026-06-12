@@ -470,11 +470,42 @@ func PrebuiltSourceDepsMutator(ctx BottomUpMutatorContext) {
 			// dependency onto the source if it is present.
 			bmn, _ := m.(baseModuleName)
 			name := bmn.BaseModuleName()
-			if ctx.OtherModuleReverseDependencyVariantExists(name) {
-				ctx.AddReverseVariationDependency(nil, PrebuiltDepTag, name)
+			if ctx.OtherModuleExists(name) {
 				p.properties.SourceExists = true
+				if ctx.ModuleName() != PrebuiltNameFromSource(name) {
+					// Some prebuilt modules can use `source_module_name` to specify its source module,
+					// and deviate away from the typical prebuilt naming convention.
+					// For backwards compatibility, use ReverseDependency for those in full analysis, and
+					// raise an exception in partial analysis.
+					if ctx.Config().Getenv("SOONG_PARTIAL_ANALYSIS") != "" {
+						ctx.ModuleErrorf("Prebuilt module %s cannot be built in partial analysis\n", ctx.ModuleName())
+					}
+					if ctx.OtherModuleReverseDependencyVariantExists(name) {
+						ctx.AddReverseVariationDependency(nil, PrebuiltDepTag, name)
+					}
+				}
 			}
 		}
+	}
+	// Create a forward dependency from a source to a prebuilt using naming convention.
+	possiblePrebuiltModule := PrebuiltNameFromSource(ctx.ModuleName())
+	if ctx.OtherModuleDependencyVariantExists(nil, possiblePrebuiltModule) {
+		ctx.AddDependencyIf(ctx.Module(), PrebuiltDepTag, func(from, to blueprint.Module) bool {
+			fromAm := from.(Module)
+			fromAmNamespace := ctx.OtherModuleNamespace(fromAm).Path
+			toAm := to.(Module)
+			toAmPrebuilt := GetEmbeddedPrebuilt(toAm)
+			toAmNamespace := ctx.OtherModuleNamespace(toAm).Path
+			sourceInNonRootPrebuiltInRoot := fromAmNamespace != "." && toAmNamespace == "."
+			return toAmPrebuilt != nil &&
+				toAm.Enabled(ctx) &&
+				// Check that image variants match, probably required due to b/424439549
+				fromAm.ImageVariation().Variation == toAm.ImageVariation().Variation &&
+				// For backwards compatibility, source modules in non-root namespace
+				// cannot depend on prebuilt modules in root namespace.
+				// (non-root namespaces implicitly import root namespace).
+				!sourceInNonRootPrebuiltInRoot
+		}, possiblePrebuiltModule)
 	}
 }
 
@@ -659,10 +690,15 @@ func PrebuiltPostDepsMutator(ctx BottomUpMutatorContext) {
 			if p.properties.SourceExists {
 				// TODO(b/519241068): Revisit this to better handle the case where SourceExists doesn't reflect the reality in some cases.
 				ctx.ReplaceDependenciesIf(name, func(from blueprint.Module, tag blueprint.DependencyTag, to blueprint.Module) bool {
+					ret := true
 					if t, ok := tag.(ReplaceSourceWithPrebuilt); ok {
-						return t.ReplaceSourceWithPrebuilt()
+						ret = t.ReplaceSourceWithPrebuilt()
 					}
-					return true
+					if from.Name() == name {
+						// Don't replace inter-module variant deps (e.g. shared->static) with prebuilts.
+						ret = false
+					}
+					return ret
 				}, true)
 			}
 		} else {
