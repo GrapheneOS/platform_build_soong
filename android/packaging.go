@@ -20,7 +20,6 @@ import (
 	"sort"
 
 	"github.com/google/blueprint"
-	"github.com/google/blueprint/depset"
 	"github.com/google/blueprint/proptools"
 	"github.com/google/blueprint/uniquelist"
 )
@@ -204,7 +203,7 @@ type PackageModule interface {
 	// GatherPackagingSpecs gathers PackagingSpecs of transitive dependencies.
 	GatherPackagingSpecs(ctx ModuleContext) map[string]PackagingSpec
 	GatherPackagingSpecsWithFilter(ctx ModuleContext, filter func(PackagingSpec) bool) map[string]PackagingSpec
-	GatherPackagingSpecsWithFilterAndModifier(ctx ModuleContext, setFilter func(depset.DepSet[PackagingSpec]) depset.DepSet[PackagingSpec], filter func(PackagingSpec) bool, modifier func(*PackagingSpec)) map[string]PackagingSpec
+	GatherPackagingSpecsWithFilterAndModifier(ctx ModuleContext, filter func(PackagingSpec) bool, modifier func(*PackagingSpec)) map[string]PackagingSpec
 
 	// CopyDepsToZip zips the built artifacts of the dependencies into the given zip file and
 	// returns zip entries in it. This is expected to be called in GenerateAndroidBuildActions,
@@ -247,7 +246,8 @@ type DepsProperty struct {
 	Deps proptools.Configurable[[]string] `android:"arch_variant"`
 
 	// Product specific list of modules that are overridden by other partitions. Install files
-	// of the modules listed here and its transitive dependencies are not packaged.
+	// of the modules listed here and its transitive dependencies are not packaged, unless it is
+	// a transitive dependency of another installed module
 	Overridden_deps []string `android:"arch_variant"`
 }
 
@@ -523,10 +523,10 @@ func (p *PackagingBase) AddDeps(ctx BottomUpMutatorContext, depTag blueprint.Dep
 	}
 	for _, t := range getSupportedTargets(ctx) {
 		normalDeps, highPriorityDeps, overriddenDeps := p.getDepsForTarget(ctx, t)
-		for _, dep := range normalDeps {
+		for _, dep := range RemoveListFromList(normalDeps, overriddenDeps) {
 			addDep(t, dep, regular)
 		}
-		for _, dep := range highPriorityDeps {
+		for _, dep := range RemoveListFromList(highPriorityDeps, overriddenDeps) {
 			addDep(t, dep, highPriority)
 		}
 		for _, dep := range overriddenDeps {
@@ -537,7 +537,7 @@ func (p *PackagingBase) AddDeps(ctx BottomUpMutatorContext, depTag blueprint.Dep
 
 // See PackageModule.GatherPackagingSpecs
 // Registers transitive UniqueVintfFragmentsPaths as a side-effect.
-func (p *PackagingBase) GatherPackagingSpecsWithFilterAndModifier(ctx ModuleContext, setFilter func(depset.DepSet[PackagingSpec]) depset.DepSet[PackagingSpec], filter func(PackagingSpec) bool, modifier func(*PackagingSpec)) map[string]PackagingSpec {
+func (p *PackagingBase) GatherPackagingSpecsWithFilterAndModifier(ctx ModuleContext, filter func(PackagingSpec) bool, modifier func(*PackagingSpec)) map[string]PackagingSpec {
 	// packaging specs gathered from the dep that are not high priorities.
 	var regularPriorities []PackagingSpec
 
@@ -571,21 +571,22 @@ func (p *PackagingBase) GatherPackagingSpecsWithFilterAndModifier(ctx ModuleCont
 		return commonInfo.Target.NativeBridge == NativeBridgeEnabled
 	}
 
-	filteredTransitivePackagingSpecs := func(transitivePackagingSpecs depset.DepSet[PackagingSpec]) depset.DepSet[PackagingSpec] {
-		if setFilter == nil {
-			return transitivePackagingSpecs
-		}
-		return setFilter(transitivePackagingSpecs)
-	}
-
 	// find all overridden modules and packaging specs
 	ctx.VisitDirectDepsProxy(func(child ModuleProxy) {
 		depTag := ctx.OtherModuleDependencyTag(child)
+		// Gather module names that are explicitly overridden via overridden_deps.
+		if depTag == OverriddenModuleDepTag {
+			if !isNativeBridgeVariant(child) {
+				overridden[ctx.OtherModuleName(child)] = true
+			} else {
+				nativeBridgeOverridden[ctx.OtherModuleName(child)] = true
+			}
+			return
+		}
 		if pi, ok := depTag.(PackagingItem); !ok || !pi.IsPackagingItem() {
 			return
 		}
-		for _, ps := range filteredTransitivePackagingSpecs(GetInstallFiles(
-			ctx, child).TransitivePackagingSpecs).ToList() {
+		for _, ps := range GetInstallFiles(ctx, child).TransitivePackagingSpecs.ToList() {
 			if !filterArch(ps) {
 				continue
 			}
@@ -606,6 +607,7 @@ func (p *PackagingBase) GatherPackagingSpecsWithFilterAndModifier(ctx ModuleCont
 				regularPriorities = append(regularPriorities, ps)
 			}
 
+			// Gather module names that are overridden by the dependencies being packaged (e.g. via overrides).
 			for o := range ps.overrides.Iter() {
 				if !isNativeBridgeVariant(child) {
 					overridden[o] = true
@@ -719,7 +721,7 @@ func getVintFragmentsPaths(ctx ModuleContext, m ModuleProxy) Paths {
 
 // See PackageModule.GatherPackagingSpecs
 func (p *PackagingBase) GatherPackagingSpecsWithFilter(ctx ModuleContext, filter func(PackagingSpec) bool) map[string]PackagingSpec {
-	return p.GatherPackagingSpecsWithFilterAndModifier(ctx, nil, filter, nil)
+	return p.GatherPackagingSpecsWithFilterAndModifier(ctx, filter, nil)
 }
 
 // See PackageModule.GatherPackagingSpecs
