@@ -19,7 +19,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -70,13 +69,13 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 	if _, err := os.Stat(socketPath); err == nil {
 		ctx.Verbosef("%s was not cleaned up from the last build, deleting it.", socketPath)
 		if err := os.Remove(socketPath); err != nil {
-			log.Fatal(err)
+			ctx.Fatal(err)
 		}
 	}
 
 	unixsock, err := paths.SocketAddrFactory(socketPath, paths.UsedInNsjail)
 	if err != nil {
-		log.Fatal(err)
+		ctx.Fatal(err)
 	}
 
 	cipdArgs := []string{
@@ -140,17 +139,17 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 	cmd := Command(ctx, config, nil, "cipd", cipdPath(config), cipdArgs...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		log.Fatal(err)
+		ctx.Fatal(err)
 	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
-		log.Fatal(err)
+		ctx.Fatal(err)
 	}
 
 	if err := cmd.Start(); err != nil {
-		log.Fatal(err)
+		ctx.Fatal(err)
 	}
-	cp := cipdProxy{cmd: cmd, unixsock: unixsock}
+	cp := &cipdProxy{cmd: cmd, unixsock: unixsock}
 	cp.wg.Go(func() {
 		// Log any error output from cipd until it exits.
 
@@ -165,7 +164,8 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 					}
 					break
 				}
-				ctx.Fatalf("cipd: %v %v", l, err)
+				ctx.Printf("cipd: stderr read error: %v %v", l, err)
+				break
 			}
 			ctx.Printf("cipd: %v", l)
 		}
@@ -181,12 +181,14 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 		}
 
 		if err != nil {
-			log.Fatalf("Got %v reading from cipd process", err)
+			cp.Stop(ctx)
+			ctx.Fatalf("Got %v reading from cipd process", err)
 		}
 		if strings.HasPrefix(l, cipdProxyUrlKey) {
 			proxyUrl := strings.TrimSpace(l[len(cipdProxyUrlKey)+1:])
 			if proxyUrl != "unix://"+unixsock.Name {
-				log.Fatalf("unexpected unix socket returned by cipd proxy: %s, expected unix://%s", proxyUrl, unixsock.Name)
+				cp.Stop(ctx)
+				ctx.Fatalf("unexpected unix socket returned by cipd proxy: %s, expected unix://%s", proxyUrl, unixsock.Name)
 			}
 			config.environ.Set(cipdProxyUrlKey, proxyUrl)
 			config.environ.Set("SOONG_USE_CIPD_PROXY", "true")
@@ -194,7 +196,7 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 			break
 		}
 	}
-	return &cp
+	return cp
 }
 
 func (c *cipdProxy) Stop(ctx Context) {
