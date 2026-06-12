@@ -587,7 +587,7 @@ func CommonLinkerFlags(ctx android.ModuleContext, flags Flags, toolchain config.
 	}
 
 	ldFlags := toolchain.Ldflags(ctx)
-	flags.Global.LdFlags = append(flags.Global.LdFlags, ldFlags.Flags)
+	flags.Global.LdFlags = append(flags.Global.LdFlags, ldFlags.Flags...)
 	flags.LdFlagsDeps = append(flags.LdFlagsDeps, ldFlags.Deps...)
 
 	if !toolchain.Bionic() && ctx.Os() != android.LinuxMusl && !toolchain.Lfi() {
@@ -612,7 +612,7 @@ func CommonLinkerFlags(ctx android.ModuleContext, flags Flags, toolchain config.
 		flags.Local.LdFlags = append(flags.Local.LdFlags, XomFlags(ctx)...)
 	}
 	toolchainLdFlags := toolchain.ToolchainLdflags()
-	flags.Global.LdFlags = append(flags.Global.LdFlags, toolchainLdFlags.Flags)
+	flags.Global.LdFlags = append(flags.Global.LdFlags, toolchainLdFlags.Flags...)
 	flags.LdFlagsDeps = append(flags.LdFlagsDeps, toolchainLdFlags.Deps...)
 	return flags
 }
@@ -633,12 +633,6 @@ func (linker *baseLinker) linkerFlags(ctx ModuleContext, flags Flags) Flags {
 
 	for _, flag := range ldflags {
 		flag = strings.TrimSpace(flag)
-
-		// TODO(b/475013705): Remove after cronet switches to linker_scripts property.
-		// (see CheckBadLinkerFlags)
-		if after, ok := strings.CutPrefix(flag, "-Wl,--script,"); ok {
-			flags.LdFlagsDeps = append(flags.LdFlagsDeps, android.PathForSource(ctx, after))
-		}
 
 		// TODO(b/475013705): Remove after vendor code switches to linker_scripts property.
 		// (see CheckBadLinkerFlags)

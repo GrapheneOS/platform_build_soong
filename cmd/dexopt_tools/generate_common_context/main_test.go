@@ -129,7 +129,7 @@ echo "export BOOTCLASSPATH /system/framework/core-oj.jar"
 	outZipPath := filepath.Join(tempDir, "common.zip")
 	bootImageDir := dexopt_tools_lib.HostPath(filepath.Join(tempDir, "boot_images"))
 
-	if err := run(fs, toolPaths, bootImageDir, tempDir, outZipPath); err != nil {
+	if err := run(fs, toolPaths, bootImageDir, tempDir, outZipPath, "", ""); err != nil {
 		t.Fatalf("run failed: %v", err)
 	}
 
@@ -153,5 +153,69 @@ echo "export BOOTCLASSPATH /system/framework/core-oj.jar"
 	}
 	if !foundJar {
 		t.Errorf("core-oj.jar not found in common.zip")
+	}
+}
+
+func TestRun_WithBootconfig(t *testing.T) {
+	tempDir := must2(os.MkdirTemp("", "generate_common_test_bootconfig"))
+	defer os.RemoveAll(tempDir)
+
+	hostRoot := filepath.Join(tempDir, "host_root")
+	must(os.MkdirAll(filepath.Join(hostRoot, "system"), 0755))
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/etc/classpaths"), 0755))
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/framework/arm64"), 0755))
+	must(os.MkdirAll(filepath.Join(hostRoot, "product/etc"), 0755))
+
+	// Mock build.prop with unresolved import
+	buildProp := `ro.product.cpu.abilist=arm64-v8a
+ro.build.version.sdk=34
+ro.build.version.codename=REL
+ro.build.version.known_codenames=REL
+import /product/etc/build_${ro.boot.hardware}.prop
+`
+	must(os.WriteFile(filepath.Join(hostRoot, "system/build.prop"), []byte(buildProp), 0644))
+
+	// Mock the imported prop file
+	must(os.WriteFile(filepath.Join(hostRoot, "product/etc/build_generic_hardware.prop"), []byte("ro.product.device=generic_device"), 0644))
+
+	// Mock bootclasspath.pb
+	must(os.WriteFile(filepath.Join(hostRoot, "system/etc/classpaths/bootclasspath.pb"), []byte("pb content"), 0644))
+
+	// Mock boot.art etc.
+	must(os.WriteFile(filepath.Join(hostRoot, "system/framework/arm64/boot.art"), []byte("art content"), 0644))
+	must(os.WriteFile(filepath.Join(hostRoot, "system/framework/arm64/boot.oat"), []byte("oat content"), 0644))
+	must(os.WriteFile(filepath.Join(hostRoot, "system/framework/arm64/boot.vdex"), []byte("vdex content"), 0644))
+
+	// Mock tool paths
+	derivePath := filepath.Join(tempDir, "derive_classpath")
+	deriveContent := `#!/bin/bash
+echo "export DEX2OATBOOTCLASSPATH /system/framework/core-oj.jar"
+echo "export BOOTCLASSPATH /system/framework/core-oj.jar"
+`
+	must(os.WriteFile(derivePath, []byte(deriveContent), 0755))
+
+	// Mock BCP jar
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/framework"), 0755))
+	must(os.WriteFile(filepath.Join(hostRoot, "system/framework/core-oj.jar"), []byte("jar content"), 0644))
+
+	toolPaths := map[string]dexopt_tools_lib.ToolPath{
+		"derive_classpath": dexopt_tools_lib.ToolPath(derivePath),
+	}
+
+	fs := &mockFs{hostRoot: hostRoot}
+	outZipPath := filepath.Join(tempDir, "common.zip")
+	bootImageDir := dexopt_tools_lib.HostPath(filepath.Join(tempDir, "boot_images"))
+
+	// 1. Test with bootconfig string
+	if err := run(fs, toolPaths, bootImageDir, tempDir, outZipPath, `androidboot.hardware="generic_hardware"`, ""); err != nil {
+		t.Fatalf("run with bootconfig string failed: %v", err)
+	}
+
+	// 2. Test with bootconfig file
+	bootconfigFile := filepath.Join(tempDir, "bootconfig.txt")
+	must(os.WriteFile(bootconfigFile, []byte(`androidboot.hardware="generic_hardware"`), 0644))
+	outZipPath2 := filepath.Join(tempDir, "common2.zip")
+	if err := run(fs, toolPaths, bootImageDir, tempDir, outZipPath2, "", bootconfigFile); err != nil {
+		t.Fatalf("run with bootconfig file failed: %v", err)
 	}
 }

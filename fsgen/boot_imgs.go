@@ -577,9 +577,8 @@ func createDtbImgFilegroup(ctx android.LoadHookContext) dtbImg {
 }
 
 func getVendorBootConfigImgName(ctx android.LoadHookContext) string {
-	partitionVars := ctx.Config().ProductVariables().PartitionVarsForSoongMigrationOnlyDoNotUse
-	bootconfig := partitionVars.InternalBootconfig
-	bootconfigFile := partitionVars.InternalBootconfigFile
+	bootconfig := ctx.Config().ProductVariables().InternalBootconfig
+	bootconfigFile := proptools.String(ctx.Config().ProductVariables().InternalBootconfigFile)
 	if len(bootconfig) == 0 && len(bootconfigFile) == 0 {
 		return ""
 	}
@@ -592,9 +591,8 @@ func createVendorBootConfigImg(ctx android.LoadHookContext) (string, bool) {
 	if vendorBootconfigImgModuleName == "" {
 		return "", false
 	}
-	partitionVars := ctx.Config().ProductVariables().PartitionVarsForSoongMigrationOnlyDoNotUse
-	bootconfig := partitionVars.InternalBootconfig
-	bootconfigFile := partitionVars.InternalBootconfigFile
+	bootconfig := ctx.Config().ProductVariables().InternalBootconfig
+	bootconfigFile := ctx.Config().ProductVariables().InternalBootconfigFile
 	ctx.CreateModule(
 		filesystem.BootconfigModuleFactory,
 		&struct {
@@ -604,7 +602,7 @@ func createVendorBootConfigImg(ctx android.LoadHookContext) (string, bool) {
 		}{
 			Name:             proptools.StringPtr(vendorBootconfigImgModuleName),
 			Boot_config:      bootconfig,
-			Boot_config_file: proptools.StringPtr(bootconfigFile),
+			Boot_config_file: bootconfigFile,
 		},
 	)
 

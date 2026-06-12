@@ -82,15 +82,22 @@ def run_build(ctx: BuildContext, args: BuildArgs, progress_callback: Optional[bu
         if not args.confirm_analysis and failures and "Reanalysis will run due to" in failures[0].message:
             raise_reanalysis_error(failures[0])
         else:
-             # Return result for structured reporting before error
-             # Actual build error
-             msg = "Build Failed:\n" + "\n".join([f"{f.message} (Target: {f.target})" if f.target else f.message for f in failures]) if failures else "Build Failed"
-             raise build.BuildError(msg, result.exit_code, logs="", failures=failures)
+            if failures:
+                failed_targets = [f.target for f in failures if f.target]
+                if failed_targets:
+                    msg = f"Build Failed: failed to build targets: {', '.join(failed_targets)}"
+                else:
+                    msg = f"Build Failed: {failures[0].message}"
+            else:
+                msg = "Build Failed"
+            raise build.BuildError(msg, result.exit_code, logs="", failures=failures)
 
-    return dataclasses.asdict(result)
+    res_dict = dataclasses.asdict(result)
+    res_dict.pop("failure_details", None)
+    return res_dict
 
 def _check_env_consistency(ctx: BuildContext, confirm_analysis: bool) -> None:
-     if not confirm_analysis:
+    if not confirm_analysis:
         check_result = build.build_targets(ctx, ["nothing"], enforce_no_reanalysis=True)
         if not check_result.success:
             failures = check_result.failure_details
@@ -98,6 +105,14 @@ def _check_env_consistency(ctx: BuildContext, confirm_analysis: bool) -> None:
                 raise_reanalysis_error(failures[0])
             else:
                 raise ToolError("Build failed during environment consistency check.")
+    else:
+        # Force graph regeneration by running a build of "nothing"
+        # with enforce_no_reanalysis=False.
+        check_result = build.build_targets(ctx, ["nothing"], enforce_no_reanalysis=False)
+        if not check_result.success:
+            failures = check_result.failure_details
+            msg = failures[0].message if failures else "Build failed during graph regeneration."
+            raise ToolError(f"Failed to regenerate build graph: {msg}")
 
 @register_tool("ninja_query", NinjaQueryArgs, wrapped_func=ninja.query_ninja_target)
 def run_ninja_query(ctx: BuildContext, args: NinjaQueryArgs, progress_callback: Optional[build.ProgressCallbackType] = None) -> dict[str, Any]:

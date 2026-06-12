@@ -210,7 +210,7 @@ func (t *toolchainDarwin) Cppflags() string {
 
 func (t *toolchainDarwin) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	return FlagsWithDeps{
-		Flags: "${config.DarwinLdflags}",
+		Flags: []string{"${config.DarwinLdflags}"},
 	}
 }
 
@@ -236,7 +236,7 @@ func (t *toolchainDarwin) ToolchainCflags() string {
 
 func (t *toolchainDarwin) ToolchainLdflags() FlagsWithDeps {
 	return FlagsWithDeps{
-		Flags: "-B${config.MacToolPath}",
+		Flags: []string{"-B${config.MacToolPath}"},
 	}
 }
 

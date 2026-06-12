@@ -76,6 +76,17 @@ func TestSoongApiModuleRecordDirectSourcesAndModuleDepsSerialization(t *testing.
 			mustOmitSrcFiles:   false,
 			mustOmitModuleDeps: false,
 		},
+		{
+			name: "prebuilt_firmware_module_with_populated_fields_serialized",
+			record: SoongApiModuleRecord{
+				Name:          "edgetpu-rio.fw",
+				Type:          "prebuilt_firmware",
+				SrcModuleDeps: []string{"edgetpu_firmware_rio_src"},
+			},
+			expectedModuleDeps: `"src_module_deps":["edgetpu_firmware_rio_src"]`,
+			mustOmitSrcFiles:   true,
+			mustOmitModuleDeps: false,
+		},
 	}
 
 	for _, tc := range tests {

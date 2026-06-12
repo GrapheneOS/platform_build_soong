@@ -51,6 +51,7 @@ func registerJavaBuildComponents(ctx android.RegistrationContext) {
 	ctx.RegisterModuleType("java_defaults", DefaultsFactory)
 
 	ctx.RegisterModuleType("java_library", LibraryFactory)
+	ctx.RegisterModuleType("java_stats_log_library", JavaStatsLogLibraryFactory)
 	ctx.RegisterModuleType("java_library_static", LibraryStaticFactory)
 	ctx.RegisterModuleType("java_library_host", LibraryHostFactory)
 	ctx.RegisterModuleType("java_binary", BinaryFactory)
@@ -1351,7 +1352,7 @@ func (j *Library) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		}
 	}
 
-	j.stem = proptools.StringDefault(j.overridableProperties.Stem, ctx.ModuleName())
+	j.stem = j.overridableProperties.Stem.GetOrDefault(ctx, ctx.ModuleName())
 
 	proguardSpecInfo := j.collectProguardSpecInfo(ctx)
 	android.SetProvider(ctx, ProguardSpecInfoProvider, proguardSpecInfo)
@@ -2503,7 +2504,7 @@ func (j *Binary) IDEInfo(ctx android.BaseModuleContext, dpInfo *android.IdeInfo)
 }
 
 func (j *Binary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
-	j.stem = proptools.StringDefault(j.overridableProperties.Stem, ctx.ModuleName())
+	j.stem = j.overridableProperties.Stem.GetOrDefault(ctx, ctx.ModuleName())
 
 	var wrapperRuntimeHostToolDeps []blueprint.HostTool
 

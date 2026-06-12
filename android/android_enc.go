@@ -15690,6 +15690,353 @@ func (r TestModuleInformation) GetTypeId() int16 {
 
 // end of team.go
 
+// begin of test_ownership.go
+func init() {
+	classOwnersPropertiesGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(classOwnersProperties) })
+	testOwnershipPropertiesGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(testOwnershipProperties) })
+	TestOwnershipInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(TestOwnershipInfo) })
+}
+
+func (r classOwnersProperties) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
+	var err error
+
+	val1 := r.Class_pattern == nil
+	if err = gobtools.EncodeBool(buf, val1); err != nil {
+		return err
+	}
+	if !val1 {
+		if err = gobtools.EncodeString(buf, (*r.Class_pattern)); err != nil {
+			return err
+		}
+	}
+
+	val2 := r.Team == nil
+	if err = gobtools.EncodeBool(buf, val2); err != nil {
+		return err
+	}
+	if !val2 {
+		if err = gobtools.EncodeString(buf, (*r.Team)); err != nil {
+			return err
+		}
+	}
+
+	val3 := r.Component_id == nil
+	if err = gobtools.EncodeBool(buf, val3); err != nil {
+		return err
+	}
+	if !val3 {
+		if err = gobtools.EncodeInt64(buf, (*r.Component_id)); err != nil {
+			return err
+		}
+	}
+	return err
+}
+
+func (r classOwnersProperties) CustomHash(hasher *proptools.Hasher) error {
+	hasher.WriteString(":android.classOwnersProperties")
+	hasher.WriteInt(3)
+	hasher.WriteString(":.*string")
+	val1 := r.Class_pattern == nil
+	if val1 {
+		hasher.WriteByte(0)
+	} else {
+		val2 := func(hasher *proptools.Hasher) error {
+			hasher.WriteString(":.string")
+			hasher.WriteString((*r.Class_pattern))
+			return nil
+		}
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Class_pattern)), val2); err != nil {
+			return err
+		}
+	}
+	hasher.WriteString(":.*string")
+	val3 := r.Team == nil
+	if val3 {
+		hasher.WriteByte(0)
+	} else {
+		val4 := func(hasher *proptools.Hasher) error {
+			hasher.WriteString(":.string")
+			hasher.WriteString((*r.Team))
+			return nil
+		}
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Team)), val4); err != nil {
+			return err
+		}
+	}
+	hasher.WriteString(":.*int64")
+	val5 := r.Component_id == nil
+	if val5 {
+		hasher.WriteByte(0)
+	} else {
+		val6 := func(hasher *proptools.Hasher) error {
+			hasher.WriteString(":.int64")
+			hasher.WriteUint64(uint64((*r.Component_id)))
+			return nil
+		}
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Component_id)), val6); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *classOwnersProperties) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
+	var err error
+
+	var val2 bool
+	if err = gobtools.DecodeBool(buf, &val2); err != nil {
+		return err
+	}
+	if !val2 {
+		var val1 string
+		err = gobtools.DecodeString(buf, &val1)
+		if err != nil {
+			return err
+		}
+		r.Class_pattern = &val1
+	}
+
+	var val5 bool
+	if err = gobtools.DecodeBool(buf, &val5); err != nil {
+		return err
+	}
+	if !val5 {
+		var val4 string
+		err = gobtools.DecodeString(buf, &val4)
+		if err != nil {
+			return err
+		}
+		r.Team = &val4
+	}
+
+	var val8 bool
+	if err = gobtools.DecodeBool(buf, &val8); err != nil {
+		return err
+	}
+	if !val8 {
+		var val7 int64
+		err = gobtools.DecodeInt64(buf, &val7)
+		if err != nil {
+			return err
+		}
+		r.Component_id = &val7
+	}
+
+	return err
+}
+
+var classOwnersPropertiesGobRegId int16
+
+func (r classOwnersProperties) GetTypeId() int16 {
+	return classOwnersPropertiesGobRegId
+}
+
+func (r testOwnershipProperties) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
+	var err error
+
+	val1 := r.Test_module == nil
+	if err = gobtools.EncodeBool(buf, val1); err != nil {
+		return err
+	}
+	if !val1 {
+		if err = gobtools.EncodeString(buf, (*r.Test_module)); err != nil {
+			return err
+		}
+	}
+
+	val2 := r.Component_id == nil
+	if err = gobtools.EncodeBool(buf, val2); err != nil {
+		return err
+	}
+	if !val2 {
+		if err = gobtools.EncodeInt64(buf, (*r.Component_id)); err != nil {
+			return err
+		}
+	}
+
+	val3 := r.Team == nil
+	if err = gobtools.EncodeBool(buf, val3); err != nil {
+		return err
+	}
+	if !val3 {
+		if err = gobtools.EncodeString(buf, (*r.Team)); err != nil {
+			return err
+		}
+	}
+
+	if r.Class_owners == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.Class_owners)); err != nil {
+			return err
+		}
+		for val4 := 0; val4 < len(r.Class_owners); val4++ {
+			if err = r.Class_owners[val4].Encode(ctx, buf); err != nil {
+				return err
+			}
+		}
+	}
+	return err
+}
+
+func (r testOwnershipProperties) CustomHash(hasher *proptools.Hasher) error {
+	hasher.WriteString(":android.testOwnershipProperties")
+	hasher.WriteInt(4)
+	hasher.WriteString(":.*string")
+	val1 := r.Test_module == nil
+	if val1 {
+		hasher.WriteByte(0)
+	} else {
+		val2 := func(hasher *proptools.Hasher) error {
+			hasher.WriteString(":.string")
+			hasher.WriteString((*r.Test_module))
+			return nil
+		}
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Test_module)), val2); err != nil {
+			return err
+		}
+	}
+	hasher.WriteString(":.*int64")
+	val3 := r.Component_id == nil
+	if val3 {
+		hasher.WriteByte(0)
+	} else {
+		val4 := func(hasher *proptools.Hasher) error {
+			hasher.WriteString(":.int64")
+			hasher.WriteUint64(uint64((*r.Component_id)))
+			return nil
+		}
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Component_id)), val4); err != nil {
+			return err
+		}
+	}
+	hasher.WriteString(":.*string")
+	val5 := r.Team == nil
+	if val5 {
+		hasher.WriteByte(0)
+	} else {
+		val6 := func(hasher *proptools.Hasher) error {
+			hasher.WriteString(":.string")
+			hasher.WriteString((*r.Team))
+			return nil
+		}
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Team)), val6); err != nil {
+			return err
+		}
+	}
+	hasher.WriteString(":.[]classOwnersProperties")
+	hasher.WriteInt(len(r.Class_owners))
+	for val7 := 0; val7 < len(r.Class_owners); val7++ {
+		if err := r.Class_owners[val7].CustomHash(hasher); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *testOwnershipProperties) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
+	var err error
+
+	var val2 bool
+	if err = gobtools.DecodeBool(buf, &val2); err != nil {
+		return err
+	}
+	if !val2 {
+		var val1 string
+		err = gobtools.DecodeString(buf, &val1)
+		if err != nil {
+			return err
+		}
+		r.Test_module = &val1
+	}
+
+	var val5 bool
+	if err = gobtools.DecodeBool(buf, &val5); err != nil {
+		return err
+	}
+	if !val5 {
+		var val4 int64
+		err = gobtools.DecodeInt64(buf, &val4)
+		if err != nil {
+			return err
+		}
+		r.Component_id = &val4
+	}
+
+	var val8 bool
+	if err = gobtools.DecodeBool(buf, &val8); err != nil {
+		return err
+	}
+	if !val8 {
+		var val7 string
+		err = gobtools.DecodeString(buf, &val7)
+		if err != nil {
+			return err
+		}
+		r.Team = &val7
+	}
+
+	var val11 int
+	err = gobtools.DecodeInt(buf, &val11)
+	if err != nil {
+		return err
+	}
+	if val11 != -1 {
+		r.Class_owners = make([]classOwnersProperties, val11)
+		for val12 := 0; val12 < int(val11); val12++ {
+			if err = r.Class_owners[val12].Decode(ctx, buf); err != nil {
+				return err
+			}
+		}
+	}
+
+	return err
+}
+
+var testOwnershipPropertiesGobRegId int16
+
+func (r testOwnershipProperties) GetTypeId() int16 {
+	return testOwnershipPropertiesGobRegId
+}
+
+func (r TestOwnershipInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
+	var err error
+
+	if err = r.Properties.Encode(ctx, buf); err != nil {
+		return err
+	}
+	return err
+}
+
+func (r TestOwnershipInfo) CustomHash(hasher *proptools.Hasher) error {
+	hasher.WriteString(":android.TestOwnershipInfo")
+	hasher.WriteInt(1)
+	if err := r.Properties.CustomHash(hasher); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (r *TestOwnershipInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
+	var err error
+
+	if err = r.Properties.Decode(ctx, buf); err != nil {
+		return err
+	}
+
+	return err
+}
+
+var TestOwnershipInfoGobRegId int16
+
+func (r TestOwnershipInfo) GetTypeId() int16 {
+	return TestOwnershipInfoGobRegId
+}
+
+// end of test_ownership.go
+
 // begin of test_suites.go
 func init() {
 	TestSuiteInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(TestSuiteInfo) })

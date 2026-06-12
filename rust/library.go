@@ -863,7 +863,7 @@ func (library *libraryDecorator) compile(ctx ModuleContext, flags Flags, deps Pa
 		// default version script) will concatenate the first version script.
 		versionScript := android.PathForModuleSrc(ctx, String(library.Properties.Extra_exported_symbols))
 		newFlags := cc_config.FlagsWithDeps{
-			Flags: "-Wl,--version-script=" + versionScript.String(),
+			Flags: []string{"-Wl,--version-script=" + versionScript.String()},
 			Deps:  []android.Path{versionScript},
 		}
 		flags.LinkFlags = flags.LinkFlags.Append(newFlags)

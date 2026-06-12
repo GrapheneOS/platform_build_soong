@@ -1044,13 +1044,15 @@ func (a *apexBundle) buildApex(ctx android.ModuleContext) {
 
 	////////////////////////////////////////////////////////////////////////////////////
 	// Step 4: Sign the APEX using signapk
+	// APEX files should be aligned as APK but with an additional requirement:
+	// the apex_payload.img should be at a 16k boundary, which is handled by signapk.
 	signedOutputFile := android.PathForModuleOut(ctx, a.Name()+suffix)
 
 	pem, key := a.getCertificateAndPrivateKey(ctx)
 	rule := java.Signapk
 	args := map[string]string{
 		"certificates": pem.String() + " " + key.String(),
-		"flags":        "--disable-v1 -a 4096 --align-file-size", //alignment
+		"flags":        "--disable-v1 --align-file-size",
 	}
 	implicits := android.Paths{pem, key}
 	if ctx.Config().UseREWrapper() && ctx.Config().IsEnvTrue("RBE_SIGNAPK") {

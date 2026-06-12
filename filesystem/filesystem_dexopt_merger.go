@@ -15,6 +15,7 @@
 package filesystem
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -37,7 +38,9 @@ type dexoptMerger struct {
 	android.ModuleBase
 	properties DexoptMergerProperties
 
-	output android.Path
+	output       android.Path
+	fsInfo       FilesystemInfo
+	fileListFile android.Path
 }
 
 // android_filesystem_dexopt_merger takes a base filesystem image and merges dexopt
@@ -125,9 +128,13 @@ func (m *dexoptMerger) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	}
 
 	// Merge dexopt artifacts
+	var rebasedDir android.Path = stagingDir
+	if baseFsInfo.PartitionName == "system" {
+		rebasedDir = stagingDir.Join(ctx, "system")
+	}
 	stagingDirBuilder.Command().
 		BuiltTool("zipsync").
-		FlagWithArg("-d ", stagingDir.String()).
+		FlagWithArg("-d ", rebasedDir.String()).
 		Flag("--keep-existing-files").
 		Input(dexoptArtifactsZip)
 
@@ -152,11 +159,23 @@ func (m *dexoptMerger) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	imageBuilder.Build("dexopt_merger", "merge dexopt artifacts into "+baseFsInfo.PartitionName)
 
+	fileListFile := android.PathForModuleOut(ctx, "fileList")
+	fileListBuilder := android.NewRuleBuilder(pctx, ctx)
+	fileListBuilder.Command().
+		Text(fmt.Sprintf("(cd %s && find . -type f -o -type l | cut -c 3- | sort) >", rebasedDir.String())).
+		Output(fileListFile).
+		Implicit(stagingDirTimestamp).
+		ImplicitBuiltTool("find").
+		ImplicitBuiltTool("cut").
+		ImplicitBuiltTool("sort")
+	fileListBuilder.Build("dexopt_merger_file_list", "generate file list for "+baseFsInfo.PartitionName)
+
 	// Re-export filesystem info
 	fsInfo := baseFsInfo
 	fsInfo.Output = output
 	fsInfo.RootDir = stagingDir.OutputPath
 	fsInfo.RootDirTimestamp = stagingDirTimestamp
+	fsInfo.FileListFile = fileListFile
 	if baseFsInfo.PartitionName == "system" {
 		fsInfo.RebasedDir = stagingDir.OutputPath.Join(ctx, "system")
 	} else {
@@ -192,6 +211,9 @@ func (m *dexoptMerger) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	ctx.InstallFile(android.PathForModuleInstall(ctx), output.Base(), output)
 	ctx.SetOutputFiles([]android.Path{output}, "")
+
+	m.fsInfo = fsInfo
+	m.fileListFile = fileListFile
 }
 
 func (m *dexoptMerger) OutputPath() android.Path {

@@ -142,7 +142,7 @@ func init() {
 type toolchainX86_64 struct {
 	toolchainBionic
 	toolchain64Bit
-	toolchainCflags string
+	toolchainCflags []string
 }
 
 func (t *toolchainX86_64) Name() string {
@@ -159,12 +159,12 @@ func (t *toolchainX86_64) ClangTriple() string {
 
 func (t *toolchainX86_64) ToolchainLdflags() FlagsWithDeps {
 	return FlagsWithDeps{
-		Flags: "${config.X86_64ToolchainLdflags}",
+		Flags: []string{"${config.X86_64ToolchainLdflags}"},
 	}
 }
 
 func (t *toolchainX86_64) ToolchainCflags() string {
-	return t.toolchainCflags
+	return strings.Join(t.toolchainCflags, " ")
 }
 
 func (t *toolchainX86_64) Cflags() string {
@@ -177,7 +177,7 @@ func (t *toolchainX86_64) Cppflags() string {
 
 func (t *toolchainX86_64) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	return FlagsWithDeps{
-		Flags: "${config.X86_64Ldflags}",
+		Flags: []string{"${config.X86_64Ldflags}"},
 	}
 }
 
@@ -205,7 +205,7 @@ func x86_64ToolchainFactory(arch android.Arch) Toolchain {
 	}
 
 	return &toolchainX86_64{
-		toolchainCflags: strings.Join(toolchainCflags, " "),
+		toolchainCflags: toolchainCflags,
 	}
 }
 

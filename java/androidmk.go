@@ -107,6 +107,7 @@ func (library *Library) prepareAndroidMKProviderInfo(config android.Config) *and
 		if library.dexpreopter.configPath != nil {
 			info.PrimaryInfo.SetPath("LOCAL_SOONG_DEXPREOPT_CONFIG", library.dexpreopter.configPath)
 		}
+		info.PrimaryInfo.SetBool("LOCAL_SOONG_DEXPREOPT_DISABLED", library.dexpreopter.isDexpreoptDisabled)
 		if library.apiXmlFile != nil {
 			info.PrimaryInfo.FooterStrings = append(info.PrimaryInfo.FooterStrings,
 				fmt.Sprintf("$(call declare-1p-target,%s,)\n", library.apiXmlFile.String()),
@@ -341,6 +342,7 @@ func (app *AndroidApp) PrepareAndroidMKProviderInfo(config android.Config) *andr
 	if app.dexpreopter.configPath != nil {
 		info.PrimaryInfo.SetPath("LOCAL_SOONG_DEXPREOPT_CONFIG", app.dexpreopter.configPath)
 	}
+	info.PrimaryInfo.SetBool("LOCAL_SOONG_DEXPREOPT_DISABLED", app.dexpreopter.isDexpreoptDisabled)
 	for _, extra := range app.extraOutputFiles {
 		install := app.onDeviceDir + "/" + extra.Base()
 		info.PrimaryInfo.AddStrings("LOCAL_SOONG_BUILT_INSTALLED", extra.String()+":"+install)
@@ -519,6 +521,7 @@ func (a *AndroidAppImport) PrepareAndroidMKProviderInfo(config android.Config) *
 	if Bool(a.properties.Export_package_resources) {
 		info.PrimaryInfo.SetPath("LOCAL_SOONG_RESOURCE_EXPORT_PACKAGE", a.outputFile)
 	}
+	info.PrimaryInfo.SetBool("LOCAL_SOONG_DEXPREOPT_DISABLED", a.dexpreopter.isDexpreoptDisabled)
 	// TODO(b/289117800): LOCAL_ACONFIG_FILES for prebuilts
 
 	return info

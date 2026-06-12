@@ -776,6 +776,11 @@ func (f *filesystemCreator) createDeviceModule(
 		deviceProps.System_filelist_diff_ref = proptools.StringPtr(generatedModuleName(ctx.Config(), "system_filelist_check_image"))
 	}
 
+	if ctx.Config().UseBuildTimeDexopt() {
+		systemOtherModuleName := generatedModuleNameForPartition(ctx.Config(), "system_other")
+		deviceProps.Dexopt_symbols_zip = proptools.StringPtr(":" + systemOtherModuleName + "{.dexopt_symbols_zip}")
+	}
+
 	ctx.CreateModule(filesystem.AndroidDeviceFactory, baseProps, partitionProps, deviceProps)
 }
 
@@ -2079,6 +2084,7 @@ func (f *filesystemCreator) DepsMutator(ctx android.BottomUpMutatorContext) {
 	for _, vbmetaModule := range f.properties.Vbmeta_module_names {
 		ctx.AddDependency(ctx.Module(), generatedVbmetaPartitionDepTag, vbmetaModule)
 	}
+	ctx.AddHostToolDependencies("file_list_diff")
 }
 
 func (f *filesystemCreator) GenerateAndroidBuildActions(ctx android.ModuleContext) {

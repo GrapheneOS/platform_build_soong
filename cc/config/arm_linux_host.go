@@ -85,13 +85,13 @@ func (t *toolchainLinuxArm64) Cppflags() string {
 
 func (t *toolchainLinuxArm) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	return FlagsWithDeps{
-		Flags: "${config.LinuxLdflags} ${config.LinuxArmLdflags}",
+		Flags: []string{"${config.LinuxLdflags}", "${config.LinuxArmLdflags}"},
 	}
 }
 
 func (t *toolchainLinuxArm64) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	return FlagsWithDeps{
-		Flags: "${config.LinuxLdflags} ${config.LinuxArm64Ldflags}",
+		Flags: []string{"${config.LinuxLdflags}", "${config.LinuxArm64Ldflags}"},
 	}
 }
 
