@@ -41,7 +41,8 @@ type PrebuiltRadioImgProperties struct {
 
 // @auto-generate: gob
 type radioInfo struct {
-	image android.Path
+	image   android.Path
+	shaFile android.Path
 }
 
 var radioInfoProvider = blueprint.NewProvider[radioInfo]()
@@ -69,8 +70,10 @@ func (p *prebuiltRadioImg) GenerateAndroidBuildActions(ctx android.ModuleContext
 
 	ctx.SetOutputFiles(radioFiles, "")
 
+	radioSha := android.PathForModuleSrc(ctx, proptools.String(p.properties.Src)+".sha1")
 	android.SetProvider(ctx, radioInfoProvider, radioInfo{
-		image: input,
+		image:   input,
+		shaFile: radioSha,
 	})
 }
 
