@@ -1119,6 +1119,19 @@ func buildBootImageForOsType(ctx android.ModuleContext, image *bootImageConfig, 
 		}
 	}
 
+	// Group vdex installs by filename to compare them
+	vdexFilesByName := make(map[string][]android.Path)
+	for _, variantOutputs := range imageOutputs.variants {
+		for _, install := range variantOutputs.config.vdexInstalls {
+			name := filepath.Base(install.To)
+			vdexFilesByName[name] = append(vdexFilesByName[name], install.From)
+		}
+	}
+
+	for _, variantOutputs := range imageOutputs.variants {
+		packageFileForTargetImage(ctx, variantOutputs.config, vdexFilesByName)
+	}
+
 	return imageOutputs
 }
 
@@ -1195,7 +1208,7 @@ func getApexNameToApexExportsInfoMap(ctx android.ModuleContext) apexNameToApexEx
 	return apexNameToApexExportsInfoMap
 }
 
-func packageFileForTargetImage(ctx android.ModuleContext, image *bootImageVariant) {
+func packageFileForTargetImage(ctx android.ModuleContext, image *bootImageVariant, vdexFilesByName map[string][]android.Path) {
 	if image.target.Os != ctx.Os() {
 		// This is not for the target device.
 		return
@@ -1216,7 +1229,29 @@ func packageFileForTargetImage(ctx android.ModuleContext, image *bootImageVarian
 		if image.target.Arch.ArchType.Name == ctx.DeviceConfig().DeviceArch() {
 			// Copy the vdex from the primary arch to the no-arch directory
 			// e.g. /system/framework/$bootjar.vdex
-			ctx.InstallFile(installPath.Join(ctx, "framework"), name, install.From)
+			//
+			// On multi-arch devices, the boot image is compiled for each architecture
+			// separately, but only the primary architecture's VDEX is installed, and
+			// the secondary architecture uses a symlink to it. This assumes that the
+			// VDEX files generated for both architectures are identical.
+			// To enforce this assumption and catch non-deterministic compilation bugs,
+			// we compare the VDEX files of all target variants using 'cmp' before
+			// installing the primary one. We do this by creating a validated copy rule
+			// that runs 'cmp' and then 'cp' if it succeeds.
+			validatedSrc := android.PathForModuleOut(ctx, "validated_"+name+"_"+image.target.String())
+			rule := android.NewRuleBuilder(pctx, ctx)
+
+			if paths, ok := vdexFilesByName[name]; ok {
+				for _, p := range paths {
+					if p != install.From {
+						rule.Command().BuiltTool("cmp").Input(install.From).Input(p)
+					}
+				}
+			}
+			rule.Command().BuiltTool("cp").Flag("-f").Input(install.From).Output(validatedSrc)
+			rule.Build("validate_"+name+"_"+image.target.String(), "validate vdex "+name)
+
+			ctx.InstallFile(installPath.Join(ctx, "framework"), name, validatedSrc)
 		}
 	}
 }
@@ -1425,7 +1460,6 @@ func buildBootImageVariant(ctx android.ModuleContext, image *bootImageVariant, p
 	image.installs = rule.Installs()
 	image.vdexInstalls = vdexInstalls
 	image.unstrippedInstalls = unstrippedInstalls
-	packageFileForTargetImage(ctx, image)
 
 	// Only set the licenseMetadataFile from the active module.
 	if isActiveModule(ctx, ctx.Module()) {
