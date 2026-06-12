@@ -4032,6 +4032,50 @@ func (r distCopy) GetTypeId() int16 {
 
 // end of dist.go
 
+// begin of file_extension.go
+func init() {
+	FileExtensionInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(FileExtensionInfo) })
+}
+
+func (r FileExtensionInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
+	var err error
+
+	if err = gobtools.EncodeUint32(buf, uint32(r.Extensions)); err != nil {
+		return err
+	}
+	return err
+}
+
+func (r FileExtensionInfo) CustomHash(hasher *proptools.Hasher) error {
+	hasher.WriteString(":android.FileExtensionInfo")
+	hasher.WriteInt(1)
+	hasher.WriteString(":android.FileExtensionSet")
+	hasher.WriteString(":.uint32")
+	hasher.WriteUint64(uint64(uint32(r.Extensions)))
+	return nil
+}
+
+func (r *FileExtensionInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
+	var err error
+
+	var val2 uint32
+	err = gobtools.DecodeUint32(buf, &val2)
+	if err != nil {
+		return err
+	}
+	r.Extensions = FileExtensionSet(val2)
+
+	return err
+}
+
+var FileExtensionInfoGobRegId int16
+
+func (r FileExtensionInfo) GetTypeId() int16 {
+	return FileExtensionInfoGobRegId
+}
+
+// end of file_extension.go
+
 // begin of gen_notice.go
 func init() {
 	GenNoticeInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(GenNoticeInfo) })
