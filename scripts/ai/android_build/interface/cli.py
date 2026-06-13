@@ -80,12 +80,10 @@ def main() -> None:
     # Dynamically generate subcommands from the registry
     for tool_name in TOOLS:
         subparser = subparsers.add_parser(tool_name, help=f"Run {tool_name}")
-        # Note: --args-json is removed from mcp.json generation but required for CLI execution by Agent
-        subparser.add_argument("--args-json", type=str, required=True, help="JSON arguments for the tool")
+        subparser.add_argument("args_json", type=str, help="JSON arguments for the tool")
 
     # Add static peek-progress subcommand for human observability
     progress_parser = subparsers.add_parser("peek-progress", help="Peek at the active build progress")
-    progress_parser.add_argument("--args-json", action="store_true", help="JSON arguments for the tool")
     progress_parser.add_argument("--watch", action="store_true", help="Stream a live, animating progress bar on the console")
 
     args = parser.parse_args()
