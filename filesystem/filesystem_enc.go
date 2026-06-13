@@ -569,12 +569,16 @@ func (r bootloaderInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error
 	if err = gobtools.EncodeInterface(ctx, buf, r.bootloaderImg); err != nil {
 		return err
 	}
+
+	if err = gobtools.EncodeInterface(ctx, buf, r.shaFile); err != nil {
+		return err
+	}
 	return err
 }
 
 func (r bootloaderInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":filesystem.bootloaderInfo")
-	hasher.WriteInt(1)
+	hasher.WriteInt(2)
 	hasher.WriteString(":filesystem.android.Path")
 	val1 := r.bootloaderImg == nil
 	if val1 {
@@ -598,6 +602,29 @@ func (r bootloaderInfo) CustomHash(hasher *proptools.Hasher) error {
 			r.bootloaderImg.(proptools.CustomHash).CustomHash(hasher)
 		}
 	}
+	hasher.WriteString(":filesystem.android.Path")
+	val4 := r.shaFile == nil
+	if val4 {
+		hasher.WriteByte(0)
+	} else {
+		if v := reflect.ValueOf(r.shaFile); v.Kind() == reflect.Ptr {
+			if v.IsNil() {
+				panic(fmt.Errorf("nil pointer is not supported in interface"))
+			} else {
+				val5 := r.shaFile == nil
+				if val5 {
+					hasher.WriteByte(0)
+				} else {
+					val6 := func(hasher *proptools.Hasher) error { return r.shaFile.(proptools.CustomHash).CustomHash(hasher) }
+					if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val6); err != nil {
+						return err
+					}
+				}
+			}
+		} else {
+			r.shaFile.(proptools.CustomHash).CustomHash(hasher)
+		}
+	}
 	return nil
 }
 
@@ -610,6 +637,14 @@ func (r *bootloaderInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) erro
 		r.bootloaderImg = nil
 	} else {
 		r.bootloaderImg = val2.(android.Path)
+	}
+
+	if val4, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+		return err
+	} else if val4 == nil {
+		r.shaFile = nil
+	} else {
+		r.shaFile = val4.(android.Path)
 	}
 
 	return err
@@ -1893,12 +1928,16 @@ func (r radioInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 	if err = gobtools.EncodeInterface(ctx, buf, r.image); err != nil {
 		return err
 	}
+
+	if err = gobtools.EncodeInterface(ctx, buf, r.shaFile); err != nil {
+		return err
+	}
 	return err
 }
 
 func (r radioInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":filesystem.radioInfo")
-	hasher.WriteInt(1)
+	hasher.WriteInt(2)
 	hasher.WriteString(":filesystem.android.Path")
 	val1 := r.image == nil
 	if val1 {
@@ -1922,6 +1961,29 @@ func (r radioInfo) CustomHash(hasher *proptools.Hasher) error {
 			r.image.(proptools.CustomHash).CustomHash(hasher)
 		}
 	}
+	hasher.WriteString(":filesystem.android.Path")
+	val4 := r.shaFile == nil
+	if val4 {
+		hasher.WriteByte(0)
+	} else {
+		if v := reflect.ValueOf(r.shaFile); v.Kind() == reflect.Ptr {
+			if v.IsNil() {
+				panic(fmt.Errorf("nil pointer is not supported in interface"))
+			} else {
+				val5 := r.shaFile == nil
+				if val5 {
+					hasher.WriteByte(0)
+				} else {
+					val6 := func(hasher *proptools.Hasher) error { return r.shaFile.(proptools.CustomHash).CustomHash(hasher) }
+					if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val6); err != nil {
+						return err
+					}
+				}
+			}
+		} else {
+			r.shaFile.(proptools.CustomHash).CustomHash(hasher)
+		}
+	}
 	return nil
 }
 
@@ -1934,6 +1996,14 @@ func (r *radioInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		r.image = nil
 	} else {
 		r.image = val2.(android.Path)
+	}
+
+	if val4, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+		return err
+	} else if val4 == nil {
+		r.shaFile = nil
+	} else {
+		r.shaFile = val4.(android.Path)
 	}
 
 	return err

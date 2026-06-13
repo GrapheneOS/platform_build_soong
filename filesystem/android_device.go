@@ -370,7 +370,7 @@ func (a *androidDevice) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	a.hostInitVerifierCheckDepsMutator(ctx)
-	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff")
+	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions")
 }
 
 func (a *androidDevice) addDepsForTargetFilesMetadata(ctx android.BottomUpMutatorContext) {
@@ -2376,8 +2376,8 @@ func (a *androidDevice) runApexSepolicyTests(ctx android.ModuleContext, allInsta
 
 func (a *androidDevice) checkRadioVersion(ctx android.ModuleContext) android.WritablePath {
 	checkRadioVersionTimestamp := android.PathForModuleOut(ctx, "check_radio_version.timestamp")
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
-	rule.Command().Text("touch").Output(checkRadioVersionTimestamp)
+	rule := android.NewRuleBuilder(pctx, ctx)
+	rule.Command().BuiltTool("touch").Output(checkRadioVersionTimestamp)
 
 	cmd := rule.Command()
 	cmd.BuiltTool("check_radio_versions")
@@ -2387,8 +2387,10 @@ func (a *androidDevice) checkRadioVersion(ctx android.ModuleContext) android.Wri
 	bootloader := ctx.GetDirectDepProxyWithTag(*a.deviceProps.Bootloader, bootloaderDepTag)
 	if bootloaderInfo, ok := android.OtherModuleProvider(ctx, bootloader, bootloaderInfoProvider); ok {
 		bootloaderImg := bootloaderInfo.bootloaderImg
-		cmd.Textf("version-bootloader:%s", bootloaderImg).
-			Implicit(bootloaderImg)
+		cmd.FlagWithInput("version-bootloader:", bootloaderImg)
+		if bootloaderInfo.shaFile != nil {
+			cmd.Implicit(bootloaderInfo.shaFile)
+		}
 	} else {
 		ctx.PropertyErrorf("Bootloader", "Must be the prebuilt_bootloader module type")
 	}
@@ -2398,8 +2400,10 @@ func (a *androidDevice) checkRadioVersion(ctx android.ModuleContext) android.Wri
 		if radioInfo, ok := android.OtherModuleProvider(ctx, radio, radioInfoProvider); ok {
 			radioImg := radioInfo.image
 			if radioImg != nil {
-				cmd.Textf("version-baseband:%s", radioImg).
-					Implicit(radioImg)
+				cmd.FlagWithInput("version-baseband:", radioImg)
+				if radioInfo.shaFile != nil {
+					cmd.Implicit(radioInfo.shaFile)
+				}
 			}
 		} else {
 			ctx.PropertyErrorf("Radio_partition_name", "Must be the prebuilt_radio_image module type")

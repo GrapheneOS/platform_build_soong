@@ -40,6 +40,7 @@ var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 		"symbols_map",
 		"check_partition_sizes",
 		"file_list_diff",
+		"check_radio_versions",
 	),
 	android.SetBuildDateFileEnvVarForTests(),
 	android.PrepareForTestWithHostTools(
