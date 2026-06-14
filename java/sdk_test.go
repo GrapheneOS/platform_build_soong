@@ -16,6 +16,7 @@ package java
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -223,6 +224,14 @@ func TestClasspath(t *testing.T) {
 			system:         "none",
 			bootclasspath:  []string{`""`},
 			java8classpath: []string{},
+		},
+		{
+			name:           "explicit_framework_annotations_lib",
+			properties:     `sdk_version: "none", system_modules: "none", libs: ["framework-annotations-lib"],`,
+			system:         "none",
+			bootclasspath:  []string{`""`},
+			java8classpath: []string{"framework-annotations-lib"},
+			java9classpath: []string{"framework-annotations-lib"},
 		},
 		{
 
@@ -523,6 +532,21 @@ func testClasspathTestCases(t *testing.T, classpathTestcases []classpathTestCase
 					expected = j9c
 					deps = append(deps, java9classpath...)
 				}
+
+				if variant(result) == "android_common" {
+					depLib := filepath.Join("out", "soong", ".intermediates",
+						defaultJavaDir, "framework-annotations-lib", "android_common",
+						"turbine", "framework-annotations-lib.jar")
+					if !slices.Contains(deps, depLib) {
+						if expected == "" {
+							expected = "-classpath " + depLib
+						} else {
+							expected = expected + ":" + depLib
+						}
+						deps = append(deps, depLib)
+					}
+				}
+
 				got = javac.Args["classpath"]
 				if got != expected {
 					t.Errorf("classpath expected %q != got %q", expected, got)
