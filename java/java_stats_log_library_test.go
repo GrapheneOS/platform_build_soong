@@ -36,6 +36,11 @@ func TestJavaStatsLogLibrary(t *testing.T) {
 			sdk_version: "core_current",
 		}
 
+		java_library {
+			name: "framework-statsd.stubs.system",
+			sdk_version: "core_current",
+		}
+
 		cc_binary_host {
 			name: "stats-log-api-gen",
 		}
@@ -47,11 +52,15 @@ func TestJavaStatsLogLibrary(t *testing.T) {
 			class_name: "TestStatsLog",
 			min_sdk_version: "30",
 			sdk_version: "system_current",
+			apex_available: [
+				"com.android.foo",
+				"com.android.bar",
+			],
 		}
 	`)
 
 	// 1. Verify the genrule output and sbox command line wrapper.
-	genrule := ctx.ModuleForTests(t, "statslog-test-gen", "")
+	genrule := ctx.ModuleForTests(t, "statslog-test-java-gen", "")
 	expectedOutput := "com/android/test/TestStatsLog.java"
 	genOutput := genrule.Output(expectedOutput)
 	cmd := genOutput.RuleParams.Command
@@ -72,5 +81,12 @@ func TestJavaStatsLogLibrary(t *testing.T) {
 	}
 	if !foundSrc {
 		t.Errorf("expected javac inputs to contain generated source %q, but got %v", expectedOutput, javac.Inputs)
+	}
+
+	// 3. Verify apex_available propagation.
+	apexModule := javaLib.Module().(android.ApexModule)
+	apexAvailable := apexModule.ApexAvailableFor()
+	if len(apexAvailable) != 2 || apexAvailable[0] != "com.android.foo" || apexAvailable[1] != "com.android.bar" {
+		t.Errorf("expected apex_available to be [com.android.foo com.android.bar], but got %v", apexAvailable)
 	}
 }
