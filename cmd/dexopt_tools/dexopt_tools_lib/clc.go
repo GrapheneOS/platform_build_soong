@@ -57,6 +57,10 @@ func EncodeSharedLibraries(context *Context, deps []string, onHost bool) (clcStr
 		}
 		filePaths = append(filePaths, hostPath)
 
+		if _, err := context.Fs.PullFiles([]DevicePath{lib.Path}); err != nil {
+			return "", nil, fmt.Errorf("failed to pull shared library %q jar %q: %w", name, lib.Path, err)
+		}
+
 		encoded, subFiles, err := EncodeClc(context, []DevicePath{DevicePath(path)}, lib.Deps, onHost)
 		if err != nil {
 			return "", nil, err
