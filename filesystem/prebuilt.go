@@ -66,7 +66,7 @@ func (p *prebuiltFilesystem) GenerateAndroidBuildActions(ctx android.ModuleConte
 	apexKeys := android.PathForModuleOut(ctx, "apexkeys.txt")
 	builder.Command().
 		Text("for f in $(find").Text(rootDir.String()).Text("-name \"*.apex\" -o -name \"*.capex\" | sort ); do").
-		Text("name=$(basename $f); name=${name/.capex/.apex};").
+		Text("name=$(basename $f); case \"$name\" in *.capex) name=\"${name%.capex}.apex\" ;; esac;").
 		Text("echo \"name=\\\"$name\\\" public_key=\\\"PRESIGNED\\\" private_key=\\\"PRESIGNED\\\" container_certificate=\\\"PRESIGNED\\\" container_private_key=\\\"PRESIGNED\\\" partition=\\\"" + p.partitionName() + "\\\"\"").
 		Text("; done >").Output(apexKeys)
 
