@@ -49,6 +49,8 @@ var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 		"build_super_image",
 		"zip2zip",
 		"lpmake",
+		"treble_labeling_tests",
+		"aapt2",
 	),
 	android.SetBuildDateFileEnvVarForTests(),
 	android.PrepareForTestWithHostTools(

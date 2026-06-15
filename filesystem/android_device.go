@@ -370,7 +370,7 @@ func (a *androidDevice) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	a.hostInitVerifierCheckDepsMutator(ctx)
-	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions", "apex-ls", "apex_sepolicy_tests", "extract_kernel", "lz4", "img_from_target_files", "build_super_image", "zip2zip", "lpmake")
+	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions", "apex-ls", "apex_sepolicy_tests", "extract_kernel", "lz4", "img_from_target_files", "build_super_image", "zip2zip", "lpmake", "treble_labeling_tests", "aapt2")
 }
 
 func (a *androidDevice) addDepsForTargetFilesMetadata(ctx android.BottomUpMutatorContext) {
@@ -2171,12 +2171,12 @@ func (a *androidDevice) buildTrebleLabelingTest(ctx android.ModuleContext) andro
 		len(precompiledSepolicies) == 0 ||
 		proptools.String(a.deviceProps.Precompiled_sepolicy_without_vendor) == ""
 
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 
 	if len(precompiledSepolicies) > 1 {
 		errorMessage := fmt.Sprintf("number of precompiled_sepolicy must not be greater than one but was %q", precompiledSepolicies.Strings())
 		rule.Command().
-			Text("echo").
+			BuiltTool("echo").
 			Text(proptools.ShellEscape(errorMessage)).
 			Text(" && exit 1").
 			ImplicitOutput(testTimestamp)
@@ -2189,7 +2189,7 @@ func (a *androidDevice) buildTrebleLabelingTest(ctx android.ModuleContext) andro
 		errorMessage += fmt.Sprintf("precompiled_sepolicy_without_vendor: %q\\n", proptools.String(a.deviceProps.Precompiled_sepolicy_without_vendor))
 
 		rule.Command().
-			Text("echo").
+			BuiltTool("echo").
 			Flag("-e").
 			Text(proptools.ShellEscape(errorMessage)).
 			FlagWithOutput("> ", testTimestamp)
@@ -2203,7 +2203,8 @@ func (a *androidDevice) buildTrebleLabelingTest(ctx android.ModuleContext) andro
 			FlagWithInputList("--platform_seapp_contexts ", platformSeappContexts, " ").
 			FlagWithInputList("--vendor_seapp_contexts ", vendorSeappContexts, " ").
 			FlagWithInputList("--vendor_file_contexts ", vendorFileContexts, " ").
-			FlagWithInput("--aapt2_path ", ctx.Config().HostToolPath(ctx, "aapt2")).
+			FlagWithArg("--aapt2_path ", ctx.Config().HostToolPath(ctx, "aapt2").String()).
+			ImplicitBuiltTool("aapt2").
 			Implicits(platformApps).
 			Implicits(vendorApps)
 
