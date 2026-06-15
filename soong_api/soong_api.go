@@ -19,6 +19,7 @@ import (
 	"android/soong/android/cipd"
 	"android/soong/cc"
 	"android/soong/java"
+	"android/soong/python"
 	"android/soong/rust"
 	"android/soong/testconfigs"
 	"archive/zip"
@@ -311,6 +312,10 @@ func (c *soongApiSingleton) fillLanguageMetadata(ctx android.SingletonContext, m
 	if isRust && rustInfo.CompilerInfo != nil {
 		record.SrcFiles = pathsToStrings(rustInfo.CompilerInfo.Srcs)
 	}
+	pythonInfo, isPython := android.OtherModuleProvider(ctx, m, python.PythonLibraryInfoProvider)
+	if isPython {
+		record.SrcFiles = pathsToStrings(pythonInfo.DirectSrcFiles)
+	}
 
 	// If CC, enhance BuiltFiles with precise output path
 	if isCc {
@@ -322,7 +327,7 @@ func (c *soongApiSingleton) fillLanguageMetadata(ctx android.SingletonContext, m
 	}
 
 	// Optimization: Only visit dependencies if the module is a known compiled type
-	if !isJava && !isCc && !isRust {
+	if !isJava && !isCc && !isRust && !isPython {
 		return
 	}
 

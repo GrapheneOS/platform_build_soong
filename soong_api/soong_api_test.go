@@ -64,6 +64,19 @@ func TestSoongApiModuleRecordDirectSourcesAndModuleDepsSerialization(t *testing.
 			mustOmitModuleDeps: false,
 		},
 		{
+			name: "python_module_with_populated_fields_serialized",
+			record: SoongApiModuleRecord{
+				Name:          "my_py_lib",
+				Type:          "python_library",
+				SrcFiles:      []string{"a/b/c.py", "a/b/d.py"},
+				SrcModuleDeps: []string{"py_filegroup", "py_genrule"},
+			},
+			expectedSrcFiles:   `"src_files":["a/b/c.py","a/b/d.py"]`,
+			expectedModuleDeps: `"src_module_deps":["py_filegroup","py_genrule"]`,
+			mustOmitSrcFiles:   false,
+			mustOmitModuleDeps: false,
+		},
+		{
 			name: "cc_module_with_populated_fields_serialized",
 			record: SoongApiModuleRecord{
 				Name:          "libc",
