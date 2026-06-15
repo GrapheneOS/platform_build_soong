@@ -1380,10 +1380,25 @@ func (j *Module) setupRoomSchemaProcessing(ctx android.ModuleContext, flags java
 	return flags
 }
 
-// TODO(b/521882214): Once all modules have fully migrated to room_schema_dir or export_room_schema,
-// add a check prohibiting -Aroom.schemaLocation or room.schemaLocation in javacflags and annotation_processor_flags.
+// enforces that manual room.schemaLocation compiler flags are prohibited.
+func (j *Module) checkNoRoomSchemaLocationInFlags(ctx android.ModuleContext) {
+	for _, flag := range j.properties.Annotation_processor_flags {
+		if strings.Contains(flag, "room.schemaLocation=") {
+			ctx.PropertyErrorf("annotation_processor_flags", "cannot specify room.schemaLocation in Blueprint file; use room_schema_dir or export_room_schema instead")
+		}
+	}
+
+	for _, flag := range j.properties.Javacflags {
+		if strings.Contains(flag, "room.schemaLocation=") {
+			ctx.PropertyErrorf("javacflags", "cannot specify room.schemaLocation in Blueprint file; use room_schema_dir or export_room_schema instead")
+		}
+	}
+}
+
 func (j *Module) collectJavacFlags(
 	ctx android.ModuleContext, flags javaBuilderFlags, srcFiles android.Paths) javaBuilderFlags {
+
+	j.checkNoRoomSchemaLocationInFlags(ctx)
 
 	// javac flags.
 	javacFlags := j.properties.Javacflags
