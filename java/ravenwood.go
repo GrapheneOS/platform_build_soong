@@ -149,7 +149,7 @@ func (r *ravenwoodTest) TestSuites() []string {
 func (r *ravenwoodTest) DepsMutator(ctx android.BottomUpMutatorContext) {
 	r.Library.DepsMutator(ctx)
 
-	// Generically depend on the runtime so that it's installed together with us
+	// Generically depend on the runtime
 	ctx.AddVariationDependencies(nil, ravenwoodRuntimeTag, ravenwoodRuntimeName)
 
 	// Directly depend on any utils so that we link against them
@@ -316,10 +316,6 @@ func (r *ravenwoodTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	runtimeList := ctx.GetDirectDepsProxyWithTag(ravenwoodRuntimeTag)
 	if len(runtimeList) > 0 {
 		runtime := runtimeList[0]
-		for _, installFile := range android.GetInstallFiles(
-			ctx, runtime).InstallFiles {
-			installDeps = append(installDeps, installFile)
-		}
 		jniDeps, ok := android.OtherModuleProvider(ctx, runtime, ravenwoodLibgroupJniDepProvider)
 		if ok {
 			runtimeJniModuleNames = jniDeps.names
@@ -327,8 +323,6 @@ func (r *ravenwoodTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	} else {
 		reportMissing(ctx, ravenwoodRuntimeName)
 	}
-
-	// Also remember what JNI libs are in the runtime.
 
 	// Also depend on our config
 	installPath := android.PathForModuleInstall(ctx, r.BaseModuleName())
