@@ -24,6 +24,7 @@ bootstrap_go_package {
         "blueprint-proptools",
         "soong-android",
         "soong-cc",
+        "soong-genrule",
         "soong-java",
         "soong-python",
         "soong-rust",

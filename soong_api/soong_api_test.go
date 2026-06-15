@@ -111,6 +111,17 @@ func TestSoongApiModuleRecordDirectSourcesAndModuleDepsSerialization(t *testing.
 			mustOmitSrcFiles:   false,
 			mustOmitModuleDeps: true,
 		},
+		{
+			name: "genrule_module_with_populated_fields_serialized",
+			record: SoongApiModuleRecord{
+				Name:     "my-genrule",
+				Type:     "genrule",
+				SrcFiles: []string{"src/Input.java"},
+			},
+			expectedSrcFiles:   `"src_files":["src/Input.java"]`,
+			mustOmitSrcFiles:   false,
+			mustOmitModuleDeps: true,
+		},
 	}
 
 	for _, tc := range tests {

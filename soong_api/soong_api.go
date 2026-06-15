@@ -18,6 +18,7 @@ import (
 	"android/soong/android"
 	"android/soong/android/cipd"
 	"android/soong/cc"
+	"android/soong/genrule"
 	"android/soong/java"
 	"android/soong/python"
 	"android/soong/rust"
@@ -185,6 +186,7 @@ func (c *soongApiSingleton) GenerateBuildActions(ctx android.SingletonContext) {
 		c.fillCipdMetadata(ctx, m, &record)
 		c.fillOverrideMetadata(ctx, m, &record)
 		c.fillFilegroupMetadata(ctx, m, &record)
+		c.fillGenruleMetadata(ctx, m, &record)
 
 		// Final data deduplication and cleanup
 		c.cleanupRecord(&record)
@@ -420,6 +422,13 @@ func (c *soongApiSingleton) fillOverrideMetadata(ctx android.SingletonContext, m
 func (c *soongApiSingleton) fillFilegroupMetadata(ctx android.SingletonContext, m android.ModuleProxy, record *SoongApiModuleRecord) {
 	if fgInfo, ok := android.OtherModuleProvider(ctx, m, android.FileGroupInfoProvider); ok {
 		record.SrcFiles = pathsToStrings(fgInfo.Srcs)
+	}
+}
+
+// fillGenruleMetadata extracts direct sources for genrule modules via GenruleInfoProvider.
+func (c *soongApiSingleton) fillGenruleMetadata(ctx android.SingletonContext, m android.ModuleProxy, record *SoongApiModuleRecord) {
+	if genInfo, ok := android.OtherModuleProvider(ctx, m, genrule.GenruleInfoProvider); ok {
+		record.SrcFiles = pathsToStrings(genInfo.Srcs)
 	}
 }
 
