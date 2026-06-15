@@ -3774,3 +3774,71 @@ func (j *Module) UsesLibrary() *usesLibrary {
 }
 
 var _ ModuleWithUsesLibrary = (*Module)(nil)
+
+// Verify that Module implements android.FileExtensionTracker.
+var _ android.FileExtensionTracker = (*Module)(nil)
+
+const frameworkAnnotationsLib = "framework-annotations-lib"
+
+// extensionsRequiringFrameworkAnnotationsLib contains the set of file extensions
+// (.aidl, .proto, .logtags) that require adding framework-annotations-lib
+// to the module's classpath.
+var extensionsRequiringFrameworkAnnotationsLib = android.NewFileExtensionSet(
+	android.FileExtensionAidl,
+	android.FileExtensionProto,
+	android.FileExtensionLogtags,
+)
+
+var protoOnlyExtensionSet = android.NewFileExtensionSet(android.FileExtensionProto)
+
+// shouldAddFrameworkAnnotationsLib determines whether framework-annotations-lib should be added
+// to the module's classpath.
+func (j *Module) shouldAddFrameworkAnnotationsLib(ctx android.BottomUpMutatorContext) bool {
+	// If this module is framework-annotations-lib then do not add it as it will cause a cycle.
+	if ctx.ModuleName() == frameworkAnnotationsLib {
+		return false
+	}
+
+	// If the module does not exist then no point in trying to add it.
+	if !ctx.OtherModuleExists(frameworkAnnotationsLib) {
+		return false
+	}
+
+	// If it already exists then there is nothing to do.
+	if slices.Contains(j.libs(ctx), frameworkAnnotationsLib) ||
+		slices.Contains(j.staticLibs(ctx), frameworkAnnotationsLib) {
+		return false
+	}
+
+	// Collate the extensions from the sources and filegroups.
+	set := android.CollectExtensions(ctx, j.properties.Srcs)
+	set = android.MergeFileExtensionsFromSourceDeps(ctx, set)
+	android.SetFileExtensionProvider(ctx, set)
+
+	// If none of the extensions that require framework-annotations-lib are present then there is
+	// nothing to do.
+	if !set.ContainsAny(extensionsRequiringFrameworkAnnotationsLib) {
+		return false
+	}
+
+	// If the only extensions are proto and the proto's type is not stream then there is no need to
+	// add framework-annotations-lib as only stream proto adds @android.annotation.Hide.
+	if set == protoOnlyExtensionSet && proptools.String(j.protoProperties.Proto.Type) != "stream" {
+		return false
+	}
+
+	// At least one file needs framework-annotations-lib.
+	return true
+}
+
+// TrackFileExtensions implements android.FileExtensionTracker.
+// It collects file extensions from the module's local sources and propagates/merges
+// extensions from its source dependencies (e.g. filegroups).
+// If any of the tracked extensions requiring framework-annotations-lib are detected,
+// it dynamically registers a dependency on "framework-annotations-lib" to ensure
+// compilation correctness.
+func (j *Module) TrackFileExtensions(ctx android.BottomUpMutatorContext) {
+	if j.shouldAddFrameworkAnnotationsLib(ctx) {
+		ctx.AddVariationDependencies(nil, libTag, frameworkAnnotationsLib)
+	}
+}
