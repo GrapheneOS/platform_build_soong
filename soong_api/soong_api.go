@@ -183,6 +183,7 @@ func (c *soongApiSingleton) GenerateBuildActions(ctx android.SingletonContext) {
 		c.fillSourceModuleDeps(ctx, m, &record)
 		c.fillCipdMetadata(ctx, m, &record)
 		c.fillOverrideMetadata(ctx, m, &record)
+		c.fillFilegroupMetadata(ctx, m, &record)
 
 		// Final data deduplication and cleanup
 		c.cleanupRecord(&record)
@@ -407,6 +408,13 @@ func (c *soongApiSingleton) fillOverrideMetadata(ctx android.SingletonContext, m
 	}
 	if overrideInfo, ok := android.OtherModuleProvider(ctx, m, android.OverrideInfoProvider); ok {
 		record.OverriddenBy = overrideInfo.OverriddenBy
+	}
+}
+
+// fillFilegroupMetadata extracts direct sources for filegroup modules via FileGroupInfoProvider.
+func (c *soongApiSingleton) fillFilegroupMetadata(ctx android.SingletonContext, m android.ModuleProxy, record *SoongApiModuleRecord) {
+	if fgInfo, ok := android.OtherModuleProvider(ctx, m, android.FileGroupInfoProvider); ok {
+		record.SrcFiles = pathsToStrings(fgInfo.Srcs)
 	}
 }
 

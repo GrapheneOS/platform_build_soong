@@ -87,6 +87,17 @@ func TestSoongApiModuleRecordDirectSourcesAndModuleDepsSerialization(t *testing.
 			mustOmitSrcFiles:   true,
 			mustOmitModuleDeps: false,
 		},
+		{
+			name: "filegroup_module_with_populated_fields_serialized",
+			record: SoongApiModuleRecord{
+				Name:     "my-filegroup",
+				Type:     "filegroup",
+				SrcFiles: []string{"src/Bar.java", "src/Baz.java"},
+			},
+			expectedSrcFiles:   `"src_files":["src/Bar.java","src/Baz.java"]`,
+			mustOmitSrcFiles:   false,
+			mustOmitModuleDeps: true,
+		},
 	}
 
 	for _, tc := range tests {
