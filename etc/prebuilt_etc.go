@@ -727,6 +727,7 @@ func InitPrebuiltAvbModule(p *PrebuiltEtc) {
 func PrebuiltEtcFactory() android.Module {
 	module := &PrebuiltEtc{}
 	InitPrebuiltEtcModule(module, "etc")
+	module.AddProperties(&module.zipProperties)
 	// This module is device-only
 	android.InitAndroidArchModule(module, android.DeviceSupported, android.MultilibFirst)
 	android.InitDefaultableModule(module)
