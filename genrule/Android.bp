@@ -7,6 +7,7 @@ bootstrap_go_package {
     pkgPath: "android/soong/genrule",
     deps: [
         "blueprint",
+        "blueprint-gobtools",
         "blueprint-pathtools",
         "blueprint-proptools",
         "sbox_proto",
@@ -16,6 +17,7 @@ bootstrap_go_package {
     ],
     srcs: [
         "genrule.go",
+        "genrule_enc.go",
         "locations.go",
     ],
     testSrcs: [

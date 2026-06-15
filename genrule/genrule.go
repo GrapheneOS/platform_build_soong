@@ -18,6 +18,8 @@
 
 package genrule
 
+//go:generate go run ../../blueprint/gobtools/codegen
+
 import (
 	"fmt"
 	"io"
@@ -86,6 +88,14 @@ func init() {
 type SourceFileGenerator interface {
 	android.SourceFileGenerator
 }
+
+// GenruleInfo contains the direct input source files of a genrule module.
+// @auto-generate: gob
+type GenruleInfo struct {
+	Srcs android.Paths
+}
+
+var GenruleInfoProvider = blueprint.NewProvider[GenruleInfo]()
 
 type hostToolDependencyTag struct {
 	blueprint.BaseDependencyTag
@@ -725,6 +735,10 @@ func (g *Module) generateCommonBuildActions(ctx android.ModuleContext) {
 	}
 
 	g.outputFiles = outputFiles.Paths()
+
+	android.SetProvider(ctx, GenruleInfoProvider, GenruleInfo{
+		Srcs: srcFiles,
+	})
 }
 
 func (g *Module) GenerateAndroidBuildActions(ctx android.ModuleContext) {
