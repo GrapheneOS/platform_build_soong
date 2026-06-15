@@ -3475,3 +3475,40 @@ func TestExportRoomSchema(t *testing.T) {
 	android.AssertStringDoesContain(t, "javac flags should contain room.schemaLocation",
 		javac.Args["javacFlags"], "-Aroom.schemaLocation=out/soong/.intermediates/foo/android_common/room_schemas")
 }
+
+func TestRoomSchemaJavacflagsValidation(t *testing.T) {
+	bp := `
+		android_library {
+			name: "foo",
+			srcs: ["a.java"],
+			javacflags: ["-Aroom.schemaLocation=old/path"],
+		}
+		android_library {
+			name: "bar",
+			srcs: ["a.java"],
+			javacflags: ["-processor-options room.schemaLocation=old/path"],
+		}
+	`
+	fixture := android.GroupFixturePreparers(
+		prepareForJavaTest,
+	)
+
+	fixture.ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern("javacflags: cannot specify room.schemaLocation in Blueprint file; use room_schema_dir or export_room_schema instead")).
+		RunTestWithBp(t, bp)
+}
+
+func TestRoomSchemaAnnotationProcessorFlagsValidation(t *testing.T) {
+	bp := `
+		android_library {
+			name: "baz",
+			srcs: ["a.java"],
+			annotation_processor_flags: ["room.schemaLocation=old/path"],
+		}
+	`
+	fixture := android.GroupFixturePreparers(
+		prepareForJavaTest,
+	)
+
+	fixture.ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern("annotation_processor_flags: cannot specify room.schemaLocation in Blueprint file; use room_schema_dir or export_room_schema instead")).
+		RunTestWithBp(t, bp)
+}
