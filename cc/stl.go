@@ -187,6 +187,9 @@ func (stl *stl) deps(ctx BaseModuleContext, deps Deps) Deps {
 func (stl *stl) flags(ctx ModuleContext, flags Flags) Flags {
 	switch stl.Properties.SelectedStl {
 	case "libc++", "libc++_static":
+		if stl.Properties.SelectedStl == "libc++_static" && !ctx.Darwin() && !ctx.Windows() {
+			flags.Local.LdFlags = append(flags.Local.LdFlags, "-Wl,--exclude-libs,libc++_static.a", "-Wl,--exclude-libs,libc++demangle.a")
+		}
 		if ctx.Darwin() {
 			// libc++'s headers are annotated with availability macros that
 			// indicate which version of Mac OS was the first to ship with a
@@ -219,6 +222,9 @@ func (stl *stl) flags(ctx ModuleContext, flags Flags) Flags {
 	case "ndk_system":
 		// Nothing: The exports of ndk_system will be added automatically to the local cflags
 	case "ndk_libc++_shared", "ndk_libc++_static":
+		if stl.Properties.SelectedStl == "ndk_libc++_static" && !ctx.Darwin() && !ctx.Windows() {
+			flags.Local.LdFlags = append(flags.Local.LdFlags, "-Wl,--exclude-libs,libc++_static.a", "-Wl,--exclude-libs,libc++abi.a")
+		}
 		if ctx.Arch().ArchType == android.Arm {
 			// Make sure the _Unwind_XXX symbols are not re-exported.
 			flags.Local.LdFlags = append(flags.Local.LdFlags, "-Wl,--exclude-libs,libunwind.a")
