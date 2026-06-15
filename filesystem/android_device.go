@@ -370,7 +370,7 @@ func (a *androidDevice) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	a.hostInitVerifierCheckDepsMutator(ctx)
-	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions", "apex-ls", "apex_sepolicy_tests")
+	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions", "apex-ls", "apex_sepolicy_tests", "extract_kernel", "lz4")
 }
 
 func (a *androidDevice) addDepsForTargetFilesMetadata(ctx android.BottomUpMutatorContext) {
@@ -1999,11 +1999,25 @@ func (a *androidDevice) extractKernelVersionAndConfigs(ctx android.ModuleContext
 
 	lz4tool := ctx.Config().HostToolPath(ctx, "lz4")
 
+	gzipPaths, gzipOrderOnlys, found := ctx.Config().DepsPathsFromHostToolName(ctx, "gzip")
+	if !found {
+		ctx.ModuleErrorf("Host tool 'gzip' not found")
+	}
+	gzipTool := gzipPaths[0]
+
+	xzTool := ctx.Config().PrebuiltBuildTool(ctx, "xz")
+	bzip2Tool := ctx.Config().PrebuiltBuildTool(ctx, "bzip2")
+
 	extractedVersionFile := android.PathForModuleOut(ctx, "kernel_version.txt")
 	extractedConfigsFile := android.PathForModuleOut(ctx, "kernel_configs.txt")
-	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	builder := android.NewRuleBuilder(pctx, ctx)
 	builder.Command().BuiltTool("extract_kernel").
-		Flag("--tools lz4:"+lz4tool.String()).Implicit(lz4tool).
+		Flag(fmt.Sprintf("--tools lz4:%s gzip:%s xz:%s bzip2:%s", lz4tool.String(), gzipTool.String(), xzTool.String(), bzip2Tool.String())).
+		Implicit(lz4tool).
+		ImplicitTools(gzipPaths).
+		OrderOnlys(gzipOrderOnlys).
+		Implicit(xzTool).
+		Implicit(bzip2Tool).
 		FlagWithInput("--input ", kernel).
 		FlagWithOutput("--output-release ", extractedVersionFile).
 		FlagWithOutput("--output-configs ", extractedConfigsFile)
