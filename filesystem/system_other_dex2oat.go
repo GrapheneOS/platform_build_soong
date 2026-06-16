@@ -359,7 +359,7 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 	buildImageBuilder.Build("build_system_other", "build system other")
 
 	symbolsZip := android.PathForModuleOut(ctx, "dexopt_symbols.zip")
-	symbolsZipBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	symbolsZipBuilder := android.NewRuleBuilder(pctx, ctx)
 	symbolsZipBuilder.Command().
 		BuiltTool("merge_zips").
 		Output(symbolsZip).
