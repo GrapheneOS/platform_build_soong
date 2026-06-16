@@ -113,7 +113,7 @@ def _execute_build_command(ctx: BuildContext, targets: list[str], enforce_no_rea
     soong_ui_path = Path(android_build_top) / SOONG_UI_BASH
     command = [str(soong_ui_path), "--make-mode"]
     if enforce_no_reanalysis:
-        command.append("--enforce-no-reanalysis")
+        command.append("--enforce-no-env-changes")
     command.extend(targets)
 
     process = subprocess.Popen(
