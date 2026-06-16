@@ -108,6 +108,9 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 			value = createSisoConfigDir(ctx, config, value)
 			args = append(args, fmt.Sprintf("--config_repo_dir=%s", value))
 		}
+		if value := config.CartFSEndpoint(); value != "" {
+			args = append(args, fmt.Sprintf("--cartfs_endpoint=%s", value))
+		}
 		// b/374179435
 		if config.BuildBrokenMissingOutputs() {
 			// By default, Siso treats missing outputs as errors.

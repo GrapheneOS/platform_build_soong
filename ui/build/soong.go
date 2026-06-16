@@ -700,6 +700,9 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 					value = createSisoConfigDir(ctx, config, value)
 					ninjaArgs = append(ninjaArgs, fmt.Sprintf("--config_repo_dir=%s", value))
 				}
+				if value := config.CartFSEndpoint(); value != "" {
+					ninjaArgs = append(ninjaArgs, fmt.Sprintf("--cartfs_endpoint=%s", value))
+				}
 				if config.IsActionSandboxedBuild() {
 					ninjaArgs = append(ninjaArgs, "--config", "action_sandbox")
 				}

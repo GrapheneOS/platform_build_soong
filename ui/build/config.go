@@ -193,6 +193,8 @@ type configImpl struct {
 	SisoStringVars map[string]string
 	SisoBoolVars   map[string]bool
 
+	cartfsEndpoint string
+
 	// cached value to avoid process spawning
 	useABFSMu sync.Mutex
 	useABFS   *bool
@@ -466,6 +468,10 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 		} else {
 			ret.sisoConfigDir = DEFAULT_SISO_CONFIG_DIR
 		}
+	}
+	// If CARTFS_ENDPOINT is set, use it.
+	if value, ok := ret.environ.Get("CARTFS_ENDPOINT"); ok {
+		ret.cartfsEndpoint = value
 	}
 
 	if distDir, ok := ret.environ.Get("DIST_DIR"); ok {
@@ -2214,6 +2220,10 @@ func (c *configImpl) MkMetrics() string {
 
 func (c *configImpl) SisoConfigDir() string {
 	return c.sisoConfigDir
+}
+
+func (c *configImpl) CartFSEndpoint() string {
+	return c.cartfsEndpoint
 }
 
 func (c *configImpl) SetEmptyNinjaFile(v bool) {
