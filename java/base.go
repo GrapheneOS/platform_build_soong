@@ -1075,6 +1075,7 @@ func (j *Module) deps(ctx android.BottomUpMutatorContext) {
 
 	ctx.AddHostToolDependencies(
 		"aidl",
+		"aprotoc",
 		"cp_if_changed",
 		"dep_fixer",
 		"soong_zip",

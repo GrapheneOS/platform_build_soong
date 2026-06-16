@@ -173,7 +173,7 @@ func ProtoRule(rule *RuleBuilder, protoFile Path, flags ProtoFlags, deps Paths,
 		cmd.FlagWithArg("--java_out=", strings.Join(flags.OutParams, ",")+":"+outDir.String())
 	}
 	if depFile != nil {
-		cmd.FlagWithDepFile("--dependency_out=", depFile)
+		cmd.FlagWithDepFile("--dependency_out=", depFile).ImplicitOutput(depFile)
 
 		rule.Command().
 			BuiltTool("dep_fixer").Flag(depFile.String())
@@ -182,5 +182,6 @@ func ProtoRule(rule *RuleBuilder, protoFile Path, flags ProtoFlags, deps Paths,
 		Flags(flags.Flags).
 		Input(protoFile).
 		Implicits(deps).
+		ImplicitTool(rule.ctx.Config().HostCcSharedLibPath(rule.ctx, "libc++")).
 		ImplicitOutputs(outputs)
 }
