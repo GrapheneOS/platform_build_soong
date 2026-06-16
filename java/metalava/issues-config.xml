@@ -27,6 +27,6 @@
     <issue name="OverlappingApiSurfaces" severity="error"/>
 
     <!-- Prevent anyone from added new uses of @hide -->
-    <issue name="DeprecatedSurfaceDocTag" severity="error-when-new"/>
+    <issue name="DeprecatedSurfaceDocTag" severity="error"/>
   </issues>
 </config>
