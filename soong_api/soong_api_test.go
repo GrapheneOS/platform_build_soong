@@ -64,6 +64,19 @@ func TestSoongApiModuleRecordDirectSourcesAndModuleDepsSerialization(t *testing.
 			mustOmitModuleDeps: false,
 		},
 		{
+			name: "python_module_with_populated_fields_serialized",
+			record: SoongApiModuleRecord{
+				Name:          "my_py_lib",
+				Type:          "python_library",
+				SrcFiles:      []string{"a/b/c.py", "a/b/d.py"},
+				SrcModuleDeps: []string{"py_filegroup", "py_genrule"},
+			},
+			expectedSrcFiles:   `"src_files":["a/b/c.py","a/b/d.py"]`,
+			expectedModuleDeps: `"src_module_deps":["py_filegroup","py_genrule"]`,
+			mustOmitSrcFiles:   false,
+			mustOmitModuleDeps: false,
+		},
+		{
 			name: "cc_module_with_populated_fields_serialized",
 			record: SoongApiModuleRecord{
 				Name:          "libc",
@@ -86,6 +99,28 @@ func TestSoongApiModuleRecordDirectSourcesAndModuleDepsSerialization(t *testing.
 			expectedModuleDeps: `"src_module_deps":["edgetpu_firmware_rio_src"]`,
 			mustOmitSrcFiles:   true,
 			mustOmitModuleDeps: false,
+		},
+		{
+			name: "filegroup_module_with_populated_fields_serialized",
+			record: SoongApiModuleRecord{
+				Name:     "my-filegroup",
+				Type:     "filegroup",
+				SrcFiles: []string{"src/Bar.java", "src/Baz.java"},
+			},
+			expectedSrcFiles:   `"src_files":["src/Bar.java","src/Baz.java"]`,
+			mustOmitSrcFiles:   false,
+			mustOmitModuleDeps: true,
+		},
+		{
+			name: "genrule_module_with_populated_fields_serialized",
+			record: SoongApiModuleRecord{
+				Name:     "my-genrule",
+				Type:     "genrule",
+				SrcFiles: []string{"src/Input.java"},
+			},
+			expectedSrcFiles:   `"src_files":["src/Input.java"]`,
+			mustOmitSrcFiles:   false,
+			mustOmitModuleDeps: true,
 		},
 	}
 
