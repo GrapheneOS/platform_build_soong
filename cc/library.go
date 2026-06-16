@@ -325,6 +325,7 @@ type BundleProperties struct {
 type bundleLibraryDecorator struct {
 	*libraryDecorator
 	BundleProperties BundleProperties
+	bundledLibNames  []string
 }
 
 func (bundle *bundleLibraryDecorator) linkerInit(ctx BaseModuleContext) {
@@ -337,7 +338,8 @@ func (bundle *bundleLibraryDecorator) linkerInit(ctx BaseModuleContext) {
 // linkerDeps for bundleLibraryDecorator ensures that bundled libraries are linked with
 // their shared_libs dependencies.
 func (bundle *bundleLibraryDecorator) linkerDeps(ctx DepsContext, deps Deps) Deps {
-	// Use shared_libs of bundled libraries unless they are bundled
+	// AddDependency to `shared_libs` of bundled libraries to keep the install
+	var sharedLibs []string
 	ctx.VisitDirectDepsProxyWithTag(bundleDepTag, func(m android.ModuleProxy) {
 		if info, ok := android.OtherModuleProvider(ctx, m, DepsInfoProvider); ok {
 			for _, lib := range info.SharedLibs {
@@ -345,10 +347,12 @@ func (bundle *bundleLibraryDecorator) linkerDeps(ctx DepsContext, deps Deps) Dep
 				if android.InList(libName, bundle.BundleProperties.Bundled_libs) {
 					continue
 				}
-				deps.SharedLibs = append(deps.SharedLibs, libName)
+				sharedLibs = append(sharedLibs, libName)
 			}
 		}
 	})
+	ctx.AddDependency(ctx.Module(), bundleSharedDepTag, android.LastUniqueStrings(sharedLibs)...)
+
 	return bundle.libraryDecorator.linkerDeps(ctx, deps)
 }
 
@@ -359,7 +363,7 @@ func moduleDir(p android.Path) string {
 func (bundle *bundleLibraryDecorator) link(ctx ModuleContext,
 	flags Flags, deps PathDeps, objs Objects) android.Path {
 
-	// 0. Collect bundled libraries for whole-archiving
+	// 0. Collect .a for whole-archiving and .so for linking from bundled libs
 	ctx.VisitDirectDepsProxyWithTag(bundleDepTag, func(dep android.ModuleProxy) {
 		if info, ok := android.OtherModuleProvider(ctx, dep, LinkableInfoProvider); ok {
 			if info.RelativeInstallPath != "" {
@@ -374,6 +378,14 @@ func (bundle *bundleLibraryDecorator) link(ctx ModuleContext,
 			deps.WholeStaticLibs = append(deps.WholeStaticLibs, info.StaticLibrary)
 		} else {
 			ctx.ModuleErrorf("bundled library %q must provide .a file", dep)
+		}
+
+		// Bundled lib should provide .so dependencies via SharedLibraryInfoProvider
+		if info, ok := android.OtherModuleProvider(ctx, dep, SharedLibraryInfoProvider); ok {
+			bundle.bundledLibNames = append(bundle.bundledLibNames, info.SharedLibrary.Base())
+			deps.SharedLibs = append(deps.SharedLibs, info.DepsSharedLibs...)
+		} else {
+			ctx.ModuleErrorf("bundled library %q must provide .so file", dep)
 		}
 	})
 
@@ -410,6 +422,11 @@ func (bundle *bundleLibraryDecorator) link(ctx ModuleContext,
 		}
 		return false
 	})
+
+	deps.SharedLibs, _ = android.FilterPathListPredicate(deps.SharedLibs, func(path android.Path) bool {
+		return android.InList(path.Base(), bundle.bundledLibNames)
+	})
+	deps.SharedLibsDeps = append(deps.SharedLibsDeps, deps.SharedLibs...)
 
 	// 3. Collect and Link Transitive Static Libraries (Promoting them to normal StaticLibs)
 	// If a bundled library 'libfoo' depends on a normal static library 'libbar' (static_libs),
@@ -452,8 +469,7 @@ func (bundle *bundleLibraryDecorator) link(ctx ModuleContext,
 // Installs the bundle along with the symlinks to the bundled libraries.
 // They are installed in subdir("bundles") when redirect_to_bundle:false.
 func (bundle *bundleLibraryDecorator) install(ctx ModuleContext, file android.Path) {
-
-	installSymlink := func(symlink string) {
+	for _, symlink := range bundle.bundledLibNames {
 		// To avoid duplicate rules between symlinks and original libs, add PackagingSpec if redirect_to_bundle:true.
 		if proptools.Bool(bundle.BundleProperties.Redirect_to_bundle) {
 			ctx.PackageAbsoluteSymlink(bundle.baseInstaller.installDir(ctx), symlink, file.Base())
@@ -461,12 +477,6 @@ func (bundle *bundleLibraryDecorator) install(ctx ModuleContext, file android.Pa
 			ctx.InstallAbsoluteSymlink(bundle.baseInstaller.installDir(ctx), symlink, file.Base())
 		}
 	}
-
-	ctx.VisitDirectDepsProxyWithTag(bundleDepTag, func(m android.ModuleProxy) {
-		if info, ok := android.OtherModuleProvider(ctx, m, SharedLibraryInfoProvider); ok {
-			installSymlink(info.SharedLibrary.Base())
-		}
-	})
 
 	bundle.baseInstaller.install(ctx, file)
 }
@@ -504,7 +514,19 @@ type bundleDependencyTag struct {
 	blueprint.BaseDependencyTag
 }
 
+// Used by cc_library_bundle.bundled_libs
 var bundleDepTag = bundleDependencyTag{}
+
+type bundleSharedDependencyTag struct {
+	blueprint.BaseDependencyTag
+	android.InstallAlwaysNeededDependencyTag
+}
+
+// Used by cc_library_bundle for automatically propagated `shared_libs` of bundled libraries.
+var bundleSharedDepTag = bundleSharedDependencyTag{}
+
+// Skip the visibility check because this dependency is synthetic and not mentioned in blueprints.
+func (bundleSharedDependencyTag) ExcludeFromVisibilityEnforcement() {}
 
 // bundleDepsMutator is a BottomUp mutator that adds the dependency
 // - from a bundle lib to its bundled libs (for .a)
@@ -1699,6 +1721,7 @@ func (library *libraryDecorator) linkShared(ctx ModuleContext,
 	android.SetProvider(ctx, SharedLibraryInfoProvider, SharedLibraryInfo{
 		TableOfContents:                      android.OptionalPathForPath(tocFile),
 		SharedLibrary:                        finalOutputFile,
+		DepsSharedLibs:                       deps.SharedLibs,
 		TransitiveStaticLibrariesForOrdering: transitiveStaticLibrariesForOrdering,
 		Target:                               ctx.Target(),
 		IsStubs:                              library.BuildStubs(),

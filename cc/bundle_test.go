@@ -422,18 +422,17 @@ func TestBundleLibrary_SharedLibAutomatic(t *testing.T) {
 		redirect_to_bundle: false,
 	}`)
 
-	// Verify that libbundle depends on libexternal
-	libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared").ModuleProxy()
+	// Verify that libbundle depends on libexternal.so
+	libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+	ldRule := libbundle.Rule("ld")
 	found := false
-	ctx.VisitDirectDepsProxiesWithTags(libbundle, func(dep blueprint.ModuleProxy, tag blueprint.DependencyTag) {
-		if dep.Name() == "libexternal" {
-			if IsSharedDepTag(tag) {
-				found = true
-			}
+	for _, dep := range ldRule.Implicits {
+		if strings.HasSuffix(dep.String(), "/libexternal.so") {
+			found = true
 		}
-	})
+	}
 	if !found {
-		t.Errorf("expected libbundle to depend on libexternal")
+		t.Errorf("expected libbundle to depend on libexternal. Not found in %v", ldRule.Implicits)
 	}
 }
 
