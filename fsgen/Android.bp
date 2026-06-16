@@ -24,6 +24,7 @@ bootstrap_go_package {
         "artifact_path_requirements.go",
         "boot_imgs.go",
         "config.go",
+        "desktop_images.go",
         "filesystem_creator.go",
         "fsgen_mutators.go",
         "prebuilt_etc_modules_gen.go",

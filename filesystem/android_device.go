@@ -96,6 +96,12 @@ type TargetFilesExtraProp struct {
 	Dst *string
 }
 
+type DesktopImageProperties struct {
+	Module *string
+	Phony  *string
+	Dest   *string
+}
+
 type DeviceProperties struct {
 	// Prebuilt bootloader module that would be copied to PRODUCT_OUT
 	Bootloader *string
@@ -175,6 +181,8 @@ type DeviceProperties struct {
 
 	// The zip file containing the dexopt symbols.
 	Dexopt_symbols_zip *string `android:"path"`
+
+	Desktop_images []DesktopImageProperties
 }
 
 type PvmfwProperties struct {
@@ -281,6 +289,10 @@ type fileListCheckDepTagType struct {
 	blueprint.BaseDependencyTag
 }
 
+type desktopImageDepTagType struct {
+	blueprint.BaseDependencyTag
+}
+
 var superPartitionDepTag superPartitionDepTagType
 var filesystemDepTag partitionDepTagType
 var targetFilesMetadataDepTag targetFilesMetadataDepTagType
@@ -294,6 +306,7 @@ var androidInfoDepTag androidInfoDepTagType
 var pvmfwRawBinaryDepTag pvmfwRawBinaryDepTagType
 var customPartitionDepTag customPartitionDepTagType
 var fileListCheckDepTag fileListCheckDepTagType
+var desktopImageDepTag desktopImageDepTagType
 
 func (a *androidDevice) DepsMutator(ctx android.BottomUpMutatorContext) {
 	addDependencyIfDefined := func(dep *string) {
@@ -367,6 +380,12 @@ func (a *androidDevice) DepsMutator(ctx android.BottomUpMutatorContext) {
 
 	if a.deviceProps.System_filelist_diff_ref != nil {
 		ctx.AddDependency(ctx.Module(), fileListCheckDepTag, *a.deviceProps.System_filelist_diff_ref)
+	}
+
+	for _, di := range a.deviceProps.Desktop_images {
+		if di.Module != nil {
+			ctx.AddDependency(ctx.Module(), desktopImageDepTag, *di.Module)
+		}
 	}
 
 	a.hostInitVerifierCheckDepsMutator(ctx)

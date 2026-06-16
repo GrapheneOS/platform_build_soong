@@ -344,6 +344,48 @@ func (a *androidDevice) copyFilesToProductOutForSoongOnly(ctx android.ModuleCont
 		deps = append(deps, installPath)
 	}
 
+	ctx.VisitDirectDepsProxyWithTag(desktopImageDepTag, func(child android.ModuleProxy) {
+		var prop *DesktopImageProperties
+		for _, di := range a.deviceProps.Desktop_images {
+			if di.Module != nil && *di.Module == child.Name() {
+				prop = &di
+				break
+			}
+		}
+		if prop == nil {
+			return
+		}
+		if prop.Dest == nil || prop.Phony == nil {
+			ctx.ModuleErrorf("desktop_image entry for %q must specify 'dest' and 'phony'", child.Name())
+			return
+		}
+		files := android.OutputFilesForModule(ctx, child, "")
+		if len(files) != 1 {
+			ctx.ModuleErrorf("desktop_image module %q must produce exactly 1 output file", child.Name())
+			return
+		}
+		file := files[0]
+		installPath := android.PathForModuleInPartitionInstall(ctx, "", *prop.Dest)
+
+		relPath, err := filepath.Rel(filepath.Dir(installPath.String()), file.String())
+		if err != nil {
+			ctx.ModuleErrorf("Unable to generate symlink between %q and %q: %s", installPath.Base(), file.Base(), err)
+			return
+		}
+
+		ctx.Build(pctx, android.BuildParams{
+			Rule:        android.Symlink,
+			Description: "install symlink " + installPath.Base(),
+			Output:      installPath,
+			Input:       file,
+			Args: map[string]string{
+				"fromPath": relPath,
+			},
+		})
+
+		ctx.Phony(*prop.Phony, installPath)
+	})
+
 	copyToProductOutTimestamp := android.PathForModuleOut(ctx, "product_out_copy_timestamp")
 	ctx.Build(pctx, android.BuildParams{
 		Rule:      android.TouchRule,
