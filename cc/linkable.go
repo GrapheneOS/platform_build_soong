@@ -451,9 +451,6 @@ type StaticLibraryInfo struct {
 	// WholeStaticLibsFromPrebuilts.
 	WholeStaticLibsFromPrebuilts android.Paths
 
-	// True if this static variant should only be used for bundling.
-	PrivateToBundle bool
-
 	// This isn't the actual transitive DepSet, shared library dependencies have been
 	// converted into static library analogues.  It is only used to order the static
 	// library dependencies that were specified for the current module.

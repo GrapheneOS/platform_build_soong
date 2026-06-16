@@ -183,9 +183,6 @@ type StaticOrSharedProperties struct {
 
 	Apex_available []string `android:"arch_variant"`
 
-	// True if this static variant should only be used for bundling.
-	Private_to_bundle *bool `android:"arch_variant"`
-
 	Installable *bool `android:"arch_variant"`
 }
 
@@ -1485,7 +1482,6 @@ func (library *libraryDecorator) linkStatic(ctx ModuleContext,
 			ReuseObjects:                 library.reuseObjects,
 			Objects:                      library.objects,
 			WholeStaticLibsFromPrebuilts: library.wholeStaticLibsFromPrebuilts,
-			PrivateToBundle:              proptools.Bool(library.StaticProperties.Static.Private_to_bundle),
 
 			TransitiveStaticLibrariesForOrdering: depset.NewBuilder[android.Path](depset.TOPOLOGICAL).
 				Direct(outputFile).

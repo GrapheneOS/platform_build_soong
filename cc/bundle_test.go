@@ -826,38 +826,3 @@ func TestBundleLibraryTransitiveStaticLibs(t *testing.T) {
 		t.Errorf("expected libbundle to link against libbar.a (transitive static dependency of libfoo), but not found in implicits: %v", ldRule.Implicits)
 	}
 }
-
-func TestStaticVariantPrivateToBundle(t *testing.T) {
-	t.Parallel()
-	testCc(t, `
-		cc_library_bundle {
-			name: "libbundle",
-			bundled_libs: ["libfoo"],
-		}
-
-		cc_library {
-			name: "libfoo",
-			static: {
-				private_to_bundle: true,
-			},
-			target_bundle: "libbundle",
-		}
-	`)
-
-	prepareForCcTest.
-		ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(`static variant of "libfoo" is private`)).
-		RunTestWithBp(t, `
-		cc_library {
-			name: "libother",
-			static_libs: ["libfoo"],
-		}
-
-		cc_library {
-			name: "libfoo",
-			static: {
-				private_to_bundle: true,
-			},
-			target_bundle: "libbundle",
-		}
-	`)
-}
