@@ -144,7 +144,7 @@ type configImpl struct {
 	// From the product config or the command line release config.
 	releaseConfigVars map[string]string
 
-	enforceNoReanalysis bool
+	enforceNoEnvChanges bool
 
 	// Autodetected
 	totalRAM      uint64
@@ -1182,8 +1182,8 @@ func getTargetsFromDirs(ctx Context, relDir string, dirs []string, targetNamePre
 	return targets
 }
 
-func (c *configImpl) EnforceNoReanalysis() bool {
-	return c.enforceNoReanalysis || c.Environment().IsEnvTrue("SOONG_ENFORCE_NO_REANALYSIS")
+func (c *configImpl) EnforceNoEnvChanges() bool {
+	return c.enforceNoEnvChanges || c.Environment().IsEnvTrue("SOONG_ENFORCE_NO_ENV_CHANGES")
 }
 
 // Is Siso racing enabled?
@@ -1299,8 +1299,8 @@ func (c *configImpl) parseArgs(ctx Context, args []string) {
 			}
 		} else if arg == "--ensure-allowlist-integrity" {
 			c.ensureAllowlistIntegrity = true
-		} else if arg == "--enforce-no-reanalysis" {
-			c.enforceNoReanalysis = true
+		} else if arg == "--enforce-no-env-changes" {
+			c.enforceNoEnvChanges = true
 		} else if arg == "--run-cipd-proxy-server" {
 			c.runCIPDProxyServer = true
 			c.runCIPDProxyServerControlledByFlags = true
