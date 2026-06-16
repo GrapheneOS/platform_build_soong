@@ -16,8 +16,10 @@ package android
 
 import (
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/uniquelist"
@@ -82,7 +84,62 @@ type ninjaPhonyManager struct{}
 // and then a module without missing dependencies tries to use it if we create the phonies
 // directly in CreateNinjaPhonyOnce().
 func (n *ninjaPhonyManager) GenerateBuildActions(ctx SingletonContext) {
-	phonies := make(map[string]uniquelist.UniqueList[string])
+	type phonyInfo struct {
+		name  string
+		globs uniquelist.UniqueList[string]
+		deps  []Path
+	}
+
+	// Start these datastructures with 2048 capacity to skip some of the early reallocations.
+	// It's an arbitrary number, and will grown much larger than that in a full android build
+	// anyways.
+	seenPhonies := make(map[string]*phonyInfo, 2048)
+	phoniesChan := make(chan *phonyInfo)
+
+	placeholderFile := PathForSource(ctx, "build/soong/android/ninja_phony_manager.go")
+
+	var wg sync.WaitGroup
+	for i := 0; i < runtime.NumCPU(); i++ {
+		wg.Go(func() {
+			for phonyInfo := range phoniesChan {
+				globs := phonyInfo.globs
+				globResults := make([][]string, 0, globs.Len())
+				globResultCount := 0
+				for glob := range globs.Iter() {
+					globResult, err := ctx.GlobWithDeps(glob, nil)
+					if err != nil {
+						ctx.Errorf("%s", err)
+						continue
+					}
+					// ignore directories
+					globResult = slices.DeleteFunc(globResult, func(p string) bool {
+						return strings.HasSuffix(p, "/")
+					})
+					globResults = append(globResults, globResult)
+					globResultCount += len(globResult)
+				}
+				deps := make([]Path, 0, max(globResultCount, 1))
+				for _, globResult := range globResults {
+					for _, p := range globResult {
+						path, err := pathForSource(ctx, p)
+						if err != nil {
+							ctx.Errorf("%s", err)
+							continue
+						}
+						deps = append(deps, path)
+					}
+				}
+
+				if len(deps) == 0 {
+					// ninja phonies must have at least one dependency, add a placeholder file as a dep
+					// if there are no other deps.
+					deps = append(deps, placeholderFile)
+				}
+
+				phonyInfo.deps = deps
+			}
+		})
+	}
 
 	ctx.VisitAllModuleProxies(func(proxy ModuleProxy) {
 		commoninfo, ok := OtherModuleProvider(ctx, proxy, CommonModuleInfoProvider)
@@ -90,58 +147,33 @@ func (n *ninjaPhonyManager) GenerateBuildActions(ctx SingletonContext) {
 			return
 		}
 		for name, deps := range commoninfo.NinjaPhonies {
-			if oldDeps, ok := phonies[name]; ok {
-				if oldDeps != deps.Globs {
+			if oldDeps, ok := seenPhonies[name]; ok {
+				if oldDeps.globs != deps.Globs {
 					ctx.Errorf("CreateNinjaPhonyOnce called twice with a different list of deps for phony %q:\n  %s\nand:\n  %s\n",
-						name, oldDeps.ToSlice(), deps.Globs.ToSlice())
+						name, oldDeps.globs.ToSlice(), deps.Globs.ToSlice())
 				}
 				continue
 			}
-			phonies[name] = deps.Globs
+			phony := &phonyInfo{
+				name:  name,
+				globs: deps.Globs,
+			}
+			seenPhonies[name] = phony
+			phoniesChan <- phony
 		}
 	})
+	close(phoniesChan)
 
-	placeholderFile := PathForSource(ctx, "build/soong/android/ninja_phony_manager.go")
+	wg.Wait()
 
-	for _, phonyName := range SortedKeys(phonies) {
-		globs := phonies[phonyName]
-		globResults := make([][]string, 0, globs.Len())
-		globResultCount := 0
-		for glob := range globs.Iter() {
-			globResult, err := ctx.GlobWithDeps(glob, nil)
-			if err != nil {
-				ctx.Errorf("%s", err)
-				continue
-			}
-			// ignore directories
-			globResult = slices.DeleteFunc(globResult, func(p string) bool {
-				return strings.HasSuffix(p, "/")
-			})
-			globResults = append(globResults, globResult)
-			globResultCount += len(globResult)
-		}
-		deps := make([]Path, 0, max(globResultCount, 1))
-		for _, globResult := range globResults {
-			for _, p := range globResult {
-				path, err := pathForSource(ctx, p)
-				if err != nil {
-					ctx.Errorf("%s", err)
-					continue
-				}
-				deps = append(deps, path)
-			}
-		}
-
-		if len(deps) == 0 {
-			// ninja phonies must have at least one dependency, add a placeholder file as a dep
-			// if there are no other deps.
-			deps = append(deps, placeholderFile)
-		}
-
+	// TODO: Should not need to sort, but it seems like VisitAllModuleProxies visits modules
+	// in a nondeterministic order in incremental soong?
+	for _, phonyName := range SortedKeys(seenPhonies) {
+		phony := seenPhonies[phonyName]
 		ctx.Build(pctx, BuildParams{
 			Rule:   blueprint.Phony,
-			Output: PathForPhony(ctx, phonyName),
-			Inputs: deps,
+			Output: PathForPhony(ctx, phony.name),
+			Inputs: phony.deps,
 		})
 	}
 }
