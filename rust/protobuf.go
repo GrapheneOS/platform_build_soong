@@ -74,25 +74,33 @@ type protobufDecorator struct {
 }
 
 func (proto *protobufDecorator) GenerateSource(ctx ModuleContext, deps PathDeps) android.Path {
-	var protoFlags android.ProtoFlags
-	var grpcProtoFlags android.ProtoFlags
-	var commonProtoFlags []string
-
 	outDir := android.PathForModuleOut(ctx)
 	protoFiles := android.PathsForModuleSrc(ctx, proto.Properties.Protos)
 	grpcFiles := android.PathsForModuleSrc(ctx, proto.Properties.Grpc_protos)
 
+	if len(protoFiles) == 0 && len(grpcFiles) == 0 {
+		ctx.PropertyErrorf("protos",
+			"at least one protobuf must be defined in either protos or grpc_protos.")
+	}
+
 	protoPluginPath := ctx.Config().HostToolPath(ctx, "protoc-gen-rs")
 
-	commonProtoFlags = append(commonProtoFlags, defaultProtobufFlags...)
-	commonProtoFlags = append(commonProtoFlags, proto.Properties.Proto_flags...)
-	commonProtoFlags = append(commonProtoFlags, "--plugin=protoc-gen-rs="+protoPluginPath.String())
+	protoFlags := android.ProtoFlags{}
+	protoFlags.Flags = append(protoFlags.Flags, defaultProtobufFlags...)
+	protoFlags.Flags = append(protoFlags.Flags, "--plugin=protoc-gen-rs="+protoPluginPath.String())
+	protoFlags.Deps = append(protoFlags.Deps, protoPluginPath)
+
+	// Add exported dependency include paths
+	for _, include := range deps.depIncludePaths {
+		protoFlags.Flags = append(protoFlags.Flags, "-I"+include.String())
+	}
+
+	protoFlags.Flags = append(protoFlags.Flags, proto.Properties.Proto_flags...)
+
+	grpcProtoFlags := protoFlags.Clone()
 
 	if len(protoFiles) > 0 {
 		protoFlags.OutTypeFlag = "--rs_out"
-		protoFlags.Flags = append(protoFlags.Flags, commonProtoFlags...)
-
-		protoFlags.Deps = append(protoFlags.Deps, protoPluginPath)
 	}
 
 	if len(grpcFiles) > 0 {
@@ -101,20 +109,8 @@ func (proto *protobufDecorator) GenerateSource(ctx ModuleContext, deps PathDeps)
 		grpcProtoFlags.OutTypeFlag = "--rs_out"
 		grpcProtoFlags.Flags = append(grpcProtoFlags.Flags, "--grpc_out="+outDir.String())
 		grpcProtoFlags.Flags = append(grpcProtoFlags.Flags, "--plugin=protoc-gen-grpc="+grpcPath.String())
-		grpcProtoFlags.Flags = append(grpcProtoFlags.Flags, commonProtoFlags...)
 
-		grpcProtoFlags.Deps = append(grpcProtoFlags.Deps, grpcPath, protoPluginPath)
-	}
-
-	if len(protoFiles) == 0 && len(grpcFiles) == 0 {
-		ctx.PropertyErrorf("protos",
-			"at least one protobuf must be defined in either protos or grpc_protos.")
-	}
-
-	// Add exported dependency include paths
-	for _, include := range deps.depIncludePaths {
-		protoFlags.Flags = append(protoFlags.Flags, "-I"+include.String())
-		grpcProtoFlags.Flags = append(grpcProtoFlags.Flags, "-I"+include.String())
+		grpcProtoFlags.Deps = append(grpcProtoFlags.Deps, grpcPath)
 	}
 
 	stem := proto.getStem(ctx)
