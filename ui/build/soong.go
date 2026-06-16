@@ -434,8 +434,8 @@ func checkEnvironmentFile(ctx Context, config Config, currentEnv *Environment, e
 
 	// Log the changed environment variables to ChangedEnvironmentVariable field
 
-	if stale, changedEnvironmentVariableList, err := shared.StaleEnvFile(envFile, getenv); stale {
-		if config.EnforceNoReanalysis() {
+	if stale, changedEnvironmentVariableList, changedDetailedList, err := shared.StaleEnvFile(envFile, getenv); stale {
+		if config.EnforceNoEnvChanges() {
 			if exists, _ := fileExists(envFile); exists {
 				if err != nil {
 					msg := fmt.Sprintf("Reanalysis will run due to missing or invalid environment file: %s. Changed TARGET_PRODUCT?", err)
@@ -444,7 +444,7 @@ func checkEnvironmentFile(ctx Context, config Config, currentEnv *Environment, e
 					ctx.Status.Error(msg)
 					ctx.Fatalf(msg)
 				}
-				msg := fmt.Sprintf("Reanalysis will run due to environment change. Changed environment variables: %v", changedEnvironmentVariableList)
+				msg := fmt.Sprintf("Reanalysis will run due to environment change: %s", strings.Join(changedDetailedList, ""))
 				// Both Error and Fatalf are used because Fatalf cannot write the error message to
 				// error.log.
 				ctx.Status.Error(msg)
@@ -617,10 +617,10 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 		cleanBuild = true
 	}
 
-	if config.EnforceNoReanalysis() && !cleanBuild {
-		soongBuildEnv.Set("SOONG_ENFORCE_NO_REANALYSIS", "true")
+	if config.EnforceNoEnvChanges() && !cleanBuild {
+		soongBuildEnv.Set("SOONG_ENFORCE_NO_ENV_CHANGES", "true")
 	} else {
-		soongBuildEnv.Unset("SOONG_ENFORCE_NO_REANALYSIS")
+		soongBuildEnv.Unset("SOONG_ENFORCE_NO_ENV_CHANGES")
 	}
 
 	err := writeEnvironmentFile(ctx, envFile, soongBuildEnv.AsMap())
@@ -875,13 +875,6 @@ func checkGlobs(ctx Context, config Config, finalOutFile string) error {
 
 	hasChangedGlobs, err := pathtools.CheckForChangedGlobs(pathtools.OsFs, globsFile, globsTimeMicros)
 	if err != nil {
-		if config.EnforceNoReanalysis() {
-			msg := fmt.Sprintf("Reanalysis will run due to glob error: %s", err.Error())
-			// Both Error and Fatalf are used because Fatalf cannot write the error message to
-			// error.log.
-			ctx.Status.Error(msg)
-			ctx.Fatalf(msg)
-		}
 		fmt.Fprintf(os.Stdout, "\nGlobs changed, rerunning soong...\n")
 		fmt.Fprintf(os.Stdout, "%s\n", err.Error())
 	}

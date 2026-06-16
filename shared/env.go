@@ -61,17 +61,17 @@ func EnvFileContents(envDeps map[string]string) ([]byte, error) {
 // returns true.
 // Failing to read or parse the file also causes it to return true.
 func StaleEnvFile(filepath string, getenv func(string) string) (isStale bool,
-	changedEnvironmentVariable []string, err error) {
+	changedEnvironmentVariable []string, changedDetailed []string, err error) {
 	data, err := ioutil.ReadFile(filepath)
 	if err != nil {
-		return true, nil, err
+		return true, nil, nil, err
 	}
 
 	var contents envFileData
 
 	err = json.Unmarshal(data, &contents)
 	if err != nil {
-		return true, nil, err
+		return true, nil, nil, err
 	}
 
 	var changed []string
@@ -90,10 +90,10 @@ func StaleEnvFile(filepath string, getenv func(string) string) (isStale bool,
 		for _, s := range changed {
 			fmt.Printf("   %s\n", s)
 		}
-		return true, changedEnvironmentVariable, nil
+		return true, changedEnvironmentVariable, changed, nil
 	}
 
-	return false, nil, nil
+	return false, nil, nil, nil
 }
 
 // Deserializes and environment serialized by EnvFileContents() and returns it
