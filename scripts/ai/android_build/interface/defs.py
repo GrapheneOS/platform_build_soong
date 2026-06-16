@@ -25,9 +25,9 @@ from .errors import ToolError
 # ... (Args definitions remain same) ...
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class CommonArgs(ToolArgs):
-    product: str = field(metadata={"description": "Target product configuration (e.g., 'aosp_cf_x86_64_only_phone'). This is NOT a Ninja target."})
-    release: str = field(metadata={"description": "Target release configuration (e.g., 'trunk_staging')"})
-    variant: str = field(metadata={"description": "Target build variant (e.g., 'userdebug')"})
+    product: Optional[str] = field(default=None, metadata={"description": "Target product configuration (e.g., 'aosp_cf_x86_64_only_phone'). If omitted, falls back to TARGET_PRODUCT environment variable."})
+    release: Optional[str] = field(default=None, metadata={"description": "Target release configuration (e.g., 'trunk_staging'). If omitted, falls back to TARGET_RELEASE environment variable."})
+    variant: Optional[str] = field(default=None, metadata={"description": "Target build variant (e.g., 'userdebug'). If omitted, falls back to TARGET_BUILD_VARIANT environment variable."})
     env_vars: Optional[dict[str, str]] = field(default=None, metadata={"description": "Optional environment variable overrides (e.g., {'EMMA_INSTRUMENT': 'true'})."})
     confirm_env_change: bool = field(default=False, metadata={"description": "Set to True to confirm changes in environment variables or product configuration since the last build."})
 
