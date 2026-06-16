@@ -370,7 +370,7 @@ func (a *androidDevice) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	a.hostInitVerifierCheckDepsMutator(ctx)
-	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions")
+	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions", "apex-ls", "apex_sepolicy_tests")
 }
 
 func (a *androidDevice) addDepsForTargetFilesMetadata(ctx android.BottomUpMutatorContext) {
@@ -2351,7 +2351,7 @@ func (a *androidDevice) runApexSepolicyTests(ctx android.ModuleContext, allInsta
 		apexName := ctx.OtherModuleName(installedApex)
 		outputFile := android.PathForModuleOut(ctx, "apex_sepolicy_tests", apexName, "pass.txt")
 		inputApex := android.OutputFileForModule(ctx, installedApex, "")
-		rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		rule := android.NewRuleBuilder(pctx, ctx)
 		rule.Command().
 			BuiltTool("apex-ls").
 			Flag("-Z").
@@ -2362,7 +2362,7 @@ func (a *androidDevice) runApexSepolicyTests(ctx android.ModuleContext, allInsta
 			FlagWithArg("--apex_name ", apexName).
 			FlagWithArg("-f ", "-")
 		rule.Command().
-			Text("touch").
+			BuiltTool("touch").
 			Output(outputFile)
 		rule.Build("Run apex sepolicy test "+apexName, "run_apex_sepolicy_test_"+apexName)
 		outputFiles = append(outputFiles, outputFile)
