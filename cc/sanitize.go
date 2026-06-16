@@ -27,6 +27,7 @@ import (
 	"android/soong/android"
 	"android/soong/cc/config"
 	"android/soong/etc"
+	"android/soong/fuzz"
 )
 
 //go:generate go run ../../blueprint/gobtools/codegen
@@ -34,6 +35,7 @@ import (
 var (
 	asanCflags = []string{
 		"-fno-omit-frame-pointer",
+		"-Wno-frame-larger-than=",
 	}
 
 	// DO NOT ADD MLLVM FLAGS HERE! ADD THEM BELOW TO hwasanCommonFlags.
@@ -502,7 +504,8 @@ func (sanitize *sanitize) begin(ctx BaseModuleContext) {
 		}
 	}
 
-	if len(globalSanitizers) > 0 {
+	hasGlobalSanitizers := len(globalSanitizers) > 0
+	if hasGlobalSanitizers {
 		var found bool
 		if found, globalSanitizers = removeFromList("undefined", globalSanitizers); found && s.All_undefined == nil {
 			s.All_undefined = proptools.BoolPtr(true)
@@ -595,6 +598,21 @@ func (sanitize *sanitize) begin(ctx BaseModuleContext) {
 
 		if len(globalSanitizersDiag) > 0 {
 			ctx.ModuleErrorf("unknown global sanitizer diagnostics option %s", globalSanitizersDiag[0])
+		}
+	}
+
+	if Bool(s.Fuzzer) && !hasGlobalSanitizers {
+		// Fuzzer is generally useless if not accompanied by
+		// memory-safety checking, and asan is a safe default. Enable
+		// asan for fuzzer unless (1) asan is explicitly disabled or
+		// (2) hwasan, MTE, or TSAN is explicitly enabled, or (3) AFL
+		// fuzzer or code coverage are enabled. (2) and (3) are
+		// scenarios where we don't want a fallback sanitizer.
+		asanDisabled := s.Address != nil && !Bool(s.Address)
+		otherSanEnabled := Bool(s.Hwaddress) || Bool(s.Memtag_heap) || Bool(s.Thread)
+		miscEnabledCase := fuzz.GetFramework(ctx, fuzz.Cc) == fuzz.AFL || ctx.DeviceConfig().ClangCoverageEnabled()
+		if !asanDisabled && !otherSanEnabled && !miscEnabledCase {
+			s.Address = proptools.BoolPtr(true)
 		}
 	}
 
