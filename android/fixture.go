@@ -184,6 +184,12 @@ func (fs MockFS) Merge(extra map[string][]byte) {
 // Ensure that tests cannot add paths into the mock file system which would not be allowed in the
 // runtime, e.g. absolute paths, paths relative to the 'out/' directory.
 func validateFixtureMockFSPath(path string) {
+	// If the path represents a symlink in MockFS (link -> target), only validate the link.
+	if strings.Contains(path, " -> ") {
+		parts := strings.SplitN(path, " -> ", 2)
+		path = parts[0]
+	}
+
 	// This uses validateSafePath rather than validatePath because the latter prevents adding files
 	// that include a $ but there are tests that allow files with a $ to be used, albeit only by
 	// globbing.
