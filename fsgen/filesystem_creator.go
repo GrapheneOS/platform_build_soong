@@ -1172,6 +1172,7 @@ func partitionSpecificFsProps(ctx android.EarlyModuleContext, partitions allGene
 		fsProps.Stem = proptools.StringPtr("vendor_kernel_ramdisk.img")
 	case "vendor_ramdisk_fragment_dlkm":
 		fsProps.Ramdisk_fragment_name = proptools.StringPtr("dlkm")
+		fsProps.Ramdisk_fragment_type = proptools.StringPtr("DLKM")
 	}
 }
 
@@ -1879,6 +1880,7 @@ func generateFsProps(ctx android.EarlyModuleContext, partitions allGeneratedPart
 	fsProps.Type = proptools.NewSimpleConfigurable(fsType)
 	if partitionType == "recovery" && ctx.DeviceConfig().BoardIncludeRecoveryRamdiskInVendorBoot() {
 		fsProps.Ramdisk_fragment_name = proptools.StringPtr("recovery")
+		fsProps.Ramdisk_fragment_type = proptools.StringPtr("RECOVERY")
 	}
 	if filesystem.GetFsTypeFromString(ctx, fsType).IsUnknown() {
 		// Currently the android_filesystem module type only supports a handful of FS types like ext4, erofs
