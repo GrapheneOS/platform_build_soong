@@ -28,7 +28,7 @@ import (
 var (
 	pctx = android.NewPackageContext("android/soong/rust/config")
 
-	RustDefaultVersion = "1.95.0"
+	RustDefaultVersion = "1.96.0"
 	RustDefaultBase    = "prebuilts/rust-toolchain/"
 	DefaultEdition     = "2024"
 	Stdlibs            = []string{
@@ -40,8 +40,8 @@ var (
 		"liballoc.rust_sysroot",
 	}
 
-	// Rust versions usually look like "1.95.0", but might also get a
-	// letter or non-numeric suffix when testing (i.e. "1.95.0.test")
+	// Rust versions usually look like "1.96.0", but might also get a
+	// letter or non-numeric suffix when testing (i.e. "1.96.0.test")
 	RustVersionRe = regexp.MustCompile(`^(\d+\.\d+\.\d+).*$`)
 
 	// Mapping between Soong internal arch types and std::env constants.
