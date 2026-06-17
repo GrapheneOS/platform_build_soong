@@ -208,12 +208,14 @@ func (p *cipdPackageModule) GenerateAndroidBuildActions(ctx android.ModuleContex
 	if ctx.Config().Getenv("SOONG_USE_CIPD_PROXY") != "true" {
 		disableNetwork = "1"
 		readOnlyCacheDirArg = "-read-only-cache-dir cipd_cache"
-		cipdCachePhony := ctx.CreateNinjaPhonyOnce("cipd_cache",
-			[]string{
+		cipdCachePhony := ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
+			Name: "cipd_cache",
+			Globs: []string{
 				// No need to include the tag cache, since we use
 				// resolved-version files.
 				"cipd_cache/instances/*",
-			})
+			},
+		})
 		exportImplicits = append(exportImplicits, cipdCachePhony)
 	}
 

@@ -112,10 +112,13 @@ var (
 
 func LinuxX86Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	linuxGccRoot := LinuxGccRoot()
-	depsPhony := ctx.CreateNinjaPhonyOnce("linuxX86LdFlagsDeps", []string{
-		filepath.Join(linuxGccRoot, "sysroot/usr/lib32/*"),
-		filepath.Join(linuxGccRoot, "lib/gcc", linuxGccTriple, linuxGccVersion, "32", "*"),
-		filepath.Join(linuxGccRoot, linuxGccTriple, "lib32", "*"),
+	depsPhony := ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
+		Name: "linuxX86LdFlagsDeps",
+		Globs: []string{
+			filepath.Join(linuxGccRoot, "sysroot/usr/lib32/*"),
+			filepath.Join(linuxGccRoot, "lib/gcc", linuxGccTriple, linuxGccVersion, "32", "*"),
+			filepath.Join(linuxGccRoot, linuxGccTriple, "lib32", "*"),
+		},
 	})
 	return FlagsWithDeps{
 		Flags: []string{
@@ -130,10 +133,13 @@ func LinuxX86Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 
 func LinuxX8664Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	linuxGccRoot := LinuxGccRoot()
-	depsPhony := ctx.CreateNinjaPhonyOnce("linuxX8664LdFlagsDeps", []string{
-		filepath.Join(linuxGccRoot, "sysroot/usr/lib/*"),
-		filepath.Join(linuxGccRoot, "lib/gcc", linuxGccTriple, linuxGccVersion, "*"),
-		filepath.Join(linuxGccRoot, linuxGccTriple, "lib64", "*"),
+	depsPhony := ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
+		Name: "linuxX8664LdFlagsDeps",
+		Globs: []string{
+			filepath.Join(linuxGccRoot, "sysroot/usr/lib/*"),
+			filepath.Join(linuxGccRoot, "lib/gcc", linuxGccTriple, linuxGccVersion, "*"),
+			filepath.Join(linuxGccRoot, linuxGccTriple, "lib64", "*"),
+		},
 	})
 	return FlagsWithDeps{
 		Flags: []string{
