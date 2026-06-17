@@ -528,3 +528,52 @@ func TestCollectAndroidLibraryPropertiesAddJavaResourceDirs(t *testing.T) {
 		t.Errorf("AndroidLibrary.IDEInfo() Java_resource_dirs = %v, want %v", dpInfo.Java_resource_dirs, expected)
 	}
 }
+
+func TestCollectJavaStatsLogLibraryProperties(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		PrepareForIntegrationTestWithJava,
+	).RunTestWithBp(t, `
+		java_library {
+			name: "androidx.annotation_annotation",
+			sdk_version: "core_current",
+		}
+
+		java_library {
+			name: "hide-annotation-lib",
+			sdk_version: "core_current",
+		}
+
+		cc_binary_host {
+			name: "stats-log-api-gen",
+		}
+
+		java_stats_log_library {
+			name: "SystemUI-statsd",
+			sdk_version: "system_current",
+			module_name: "sysui",
+			package_name: "com.android.systemui.shared.system",
+			class_name: "SysUiStatsLog",
+		}
+	`)
+
+	var statsdModule android.Module
+	result.TestContext.VisitAllModules(func(module android.Module) {
+		if module.Name() == "SystemUI-statsd_stats_log_library" {
+			statsdModule = module
+		}
+	})
+
+	if statsdModule == nil {
+		t.Fatal("java_stats_log_library module not found")
+	}
+
+	dpInfo := getIdeInfo(result.TestContext, statsdModule)
+
+	if dpInfo.Statsd == nil {
+		t.Fatal("dpInfo.Statsd is nil")
+	}
+	android.AssertStringEquals(t, "dpInfo.Statsd.ModuleName", "sysui", dpInfo.Statsd.ModuleName)
+	android.AssertStringEquals(t, "dpInfo.Statsd.PackageName", "com.android.systemui.shared.system", dpInfo.Statsd.PackageName)
+	android.AssertStringEquals(t, "dpInfo.Statsd.ClassName", "SysUiStatsLog", dpInfo.Statsd.ClassName)
+}
