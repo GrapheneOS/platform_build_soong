@@ -179,18 +179,18 @@ class TestMCPServer(unittest.TestCase):
     def test_env_mismatch_build(self) -> None:
         from api.build import BuildResult, BuildFailure
 
-        # We need to simulate a case where enforce-no-reanalysis causes a failure
+        # We need to simulate a case where enforce-no-env-changes causes a failure
         mock_result = BuildResult(
             success=False,
             exit_code=1,
-            failure_details=[BuildFailure(message="Reanalysis will run due to environment change. Changed environment variables: [EMMA_INSTRUMENT]")]
+            failure_details=[BuildFailure(message="Reanalysis will run due to environment change. Changed environment variables:\n   EMMA_INSTRUMENT (\"true\" -> \"false\")")]
         )
 
         with patch('api.build.build_targets', return_value=mock_result):
-            # Send a build request with confirm_analysis=False
+            # Send a build request with confirm_env_change=False
             input_data = (
                 '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", '
-                '"params": {"name": "build", "arguments": {"product": "p", "release": "r", "variant": "v", "targets": ["nothing"], "confirm_analysis": false}}}\n'
+                '"params": {"name": "build", "arguments": {"product": "p", "release": "r", "variant": "v", "targets": ["nothing"], "confirm_env_change": false}}}\n'
             )
 
             mock_stdin = io.StringIO(input_data)
@@ -217,12 +217,12 @@ class TestMCPServer(unittest.TestCase):
             # Verify the custom error message we added in defs.py
             self.assertIn("Configuration change detected", text)
             self.assertIn("Reanalysis will run due to environment change", text)
-            self.assertIn("confirm_analysis=True", text)
+            self.assertIn("confirm_env_change=True", text)
 
     def test_env_mismatch_ninja_query(self) -> None:
         from api.build import BuildResult, BuildFailure
 
-        # We need to simulate a case where enforce-no-reanalysis causes a failure
+        # We need to simulate a case where enforce-no-env-changes causes a failure
         mock_result = BuildResult(
             success=False,
             exit_code=1,
@@ -230,10 +230,10 @@ class TestMCPServer(unittest.TestCase):
         )
 
         with patch('api.build.build_targets', return_value=mock_result):
-            # Send a ninja_query request with confirm_analysis=False
+            # Send a ninja_query request with confirm_env_change=False
             input_data = (
                 '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", '
-                '"params": {"name": "ninja_query", "arguments": {"product": "p", "release": "r", "variant": "v", "target": "SystemUI", "confirm_analysis": false}}}\n'
+                '"params": {"name": "ninja_query", "arguments": {"product": "p", "release": "r", "variant": "v", "target": "SystemUI", "confirm_env_change": false}}}\n'
             )
 
             mock_stdin = io.StringIO(input_data)
@@ -260,7 +260,7 @@ class TestMCPServer(unittest.TestCase):
             # Verify the custom error message we added in defs.py (_check_env_consistency)
             self.assertIn("Configuration change detected", text)
             self.assertIn("Reanalysis will run due to missing or invalid environment file", text)
-            self.assertIn("confirm_analysis=True", text)
+            self.assertIn("confirm_env_change=True", text)
 
     def test_tool_error_handling(self) -> None:
         # Mock a tool in TOOLS that raises an exception

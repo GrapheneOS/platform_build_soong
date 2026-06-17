@@ -5571,3 +5571,52 @@ func TestAndroidAppSymbolicOutput(t *testing.T) {
 		t.Errorf("Expected SymbolicOutput to be populated for AndroidApp with JNI and Dex")
 	}
 }
+
+func TestOverlayDirsSymlinks(t *testing.T) {
+	t.Parallel()
+	fs := android.MockFS{
+		"res/values/strings.xml": nil,
+		"device/company/test_product/res/values-pt-rBR -> ../../../../res_target/values-pt": nil,
+		"device/company/test_product/res/values/keep.xml":                                   nil,
+		"res_target/values-pt/strings.xml":                                                  nil,
+	}
+
+	bp := `
+		android_app {
+			name: "foo",
+			sdk_version: "current",
+			resource_dirs: ["res"],
+		}
+	`
+
+	result := android.GroupFixturePreparers(
+		PrepareForTestWithJavaDefaultModules,
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.DeviceResourceOverlays = []string{"device/company/test_product", "device/company/non_existent"}
+		}),
+		fs.AddToFixture(),
+	).RunTestWithBp(t, bp)
+
+	module := result.ModuleForTests(t, "foo", "android_common")
+	overlayList := module.MaybeOutput("aapt2/overlay.list")
+
+	var compiledOutputs []string
+	if overlayList.Rule != nil {
+		compiledOutputs = append(compiledOutputs, overlayList.Inputs.Strings()...)
+	}
+
+	var gotOutputs []string
+	prefix := "out/soong/.intermediates/foo/android_common/"
+	for _, out := range compiledOutputs {
+		gotOutputs = append(gotOutputs, strings.TrimPrefix(out, prefix))
+	}
+	sort.Strings(gotOutputs)
+
+	expectedOutputs := []string{
+		"aapt2/device/company/test_product/res/values-pt-rBR_strings.arsc.flat",
+		"aapt2/device/company/test_product/res/values_keep.arsc.flat",
+	}
+	sort.Strings(expectedOutputs)
+
+	android.AssertDeepEquals(t, "compiled outputs", expectedOutputs, gotOutputs)
+}

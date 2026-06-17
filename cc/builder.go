@@ -348,22 +348,33 @@ var (
 			Platform:        map[string]string{remoteexec.PoolKey: "${config.RECXXPool}"},
 		}, []string{"symbolFilter", "arch", "exportedHeaderFlags"}, []string{"implicitInputs"})
 
-	_ = pctx.SourcePathVariable("sAbiDiffer", "prebuilts/clang-tools/${config.HostPrebuiltTag}/bin/header-abi-diff")
+	sAbiDiffer = pctx.PrebuiltClangToolsBin("header-abi-diff",
+		[]string{
+			"lib64/libclang-cpp.so",
+			"lib64/libc++.so",
+			"lib64/libprotobuf-cpp-full-6.33.5.so",
+			"lib64/libz-host.so",
+		},
+	)
 
 	// Rule to compare linked sAbi dump files (.ldump).
-	sAbiDiff = pctx.RuleFunc("sAbiDiff",
-		func(ctx android.PackageRuleContext) blueprint.RuleParams {
-			commandStr := "($sAbiDiffer ${extraFlags} -lib ${libName} -arch ${arch} -o ${out} -new ${in} -old ${referenceDump})"
-			commandStr += "|| (echo 'First 50 lines of abidiff:'"
-			commandStr += " && head -n 50 ${out}"
-			commandStr += " && echo '${errorMessage}'"
-			commandStr += " && (test -n \"$$DIST_DIR\" && mkdir -p $$DIST_DIR/abidiffs && cp ${out} ${in} $$DIST_DIR/abidiffs/)"
-			commandStr += " && exit 1)"
-			return blueprint.RuleParams{
-				Command:         commandStr,
-				CommandDeps:     []string{"$sAbiDiffer"},
-				SandboxDisabled: true,
-			}
+	sAbiDiff = pctx.AndroidStaticRule("sAbiDiff",
+		blueprint.RuleParams{
+			Command2: blueprint.NewCommand("(", sAbiDiffer,
+				" ${extraFlags} -lib ${libName} -arch ${arch} -o ${out} -new ${in} -old ${referenceDump})"+
+					" || (echo 'First 50 lines of abidiff:'"+
+					" && head -n 50 ${out}"+
+					" && echo '${errorMessage}'"+
+					" && (test -n \"$$DIST_DIR\" && mkdir -p $$DIST_DIR/abidiffs && cp ${out} ${in} $$DIST_DIR/abidiffs/)"+
+					" && exit 1)"),
+			CommandDepsTools: []blueprint.HostTool{
+				sAbiDiffer,
+				android.Echo,
+				android.Head,
+				android.Test,
+				android.Mkdir,
+				android.Cp,
+			},
 		},
 		"extraFlags", "referenceDump", "libName", "arch", "errorMessage")
 

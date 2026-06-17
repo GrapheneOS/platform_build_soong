@@ -203,7 +203,7 @@ func javaStatsLogLibraryHook(ctx android.LoadHookContext, m *javaStatsLogLibrary
 	// imports and uses 'androidx.annotation.RequiresApi' and 'androidx.annotation.VisibleForTesting'.
 	// We use 'Libs' instead of 'Static_libs' to make them compile-time dependencies only
 	// and prevent duplicate class conflicts during static linking.
-	libs := []string{"androidx.annotation_annotation"}
+	libs := []string{"androidx.annotation_annotation", "hide-annotation-lib"}
 	libs = append(libs, m.properties.Libs...)
 
 	// Automatically link the Stats HAL AIDL Java library if we are generating

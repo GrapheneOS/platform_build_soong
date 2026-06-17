@@ -50,6 +50,7 @@ var PrepareForTestWithJavaBuildComponents = android.GroupFixturePreparers(
 	android.PrepareForTestWithHostTools(
 		"aconfig",
 		"aidl",
+		"aprotoc",
 		"cp_if_changed",
 		"dep_fixer",
 		"grep",

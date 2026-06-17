@@ -169,6 +169,15 @@ type ModuleContext interface {
 	// dependency tags for which IsInstallDepNeeded returns true.
 	PackageFile(installPath InstallPath, name string, srcPath Path) PackagingSpec
 
+	// PackageAbsoluteSymlink creates a PackagingSpec as if InstallAbsoluteSymlink was called, but without creating
+	// the rule to create an absolute symlink.  This is useful to define how a module would be packaged
+	// without installing it into the global installation directories.
+	//
+	// The created PackagingSpec can be accessed by InstallFilesInfo.PackagingSpecs on this module
+	// or by InstallFilesInfo.TransitivePackagingSpecs on modules that depend on this module through
+	// dependency tags for which IsInstallDepNeeded returns true.
+	PackageAbsoluteSymlink(installPath InstallPath, name string, absPath string) PackagingSpec
+
 	// PackageFileWithFakeFullInstall creates a PackagingSpec, but does not require a full
 	// install by android_device.
 	// This is experimental, and is only meant to be used by Soong only builds.
@@ -672,6 +681,11 @@ func (m *moduleContext) PackageFile(installPath InstallPath, name string, srcPat
 	return m.packageFile(fullInstallPath, srcPath, false, false, nil)
 }
 
+func (m *moduleContext) PackageAbsoluteSymlink(installPath InstallPath, name string, absPath string) PackagingSpec {
+	fullInstallPath := installPath.Join(m, name)
+	return m.packageSymlink(fullInstallPath, absPath)
+}
+
 func (m *moduleContext) PackageFileWithFakeFullInstall(installPath InstallPath, name string, srcPath Path) PackagingSpec {
 	fullInstallPath := installPath.Join(m, name)
 	return m.packageFile(fullInstallPath, srcPath, false, true, nil)
@@ -724,6 +738,29 @@ func (m *moduleContext) packageFile(fullInstallPath InstallPath, srcPath Path, e
 		variation:             m.ModuleSubDir(),
 		prebuilt:              IsModulePrebuilt(m, m.Module()),
 		extraZip:              zip,
+	}
+	m.packagingSpecs = append(m.packagingSpecs, spec)
+	return spec
+}
+
+func (m *moduleContext) packageSymlink(fullInstallPath InstallPath, target string) PackagingSpec {
+	owner, overrides := m.getOwnerAndOverrides()
+	spec := PackagingSpec{
+		relPathInPackage:      Rel(m, fullInstallPath.PartitionDir(), fullInstallPath.String()),
+		srcPath:               nil,
+		symlinkTarget:         target,
+		executable:            false,
+		partition:             fullInstallPath.partition,
+		skipInstall:           m.skipInstall(),
+		aconfigPaths:          uniquelist.Make(m.getAconfigPaths()),
+		archType:              m.target.Arch.ArchType,
+		overrides:             uniquelist.Make(overrides),
+		owner:                 owner,
+		requiresFullInstall:   m.requiresFullInstall(),
+		fullInstallPath:       fullInstallPath,
+		installInSanitizerDir: m.InstallInSanitizerDir(),
+		variation:             m.ModuleSubDir(),
+		prebuilt:              IsModulePrebuilt(m, m.Module()),
 	}
 	m.packagingSpecs = append(m.packagingSpecs, spec)
 	return spec
@@ -864,24 +901,7 @@ func (m *moduleContext) InstallSymlink(installPath InstallPath, name string, src
 		m.installFiles = append(m.installFiles, fullInstallPath)
 	}
 
-	owner, overrides := m.getOwnerAndOverrides()
-	m.packagingSpecs = append(m.packagingSpecs, PackagingSpec{
-		relPathInPackage:      Rel(m, fullInstallPath.PartitionDir(), fullInstallPath.String()),
-		srcPath:               nil,
-		symlinkTarget:         relPath,
-		executable:            false,
-		partition:             fullInstallPath.partition,
-		skipInstall:           m.skipInstall(),
-		aconfigPaths:          uniquelist.Make(m.getAconfigPaths()),
-		archType:              m.target.Arch.ArchType,
-		overrides:             uniquelist.Make(overrides),
-		owner:                 owner,
-		requiresFullInstall:   m.requiresFullInstall(),
-		fullInstallPath:       fullInstallPath,
-		installInSanitizerDir: m.InstallInSanitizerDir(),
-		variation:             m.ModuleSubDir(),
-		prebuilt:              IsModulePrebuilt(m, m.Module()),
-	})
+	m.packageSymlink(fullInstallPath, relPath)
 
 	return fullInstallPath
 }
@@ -917,24 +937,7 @@ func (m *moduleContext) InstallAbsoluteSymlink(installPath InstallPath, name str
 		m.installFiles = append(m.installFiles, fullInstallPath)
 	}
 
-	owner, overrides := m.getOwnerAndOverrides()
-	m.packagingSpecs = append(m.packagingSpecs, PackagingSpec{
-		relPathInPackage:      Rel(m, fullInstallPath.PartitionDir(), fullInstallPath.String()),
-		srcPath:               nil,
-		symlinkTarget:         absPath,
-		executable:            false,
-		partition:             fullInstallPath.partition,
-		skipInstall:           m.skipInstall(),
-		aconfigPaths:          uniquelist.Make(m.getAconfigPaths()),
-		archType:              m.target.Arch.ArchType,
-		overrides:             uniquelist.Make(overrides),
-		owner:                 owner,
-		requiresFullInstall:   m.requiresFullInstall(),
-		fullInstallPath:       fullInstallPath,
-		installInSanitizerDir: m.InstallInSanitizerDir(),
-		variation:             m.ModuleSubDir(),
-		prebuilt:              IsModulePrebuilt(m, m.Module()),
-	})
+	m.packageSymlink(fullInstallPath, absPath)
 
 	return fullInstallPath
 }

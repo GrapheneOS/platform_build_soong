@@ -380,6 +380,23 @@ func (p PackageContext) HostToolWithBuildToolsPrebuilt(name string, prebuiltDeps
 	})
 }
 
+// PrebuiltClangToolsBin returns a HostTool that points to a prebuilt in prebuilts/clang-tools
+func (p PackageContext) PrebuiltClangToolsBin(name string, prebuiltDeps []string) blueprint.HostTool {
+	return p.HostToolFunc(func(ctx PathContext) blueprint.HostToolParams {
+		toolDir := filepath.Join("prebuilts/clang-tools", ctx.Config().PrebuiltOS())
+		toolPath := filepath.Join(toolDir, "bin", name)
+		deps := []string{toolPath}
+		for _, dep := range prebuiltDeps {
+			deps = append(deps, filepath.Join(toolDir, dep))
+		}
+		return blueprint.HostToolParams{
+			Name:  name,
+			Value: toolPath,
+			Deps:  deps,
+		}
+	})
+}
+
 var pathInterposerToolDeps = func(ctx PathContext, name string) Paths {
 	return Paths{
 		PathForArbitraryOutput(ctx, ".path", name),

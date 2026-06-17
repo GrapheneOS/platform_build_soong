@@ -4276,13 +4276,6 @@ func (c *Module) depsToPaths(ctx ModuleContext) PathDeps {
 						return
 					}
 
-					if staticLibraryInfo.PrivateToBundle {
-						if _, isBundle := c.linker.(*bundleLibraryDecorator); !isBundle {
-							ctx.ModuleErrorf("static variant of %q is private to bundle", depName)
-							return
-						}
-					}
-
 					// Stubs lib doesn't link to the static lib dependencies. Don't set
 					// linkFile, depFile, and ptr.
 					if c.IsStubs() {

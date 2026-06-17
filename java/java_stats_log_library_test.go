@@ -37,6 +37,11 @@ func TestJavaStatsLogLibrary(t *testing.T) {
 		}
 
 		java_library {
+			name: "hide-annotation-lib",
+			sdk_version: "core_current",
+		}
+
+		java_library {
 			name: "framework-statsd.stubs.system",
 			sdk_version: "core_current",
 		}

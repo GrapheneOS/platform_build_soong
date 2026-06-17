@@ -42,14 +42,14 @@ func genProto(ctx android.ModuleContext, protoFiles android.Paths, flags android
 
 		outDir := srcJarFile.ReplaceExtension(ctx, "tmp")
 
-		rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		rule := android.NewRuleBuilder(pctx, ctx)
 
-		rule.Command().Text("rm -rf").Flag(outDir.String())
-		rule.Command().Text("mkdir -p").Flag(outDir.String())
+		rule.Command().BuiltTool("rm").Flag("-rf").Flag(outDir.String())
+		rule.Command().BuiltTool("mkdir").Flag("-p").Flag(outDir.String())
 
 		for _, protoFile := range shard {
 			depFile := srcJarFile.InSameDir(ctx, protoFile.String()+".d")
-			rule.Command().Text("mkdir -p").Flag(filepath.Dir(depFile.String()))
+			rule.Command().BuiltTool("mkdir").Flag("-p").Flag(filepath.Dir(depFile.String()))
 			android.ProtoRule(rule, protoFile, flags, flags.Deps, outDir, depFile, nil)
 		}
 

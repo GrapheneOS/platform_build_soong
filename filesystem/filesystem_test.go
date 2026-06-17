@@ -775,6 +775,231 @@ cc_library {
 		fileList)
 }
 
+// binfoo1 overrides binbar. libbar is a transitive dep of binbar.
+// However, libbar is also a transitive dep of binactive (which is not overridden).
+// Therefore, libbar SHOULD be installed.
+func TestInstallTransitiveDepOfOverriddenModuleIfShared(t *testing.T) {
+	t.Parallel()
+	result := fixture.RunTestWithBp(t, `
+android_filesystem {
+    name: "myfilesystem",
+    deps: ["binfoo1", "binactive", "binbar"],
+}
+cc_binary {
+    name: "binfoo1",
+    shared_libs: ["libfoo"],
+    overrides: ["binbar"],
+}
+cc_library {
+    name: "libfoo",
+}
+// binbar gets overridden by binfoo1
+cc_binary {
+    name: "binbar",
+    shared_libs: ["libbar"]
+}
+// binactive is not overridden and also depends on libbar
+cc_binary {
+    name: "binactive",
+    shared_libs: ["libbar"]
+}
+cc_library {
+    name: "libbar",
+}
+	`)
+
+	partition := result.ModuleForTests(t, "myfilesystem", "android_common")
+	fileList := android.ContentFromFileRuleForTests(t, result.TestContext, partition.Output("fileList"))
+
+	// libbar.so MUST be installed because it is shared with binactive
+	android.AssertStringDoesContain(t, "Shared library dep of overridden binary should be installed if shared",
+		fileList, "lib64/libbar.so")
+}
+
+func TestOverriddenDepsMissingDependencyError(t *testing.T) {
+	t.Parallel()
+	fixture.
+		ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(`"myfilesystem" depends on undefined module "libmissing"`)).
+		RunTestWithBp(t, `
+			android_filesystem {
+				name: "myfilesystem",
+				overridden_deps: ["libmissing"],
+			}
+		`)
+}
+
+func TestOverriddenDepsStripsTransitiveDependency(t *testing.T) {
+	t.Parallel()
+	result := fixture.RunTestWithBp(t, `
+		android_filesystem {
+			name: "myfilesystem",
+			deps: ["foo"],
+			overridden_deps: ["bar"],
+		}
+		cc_binary {
+			name: "foo",
+			shared_libs: ["bar"],
+		}
+		cc_library {
+			name: "bar",
+		}
+	`)
+
+	partition := result.ModuleForTests(t, "myfilesystem", "android_common")
+	fileList := android.ContentFromFileRuleForTests(t, result.TestContext, partition.Output("fileList"))
+
+	// foo MUST be installed
+	android.AssertStringDoesContain(t, "Direct dependency 'foo' should be installed",
+		fileList, "bin/foo")
+
+	// bar MUST NOT be installed because it is in overridden_deps, even though foo depends on it
+	android.AssertStringDoesNotContain(t, "Transitive dependency 'bar' should be stripped because it is in overridden_deps",
+		fileList, "lib64/bar.so")
+}
+
+func TestOverriddenDepsKeepsSharedTransitiveDependency(t *testing.T) {
+	t.Parallel()
+	result := fixture.RunTestWithBp(t, `
+		android_filesystem {
+			name: "myfilesystem",
+			deps: ["foo", "baz"],
+			overridden_deps: ["bar_overridden"],
+		}
+		cc_binary {
+			name: "foo",
+			shared_libs: ["bar_overridden"], // foo depends on bar_overridden, pulling it in transitively
+		}
+		cc_library {
+			name: "bar_overridden",
+			shared_libs: ["private_dep", "shared_dep"], // depends on private (exclusive) and shared (non-exclusive)
+		}
+		cc_binary {
+			name: "baz",
+			shared_libs: ["shared_dep"], // baz also depends on shared_dep, making it shared
+		}
+		cc_library {
+			name: "private_dep", // Only used by bar_overridden
+		}
+		cc_library {
+			name: "shared_dep", // Used by bar_overridden and baz
+		}
+	`)
+
+	partition := result.ModuleForTests(t, "myfilesystem", "android_common")
+	fileList := android.ContentFromFileRuleForTests(t, result.TestContext, partition.Output("fileList"))
+
+	// foo and baz MUST be installed
+	android.AssertStringDoesContain(t, "Direct dependency 'foo' should be installed", fileList, "bin/foo")
+	android.AssertStringDoesContain(t, "Direct dependency 'baz' should be installed", fileList, "bin/baz")
+
+	// bar_overridden MUST NOT be installed because it is in overridden_deps
+	android.AssertStringDoesNotContain(t, "Overridden dependency 'bar_overridden' should be stripped", fileList, "lib64/bar_overridden.so")
+
+	// private_dep MUST NOT be installed because its only parent 'bar_overridden' is overridden (True Transitive Stripping)
+	android.AssertStringDoesNotContain(t, "Private transitive dependency 'private_dep' should be stripped",
+		fileList, "lib64/private_dep.so")
+
+	// shared_dep MUST be installed because it is shared with baz (active) (True Transitive Preservation)
+	android.AssertStringDoesContain(t, "Shared transitive dependency 'shared_dep' should be installed because it is shared with baz",
+		fileList, "lib64/shared_dep.so")
+}
+
+func TestInPartitionOverrideKeepsSharedTransitiveDependency(t *testing.T) {
+	t.Parallel()
+	result := fixture.RunTestWithBp(t, `
+		android_filesystem {
+			name: "myfilesystem",
+			deps: ["foo", "baz"],
+		}
+		cc_binary {
+			name: "foo",
+			shared_libs: ["bar_overridden"], // foo depends on bar_overridden, pulling it in transitively
+		}
+		cc_library {
+			name: "bar_overridden",
+			shared_libs: ["private_dep", "shared_dep"], // depends on private (exclusive) and shared (non-exclusive)
+		}
+		cc_binary {
+			name: "baz",
+			shared_libs: ["bar_active"], // baz depends on bar_active, pulling it in transitively
+		}
+		cc_library {
+			name: "bar_active",
+			shared_libs: ["shared_dep"], // bar_active also depends on shared_dep, making it shared
+			overrides: ["bar_overridden"], // bar_active overrides bar_overridden in-partition!
+		}
+		cc_library {
+			name: "private_dep", // Only used by bar_overridden
+		}
+		cc_library {
+			name: "shared_dep", // Used by bar_overridden and bar_active
+		}
+	`)
+
+	partition := result.ModuleForTests(t, "myfilesystem", "android_common")
+	fileList := android.ContentFromFileRuleForTests(t, result.TestContext, partition.Output("fileList"))
+
+	// foo and baz MUST be installed
+	android.AssertStringDoesContain(t, "Direct dependency 'foo' should be installed", fileList, "bin/foo")
+	android.AssertStringDoesContain(t, "Direct dependency 'baz' should be installed", fileList, "bin/baz")
+
+	// bar_active MUST be installed
+	android.AssertStringDoesContain(t, "Active library 'bar_active' should be installed", fileList, "lib64/bar_active.so")
+
+	// bar_overridden MUST NOT be installed because it is overridden by bar_active
+	android.AssertStringDoesNotContain(t, "Overridden dependency 'bar_overridden' should be stripped", fileList, "lib64/bar_overridden.so")
+
+	// private_dep MUST NOT be installed because its only parent 'bar_overridden' is overridden (True Transitive Stripping)
+	android.AssertStringDoesNotContain(t, "Private transitive dependency 'private_dep' should be stripped",
+		fileList, "lib64/private_dep.so")
+
+	// shared_dep MUST be installed because it is shared with bar_active (active) (True Transitive Preservation)
+	android.AssertStringDoesContain(t, "Shared transitive dependency 'shared_dep' should be installed because it is shared with bar_active",
+		fileList, "lib64/shared_dep.so")
+}
+
+func TestOverriddenDepsInDirectDeps(t *testing.T) {
+	t.Parallel()
+	result := fixture.RunTestWithBp(t, `
+		android_filesystem {
+			name: "myfilesystem",
+			deps: ["foo", "bar"],
+			overridden_deps: ["bar"],
+		}
+		cc_binary {
+			name: "foo",
+			shared_libs: ["shared_dep"],
+		}
+		cc_binary {
+			name: "bar",
+			shared_libs: ["shared_dep", "private_dep"],
+		}
+		cc_library {
+			name: "shared_dep",
+		}
+		cc_library {
+			name: "private_dep",
+		}
+	`)
+
+	partition := result.ModuleForTests(t, "myfilesystem", "android_common")
+	fileList := android.ContentFromFileRuleForTests(t, result.TestContext, partition.Output("fileList"))
+
+	// foo MUST be installed
+	android.AssertStringDoesContain(t, "Direct dependency 'foo' should be installed", fileList, "bin/foo")
+
+	// bar MUST NOT be installed because it is in overridden_deps
+	android.AssertStringDoesNotContain(t, "Overridden dependency 'bar' should be stripped", fileList, "bin/bar")
+
+	// private_dep MUST NOT be installed because its only parent 'bar' is overridden
+	android.AssertStringDoesNotContain(t, "Private transitive dependency 'private_dep' should be stripped",
+		fileList, "lib64/private_dep.so")
+
+	// shared_dep MUST be installed because it is shared with foo (active)
+	android.AssertStringDoesContain(t, "Shared transitive dependency 'shared_dep' should be installed because it is shared with foo",
+		fileList, "lib64/shared_dep.so")
+}
+
 func TestInstallLinkerConfigFile(t *testing.T) {
 	t.Parallel()
 	result := fixture.RunTestWithBp(t, `

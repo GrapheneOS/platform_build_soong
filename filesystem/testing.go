@@ -41,6 +41,8 @@ var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 		"check_partition_sizes",
 		"file_list_diff",
 		"check_radio_versions",
+		"apex-ls",
+		"apex_sepolicy_tests",
 	),
 	android.SetBuildDateFileEnvVarForTests(),
 	android.PrepareForTestWithHostTools(
