@@ -627,6 +627,7 @@ type PartitionQualifiedVariablesType struct {
 
 	BoardAvbAddHashtreeFooterArgs string `json:",omitempty"`
 	BoardAvbKeyPath               string `json:",omitempty"`
+	BoardAvbOtaRecoveryKeyPath    string `json:",omitempty"`
 	BoardAvbAlgorithm             string `json:",omitempty"`
 	BoardAvbRollbackIndex         string `json:",omitempty"`
 	BoardAvbRollbackIndexLocation string `json:",omitempty"`
@@ -759,12 +760,13 @@ type PartitionVariables struct {
 	BoardSuperImageInUpdatePackage      bool                                     `json:",omitempty"`
 
 	// Avb (android verified boot) stuff
-	BoardAvbEnable          bool                                `json:",omitempty"`
-	BoardAvbAlgorithm       string                              `json:",omitempty"`
-	BoardAvbKeyPath         string                              `json:",omitempty"`
-	BoardAvbRollbackIndex   string                              `json:",omitempty"`
-	BuildingVbmetaImage     bool                                `json:",omitempty"`
-	ChainedVbmetaPartitions map[string]ChainedAvbPartitionProps `json:",omitempty"`
+	BoardAvbEnable             bool                                `json:",omitempty"`
+	BoardAvbAlgorithm          string                              `json:",omitempty"`
+	BoardAvbKeyPath            string                              `json:",omitempty"`
+	BoardAvbOtaRecoveryKeyPath string                              `json:",omitempty"`
+	BoardAvbRollbackIndex      string                              `json:",omitempty"`
+	BuildingVbmetaImage        bool                                `json:",omitempty"`
+	ChainedVbmetaPartitions    map[string]ChainedAvbPartitionProps `json:",omitempty"`
 
 	ProductPackagesSet      map[string]ProductPackagesVariables `json:",omitempty"`
 	VendorLinkerConfigSrcs  []string                            `json:",omitempty"`

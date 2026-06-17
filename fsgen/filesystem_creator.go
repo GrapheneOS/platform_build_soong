@@ -444,6 +444,10 @@ func (f *filesystemCreator) createInternalModules(ctx android.LoadHookContext) {
 		f.properties.Bootloader = bootloader
 	}
 
+	if ctx.DeviceConfig().BuildingOtaRecoveryImage() {
+		f.createOtaRecoveryModules(ctx)
+	}
+
 	for _, x := range f.createVbmetaPartitions(ctx, validPartitions) {
 		f.properties.Vbmeta_module_names = append(f.properties.Vbmeta_module_names, x.moduleName)
 		f.properties.Vbmeta_partition_names = append(f.properties.Vbmeta_partition_names, x.partitionName)
