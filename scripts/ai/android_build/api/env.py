@@ -21,11 +21,29 @@ from interface.errors import ToolError
 from .constants import ENVSETUP_PATH, find_repo_root
 
 class BuildContext:
-    def __init__(self, product: str, release: str, variant: str, env_overrides: Optional[dict[str, str]] = None) -> None:
+    def __init__(self, product: Optional[str] = None, release: Optional[str] = None, variant: Optional[str] = None, env_overrides: Optional[dict[str, str]] = None) -> None:
         """Holds build context information."""
-        self.product = product
-        self.release = release
-        self.variant = variant
+        resolved_product = product or os.environ.get("TARGET_PRODUCT")
+        resolved_release = release or os.environ.get("TARGET_RELEASE")
+        resolved_variant = variant or os.environ.get("TARGET_BUILD_VARIANT")
+
+        if resolved_product is None or resolved_release is None or resolved_variant is None:
+            missing_vars = []
+            if resolved_product is None:
+                missing_vars.append("TARGET_PRODUCT")
+            if resolved_release is None:
+                missing_vars.append("TARGET_RELEASE")
+            if resolved_variant is None:
+                missing_vars.append("TARGET_BUILD_VARIANT")
+            raise ToolError(
+                f"Target configuration missing. Please pass 'product', 'release', and 'variant' arguments, "
+                f"or ensure the environment contains the variables: {', '.join(missing_vars)}. "
+                f"To configure your shell, run: source build/envsetup.sh && lunch <target_product>-<target_release>-<target_build_variant>"
+            )
+
+        self.product = resolved_product
+        self.release = resolved_release
+        self.variant = resolved_variant
         self.env_overrides = env_overrides or {}
 
         # Validate that restricted keys are not in env_overrides
@@ -38,7 +56,7 @@ class BuildContext:
                     "Please use the top-level arguments (product, release, variant) instead."
                 )
 
-        self._env_snapshot = EnvSnapshot(product, release, variant)
+        self._env_snapshot = EnvSnapshot(resolved_product, resolved_release, resolved_variant)
 
     @property
     def env(self) -> dict[str, str]:
