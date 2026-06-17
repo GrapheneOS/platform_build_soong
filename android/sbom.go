@@ -36,12 +36,13 @@ var (
 		SandboxDisabled: true,
 	}, "productOut", "soongOut", "buildFingerprintFile", "productManufacturer", "unbundledModule")
 
+	// Command to generate SBOM in Soong using Soong API (SNAPI).
 	genSbomWithSnapiRule = pctx.AndroidStaticRule("genSbomWithSnapiRule", blueprint.RuleParams{
-		Command:         "rm -rf $out && ${genSbom} --output_file ${out} --metadata ${in} --product_out ${productOut} --soong_out ${soongOut} --build_version \"$$(cat ${buildFingerprintFile})\" --product_mfr \"${productManufacturer}\" --json ${unbundledModule} --snapi_db ${snapiDb}",
+		Command:         "rm -rf $out && ${genSbom} --output_file ${out} --metadata ${in} --product_out ${productOut} --soong_out ${soongOut} --build_version \"$$(cat ${buildFingerprintFile})\" --product_mfr \"${productManufacturer}\" --json --snapi",
 		CommandDeps:     []string{"${genSbom}", "${soongApiServer}"},
 		Pool:            midmemPool,
 		SandboxDisabled: true,
-	}, "productOut", "soongOut", "buildFingerprintFile", "productManufacturer", "unbundledModule", "snapiDb")
+	}, "productOut", "soongOut", "buildFingerprintFile", "productManufacturer")
 )
 
 func init() {
@@ -106,7 +107,7 @@ func (this *sbomSingleton) GenerateBuildActions(ctx SingletonContext) {
 		snapiSbomImplicits = append(snapiSbomImplicits, soongApiDb)
 		ctx.Build(pctx, BuildParams{
 			Rule:      genSbomWithSnapiRule,
-			Input:     metadataDb,
+			Input:     soongApiDb,
 			Implicits: snapiSbomImplicits,
 			Output:    snapiSbomFile,
 			Args: map[string]string{
@@ -114,7 +115,6 @@ func (this *sbomSingleton) GenerateBuildActions(ctx SingletonContext) {
 				"soongOut":             ctx.Config().soongOutDir,
 				"buildFingerprintFile": buildFingerprintFile.String(),
 				"productManufacturer":  ctx.Config().ProductVariables().ProductManufacturer,
-				"snapiDb":              soongApiDb.String(),
 			},
 		})
 
