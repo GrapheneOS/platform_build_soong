@@ -370,7 +370,7 @@ func (a *androidDevice) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	a.hostInitVerifierCheckDepsMutator(ctx)
-	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions", "apex-ls", "apex_sepolicy_tests", "extract_kernel", "lz4")
+	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions", "apex-ls", "apex_sepolicy_tests", "extract_kernel", "lz4", "img_from_target_files", "build_super_image", "zip2zip", "lpmake")
 }
 
 func (a *androidDevice) addDepsForTargetFilesMetadata(ctx android.BottomUpMutatorContext) {
@@ -1839,10 +1839,7 @@ func (a *androidDevice) buildUpdatePackage(ctx android.ModuleContext) {
 	}
 
 	updatePackage := android.PathForModuleOut(ctx, "img.zip")
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
-
-	buildSuperImage := ctx.Config().HostToolPath(ctx, "build_super_image")
-	zip2zip := ctx.Config().HostToolPath(ctx, "zip2zip")
+	rule := android.NewRuleBuilder(pctx, ctx)
 
 	additionals := []string{}
 	for _, file := range a.deviceProps.Additional_update_package_files {
@@ -1855,9 +1852,10 @@ func (a *androidDevice) buildUpdatePackage(ctx android.ModuleContext) {
 		Text("--additional IMAGES/VerifiedBootParams.textproto:VerifiedBootParams.textproto").
 		FlagForEachArg("--additional ", additionals).
 		FlagForEachArg("--exclude ", exclusions).
-		FlagWithArg("--build_super_image ", buildSuperImage.String()).
-		Implicit(buildSuperImage).
-		Implicit(zip2zip).
+		FlagWithArg("--build_super_image ", ctx.Config().HostToolPath(ctx, "build_super_image").String()).
+		ImplicitBuiltTool("build_super_image").
+		ImplicitBuiltTool("zip2zip").
+		ImplicitBuiltTool("lpmake").
 		Input(a.targetFilesZip).
 		Output(updatePackage)
 
