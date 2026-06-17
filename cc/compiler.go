@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/google/blueprint/depset"
+	"github.com/google/blueprint/pathtools"
 	"github.com/google/blueprint/proptools"
 
 	"android/soong/android"
@@ -714,14 +715,14 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 			localAidlIncludeDirs := android.PathsForModuleSrc(ctx, compiler.Properties.Aidl.Local_include_dirs)
 			flags.aidlFlags = append(flags.aidlFlags, includeDirsToFlags(localAidlIncludeDirs))
 			for _, includeDir := range localAidlIncludeDirs {
-				flags.aidlFlagsDeps = append(flags.aidlFlagsDeps, ctx.GlobFiles(filepath.Join(includeDir.String(), "**/*.aidl"), nil)...)
+				flags.aidlFlagsDeps = append(flags.aidlFlagsDeps, ctx.GlobFiles(pathtools.GlobArgs{Pattern: filepath.Join(includeDir.String(), "**/*.aidl")})...)
 			}
 		}
 		if len(compiler.Properties.Aidl.Include_dirs) > 0 {
 			rootAidlIncludeDirs := android.PathsForSource(ctx, compiler.Properties.Aidl.Include_dirs)
 			flags.aidlFlags = append(flags.aidlFlags, includeDirsToFlags(rootAidlIncludeDirs))
 			for _, includeDir := range rootAidlIncludeDirs {
-				flags.aidlFlagsDeps = append(flags.aidlFlagsDeps, ctx.GlobFilesOutsideModuleDir(filepath.Join(includeDir.String(), "**/*.aidl"), nil)...)
+				flags.aidlFlagsDeps = append(flags.aidlFlagsDeps, ctx.GlobFilesOutsideModuleDir(pathtools.GlobArgs{Pattern: filepath.Join(includeDir.String(), "**/*.aidl")})...)
 			}
 		}
 

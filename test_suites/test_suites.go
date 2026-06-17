@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/google/blueprint"
+	"github.com/google/blueprint/pathtools"
 	"github.com/google/blueprint/proptools"
 
 	"android/soong/android"
@@ -1084,9 +1085,8 @@ func buildSharedReport(
 
 func addJdkToZip(ctx android.SingletonContext, command *android.RuleBuilderCommand, subdir string) {
 	jdkHome := filepath.Dir(ctx.Config().Getenv("ANDROID_JAVA_HOME")) + "/linux-x86"
-	glob := jdkHome + "/**/*"
 	// Use GlobFiles to get list of files.
-	paths := android.GlobFilesOutsideModuleDir(ctx, glob, nil)
+	paths := android.GlobFilesOutsideModuleDir(ctx, pathtools.GlobArgs{Pattern: jdkHome + "/**/*"})
 
 	command.
 		FlagWithArg("-P ", subdir+"/jdk").

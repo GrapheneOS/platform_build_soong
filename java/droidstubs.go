@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/google/blueprint"
+	"github.com/google/blueprint/pathtools"
 	"github.com/google/blueprint/proptools"
 
 	"android/soong/android"
@@ -906,7 +907,7 @@ func metalavaCmd(ctx android.ModuleContext, rule *android.RuleBuilder, srcs andr
 	if ctx.Host() {
 		homeDir := ctx.Config().Getenv("ANDROID_JAVA_HOME")
 		cmd.FlagWithArg("--jdk-home ", homeDir)
-		cmd.Implicits(ctx.GlobFilesOutsideModuleDir(filepath.Join(homeDir, "**/*"), nil))
+		cmd.Implicits(ctx.GlobFilesOutsideModuleDir(pathtools.GlobArgs{Pattern: filepath.Join(homeDir, "**/*")}))
 	}
 
 	// Metalava does not differentiate between bootclasspath and classpath and has not done so for

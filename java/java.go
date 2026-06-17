@@ -30,6 +30,7 @@ import (
 
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/depset"
+	"github.com/google/blueprint/pathtools"
 	"github.com/google/blueprint/proptools"
 
 	"android/soong/android"
@@ -1724,7 +1725,7 @@ func (p *librarySdkMemberProperties) AddToPropertySet(ctx android.SdkMemberConte
 		sdkModuleContext := ctx.SdkModuleContext()
 		for _, dir := range aidlIncludeDirs {
 			// TODO(jiyong): copy parcelable declarations only
-			aidlFiles, _ := sdkModuleContext.GlobWithDeps(dir.String()+"/**/*.aidl", nil)
+			aidlFiles, _ := sdkModuleContext.Glob(pathtools.GlobArgs{Pattern: dir.String() + "/**/*.aidl"})
 			for _, file := range aidlFiles {
 				builder.CopyToSnapshot(android.PathForSource(sdkModuleContext, file), filepath.Join(aidlIncludeDir, file))
 			}

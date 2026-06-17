@@ -330,7 +330,7 @@ func zipTo(args ZipArgs, w io.Writer) error {
 				continue
 			}
 
-			result, err := z.fs.Glob(s, nil, followSymlinks)
+			result, err := z.fs.Glob(pathtools.GlobArgs{Pattern: s, Follow: followSymlinks})
 			if err != nil {
 				return err
 			}
@@ -380,7 +380,7 @@ func zipTo(args ZipArgs, w io.Writer) error {
 					return err
 				}
 			}
-			result, err := z.fs.Glob(filepath.Join(fa.GlobDir, "**/*"), nil, followSymlinks)
+			result, err := z.fs.Glob(pathtools.GlobArgs{Pattern: filepath.Join(fa.GlobDir, "**/*"), Follow: followSymlinks})
 			if err != nil {
 				return err
 			}

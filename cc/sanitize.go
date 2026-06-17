@@ -22,6 +22,7 @@ import (
 	"sync"
 
 	"github.com/google/blueprint"
+	"github.com/google/blueprint/pathtools"
 	"github.com/google/blueprint/proptools"
 
 	"android/soong/android"
@@ -934,7 +935,7 @@ func (s *sanitize) flags(ctx ModuleContext, flags Flags) Flags {
 		// Add cfi_ignorelist.txt to the deps because it's implicitly used by clang.
 		// Allow it to not exist for unit tests.
 		ignoreListGlob := filepath.Join(config.ClangPathString(ctx), cfiIgnorelistPath)
-		ignoreListPath := ctx.GlobFilesOutsideModuleDir(ignoreListGlob, nil)
+		ignoreListPath := ctx.GlobFilesOutsideModuleDir(pathtools.GlobArgs{Pattern: ignoreListGlob})
 		if len(ignoreListPath) > 1 {
 			ctx.ModuleErrorf("Expected at most 1 file to match %s, got: %s\n", ignoreListGlob, ignoreListPath.Strings())
 		}
