@@ -123,6 +123,26 @@ var testOwnershipTests = []struct {
 			`top-level team is not supported on test_ownership modules; define team on test module "MyTestModule" instead`,
 		},
 	},
+	{
+		name: "duplicate_test_module_bindings",
+		fs: map[string][]byte{
+			"Android.bp": []byte(`
+				test_ownership {
+					name: "owner1",
+					test_module: "MyTestModule",
+					component_id: 12345,
+				}
+				test_ownership {
+					name: "owner2",
+					test_module: "MyTestModule",
+					component_id: 67890,
+				}
+			`),
+		},
+		expectedErrors: []string{
+			`Duplicate test_ownership definitions found for test_module "MyTestModule": also defined in module "owner1"`,
+		},
+	},
 }
 
 func TestTestOwnership(t *testing.T) {
