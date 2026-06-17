@@ -149,6 +149,8 @@ func (r *ravenwoodTest) TestSuites() []string {
 func (r *ravenwoodTest) DepsMutator(ctx android.BottomUpMutatorContext) {
 	r.Library.DepsMutator(ctx)
 
+	ctx.AddHostToolDependencies("aconfig")
+
 	// Generically depend on the runtime
 	ctx.AddVariationDependencies(nil, ravenwoodRuntimeTag, ravenwoodRuntimeName)
 
@@ -215,6 +217,10 @@ func (r *ravenwoodTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	r.data = append(r.data, android.PathsForModuleSrc(ctx, r.testProperties.Device_first_prefer32_data)...)
 	r.data = append(r.data, android.PathsForModuleSrc(ctx, r.testProperties.Host_common_data)...)
 	r.data = append(r.data, android.PathsForModuleSrc(ctx, r.testProperties.Host_first_data)...)
+
+	if Bool(r.testProperties.Enable_static_aconfig_pb) {
+		addStaticAconfigProto(ctx, &r.extraResources)
+	}
 
 	r.data = android.SortedUniquePaths(r.data)
 
