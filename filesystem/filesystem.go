@@ -311,6 +311,8 @@ type FilesystemProperties struct {
 	// Name to use as `--ramdisk_name` when included as a fragment in a bootimg.
 	Ramdisk_fragment_name *string
 
+	// Type to use as `--ramdisk_type` when included as a fragment in a bootimg.
+	Ramdisk_fragment_type *string
 	// Whether to run the host_init_verifier check for this module. Defaults to true.
 	Enable_host_init_verifier_check *bool
 
@@ -1092,6 +1094,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		android.SetProvider(ctx, ramdiskFragmentInfoProvider, ramdiskFragmentInfo{
 			Output:       f.OutputPath(),
 			Ramdisk_name: proptools.String(f.properties.Ramdisk_fragment_name),
+			Ramdisk_type: proptools.String(f.properties.Ramdisk_fragment_type),
 			RootDir:      rootDir,
 		})
 	}
@@ -2073,6 +2076,8 @@ var validPartitions = []string{
 	"vendor_ramdisk-test-harness",
 	"debug_ramdisk",
 	"test_harness_ramdisk",
+	"ota_recovery_ramdisk",
+	"ota_recovery_dlkm",
 }
 
 func (f *filesystem) buildEventLogtagsFile(

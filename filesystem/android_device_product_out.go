@@ -387,6 +387,8 @@ func (a *androidDevice) getFsInfos(ctx android.ModuleContext) map[string]Filesys
 		propToType{a.partitionProps.Vendor_dlkm_partition_name, "vendor_dlkm"},
 		propToType{a.partitionProps.Odm_dlkm_partition_name, "odm_dlkm"},
 		propToType{a.partitionProps.Userdata_partition_name, "userdata"},
+		propToType{a.partitionProps.Ota_recovery_ramdisk_name, "ota_recovery_ramdisk"},
+		propToType{a.partitionProps.Ota_recovery_dlkm_name, "ota_recovery_dlkm"},
 		// filesystemInfo from init_boot and vendor_boot actually are re-exports of the ramdisk
 		// images inside of them
 		propToType{a.partitionProps.Init_boot_partition_name, "ramdisk"},
