@@ -133,5 +133,10 @@
         <annotation-rule pattern="libcore.api.IntraCoreApi" recursive="false"/>
       </selection-criteria>
     </api-surface>
+
+    <doc-only>
+      <annotation-rule pattern="android.annotation.DocOnly"/>
+    </doc-only>
+
   </api-surfaces>
 </config>
