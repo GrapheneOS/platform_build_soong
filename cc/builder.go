@@ -1131,10 +1131,13 @@ func transformObjToDynamicBinary(ctx android.ModuleContext,
 
 func clangToolchainDepsPhonyForLdRules(ctx android.ModuleContext) android.Path {
 	clangPath := config.ClangPathString(ctx)
-	return ctx.CreateNinjaPhonyOnce("clangToolchainDepsPhonyForLdRules", []string{
-		filepath.Join(clangPath, "lib/clang/*/lib/**/*"),
-		filepath.Join(clangPath, "lib/libxml2.so*"),
-		filepath.Join(clangPath, "bin/*"),
+	return ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
+		Name: "clangToolchainDepsPhonyForLdRules",
+		Globs: []string{
+			filepath.Join(clangPath, "lib/clang/*/lib/**/*"),
+			filepath.Join(clangPath, "lib/libxml2.so*"),
+			filepath.Join(clangPath, "bin/*"),
+		},
 	})
 }
 

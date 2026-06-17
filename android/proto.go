@@ -83,7 +83,10 @@ func GetProtoFlags(ctx ModuleContext, p *ProtoProperties) ProtoFlags {
 	// (saves ~145 MB at time of writing)
 	createPhonyForIncludeDir := func(deps *Paths, includeDir string) {
 		phonyName := fmt.Sprintf("protoIncDir_%s", strings.ReplaceAll(includeDir, "/", "__"))
-		phony := ctx.CreateNinjaPhonyOnce(phonyName, []string{includeDir + "/**/*.proto"})
+		phony := ctx.CreateNinjaPhonyOnce(CNPOArgs{
+			Name:  phonyName,
+			Globs: []string{includeDir + "/**/*.proto"},
+		})
 		*deps = append(*deps, phony)
 	}
 

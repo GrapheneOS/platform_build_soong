@@ -30,7 +30,12 @@ func init() {
 }
 
 type CreateNinjaPhonyOnceContext interface {
-	CreateNinjaPhonyOnce(name string, globs []string) Path
+	CreateNinjaPhonyOnce(args CNPOArgs) Path
+}
+
+type CNPOArgs struct {
+	Name  string
+	Globs []string
 }
 
 // CreateNinjaPhonyOnce creates a ninja phony with the given name and the dependencies
@@ -42,7 +47,10 @@ type CreateNinjaPhonyOnceContext interface {
 // Then many different modules can reuse the same alias.
 //
 // This function returns the PathForPhony(name).
-func (m *moduleContext) CreateNinjaPhonyOnce(name string, globs []string) Path {
+func (m *moduleContext) CreateNinjaPhonyOnce(args CNPOArgs) Path {
+	name := args.Name
+	globs := args.Globs
+
 	if len(globs) == 0 {
 		return nil
 	}

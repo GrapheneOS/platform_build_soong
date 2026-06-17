@@ -106,12 +106,15 @@ func TransformJarsToSystemModules(ctx android.ModuleContext, jars android.Paths)
 
 	// Dynamic shared libraries required by jarsTosystemModules to execute inside the sandbox.
 	jarsTosystemModulesImplicitsDir := filepath.Join("prebuilts/build-tools", ctx.Config().PrebuiltOS(), "lib64")
-	jarsTosystemModulesImplicitsPhony := ctx.CreateNinjaPhonyOnce("jarsTosystemModulesImplicits", []string{
-		filepath.Join(jarsTosystemModulesImplicitsDir, "libbase.so"),
-		filepath.Join(jarsTosystemModulesImplicitsDir, "libc++.so"),
-		filepath.Join(jarsTosystemModulesImplicitsDir, "liblog.so"),
-		filepath.Join(jarsTosystemModulesImplicitsDir, "libziparchive.so"),
-		filepath.Join(jarsTosystemModulesImplicitsDir, "libz-host.so"),
+	jarsTosystemModulesImplicitsPhony := ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
+		Name: "jarsTosystemModulesImplicits",
+		Globs: []string{
+			filepath.Join(jarsTosystemModulesImplicitsDir, "libbase.so"),
+			filepath.Join(jarsTosystemModulesImplicitsDir, "libc++.so"),
+			filepath.Join(jarsTosystemModulesImplicitsDir, "liblog.so"),
+			filepath.Join(jarsTosystemModulesImplicitsDir, "libziparchive.so"),
+			filepath.Join(jarsTosystemModulesImplicitsDir, "libz-host.so"),
+		},
 	})
 
 	ctx.Build(pctx, android.BuildParams{
