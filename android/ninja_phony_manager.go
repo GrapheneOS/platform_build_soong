@@ -34,9 +34,12 @@ type CreateNinjaPhonyOnceContext interface {
 	CreateNinjaPhonyOnce(args CNPOArgs) Path
 }
 
+// CNPOArgs is the set of arguments that can be passed to CreateNinjaPhonyOnce().
+// Name and Globs are required, the rest of the fields are optional.
 type CNPOArgs struct {
-	Name  string
-	Globs []string
+	Name                   string
+	Globs                  []string
+	FilterDanglingSymlinks bool
 }
 
 // CreateNinjaPhonyOnce creates a ninja phony with the given name and the dependencies
@@ -77,7 +80,10 @@ func (m *moduleContext) CreateNinjaPhonyOnce(args CNPOArgs) Path {
 		}
 		return PathForPhony(m, name)
 	}
-	m.ninjaPhonies[name] = NinjaPhoniesGlobsInfo{depsUnique}
+	m.ninjaPhonies[name] = NinjaPhoniesGlobsInfo{
+		Globs:                  depsUnique,
+		FilterDanglingSymlinks: args.FilterDanglingSymlinks,
+	}
 	return PathForPhony(m, name)
 }
 
@@ -94,9 +100,10 @@ type ninjaPhonyManager struct{}
 // directly in CreateNinjaPhonyOnce().
 func (n *ninjaPhonyManager) GenerateBuildActions(ctx SingletonContext) {
 	type phonyInfo struct {
-		name  string
-		globs uniquelist.UniqueList[string]
-		deps  []Path
+		name                   string
+		globs                  uniquelist.UniqueList[string]
+		filterDanglingSymlinks bool
+		deps                   []Path
 	}
 
 	// Start these datastructures with 2048 capacity to skip some of the early reallocations.
@@ -115,7 +122,10 @@ func (n *ninjaPhonyManager) GenerateBuildActions(ctx SingletonContext) {
 				globResults := make([][]string, 0, globs.Len())
 				globResultCount := 0
 				for glob := range globs.Iter() {
-					globResult, err := ctx.Glob(pathtools.GlobArgs{Pattern: glob})
+					globResult, err := ctx.Glob(pathtools.GlobArgs{
+						Pattern:                glob,
+						FilterDanglingSymlinks: phonyInfo.filterDanglingSymlinks,
+					})
 					if err != nil {
 						ctx.Errorf("%s", err)
 						continue
@@ -164,8 +174,9 @@ func (n *ninjaPhonyManager) GenerateBuildActions(ctx SingletonContext) {
 				continue
 			}
 			phony := &phonyInfo{
-				name:  name,
-				globs: deps.Globs,
+				name:                   name,
+				globs:                  deps.Globs,
+				filterDanglingSymlinks: deps.FilterDanglingSymlinks,
 			}
 			seenPhonies[name] = phony
 			phoniesChan <- phony

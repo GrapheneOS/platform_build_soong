@@ -2230,11 +2230,10 @@ type CommonModuleInfo struct {
 	RuntimeHostToolOrderOnlys      Paths
 }
 
-// NinjaPhoniesGlobsInfo is only necessary because the gob code doesn't support serializing
-// a map[string]UniqueList[string] directly.
 // @auto-generate: gob
 type NinjaPhoniesGlobsInfo struct {
-	Globs uniquelist.UniqueList[string]
+	Globs                  uniquelist.UniqueList[string]
+	FilterDanglingSymlinks bool
 }
 
 // @auto-generate: gob
