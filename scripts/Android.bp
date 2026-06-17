@@ -374,3 +374,11 @@ python_test_host {
         unit_test: true,
     },
 }
+
+python_binary_host {
+    name: "check_profile",
+    main: "check_profile.py",
+    srcs: [
+        "check_profile.py",
+    ],
+}
