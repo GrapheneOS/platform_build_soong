@@ -153,6 +153,12 @@ type PrebuiltEtcProperties struct {
 	// the recovery variant instead.
 	Vendor_ramdisk_available *bool
 
+	// Make this module available when building for ota_recovery ramdisk.
+	Ota_recovery_ramdisk_available *bool
+
+	// Install to partition ota_recovery_ramdisk when set to true.
+	Ota_recovery_ramdisk *bool
+
 	// Make this module available when building for debug ramdisk.
 	Debug_ramdisk_available *bool
 
@@ -281,8 +287,16 @@ func (p *PrebuiltEtc) onlyInVendorRamdisk() bool {
 	return p.ModuleBase.InstallInVendorRamdisk()
 }
 
+func (p *PrebuiltEtc) onlyInOtaRecoveryRamdisk() bool {
+	return p.ModuleBase.InstallInOtaRecoveryRamdisk()
+}
+
 func (p *PrebuiltEtc) InstallInVendorRamdisk() bool {
 	return p.inVendorRamdisk()
+}
+
+func (p *PrebuiltEtc) InstallInOtaRecoveryRamdisk() bool {
+	return p.InOtaRecoveryRamdisk()
 }
 
 func (p *PrebuiltEtc) inDebugRamdisk() bool {
@@ -330,7 +344,8 @@ func (p *PrebuiltEtc) ProductVariantNeeded(ctx android.ImageInterfaceContext) bo
 func (p *PrebuiltEtc) CoreVariantNeeded(ctx android.ImageInterfaceContext) bool {
 	return !p.InstallInRecovery() && !p.InstallInRamdisk() &&
 		!p.InstallInVendorRamdisk() && !p.InstallInDebugRamdisk() &&
-		!p.InstallInVendor() && !p.InstallInProduct() && !p.InstallInOdm()
+		!p.InstallInVendor() && !p.InstallInProduct() && !p.InstallInOdm() &&
+		!p.ModuleBase.InstallInOtaRecoveryRamdisk()
 }
 
 func (p *PrebuiltEtc) RamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
@@ -339,6 +354,11 @@ func (p *PrebuiltEtc) RamdiskVariantNeeded(ctx android.ImageInterfaceContext) bo
 
 func (p *PrebuiltEtc) VendorRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
 	return proptools.Bool(p.properties.Vendor_ramdisk_available) || p.ModuleBase.InstallInVendorRamdisk()
+}
+
+func (p *PrebuiltEtc) OtaRecoveryRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
+	return proptools.Bool(p.properties.Ota_recovery_ramdisk_available) ||
+		p.ModuleBase.InstallInOtaRecoveryRamdisk()
 }
 
 func (p *PrebuiltEtc) DebugRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
@@ -351,10 +371,6 @@ func (p *PrebuiltEtc) InstallInRoot() bool {
 
 func (p *PrebuiltEtc) RecoveryVariantNeeded(ctx android.ImageInterfaceContext) bool {
 	return proptools.Bool(p.properties.Recovery_available) || p.ModuleBase.InstallInRecovery()
-}
-
-func (p *PrebuiltEtc) OtaRecoveryRamdiskVariantNeeded(ctx android.ImageInterfaceContext) bool {
-	return false
 }
 func (p *PrebuiltEtc) ExtraImageVariations(ctx android.ImageInterfaceContext) []string {
 	return nil
@@ -448,6 +464,7 @@ func (p *PrebuiltEtc) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		ctx.PropertyErrorf("sub_dir", "relative_install_path is set. Cannot set sub_dir")
 	}
 	baseInstallDirPath := android.PathForModuleInstall(ctx, p.installBaseDir(ctx), p.SubDir())
+
 	// TODO(b/377304441)
 	if android.Bool(p.properties.Oem_specific) {
 		baseInstallDirPath = android.PathForModuleInPartitionInstall(ctx, ctx.DeviceConfig().OemPath(), p.installBaseDir(ctx), p.SubDir())
@@ -538,13 +555,13 @@ func (p *PrebuiltEtc) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 				installDirPath = baseInstallDirPath
 			}
 			output := android.PathForModuleOut(ctx, filename)
+			p.outputFilePaths = append(p.outputFilePaths, output)
 			ip := installProperties{
 				filename:       filename,
 				sourceFilePath: src,
 				outputFilePath: output,
 				installDirPath: installDirPath,
 			}
-			p.outputFilePaths = append(p.outputFilePaths, output)
 			installs = append(installs, ip)
 			p.installDirPaths = append(p.installDirPaths, installDirPath)
 		}
@@ -665,6 +682,9 @@ func (p *PrebuiltEtc) AndroidMkEntries() []android.AndroidMkEntries {
 	}
 	if p.inVendorRamdisk() && !p.onlyInVendorRamdisk() {
 		nameSuffix = ".vendor_ramdisk"
+	}
+	if p.InOtaRecoveryRamdisk() && !p.onlyInOtaRecoveryRamdisk() {
+		nameSuffix = ".ota_recovery"
 	}
 	if p.inDebugRamdisk() && !p.onlyInDebugRamdisk() {
 		nameSuffix = ".debug_ramdisk"
