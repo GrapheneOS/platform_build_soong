@@ -177,7 +177,7 @@ func (c *soongApiSingleton) GenerateBuildActions(ctx android.SingletonContext) {
 		}
 
 		// Fill metadata by categories
-		c.fillCommonMetadata(&record, commonInfo)
+		c.fillCommonMetadata(ctx, &record, commonInfo)
 		c.fillLicenseMetadata(ctx, m, &record, commonInfo)
 		c.fillTeamMetadata(ctx, m, &record)
 		c.fillTestMetadata(ctx, m, &record, commonInfo)
@@ -199,7 +199,7 @@ func (c *soongApiSingleton) GenerateBuildActions(ctx android.SingletonContext) {
 }
 
 // fillCommonMetadata extracts basic platform and build artifact information.
-func (c *soongApiSingleton) fillCommonMetadata(record *SoongApiModuleRecord, common *android.CommonModuleInfo) {
+func (c *soongApiSingleton) fillCommonMetadata(ctx android.SingletonContext, record *SoongApiModuleRecord, common *android.CommonModuleInfo) {
 	if !common.Enabled {
 		record.Disabled = true
 	}
@@ -212,8 +212,13 @@ func (c *soongApiSingleton) fillCommonMetadata(record *SoongApiModuleRecord, com
 
 	record.Team = common.Team
 
-	if common.InstallFiles != nil {
-		record.InstallFiles = pathsToStrings(common.InstallFiles.InstallFiles)
+	if common.InstallFiles != nil && !common.SkipInstall && !(ctx.Config().KatiEnabled() && common.NoFullInstall) {
+		record.InstallFiles = append(record.InstallFiles, common.InstallFiles.InstallFiles.Strings()...)
+		record.InstallFiles = append(record.InstallFiles, common.InstallFiles.InstalledInitRcPaths.Strings()...)
+		record.InstallFiles = append(record.InstallFiles, common.InstallFiles.InstalledVintfFragmentsPaths.Strings()...)
+		for _, s := range common.InstallFiles.PackagingSpecs {
+			record.InstallFiles = append(record.InstallFiles, s.FullInstallPath().String())
+		}
 	}
 	if common.OutputFiles != nil {
 		record.BuiltFiles = pathsToStrings(common.OutputFiles.DefaultOutputFiles)
