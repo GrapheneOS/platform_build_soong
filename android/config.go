@@ -754,6 +754,7 @@ func NullConfig(outDir, soongOutDir string) Config {
 			outDir:      outDir,
 			soongOutDir: soongOutDir,
 			fs:          pathtools.OsFs,
+			envDeps:     &envDeps{},
 		},
 	}
 }
