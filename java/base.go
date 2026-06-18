@@ -1298,9 +1298,9 @@ func (j *Module) computeAllowedDirectDeps(ctx android.ModuleContext, flags javaB
 	for _, path := range flags.classpath.Strings() {
 		for _, lib := range implicitKotlinLibs {
 			if strings.Contains(path, "/"+lib+".jar") {
-				if ctx.Device() && strings.Contains(path, "linux_glibc_common") {
+				if ctx.Device() && strings.Contains(path, ctx.Config().BuildOSCommonTarget.String()) {
 					flags.allowedDirectDeps = append(flags.allowedDirectDeps, path)
-				} else if ctx.Host() && strings.Contains(path, "android_common") {
+				} else if ctx.Host() && strings.Contains(path, ctx.Config().AndroidCommonTarget.String()) {
 					flags.allowedDirectDeps = append(flags.allowedDirectDeps, path)
 				}
 			}
