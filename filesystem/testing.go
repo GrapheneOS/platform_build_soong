@@ -43,6 +43,8 @@ var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 		"check_radio_versions",
 		"apex-ls",
 		"apex_sepolicy_tests",
+		"extract_kernel",
+		"lz4",
 	),
 	android.SetBuildDateFileEnvVarForTests(),
 	android.PrepareForTestWithHostTools(

@@ -108,8 +108,9 @@ func getAidlIncludesAsPhonies(ctx android.ModuleContext, aidlGlobalFlags string)
 			}
 
 			phonyName := "genAidl_" + strings.ReplaceAll(includeDir, "/", "-")
-			phonyPath := ctx.CreateNinjaPhonyOnce(phonyName, []string{
-				filepath.Join(includeDir, "**/*.aidl"),
+			phonyPath := ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
+				Name:  phonyName,
+				Globs: []string{filepath.Join(includeDir, "**/*.aidl")},
 			})
 			phonies = append(phonies, phonyPath)
 		}

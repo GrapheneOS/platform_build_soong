@@ -186,22 +186,22 @@ class MCPServer:
             # Hydrate arguments
             tool_args_obj = tool_def.args_model.from_dict(arguments)
 
+            # Capture Output
+            output_text = ""
+            error_text = ""
+
             # Hydrate Context
-            if hasattr(tool_args_obj, 'product') and hasattr(tool_args_obj, 'release') and hasattr(tool_args_obj, 'variant'):
-                 env_overrides = getattr(tool_args_obj, 'env_vars', None)
-                 ctx = BuildContext(tool_args_obj.product, tool_args_obj.release, tool_args_obj.variant, env_overrides=env_overrides)
-            else:
-                 raise ToolError("Tool arguments must contain product, release, and variant.")
+            product = getattr(tool_args_obj, 'product', None)
+            release = getattr(tool_args_obj, 'release', None)
+            variant = getattr(tool_args_obj, 'variant', None)
+            env_overrides = getattr(tool_args_obj, 'env_vars', None)
+            ctx = BuildContext(product, release, variant, env_overrides=env_overrides)
 
             # Prepare Progress Callback
             progress_callback = None
             if progress_token is not None:
                 def progress_callback(current: float, total: Optional[float] = None, etr: Optional[float] = None) -> None:
                     self.send_progress(progress_token, current, total, etr)
-
-            # Capture Output
-            output_text = ""
-            error_text = ""
             f_out = io.StringIO()
             f_err = io.StringIO()
 
@@ -217,6 +217,8 @@ class MCPServer:
                 content.append({"type": "text", "text": output_text})
             if error_text:
                 content.append({"type": "text", "text": f"--- Stderr ---\n{error_text}"})
+            if ctx is not None:
+                content.append({"type": "text", "text": f"--- Target Configuration ---\nProduct: {ctx.product}\nRelease: {ctx.release}\nVariant: {ctx.variant}"})
 
             return self.create_response(request_id, {
                 "content": content
@@ -241,6 +243,8 @@ class MCPServer:
                         content.append({"type": "text", "text": output_text})
                     if error_text:
                         content.append({"type": "text", "text": f"--- Stderr ---\n{error_text}"})
+                    if ctx is not None:
+                        content.append({"type": "text", "text": f"--- Target Configuration ---\nProduct: {ctx.product}\nRelease: {ctx.release}\nVariant: {ctx.variant}"})
                     return self.create_response(request_id, {"content": content})
                 except Exception as inner_e:
                      tb = traceback.format_exc()
@@ -261,6 +265,8 @@ class MCPServer:
                 content.append({"type": "text", "text": f"--- Output ---\n{output_text}"})
             if error_text:
                 content.append({"type": "text", "text": f"--- Stderr ---\n{error_text}"})
+            if ctx is not None:
+                content.append({"type": "text", "text": f"--- Target Configuration ---\nProduct: {ctx.product}\nRelease: {ctx.release}\nVariant: {ctx.variant}"})
             return self.create_error(request_id, -32603, str(e), content=content)
 
         except ToolError as e:
@@ -270,6 +276,8 @@ class MCPServer:
                 content.append({"type": "text", "text": f"--- Output ---\n{output_text}"})
             if error_text:
                 content.append({"type": "text", "text": f"--- Stderr ---\n{error_text}"})
+            if ctx is not None:
+                content.append({"type": "text", "text": f"--- Target Configuration ---\nProduct: {ctx.product}\nRelease: {ctx.release}\nVariant: {ctx.variant}"})
             return self.create_error(request_id, -32603, str(e), content=content)
 
         except Exception as e:
@@ -280,6 +288,8 @@ class MCPServer:
                 content.append({"type": "text", "text": f"--- Output ---\n{output_text}"})
             if error_text:
                 content.append({"type": "text", "text": f"--- Stderr ---\n{error_text}"})
+            if ctx is not None:
+                content.append({"type": "text", "text": f"--- Target Configuration ---\nProduct: {ctx.product}\nRelease: {ctx.release}\nVariant: {ctx.variant}"})
             return self.create_error(request_id, -32603, str(e), content=content)
 
     def send_progress(self, progress_token: Any, progress: float, total: Optional[float] = None, etr: Optional[float] = None) -> None:

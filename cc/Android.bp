@@ -169,6 +169,7 @@ phony {
 
 all_artless_denylists {
     name: "libandroid_native_denylist",
+    native_bridge_supported: true,
     visibility: [
         "//visibility:any_system_partition",
     ],

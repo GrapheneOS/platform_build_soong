@@ -249,15 +249,17 @@ def main() -> None:
 
     debug_mode = args.debug
 
+    error_response: dict[str, Any] = {}
+
     try:
         data = json.loads(args.args_json)
         tool_args_obj = tool_def.args_model.from_dict(data)
 
-        if hasattr(tool_args_obj, 'product') and hasattr(tool_args_obj, 'release') and hasattr(tool_args_obj, 'variant'):
-             args_env_vars = getattr(tool_args_obj, 'env_vars', None)
-             ctx = BuildContext(tool_args_obj.product, tool_args_obj.release, tool_args_obj.variant, args_env_vars)
-        else:
-             raise ToolError(f"Tool arguments for '{args.command}' must contain product, release, and variant.")
+        product = getattr(tool_args_obj, 'product', None)
+        release = getattr(tool_args_obj, 'release', None)
+        variant = getattr(tool_args_obj, 'variant', None)
+        args_env_vars = getattr(tool_args_obj, 'env_vars', None)
+        ctx = BuildContext(product, release, variant, args_env_vars)
 
         output_text = ""
         error_text = ""
@@ -292,6 +294,11 @@ def main() -> None:
         # Build output envelope
         response = {
             "status": "success",
+            "configuration": {
+                "product": ctx.product,
+                "release": ctx.release,
+                "variant": ctx.variant
+            },
             "result": result
         }
         if output_text:
@@ -307,6 +314,12 @@ def main() -> None:
             "message": str(e),
             "failures": [dataclasses.asdict(f) for f in e.failures] if e.failures else []
         }
+        if ctx is not None:
+            error_response["configuration"] = {
+                "product": ctx.product,
+                "release": ctx.release,
+                "variant": ctx.variant
+            }
         if debug_mode:
             error_response["traceback"] = traceback.format_exc()
         print(json.dumps(error_response, indent=2))
@@ -316,6 +329,12 @@ def main() -> None:
             "status": "error",
             "message": str(e)
         }
+        if ctx is not None:
+            error_response["configuration"] = {
+                "product": ctx.product,
+                "release": ctx.release,
+                "variant": ctx.variant
+            }
         if debug_mode:
             error_response["traceback"] = traceback.format_exc()
         print(json.dumps(error_response, indent=2))

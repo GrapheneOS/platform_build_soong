@@ -240,7 +240,7 @@ func (fs *ZipFilesystem) extractAllApexes() error {
 							payloadImg.String()).Run()
 					case fsExt4:
 						_ = Command(fs.ToolPaths["debugfs"],
-							"-R", fmt.Sprintf("rdump /%s %s", target, dest.String()),
+							"-R", fmt.Sprintf("rdump /%s %s", target, dest.Dir().String()),
 							payloadImg.String()).Run()
 					default:
 						errChan <- fmt.Errorf("cannot extract files from unknown filesystem %s", payloadImg)

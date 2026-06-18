@@ -48,11 +48,14 @@ var (
 )
 
 func LinuxToolchainRustFlags(ctx ToolchainFlagsContext) cc_config.FlagsWithDeps {
-	depsPhony := ctx.CreateNinjaPhonyOnce("linuxToolchainRustDeps", []string{
-		filepath.Join(LinuxGccRoot(), LinuxGccTriple(), "lib32", "*"),
-		filepath.Join(LinuxGccRoot(), LinuxGccTriple(), "lib64", "*"),
-		filepath.Join(LinuxGccRoot(), "lib/gcc", LinuxGccTriple(), LinuxGccVersion(), "*"),
-		filepath.Join(LinuxGccRoot(), "sysroot/usr/lib/**/*"),
+	depsPhony := ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
+		Name: "linuxToolchainRustDeps",
+		Globs: []string{
+			filepath.Join(LinuxGccRoot(), LinuxGccTriple(), "lib32", "*"),
+			filepath.Join(LinuxGccRoot(), LinuxGccTriple(), "lib64", "*"),
+			filepath.Join(LinuxGccRoot(), "lib/gcc", LinuxGccTriple(), LinuxGccVersion(), "*"),
+			filepath.Join(LinuxGccRoot(), "sysroot/usr/lib/**/*"),
+		},
 	})
 	return cc_config.FlagsWithDeps{
 		Flags: []string{

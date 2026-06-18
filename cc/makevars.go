@@ -178,7 +178,7 @@ type FakeToolchainFlagsContext struct {
 	android.MakeVarsContext
 }
 
-func (f *FakeToolchainFlagsContext) CreateNinjaPhonyOnce(_ string, _ []string) android.Path {
+func (f *FakeToolchainFlagsContext) CreateNinjaPhonyOnce(_ android.CNPOArgs) android.Path {
 	// Don't do this. Makevars won't read the deps of the flags so it's not needed.
 	return android.PathForPhony(f, "FakeToolchainFlagsContextPhony")
 }

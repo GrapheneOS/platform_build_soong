@@ -219,7 +219,7 @@ func init() {
 	pctx.Import("android/soong/android")
 	android.RegisterParallelSingletonType("dexpreopt-soong-config", func() android.Singleton {
 		return &globalSoongConfigSingleton{}
-	}).AddToolDeps("construct_uffd_gc_flag")
+	})
 }
 
 func constructPath(ctx android.PathContext, path string) android.Path {
@@ -757,7 +757,7 @@ func buildUffdGcFlag(ctx android.BuilderContext, global *GlobalConfig) {
 		kernelVersionFile := android.PathForOutput(ctx, "dexpreopt/kernel_version_for_uffd_gc.txt")
 
 		// Determine the UFFD GC flag by the kernel version file.
-		rule := android.NewRuleBuilder(pctx, ctx)
+		rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
 		rule.Command().
 			BuiltTool("construct_uffd_gc_flag").
 			Input(kernelVersionFile).

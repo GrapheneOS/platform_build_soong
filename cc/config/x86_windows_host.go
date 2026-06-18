@@ -124,10 +124,13 @@ var (
 
 func WindowsX86Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	windowsGccRoot := WindowsGccRoot(ctx.Config())
-	depsPhony := ctx.CreateNinjaPhonyOnce("windowsX86LdFlagsDeps", []string{
-		filepath.Join(windowsGccRoot, windowsGccTriple, "bin", "*"),
-		filepath.Join(windowsGccRoot, "lib/gcc", windowsGccTriple, "4.8.3", "32", "*"),
-		filepath.Join(windowsGccRoot, windowsGccTriple, "lib32", "*"),
+	depsPhony := ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
+		Name: "windowsX86LdFlagsDeps",
+		Globs: []string{
+			filepath.Join(windowsGccRoot, windowsGccTriple, "bin", "*"),
+			filepath.Join(windowsGccRoot, "lib/gcc", windowsGccTriple, "4.8.3", "32", "*"),
+			filepath.Join(windowsGccRoot, windowsGccTriple, "lib32", "*"),
+		},
 	})
 	return FlagsWithDeps{
 		Flags: []string{
@@ -147,10 +150,13 @@ func WindowsX86Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 
 func WindowsX8664Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	windowsGccRoot := WindowsGccRoot(ctx.Config())
-	depsPhony := ctx.CreateNinjaPhonyOnce("windowsX8664LdFlagsDeps", []string{
-		filepath.Join(windowsGccRoot, windowsGccTriple, "bin", "*"),
-		filepath.Join(windowsGccRoot, "lib/gcc", windowsGccTriple, "4.8.3", "*"),
-		filepath.Join(windowsGccRoot, windowsGccTriple, "lib64", "*"),
+	depsPhony := ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
+		Name: "windowsX8664LdFlagsDeps",
+		Globs: []string{
+			filepath.Join(windowsGccRoot, windowsGccTriple, "bin", "*"),
+			filepath.Join(windowsGccRoot, "lib/gcc", windowsGccTriple, "4.8.3", "*"),
+			filepath.Join(windowsGccRoot, windowsGccTriple, "lib64", "*"),
+		},
 	})
 	return FlagsWithDeps{
 		Flags: []string{

@@ -28,6 +28,7 @@ func init() {
 
 func RegisterTestOwnershipBuildComponents(ctx RegistrationContext) {
 	ctx.RegisterModuleType("test_ownership", TestOwnershipFactory)
+	ctx.RegisterParallelSingletonType("test_ownership_validator", TestOwnershipValidatorFactory)
 }
 
 // @auto-generate: gob
@@ -67,7 +68,6 @@ func (t *testOwnershipModule) GenerateAndroidBuildActions(ctx ModuleContext) {
 		ctx.PropertyErrorf("team", "top-level team is not supported on test_ownership modules; define team on test module %q instead", *t.properties.Test_module)
 	}
 
-	// TODO(b/521206316): Enforce duplicate binding checks for 'test_module'.
 	for i, classOwner := range t.properties.Class_owners {
 		if classOwner.Class_pattern == nil {
 			ctx.PropertyErrorf(fmt.Sprintf("class_owners[%d].class_pattern", i), "class_pattern must be specified")
@@ -95,4 +95,32 @@ func TestOwnershipFactory() Module {
 	module.AddProperties(&module.properties)
 	InitAndroidModule(module)
 	return module
+}
+
+type testOwnershipValidatorSingleton struct {
+}
+
+func TestOwnershipValidatorFactory() Singleton {
+	return &testOwnershipValidatorSingleton{}
+}
+
+func (t *testOwnershipValidatorSingleton) GenerateBuildActions(ctx SingletonContext) {
+	observedBindings := make(map[string]string)
+
+	ctx.VisitAllModuleProxies(func(module ModuleProxy) {
+		if ctx.ModuleType(module) == "test_ownership" {
+			if info, ok := OtherModuleProvider(ctx, module, TestOwnershipInfoProvider); ok {
+				if info.Properties.Test_module != nil {
+					testModuleName := *info.Properties.Test_module
+					if previousModule, duplicate := observedBindings[testModuleName]; duplicate {
+						ctx.OtherModulePropertyErrorf(module, "test_module",
+							"Duplicate test_ownership definitions found for test_module %q: also defined in module %q",
+							testModuleName, previousModule)
+					} else {
+						observedBindings[testModuleName] = module.Name()
+					}
+				}
+			}
+		}
+	})
 }
