@@ -193,7 +193,7 @@ type ModuleConfig struct {
 	ClassLoaderContexts            ClassLoaderContextMap
 
 	Archs               []android.ArchType
-	DexPreoptImagesDeps []android.OutputPaths
+	DexPreoptImagesDeps []android.Paths
 
 	DexPreoptImageLocationsOnHost   []string // boot image location on host (file path without the arch subdirectory)
 	DexPreoptImageLocationsOnDevice []string // boot image location on device (file path without the arch subdirectory)
@@ -399,12 +399,12 @@ func ParseModuleConfig(ctx android.PathContext, data []byte) (*ModuleConfig, err
 	config.ModuleConfig.PreoptBootClassPathDexFiles = constructPaths(ctx, config.PreoptBootClassPathDexFiles)
 
 	// This needs to exist, but dependencies are already handled in Make, so we don't need to pass them through JSON.
-	config.ModuleConfig.DexPreoptImagesDeps = make([]android.OutputPaths, len(config.ModuleConfig.Archs))
+	config.ModuleConfig.DexPreoptImagesDeps = make([]android.Paths, len(config.ModuleConfig.Archs))
 
 	return config.ModuleConfig, nil
 }
 
-func pathsListToStringLists(pathsList []android.OutputPaths) [][]string {
+func pathsListToStringLists(pathsList []android.Paths) [][]string {
 	ret := make([][]string, 0, len(pathsList))
 	for _, paths := range pathsList {
 		ret = append(ret, paths.Strings())

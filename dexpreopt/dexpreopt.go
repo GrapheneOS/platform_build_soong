@@ -68,7 +68,7 @@ func GenerateProfileRule(ctx android.BuilderContext, globalSoong *GlobalSoongCon
 		}
 	}()
 
-	rule = android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule = android.NewRuleBuilder(pctx, ctx)
 
 	generateProfile := module.ProfileClassListing.Valid() && !global.DisableGenerateProfile
 	generateBootProfile := module.ProfileBootListing.Valid() && !global.DisableGenerateProfile
@@ -157,8 +157,8 @@ func profileCommand(ctx android.PathContext, globalSoong *GlobalSoongConfig, glo
 	profileInstalledPath := module.DexLocation + ".prof"
 
 	if !module.ProfileIsTextListing {
-		rule.Command().Text("rm -f").Output(profilePath)
-		rule.Command().Text("touch").Output(profilePath)
+		rule.Command().BuiltTool("rm").Flag("-f").Output(profilePath)
+		rule.Command().BuiltTool("touch").Output(profilePath)
 	}
 
 	cmd := rule.Command().
@@ -198,8 +198,8 @@ func bootProfileCommand(ctx android.PathContext, globalSoong *GlobalSoongConfig,
 	profileInstalledPath := module.DexLocation + ".bprof"
 
 	if !module.ProfileIsTextListing {
-		rule.Command().Text("rm -f").Output(profilePath)
-		rule.Command().Text("touch").Output(profilePath)
+		rule.Command().BuiltTool("rm").Flag("-f").Output(profilePath)
+		rule.Command().BuiltTool("touch").Output(profilePath)
 	}
 
 	cmd := rule.Command().
@@ -291,9 +291,9 @@ func dexpreoptCommand(ctx android.BuilderContext, globalSoong *GlobalSoongConfig
 	systemServerJars := global.AllSystemServerJars(ctx)
 	systemServerClasspathJars := global.AllSystemServerClasspathJars(ctx)
 
-	rule.Command().FlagWithArg("mkdir -p ", filepath.Dir(odexPath.String()))
-	rule.Command().FlagWithOutput("rm -f ", odexPath).
-		FlagWithArg("rm -f ", odexSymbolsPath.String())
+	rule.Command().BuiltTool("mkdir").Flag("-p").Text(filepath.Dir(odexPath.String()))
+	rule.Command().BuiltTool("rm").Flag("-f").Output(odexPath)
+	rule.Command().BuiltTool("rm").Flag("-f").Text(odexSymbolsPath.String())
 
 	if jarIndex := systemServerJars.IndexOfJar(module.Name); jarIndex >= 0 {
 		// System server jars should be dexpreopted together: class loader context of each jar
@@ -379,9 +379,14 @@ func dexpreoptCommand(ctx android.BuilderContext, globalSoong *GlobalSoongConfig
 	}
 
 	cmd := rule.Command().
-		Text(`ANDROID_LOG_TAGS="*:e"`).
-		Tool(globalSoong.Dex2oat).
-		Flag("--avoid-storing-invocation").
+		Text(`ANDROID_LOG_TAGS="*:e"`)
+	if DexpreoptRunningInSoong {
+		cmd.BuiltTool(Dex2oatModuleName(ctx.Config()))
+	} else {
+		// Fallback for dexpreopt_gen (Make) which doesn't support sandboxing.
+		cmd.Tool(globalSoong.Dex2oat)
+	}
+	cmd.Flag("--avoid-storing-invocation").
 		FlagWithOutput("--write-invocation-to=", invocationPath).ImplicitOutput(invocationPath).
 		Flag("--runtime-arg").FlagWithArg("-Xms", global.Dex2oatXms).
 		Flag("--runtime-arg").FlagWithArg("-Xmx", global.Dex2oatXmx).
@@ -389,7 +394,7 @@ func dexpreoptCommand(ctx android.BuilderContext, globalSoong *GlobalSoongConfig
 		Flag("--runtime-arg").FlagWithList("-Xbootclasspath-locations:", module.PreoptBootClassPathDexLocations, ":").
 		Flag("${class_loader_context_arg}").
 		Flag("${stored_class_loader_context_arg}").
-		FlagWithArg("--boot-image=", strings.Join(module.DexPreoptImageLocationsOnHost, ":")).Implicits(module.DexPreoptImagesDeps[archIdx].Paths()).
+		FlagWithArg("--boot-image=", strings.Join(module.DexPreoptImageLocationsOnHost, ":")).Implicits(module.DexPreoptImagesDeps[archIdx]).
 		FlagWithInput("--dex-file=", module.DexPath).
 		FlagWithArg("--dex-location=", module.DexLocation).
 		FlagWithOutput("--oat-file=", odexPath).ImplicitOutput(vdexPath).
@@ -405,7 +410,7 @@ func dexpreoptCommand(ctx android.BuilderContext, globalSoong *GlobalSoongConfig
 		Flag("--abort-on-hard-verifier-error").
 		Flag("--force-determinism").
 		FlagWithArg("--no-inline-from=", "core-oj.jar").
-		Text("$(cat").Input(globalSoong.UffdGcFlag).Text(")")
+		Text("$(").BuiltTool("cat").Input(globalSoong.UffdGcFlag).Text(")")
 
 	var preoptFlags []string
 	if len(module.PreoptFlags) > 0 {
@@ -464,7 +469,7 @@ func dexpreoptCommand(ctx android.BuilderContext, globalSoong *GlobalSoongConfig
 		dmPath := module.BuildPath.InSameDir(ctx, "generated.dm")
 		dmInstalledPath := pathtools.ReplaceExtension(module.DexLocation, "dm")
 		tmpPath := module.BuildPath.InSameDir(ctx, "primary.vdex")
-		rule.Command().Text("cp -f").Input(vdexPath).Output(tmpPath)
+		rule.Command().BuiltTool("cp").Flag("-f").Input(vdexPath).Output(tmpPath)
 		rule.Command().Tool(globalSoong.SoongZip).
 			FlagWithArg("-L", "9").
 			FlagWithOutput("-o", dmPath).
@@ -521,9 +526,9 @@ func dexpreoptCommand(ctx android.BuilderContext, globalSoong *GlobalSoongConfig
 		cmd.FlagWithInput("--profile-file=", profile)
 	}
 
-	cmd.Text("$(cat").Input(globalSoong.AssumeValueFlags).Text(")")
+	cmd.Text("$(").BuiltTool("cat").Input(globalSoong.AssumeValueFlags).Text(")")
 
-	cmd.Text("$(cat").Input(globalSoong.ProfileCodeFlag).Text(")")
+	cmd.Text("$(").BuiltTool("cat").Input(globalSoong.ProfileCodeFlag).Text(")")
 
 	rule.Install(odexPath, odexInstallPath)
 	rule.Install(vdexPath, vdexInstallPath)
