@@ -51,6 +51,8 @@ type DeclarationsModule struct {
 		// Container(system/system_ext/vendor/apex) that this module belongs to
 		Container string
 
+		Group_declarations []string
+
 		// The flags will only be repackaged if this prop is true.
 		Exportable bool
 	}
@@ -75,6 +77,12 @@ type implicitValuesTagType struct {
 }
 
 var implicitValuesTag = implicitValuesTagType{}
+
+type groupDeclarationsTagType struct {
+	blueprint.BaseDependencyTag
+}
+
+var groupDeclarationsTag = groupDeclarationsTagType{}
 
 func (module *DeclarationsModule) DepsMutator(ctx android.BottomUpMutatorContext) {
 	// Validate Properties
@@ -102,6 +110,9 @@ func (module *DeclarationsModule) DepsMutator(ctx android.BottomUpMutatorContext
 		if len(valueSets) > 0 {
 			ctx.AddDependency(ctx.Module(), implicitValuesTagType{ReleaseConfig: rcName}, valueSets...)
 		}
+	}
+	if len(module.properties.Group_declarations) > 0 {
+		ctx.AddDependency(ctx.Module(), groupDeclarationsTag, module.properties.Group_declarations...)
 	}
 }
 
