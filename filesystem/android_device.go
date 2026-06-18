@@ -370,7 +370,7 @@ func (a *androidDevice) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	a.hostInitVerifierCheckDepsMutator(ctx)
-	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions", "apex-ls", "apex_sepolicy_tests", "extract_kernel", "lz4", "img_from_target_files", "build_super_image", "zip2zip", "lpmake", "treble_labeling_tests", "aapt2")
+	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions", "apex-ls", "apex_sepolicy_tests", "extract_kernel", "lz4", "img_from_target_files", "build_super_image", "zip2zip", "lpmake", "treble_labeling_tests", "aapt2", "generate-self-extracting-archive")
 }
 
 func (a *androidDevice) addDepsForTargetFilesMetadata(ctx android.BottomUpMutatorContext) {
@@ -1884,7 +1884,7 @@ func (a *androidDevice) buildWithLicenseZip(ctx android.ModuleContext) {
 	}
 
 	intermediateZip := android.PathForModuleOut(ctx, "with-license", name+".zip")
-	intermediateBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	intermediateBuilder := android.NewRuleBuilder(pctx, ctx)
 	intermediateBuilder.Command().
 		BuiltTool("zip2zip").
 		FlagWithInput("-i ", a.targetFilesZip).
@@ -1895,7 +1895,7 @@ func (a *androidDevice) buildWithLicenseZip(ctx android.ModuleContext) {
 		Text("OTA/android-info.txt:android-info.txt")
 	intermediateBuilder.Build("with_license_intermediate_zip", "with-license intermediate zip")
 
-	withLicenseBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	withLicenseBuilder := android.NewRuleBuilder(pctx, ctx)
 	withLicenseBuilder.Command().
 		BuiltTool("generate-self-extracting-archive").
 		Output(withLicense).

@@ -51,6 +51,7 @@ var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 		"lpmake",
 		"treble_labeling_tests",
 		"aapt2",
+		"generate-self-extracting-archive",
 	),
 	android.SetBuildDateFileEnvVarForTests(),
 	android.PrepareForTestWithHostTools(
