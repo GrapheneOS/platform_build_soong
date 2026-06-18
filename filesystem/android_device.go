@@ -2258,12 +2258,13 @@ func (a *androidDevice) checkVintf(ctx android.ModuleContext) android.Paths {
 	}
 	checkVintfLogs = append(checkVintfLogs, a.createMonolithicVintfCompatibleLog(ctx, fsInfoMap))
 
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 	rule.SetPhonyOutput()
 	cmd := rule.Command()
 	for _, checkVintfLog := range checkVintfLogs {
 		cmd.Textf(" echo %s; cat %s; echo; ", checkVintfLog, checkVintfLog).Implicit(checkVintfLog)
 	}
+	cmd.ImplicitBuiltTool("cat")
 	cmd.ImplicitOutput(android.PathForPhony(ctx, "check-vintf-all"))
 	rule.Build("check-vintf-all", "check-vintf-all")
 	return checkVintfLogs
