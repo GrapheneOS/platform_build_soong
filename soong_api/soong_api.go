@@ -439,6 +439,7 @@ func (c *soongApiSingleton) fillGenruleMetadata(ctx android.SingletonContext, m 
 
 // cleanupRecord performs final deduplication of collected strings.
 func (c *soongApiSingleton) cleanupRecord(record *SoongApiModuleRecord) {
+	record.InstallFiles = android.FirstUniqueStrings(record.InstallFiles)
 	record.BuiltFiles = android.FirstUniqueStrings(record.BuiltFiles)
 	record.StaticLibs = android.FirstUniqueStrings(record.StaticLibs)
 	record.StaticLibFiles = android.FirstUniqueStrings(record.StaticLibFiles)
