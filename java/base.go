@@ -2943,6 +2943,12 @@ func (j *Module) IDEInfo(ctx android.BaseModuleContext, dpInfo *android.IdeInfo)
 		dpInfo.Strict_deps = *j.properties.Strict_deps
 	}
 
+	if j.linter.properties.Lint.Baseline_filename != nil {
+		dpInfo.Lint = &android.LintIdeInfo{
+			Baseline_filename: android.PathForModuleSrc(ctx, *j.linter.properties.Lint.Baseline_filename).String(),
+		}
+	}
+
 	for _, props := range j.GetProperties() {
 		if p, ok := props.(android.IdeInfoPopulator); ok {
 			p.PopulateIdeInfo(ctx, dpInfo)

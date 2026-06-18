@@ -3850,6 +3850,7 @@ type IdeInfo struct {
 	Jni_libs                   []string          `json:"jni_libs,omitempty"`
 	Ravenwood                  *RavenwoodIdeInfo `json:"ravenwood,omitempty"`
 	Statsd                     *StatsdIdeInfo    `json:"statsd,omitempty"`
+	Lint                       *LintIdeInfo      `json:"lint,omitempty"`
 }
 
 // @auto-generate: gob
@@ -3893,6 +3894,11 @@ type StatsdIdeInfo struct {
 	ClassName   string `json:"class_name,omitempty"`
 }
 
+// @auto-generate: gob
+type LintIdeInfo struct {
+	Baseline_filename string `json:"baseline_filename,omitempty"`
+}
+
 // Merge merges two IdeInfos and produces a new one, leaving the original unchanged
 func (i IdeInfo) Merge(other *IdeInfo) IdeInfo {
 	return IdeInfo{
@@ -3929,6 +3935,7 @@ func (i IdeInfo) Merge(other *IdeInfo) IdeInfo {
 		Jni_libs:                   mergeStringLists(i.Jni_libs, other.Jni_libs),
 		Ravenwood:                  i.Ravenwood.merge(other.Ravenwood),
 		Statsd:                     i.Statsd.merge(other.Statsd),
+		Lint:                       i.Lint.merge(other.Lint),
 	}
 }
 
@@ -4004,6 +4011,18 @@ func (s *StatsdIdeInfo) merge(other *StatsdIdeInfo) *StatsdIdeInfo {
 		ModuleName:  mergeString(s.ModuleName, other.ModuleName),
 		PackageName: mergeString(s.PackageName, other.PackageName),
 		ClassName:   mergeString(s.ClassName, other.ClassName),
+	}
+}
+
+func (l *LintIdeInfo) merge(other *LintIdeInfo) *LintIdeInfo {
+	if l == nil {
+		return other
+	}
+	if other == nil {
+		return l
+	}
+	return &LintIdeInfo{
+		Baseline_filename: mergeString(l.Baseline_filename, other.Baseline_filename),
 	}
 }
 
