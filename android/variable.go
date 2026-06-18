@@ -339,6 +339,7 @@ type ProductVariables struct {
 	VendorPath                               *string  `json:",omitempty"`
 	VendorDlkmPath                           *string  `json:",omitempty"`
 	BuildingVendorImage                      *bool    `json:",omitempty"`
+	BoardPrebuiltVendorImage                 *bool    `json:",omitempty"`
 	OdmPath                                  *string  `json:",omitempty"`
 	BuildingOdmImage                         *bool    `json:",omitempty"`
 	OdmDlkmPath                              *string  `json:",omitempty"`
