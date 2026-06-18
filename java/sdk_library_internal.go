@@ -24,6 +24,7 @@ import (
 	"android/soong/etc"
 	"android/soong/java/config"
 
+	"github.com/google/blueprint/pathtools"
 	"github.com/google/blueprint/proptools"
 )
 
@@ -385,7 +386,7 @@ func (module *SdkLibrary) createDroidstubs(mctx android.DefaultableHookContext, 
 		// If it exists then pass a lint-baseline.txt through to droidstubs.
 		baselinePath := path.Join(apiDir, apiScope.apiFilePrefix+"lint-baseline.txt")
 		baselinePathRelativeToRoot := path.Join(mctx.ModuleDir(), baselinePath)
-		paths, err := mctx.GlobWithDeps(baselinePathRelativeToRoot, nil)
+		paths, err := mctx.Glob(pathtools.GlobArgs{Pattern: baselinePathRelativeToRoot})
 		if err != nil {
 			mctx.ModuleErrorf("error checking for presence of %s: %s", baselinePathRelativeToRoot, err)
 		}

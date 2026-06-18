@@ -1361,7 +1361,9 @@ func (j *Module) setupRoomSchemaProcessing(ctx android.ModuleContext, flags java
 	var schemaDeps android.Paths
 	if srcDir := j.roomSchemaDir(); srcDir != nil {
 		schemaSrcDir := android.PathForModuleSrc(ctx, *srcDir)
-		schemaSrcFiles := ctx.GlobFiles(filepath.Join(schemaSrcDir.String(), "**/*.json"), nil)
+		schemaSrcFiles := ctx.GlobFiles(pathtools.GlobArgs{
+			Pattern: filepath.Join(schemaSrcDir.String(), "**/*.json"),
+		})
 		for _, srcFile := range schemaSrcFiles {
 			rel := android.Rel(ctx, schemaSrcDir.String(), srcFile.String())
 			dstFile := schemaOutDir.Join(ctx, rel)

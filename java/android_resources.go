@@ -19,6 +19,8 @@ import (
 	"strings"
 
 	"android/soong/android"
+
+	"github.com/google/blueprint/pathtools"
 )
 
 //go:generate go run ../../blueprint/gobtools/codegen
@@ -76,9 +78,9 @@ func isPathEnclosed(path string, limit string) bool {
 func androidResourceGlobInternal(ctx android.EarlyModuleContext, dir android.Path, globOutside bool, enclosureRoot string, visited map[string]bool) android.Paths {
 	var rawFiles android.Paths
 	if globOutside {
-		rawFiles = ctx.GlobFilesOutsideModuleDir(filepath.Join(dir.String(), "**/*"), androidResourceIgnoreFilenames)
+		rawFiles = ctx.GlobFilesOutsideModuleDir(pathtools.GlobArgs{Pattern: filepath.Join(dir.String(), "**/*"), Excludes: androidResourceIgnoreFilenames})
 	} else {
-		rawFiles = ctx.GlobFiles(filepath.Join(dir.String(), "**/*"), androidResourceIgnoreFilenames)
+		rawFiles = ctx.GlobFiles(pathtools.GlobArgs{Pattern: filepath.Join(dir.String(), "**/*"), Excludes: androidResourceIgnoreFilenames})
 	}
 	files := make(android.Paths, 0, len(rawFiles))
 	for _, f := range rawFiles {

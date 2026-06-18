@@ -22,6 +22,7 @@ import (
 	"android/soong/aidl_library"
 
 	"github.com/google/blueprint"
+	"github.com/google/blueprint/pathtools"
 	"github.com/google/blueprint/proptools"
 
 	"android/soong/android"
@@ -99,6 +100,8 @@ func genYacc(ctx android.ModuleContext, rule *android.RuleBuilder, yaccFile andr
 		}
 	}
 
+	bisonDeps := ctx.GlobFilesOutsideModuleDir(pathtools.GlobArgs{Pattern: "prebuilts/build-tools/common/bison/**/*"})
+
 	cmd.Text("BISON_PKGDATADIR=prebuilts/build-tools/common/bison").
 		FlagWithInput("M4=", ctx.Config().PrebuiltBuildTool(ctx, "m4")).
 		Implicits(ctx.Config().PrebuiltBuildToolLibs(ctx)).
@@ -107,7 +110,7 @@ func genYacc(ctx android.ModuleContext, rule *android.RuleBuilder, yaccFile andr
 		Flags(flags).
 		FlagWithOutput("--defines=", headerFile).
 		Flag("-o").Output(outFile).Input(yaccFile).
-		Implicits(ctx.GlobFilesOutsideModuleDir("prebuilts/build-tools/common/bison/**/*", nil))
+		Implicits(bisonDeps)
 
 	return ret
 }
@@ -308,7 +311,7 @@ func genSources(
 			baseDir := strings.TrimSuffix(srcFile.String(), srcFile.Rel())
 			flagDeps := slices.Concat(
 				buildFlags.aidlFlagsDeps,
-				ctx.GlobFilesOutsideModuleDir(filepath.Join(baseDir, "**/*.aidl"), nil),
+				ctx.GlobFilesOutsideModuleDir(pathtools.GlobArgs{Pattern: filepath.Join(baseDir, "**/*.aidl")}),
 			)
 			cppFile, aidlHeaders := genAidl(
 				ctx,

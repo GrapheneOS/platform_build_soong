@@ -40,7 +40,7 @@ type PathContext interface {
 
 type PathGlobContext interface {
 	PathContext
-	GlobWithDeps(globPattern string, excludes []string) ([]string, error)
+	Glob(args pathtools.GlobArgs) ([]string, error)
 }
 
 var _ PathContext = SingletonContext(nil)
@@ -66,10 +66,9 @@ type EarlyModulePathContext interface {
 
 var _ EarlyModulePathContext = ModuleContext(nil)
 
-// Glob globs files and directories matching globPattern relative to ModuleDir(),
-// paths in the excludes parameter will be omitted.
-func Glob(ctx EarlyModulePathContext, globPattern string, excludes []string) Paths {
-	ret, err := ctx.GlobWithDeps(globPattern, excludes)
+// Glob globs files and directories matching globPattern relative to ModuleDir().
+func Glob(ctx EarlyModulePathContext, args pathtools.GlobArgs) Paths {
+	ret, err := ctx.Glob(args)
 	if err != nil {
 		ctx.ModuleErrorf("glob: %s", err.Error())
 	}
@@ -77,9 +76,8 @@ func Glob(ctx EarlyModulePathContext, globPattern string, excludes []string) Pat
 }
 
 // GlobFiles globs *only* files (not directories) matching globPattern relative to ModuleDir().
-// Paths in the excludes parameter will be omitted.
-func GlobFiles(ctx EarlyModulePathContext, globPattern string, excludes []string) Paths {
-	ret, err := ctx.GlobWithDeps(globPattern, excludes)
+func GlobFiles(ctx EarlyModulePathContext, args pathtools.GlobArgs) Paths {
+	ret, err := ctx.Glob(args)
 	if err != nil {
 		ctx.ModuleErrorf("glob: %s", err.Error())
 	}
@@ -92,8 +90,8 @@ func GlobFiles(ctx EarlyModulePathContext, globPattern string, excludes []string
 // Unlike GlobFiles(), this function allows globbing files from anywhere in the source tree,
 // not just in the current module's directory. Prefer GlobFiles() over this, it was added to handle
 // legacy include_dirs use cases, which should be switched to local_include_dirs.
-func GlobFilesOutsideModuleDir(ctx PathGlobContext, globPattern string, excludes []string) Paths {
-	globResults, err := ctx.GlobWithDeps(globPattern, excludes)
+func GlobFilesOutsideModuleDir(ctx PathGlobContext, args pathtools.GlobArgs) Paths {
+	globResults, err := ctx.Glob(args)
 	if err != nil {
 		switch c := ctx.(type) {
 		case EarlyModulePathContext:
@@ -895,7 +893,7 @@ func expandOneSrcPath(input sourcePathInput) (Paths, error) {
 	} else {
 		p := pathForModuleSrc(input.context, input.path)
 		if pathtools.IsGlob(input.path) {
-			paths := GlobFiles(input.context, p.String(), input.expandedExcludes)
+			paths := GlobFiles(input.context, pathtools.GlobArgs{Pattern: p.String(), Excludes: input.expandedExcludes})
 			return PathsWithModuleSrcSubDir(input.context, paths, ""), nil
 		} else {
 			if exists, _, err := input.context.Config().fs.Exists(p.String()); err != nil {
@@ -961,7 +959,7 @@ func PathsWithOptionalDefaultForModuleSrc(ctx ModuleMissingDepsPathContext, inpu
 	// Use Glob so that if the default doesn't exist, a dependency is added so that when it
 	// is created, we're run again.
 	path := filepath.Join(ctx.ModuleDir(), def)
-	return Glob(ctx, path, nil)
+	return Glob(ctx, pathtools.GlobArgs{Pattern: path})
 }
 
 // Strings returns the Paths in string form
@@ -1331,7 +1329,7 @@ func existsWithDependencies(ctx PathGlobContext, path SourcePath) (exists bool, 
 
 	// Use glob to produce proper dependencies, even though we only want
 	// a single file.
-	files, err = ctx.GlobWithDeps(path.String(), nil)
+	files, err = ctx.Glob(pathtools.GlobArgs{Pattern: path.String()})
 
 	if err != nil {
 		return false, fmt.Errorf("glob: %s", err.Error())
