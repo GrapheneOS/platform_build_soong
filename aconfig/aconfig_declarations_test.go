@@ -227,3 +227,68 @@ func TestGenerateAndroidBuildActions(t *testing.T) {
 		}
 	}
 }
+
+func TestAconfigDeclarationsWithGroupDeclarations(t *testing.T) {
+	t.Run("valid export", func(t *testing.T) {
+		bp := `
+			aconfig_declarations {
+				name: "module_name",
+				package: "com.example.package",
+				container: "com.android.foo",
+				exportable: true,
+				srcs: [
+					"foo.aconfig",
+				],
+				group_declarations: [
+					"exported_group",
+				],
+			}
+
+			aconfig_declarations {
+				name: "exported_group",
+				package: "com.example.package.exported",
+				container: "com.android.foo",
+				exportable: true,
+				srcs: [
+					"bar.aconfig",
+				],
+			}
+		`
+		result := runTest(t, android.FixtureExpectsNoErrors, bp)
+
+		module := result.ModuleForTests(t, "module_name", "")
+		rule := module.Rule("aconfig")
+		android.AssertStringDoesContain(t, "rule must contain group-cache", rule.Args["group_caches"], "--group-cache ")
+	})
+
+	t.Run("container mismatch", func(t *testing.T) {
+		bp := `
+			aconfig_declarations {
+				name: "module_name",
+				package: "com.example.package",
+				container: "com.android.foo",
+				exportable: true,
+				srcs: [
+					"foo.aconfig",
+				],
+				group_declarations: [
+					"exported_group",
+				],
+			}
+
+			aconfig_declarations {
+				name: "exported_group",
+				package: "com.example.package.exported",
+				container: "com.android.bar",
+				exportable: true,
+				srcs: [
+					"bar.aconfig",
+				],
+			}
+		`
+		errorHandler := android.FixtureExpectsAtLeastOneErrorMatchingPattern("does not match")
+		android.GroupFixturePreparers(PrepareForTestWithAconfigBuildComponents).
+			ExtendWithErrorHandler(errorHandler).
+			RunTestWithBp(t, bp)
+	})
+}

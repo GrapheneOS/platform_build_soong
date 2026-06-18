@@ -40,6 +40,7 @@ var (
 				` ${allow-read-write}`,
 				` ${mainline-beta-namespace-config}`,
 				` ${force-read-only}`,
+				` ${group_caches}`,
 				` --cache ${out}.tmp`,
 				` && `, android.CpIfChanged, ` ${out}.tmp ${out}`,
 			//				` --build-id ${release_version}` +
@@ -48,7 +49,7 @@ var (
 			// Write declarations and values to a response file to avoid command line length limits.
 			RspfileContent: "${declarations} ${values}",
 			Restat:         true,
-		}, "release_version", "package", "container", "declarations", "values", "default-permission", "allow-read-write", "mainline-beta-namespace-config", "force-read-only")
+		}, "release_version", "package", "container", "declarations", "values", "default-permission", "allow-read-write", "mainline-beta-namespace-config", "force-read-only", "group_caches")
 
 	// For create-device-config-sysprops: Generate aconfig flag value map text file
 	aconfigTextRule = pctx.AndroidStaticRule("aconfig_text",
