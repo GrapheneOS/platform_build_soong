@@ -79,6 +79,10 @@ type PartitionNameProperties struct {
 	Vendor_kernel_ramdisk_partition_name *string
 	// Names of the custom partition filesystem modules
 	Custom_partitions []string
+	// Name of the ota_recovery_ramdisk module
+	Ota_recovery_ramdisk_name *string
+	// Name of the ota_recovery_dlkm module
+	Ota_recovery_dlkm_name *string
 }
 
 type StageDeviceFilePairProp struct {
@@ -328,6 +332,9 @@ func (a *androidDevice) DepsMutator(ctx android.BottomUpMutatorContext) {
 	addDependencyIfDefined(a.partitionProps.Recovery_partition_name)
 	addDependencyIfDefined(a.partitionProps.Ramdisk_partition_name)
 	addDependencyIfDefined(a.partitionProps.Vendor_kernel_ramdisk_partition_name)
+	addDependencyIfDefined(a.partitionProps.Ota_recovery_ramdisk_name)
+	addDependencyIfDefined(a.partitionProps.Ota_recovery_dlkm_name)
+
 	for _, vbmetaPartition := range a.partitionProps.Vbmeta_partitions {
 		ctx.AddDependency(ctx.Module(), filesystemDepTag, vbmetaPartition)
 	}

@@ -44,6 +44,7 @@ bootstrap_go_package {
         "fsverity_metadata.go",
         "host_init_verifier_check.go",
         "logical_partition.go",
+        "ota_recovery.go",
         "prebuilt.go",
         "raw_binary.go",
         "radio.go",

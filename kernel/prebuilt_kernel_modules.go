@@ -256,6 +256,8 @@ func (pkm *prebuiltKernelModules) GenerateAndroidBuildActions(ctx android.Module
 		installDir = android.PathForModuleInPartitionInstall(ctx, "vendor_ramdisk", "lib", "modules")
 	} else if pkm.InstallInVendorKernelRamdisk() {
 		installDir = android.PathForModuleInPartitionInstall(ctx, "vendor_kernel_ramdisk", "lib", "modules")
+	} else if pkm.InstallInOtaRecoveryDlkm() {
+		installDir = android.PathForModuleInPartitionInstall(ctx, "ota_recovery_dlkm", "lib", "modules")
 	}
 
 	if pkm.KernelVersion() != "" {
@@ -272,6 +274,12 @@ func (pkm *prebuiltKernelModules) GenerateAndroidBuildActions(ctx android.Module
 	installPath := ctx.InstallFileWithExtraFilesZip(installDir, "modules.load", loadFile, installsZip)
 	dests = append(dests, installPath.String())
 
+	// For recovery environments, ensure both modules.load and modules.load.recovery exist physically.
+	if pkm.InstallInOtaRecoveryDlkm() {
+		installPathRecovery := ctx.InstallFile(installDir, "modules.load.recovery", loadFile)
+		dests = append(dests, installPathRecovery.String())
+	}
+
 	ctx.SetOutputFiles(android.Paths{installsZip}, ".modules.zip")
 
 	// TODO(b/466436522): we no longer include the files in the zip file here.
@@ -285,7 +293,9 @@ func (pkm *prebuiltKernelModules) GenerateAndroidBuildActions(ctx android.Module
 // Return a string representation of the dlkm partition this module is installed on,
 // for the kernel_modules_builder tool.
 func partition(ctx android.ModuleContext) string {
-	if ctx.InstallInSystemDlkm() {
+	if ctx.InstallInOtaRecoveryDlkm() {
+		return "ota_recovery_dlkm"
+	} else if ctx.InstallInSystemDlkm() {
 		return "system_dlkm"
 	} else if ctx.InstallInVendorDlkm() {
 		return "vendor_dlkm"

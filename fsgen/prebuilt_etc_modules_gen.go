@@ -35,24 +35,26 @@ type srcBaseFileInstallBaseFileTuple struct {
 // prebuilt src files grouped by the install partitions.
 // Each groups are a mapping of the relative install path to the name of the files
 type prebuiltSrcGroupByInstallPartition struct {
-	system         map[string][]srcBaseFileInstallBaseFileTuple
-	system_ext     map[string][]srcBaseFileInstallBaseFileTuple
-	product        map[string][]srcBaseFileInstallBaseFileTuple
-	vendor         map[string][]srcBaseFileInstallBaseFileTuple
-	recovery       map[string][]srcBaseFileInstallBaseFileTuple
-	vendor_dlkm    map[string][]srcBaseFileInstallBaseFileTuple
-	vendor_ramdisk map[string][]srcBaseFileInstallBaseFileTuple
+	system               map[string][]srcBaseFileInstallBaseFileTuple
+	system_ext           map[string][]srcBaseFileInstallBaseFileTuple
+	product              map[string][]srcBaseFileInstallBaseFileTuple
+	vendor               map[string][]srcBaseFileInstallBaseFileTuple
+	recovery             map[string][]srcBaseFileInstallBaseFileTuple
+	vendor_dlkm          map[string][]srcBaseFileInstallBaseFileTuple
+	vendor_ramdisk       map[string][]srcBaseFileInstallBaseFileTuple
+	ota_recovery_ramdisk map[string][]srcBaseFileInstallBaseFileTuple
 }
 
 func newPrebuiltSrcGroupByInstallPartition() *prebuiltSrcGroupByInstallPartition {
 	return &prebuiltSrcGroupByInstallPartition{
-		system:         map[string][]srcBaseFileInstallBaseFileTuple{},
-		system_ext:     map[string][]srcBaseFileInstallBaseFileTuple{},
-		product:        map[string][]srcBaseFileInstallBaseFileTuple{},
-		vendor:         map[string][]srcBaseFileInstallBaseFileTuple{},
-		recovery:       map[string][]srcBaseFileInstallBaseFileTuple{},
-		vendor_dlkm:    map[string][]srcBaseFileInstallBaseFileTuple{},
-		vendor_ramdisk: map[string][]srcBaseFileInstallBaseFileTuple{},
+		system:               map[string][]srcBaseFileInstallBaseFileTuple{},
+		system_ext:           map[string][]srcBaseFileInstallBaseFileTuple{},
+		product:              map[string][]srcBaseFileInstallBaseFileTuple{},
+		vendor:               map[string][]srcBaseFileInstallBaseFileTuple{},
+		recovery:             map[string][]srcBaseFileInstallBaseFileTuple{},
+		vendor_dlkm:          map[string][]srcBaseFileInstallBaseFileTuple{},
+		vendor_ramdisk:       map[string][]srcBaseFileInstallBaseFileTuple{},
+		ota_recovery_ramdisk: map[string][]srcBaseFileInstallBaseFileTuple{},
 	}
 }
 
@@ -81,12 +83,15 @@ func appendIfCorrectInstallPartition(partitionToInstallPathList []partitionToIns
 				srcMap = srcGroup.product
 			case "vendor":
 				srcMap = srcGroup.vendor
+
 			case "recovery":
 				srcMap = srcGroup.recovery
 			case "vendor_dlkm":
 				srcMap = srcGroup.vendor_dlkm
 			case "vendor_ramdisk":
 				srcMap = srcGroup.vendor_ramdisk
+			case "ota_recovery_ramdisk":
+				srcMap = srcGroup.ota_recovery_ramdisk
 			}
 			if srcMap != nil {
 				srcMap[installDir] = append(srcMap[installDir], srcBaseFileInstallBaseFileTuple{
@@ -153,9 +158,10 @@ type partitionToInstallPath struct {
 }
 
 func getPartitionToInstallPathList(ctx android.LoadHookContext) []partitionToInstallPath {
-	// System is intentionally added at the last to consider the scenarios where
-	// non-system partitions are installed as part of the system partition
+	// Specialized partitions must be prioritized to avoid being shadowed by generic ones.
+	// For example, 'vendor_ramdisk' must come before 'vendor' because they share prefixes.
 	partitionToInstallPathList := []partitionToInstallPath{
+		{name: "ota_recovery_ramdisk", installPath: "ota_recovery_ramdisk"},
 		{name: "recovery", installPath: "recovery/root"},
 		{name: "vendor", installPath: ctx.DeviceConfig().VendorPath()},
 		{name: "vendor_dlkm", installPath: ctx.DeviceConfig().VendorDlkmPath()},
@@ -174,6 +180,39 @@ func processProductCopyFiles(ctx android.LoadHookContext) map[string]*prebuiltSr
 	productCopyFileMap := uniqueExistingProductCopyFileMap(ctx)
 
 	partitionToInstallPath := getPartitionToInstallPathList(ctx)
+
+	// Combine with OTA recovery firmware lists
+	if ctx.DeviceConfig().BuildingOtaRecoveryImage() {
+		otaRecoveryFwEntries := append(ctx.DeviceConfig().BoardOtaRecoveryFirmwareList(), ctx.DeviceConfig().BoardOtaRecoveryExtraFirmware()...)
+		for _, entry := range otaRecoveryFwEntries {
+			srcDestList := strings.Split(entry, ":")
+			if len(srcDestList) < 2 {
+				continue
+			}
+			src, dest := srcDestList[0], srcDestList[1]
+			relSrc := android.ToRelativeSourcePath(ctx, src)
+			optionalPath := android.ExistentPathForSource(ctx, relSrc)
+
+			if optionalPath.Valid() {
+				if _, ok := productCopyFileMap[relSrc]; !ok {
+					productCopyFileMap[relSrc] = []DestInfo{}
+				}
+				targetPath := filepath.Join("ota_recovery_ramdisk", dest)
+				alreadyMapped := false
+				for _, d := range productCopyFileMap[relSrc] {
+					if d.DestPath == targetPath {
+						alreadyMapped = true
+						break
+					}
+				}
+				if !alreadyMapped {
+					productCopyFileMap[relSrc] = append(productCopyFileMap[relSrc], DestInfo{
+						DestPath: targetPath,
+					})
+				}
+			}
+		}
+	}
 	groupedSources := map[string]*prebuiltSrcGroupByInstallPartition{}
 	for _, src := range android.SortedKeys(productCopyFileMap) {
 		destInfos := productCopyFileMap[src]
@@ -201,6 +240,7 @@ type prebuiltModuleProperties struct {
 	Recovery                                  *bool
 	Ramdisk                                   *bool
 	Vendor_ramdisk                            *bool
+	Ota_recovery_ramdisk                      *bool
 	Install_in_root                           *bool
 	Install_path_skip_first_stage_ramdisk_dir *bool
 
@@ -324,6 +364,8 @@ func prebuiltEtcModuleProps(ctx android.LoadHookContext, moduleName, partition, 
 		// Enforce partition path to be "TARGET_COPY_OUT_VENDOR_RAMDISK" by skipping "first_stage_ramdisk".
 		moduleProps.Install_path_skip_first_stage_ramdisk_dir = proptools.BoolPtr(true)
 		moduleProps.Install_in_root = proptools.BoolPtr(true)
+	case "ota_recovery_ramdisk":
+		moduleProps.Ota_recovery_ramdisk = proptools.BoolPtr(true)
 	case "recovery":
 		// To match the logic in modulePartition() in android/paths.go
 		if ctx.DeviceConfig().BoardUsesRecoveryAsBoot() && strings.HasPrefix(destDir, "first_stage_ramdisk") {
@@ -401,11 +443,11 @@ func createPrebuiltEtcModulesInDirectory(ctx android.LoadHookContext, partition,
 			installBaseFiles = append(installBaseFiles, tuple.installBaseFile)
 		}
 
-		// For recovery partition, we unconditionally set install_in_root to true
-		// to ensure that ps.Partition() is just "recovery", avoiding path duplication
+		// For recovery and OTA recovery partitions, we unconditionally set install_in_root to true
+		// to ensure that ps.Partition() is just the partition name, avoiding path duplication
 		// issues in filesystem packaging. We then use Relative_install_path to
-		// specify the full path under recovery/root/.
-		if partition == "recovery" ||
+		// specify the full path under the partition root.
+		if partition == "recovery" || partition == "ota_recovery_ramdisk" ||
 			(partition == "system" && firstInstallPath == "root" && destDir == ".") {
 			propsList = append(propsList, &prebuiltInstallInRootProperties{
 				Install_in_root: proptools.BoolPtr(true),
@@ -469,6 +511,7 @@ func createPrebuiltEtcModulesForPartition(ctx android.LoadHookContext, partition
 // Creates prebuilt_* modules based on the install paths and returns the list of generated
 // module names
 func createPrebuiltEtcModules(ctx android.LoadHookContext) (ret []string) {
+	var otaRecoveryRet []string
 	groupedSources := processProductCopyFiles(ctx)
 	for _, srcDir := range android.SortedKeys(groupedSources) {
 		groupedSource := groupedSources[srcDir]
@@ -479,7 +522,13 @@ func createPrebuiltEtcModules(ctx android.LoadHookContext) (ret []string) {
 		ret = append(ret, createPrebuiltEtcModulesForPartition(ctx, "recovery", srcDir, groupedSource.recovery)...)
 		ret = append(ret, createPrebuiltEtcModulesForPartition(ctx, "vendor_dlkm", srcDir, groupedSource.vendor_dlkm)...)
 		ret = append(ret, createPrebuiltEtcModulesForPartition(ctx, "vendor_ramdisk", srcDir, groupedSource.vendor_ramdisk)...)
+
+		otaPartitionModules := createPrebuiltEtcModulesForPartition(ctx, "ota_recovery_ramdisk", srcDir, groupedSource.ota_recovery_ramdisk)
+		ret = append(ret, otaPartitionModules...)
+		otaRecoveryRet = append(otaRecoveryRet, otaPartitionModules...)
 	}
+
+	filesystem.CreateOtaRecoveryFragments(ctx, otaRecoveryRet)
 
 	return ret
 }

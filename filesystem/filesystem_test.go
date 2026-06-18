@@ -1231,6 +1231,7 @@ android_filesystem {
 	name: "vendor_ramdisk_fragment",
 	type: "compressed_cpio",
 	ramdisk_fragment_name: "dlkm",
+	ramdisk_fragment_type: "DLKM",
 }
 bootimg {
 	name: "vendor_boot",
@@ -1257,6 +1258,7 @@ android_filesystem {
 	name: "vendor_ramdisk_fragment",
 	type: "compressed_cpio",
 	ramdisk_fragment_name: "dlkm",
+	ramdisk_fragment_type: "DLKM",
 }
 bootimg {
 	name: "vendor_boot",

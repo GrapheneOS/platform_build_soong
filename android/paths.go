@@ -2120,7 +2120,11 @@ func modulePartition(ctx ModuleInstallPathContext, device bool) string {
 		} else if ctx.InstallInOtaRecoveryRamdisk() {
 			partition = ctx.DeviceConfig().OtaRecoveryRamdiskPath()
 			if !ctx.InstallInRoot() {
-				partition += "/system"
+				if ctx.SocSpecific() || ctx.InstallInVendor() {
+					partition += "/vendor"
+				} else {
+					partition += "/system"
+				}
 			}
 		} else if ctx.SocSpecific() || ctx.InstallInVendor() {
 			partition = ctx.DeviceConfig().VendorPath()

@@ -337,6 +337,10 @@ type ramdiskFragmentInfo struct {
 	// Will be used as --ramdisk_name
 	Ramdisk_name string
 
+	// Type of the ramdisk fragment (e.g. DLKM, PLATFORM).
+	// Will be used as --ramdisk_type
+	Ramdisk_type string
+
 	// The root staging directory of the filesystem.
 	RootDir android.Path
 }
@@ -454,10 +458,9 @@ func (b *bootimg) buildBootImage(ctx android.ModuleContext, kernel android.Path)
 	for _, fragment := range b.properties.Ramdisk_fragment_modules {
 		fragmentModule := ctx.GetDirectDepProxyWithTag(fragment, bootimgRamdiskFragmentDep)
 		if info, exists := android.OtherModuleProvider(ctx, fragmentModule, ramdiskFragmentInfoProvider); exists {
-			if info.Ramdisk_name != "16K" {
-				// mkbootimg only accepts {none,platform,recovery,dlkm} or an integer for --ramdisk_type.
-				// "16K" is not a valid type and cannot be parsed as an integer, so we skip it.
-				cmd.FlagWithArg("--ramdisk_type ", strings.ToUpper(info.Ramdisk_name))
+			// We only want to add the --ramdisk_type flag to the build command if it was explicitly configured on the module (i.e., it is non-empty).
+			if info.Ramdisk_type != "" {
+				cmd.FlagWithArg("--ramdisk_type ", info.Ramdisk_type)
 			}
 			cmd.FlagWithArg("--ramdisk_name ", info.Ramdisk_name)
 			cmd.FlagWithInput("--vendor_ramdisk_fragment ", info.Output)
