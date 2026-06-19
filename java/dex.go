@@ -955,6 +955,7 @@ type compileDexParams struct {
 	minSdkVersion           android.ApiLevel
 	classesJar              android.Path
 	jarName                 string
+	jarDir                  string
 	artProfileInput         *string
 	artProfileForValidation *string
 }
@@ -1012,6 +1013,9 @@ func (d *dexer) compileDex(ctx android.ModuleContext, dexParams *compileDexParam
 	javalibJar := android.PathForModuleOut(ctx, "dex", dexParams.jarName).OutputPath
 	cleanPhonyPath := android.PathForModuleOut(ctx, "dex", dexParams.jarName+"-partialcompileclean").OutputPath
 	outDir := android.PathForModuleOut(ctx, "dex")
+	if dexParams.jarDir != "" {
+		outDir = android.PathForModuleOut(ctx, dexParams.jarDir)
+	}
 
 	zipFlags := "--ignore_missing_files --quiet"
 	if proptools.Bool(d.dexProperties.Uncompress_dex) {
@@ -1205,6 +1209,7 @@ func (d *dexer) compileDex(ctx android.ModuleContext, dexParams *compileDexParam
 				minSdkVersion:           dexParams.minSdkVersion,
 				classesJar:              dexParams.classesJar,
 				jarName:                 unoptimizedJarName,
+				jarDir:                  "dex_unoptimized",
 				artProfileInput:         nil,
 				artProfileForValidation: nil,
 			}
