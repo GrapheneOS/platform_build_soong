@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -232,5 +233,54 @@ func TestInitRoCpuAbilist(t *testing.T) {
 
 	if props["ro.product.cpu.abilist"] != "arm64-v8a,armeabi-v7a" {
 		t.Errorf("expected arm64-v8a,armeabi-v7a, got %v", props["ro.product.cpu.abilist"])
+	}
+}
+
+func TestLoadProperties_MalformedLine(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "prop_test_malformed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	var warnings []string
+	oldLogger := logger
+	logger = func(format string, v ...interface{}) {
+		warnings = append(warnings, fmt.Sprintf(format, v...))
+	}
+	defer func() { logger = oldLogger }()
+
+	fs := &mockFsForProps{
+		hostRoot: tempDir,
+		files: map[string]string{
+			"/system/build.prop": `
+valid.property=true
+malformed line without equals sign
+another.valid.property=123
+`,
+		},
+	}
+
+	props, err := loadProperties(fs, "")
+	if err != nil {
+		t.Fatalf("loadProperties should not fail on malformed line, but got: %v", err)
+	}
+
+	if props["valid.property"] != "true" {
+		t.Errorf("expected true, got %v", props["valid.property"])
+	}
+	if props["another.valid.property"] != "123" {
+		t.Errorf("expected 123, got %v", props["another.valid.property"])
+	}
+
+	foundWarning := false
+	for _, w := range warnings {
+		if strings.Contains(w, "malformed system property line") {
+			foundWarning = true
+			break
+		}
+	}
+	if !foundWarning {
+		t.Errorf("expected warning about malformed property line, got warnings: %v", warnings)
 	}
 }

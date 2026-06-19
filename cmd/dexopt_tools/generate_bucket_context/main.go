@@ -43,15 +43,6 @@ import (
 	soong_zip "android/soong/zip"
 )
 
-var abiToIsa = map[string]string{
-	"x86_64":      "x86_64",
-	"x86":         "x86",
-	"arm64-v8a":   "arm64",
-	"armeabi-v7a": "arm",
-	"armeabi":     "arm",
-	"riscv64":     "riscv64",
-}
-
 var sdkRegex = regexp.MustCompile(`targetSdkVersion:'(.+)'`)
 var libRegex = regexp.MustCompile(`uses-library(-not-required)?:'(.+)'`)
 
@@ -154,7 +145,7 @@ func getIsasForApk(hostApkPath string, defaultIsa string, supportedIsas map[stri
 
 	apkIsas := make(map[string]bool)
 	for abi := range libAbis {
-		if isa, ok := abiToIsa[abi]; ok && supportedIsas[isa] {
+		if isa, ok := dexopt_tools_lib.AbiToIsa[abi]; ok && supportedIsas[isa] {
 			apkIsas[isa] = true
 		}
 	}
@@ -306,7 +297,7 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 
 	supportedIsas := make(map[string]bool)
 	for idx, isa := range isas {
-		if mappedIsa, ok := abiToIsa[isa]; ok {
+		if mappedIsa, ok := dexopt_tools_lib.AbiToIsa[isa]; ok {
 			isas[idx] = mappedIsa
 		}
 		supportedIsas[isas[idx]] = true

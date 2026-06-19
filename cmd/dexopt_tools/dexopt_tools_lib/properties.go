@@ -142,7 +142,7 @@ func loadPropertiesFromFile(fs Filesystem, devicePath DevicePath, keyFilter stri
 			}
 			props[key] = value
 		} else {
-			return fmt.Errorf("malformed system property line %q in file %q", line, devicePath)
+			logger("Warning: malformed system property line %q in file %q", line, devicePath)
 		}
 	}
 	return scanner.Err()

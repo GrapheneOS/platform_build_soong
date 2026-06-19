@@ -1012,7 +1012,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 					dexoptFiles[rel] = info.SourcePath
 				} else if info.SymlinkTarget != "" {
 					if filepath.IsAbs(info.SymlinkTarget) {
-						ctx.PropertyErrorf("packaging", "absolute symlink %q pointing to %q is not supported", rel, info.SymlinkTarget)
+						fmt.Printf("WARNING: absolute symlink %q pointing to %q is not supported, skipping\n", rel, info.SymlinkTarget)
 						continue
 					}
 					target := filepath.Join(filepath.Dir(rel), info.SymlinkTarget)
