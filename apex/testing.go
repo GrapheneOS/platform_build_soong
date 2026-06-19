@@ -43,6 +43,7 @@ var PrepareForTestWithApexBuildComponents = android.GroupFixturePreparers(
 		"cp",
 		"deapexer",
 		"debugfs",
+		"dex2oatd",
 		"dexdeps",
 		"echo",
 		"find",

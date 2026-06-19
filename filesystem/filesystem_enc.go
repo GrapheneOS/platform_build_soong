@@ -406,6 +406,10 @@ func (r ramdiskFragmentInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) 
 		return err
 	}
 
+	if err = gobtools.EncodeString(buf, r.Ramdisk_type); err != nil {
+		return err
+	}
+
 	if err = gobtools.EncodeInterface(ctx, buf, r.RootDir); err != nil {
 		return err
 	}
@@ -414,7 +418,7 @@ func (r ramdiskFragmentInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) 
 
 func (r ramdiskFragmentInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":filesystem.ramdiskFragmentInfo")
-	hasher.WriteInt(3)
+	hasher.WriteInt(4)
 	hasher.WriteString(":filesystem.android.Path")
 	val1 := r.Output == nil
 	if val1 {
@@ -440,6 +444,8 @@ func (r ramdiskFragmentInfo) CustomHash(hasher *proptools.Hasher) error {
 	}
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.Ramdisk_name)
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.Ramdisk_type)
 	hasher.WriteString(":filesystem.android.Path")
 	val4 := r.RootDir == nil
 	if val4 {
@@ -482,12 +488,17 @@ func (r *ramdiskFragmentInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader)
 		return err
 	}
 
-	if val5, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+	err = gobtools.DecodeString(buf, &r.Ramdisk_type)
+	if err != nil {
 		return err
-	} else if val5 == nil {
+	}
+
+	if val6, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+		return err
+	} else if val6 == nil {
 		r.RootDir = nil
 	} else {
-		r.RootDir = val5.(android.Path)
+		r.RootDir = val6.(android.Path)
 	}
 
 	return err

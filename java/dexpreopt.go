@@ -330,10 +330,25 @@ Please make sure that the value of PRODUCT_APEX_(SYSTEM_SERVER|STANDALONE_SYSTEM
 	d.dexpreopt(ctx, libraryName, dexJarFile)
 }
 
+// needsDex2oatDep returns true if the module requires the dex2oat host tool dependency.
+func (d *dexpreopter) needsDex2oatDep(ctx android.BottomUpMutatorContext) bool {
+	dexpreopterInterface, ok := ctx.Module().(DexpreopterInterface)
+	return ok &&
+		dexpreopterInterface.IsInstallable() &&
+		android.IsModulePreferred(ctx.Module()) &&
+		ctx.Device() &&
+		!d.isTest &&
+		d.dexpreoptProperties.Dex_preopt.Enabled.GetOrDefault(ctx, true) &&
+		dexpreopt.IsDex2oatNeeded(ctx)
+}
+
 // dexpreopter is not a real module, but is included in other modules. They should call this
 // DepsMutator method if they use dexpreopter.dexpreopt().
 func (d *dexpreopter) DepsMutator(ctx android.BottomUpMutatorContext) {
 	ctx.AddHostToolDependencies("cp_if_changed")
+	if d.needsDex2oatDep(ctx) {
+		ctx.AddHostToolDependencies(dexpreopt.Dex2oatModuleName(ctx.Config()))
+	}
 }
 
 func (d *dexpreopter) dexpreopt(ctx android.ModuleContext, libName string, dexJarFile android.Path) {
@@ -392,12 +407,12 @@ func (d *dexpreopter) dexpreopt(ctx android.ModuleContext, libName string, dexJa
 
 	var archs []android.ArchType
 	var images android.Paths
-	var imagesDeps []android.OutputPaths
+	var imagesDeps []android.Paths
 	for _, target := range targets {
 		archs = append(archs, target.Arch.ArchType)
 		variant := bootImage.getVariant(target)
 		images = append(images, variant.imagePathOnHost)
-		imagesDeps = append(imagesDeps, variant.imagesDeps)
+		imagesDeps = append(imagesDeps, android.Concat(variant.imagesDeps.Paths(), variant.baseImagesDeps))
 	}
 	// The image locations for all Android variants are identical.
 	hostImageLocations, deviceImageLocations := bootImage.getAnyAndroidVariant().imageLocations()

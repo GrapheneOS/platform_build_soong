@@ -24,6 +24,7 @@ import (
 	"android/soong/android"
 
 	"github.com/google/blueprint"
+	"github.com/google/blueprint/pathtools"
 )
 
 //go:generate go run ../../blueprint/gobtools/codegen
@@ -370,11 +371,11 @@ func checkAbiDumpList(ctx android.SingletonContext, stubLibraries []string) {
 		platformAbiDumpDir = "prebuilts/abi-dumps/platform/current"
 	}
 
-	vndkAbiDumps, err := ctx.GlobWithDeps(vndkAbiDumpDir+"/**/*.so.lsdump", nil)
+	vndkAbiDumps, err := ctx.Glob(pathtools.GlobArgs{Pattern: vndkAbiDumpDir + "/**/*.so.lsdump"})
 	if err != nil {
 		ctx.Errorf("%s", err)
 	}
-	platformAbiDumps, err := ctx.GlobWithDeps(platformAbiDumpDir+"/**/*.so.lsdump", nil)
+	platformAbiDumps, err := ctx.Glob(pathtools.GlobArgs{Pattern: platformAbiDumpDir + "/**/*.so.lsdump"})
 	if err != nil {
 		ctx.Errorf("%s", err)
 	}

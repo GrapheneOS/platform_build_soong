@@ -69,7 +69,7 @@ var prepareForSdkTestWithApex = android.GroupFixturePreparers(
 var prepareForSdkTest = android.GroupFixturePreparers(
 	cc.PrepareForTestWithCcDefaultModules,
 	genrule.PrepareForTestWithGenRuleBuildComponents,
-	java.PrepareForTestWithJavaBuildComponents,
+	java.PrepareForTestWithJavaDefaultModules,
 	PrepareForTestWithSdkBuildComponents,
 
 	prepareForSdkTestWithApex,

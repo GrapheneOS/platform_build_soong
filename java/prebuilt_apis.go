@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/google/blueprint/pathtools"
 	"github.com/google/blueprint/proptools"
 
 	"android/soong/android"
@@ -208,7 +209,7 @@ func globScopeDir(mctx android.LoadHookContext, subdir string, subdir_glob strin
 	dir := mctx.ModuleDir() + "/" + subdir
 	for _, scope := range []string{"public", "system", "test", "core", "module-lib", "system-server"} {
 		glob := fmt.Sprintf("%s/%s/%s", dir, scope, subdir_glob)
-		vfiles, err := mctx.GlobWithDeps(glob, nil)
+		vfiles, err := mctx.Glob(pathtools.GlobArgs{Pattern: glob})
 		if err != nil {
 			mctx.ModuleErrorf("failed to glob %s files under %q: %s", subdir_glob, dir+"/"+scope, err)
 		}

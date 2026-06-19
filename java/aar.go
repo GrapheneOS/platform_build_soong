@@ -28,6 +28,7 @@ import (
 
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/depset"
+	"github.com/google/blueprint/pathtools"
 	"github.com/google/blueprint/proptools"
 	"github.com/google/blueprint/uniquelist"
 )
@@ -809,7 +810,10 @@ func (a *aapt) addKSnapshot(ctx android.ModuleContext, jarFile android.Path) {
 // dirs[1:] is used as compileOverlay
 func (a *aapt) compileResInDir(ctx android.ModuleContext, dirs android.Paths, compileFlags []string, aconfig android.Paths) (android.Paths, android.Paths) {
 	filesInDir := func(dir android.Path) android.Paths {
-		files, err := ctx.GlobWithDeps(filepath.Join(dir.String(), "**/*"), androidResourceIgnoreFilenames)
+		files, err := ctx.Glob(pathtools.GlobArgs{
+			Pattern:  filepath.Join(dir.String(), "**/*"),
+			Excludes: androidResourceIgnoreFilenames,
+		})
 		if err != nil {
 			ctx.ModuleErrorf("failed to glob overlay resource dir %q: %s", dir, err.Error())
 			return nil

@@ -79,6 +79,10 @@ type PartitionNameProperties struct {
 	Vendor_kernel_ramdisk_partition_name *string
 	// Names of the custom partition filesystem modules
 	Custom_partitions []string
+	// Name of the ota_recovery_ramdisk module
+	Ota_recovery_ramdisk_name *string
+	// Name of the ota_recovery_dlkm module
+	Ota_recovery_dlkm_name *string
 }
 
 type StageDeviceFilePairProp struct {
@@ -328,6 +332,9 @@ func (a *androidDevice) DepsMutator(ctx android.BottomUpMutatorContext) {
 	addDependencyIfDefined(a.partitionProps.Recovery_partition_name)
 	addDependencyIfDefined(a.partitionProps.Ramdisk_partition_name)
 	addDependencyIfDefined(a.partitionProps.Vendor_kernel_ramdisk_partition_name)
+	addDependencyIfDefined(a.partitionProps.Ota_recovery_ramdisk_name)
+	addDependencyIfDefined(a.partitionProps.Ota_recovery_dlkm_name)
+
 	for _, vbmetaPartition := range a.partitionProps.Vbmeta_partitions {
 		ctx.AddDependency(ctx.Module(), filesystemDepTag, vbmetaPartition)
 	}
@@ -370,7 +377,7 @@ func (a *androidDevice) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	a.hostInitVerifierCheckDepsMutator(ctx)
-	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions", "apex-ls", "apex_sepolicy_tests", "extract_kernel", "lz4")
+	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions", "apex-ls", "apex_sepolicy_tests", "extract_kernel", "lz4", "img_from_target_files", "build_super_image", "zip2zip", "lpmake", "treble_labeling_tests", "aapt2", "generate-self-extracting-archive")
 }
 
 func (a *androidDevice) addDepsForTargetFilesMetadata(ctx android.BottomUpMutatorContext) {
@@ -1839,10 +1846,7 @@ func (a *androidDevice) buildUpdatePackage(ctx android.ModuleContext) {
 	}
 
 	updatePackage := android.PathForModuleOut(ctx, "img.zip")
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
-
-	buildSuperImage := ctx.Config().HostToolPath(ctx, "build_super_image")
-	zip2zip := ctx.Config().HostToolPath(ctx, "zip2zip")
+	rule := android.NewRuleBuilder(pctx, ctx)
 
 	additionals := []string{}
 	for _, file := range a.deviceProps.Additional_update_package_files {
@@ -1855,9 +1859,10 @@ func (a *androidDevice) buildUpdatePackage(ctx android.ModuleContext) {
 		Text("--additional IMAGES/VerifiedBootParams.textproto:VerifiedBootParams.textproto").
 		FlagForEachArg("--additional ", additionals).
 		FlagForEachArg("--exclude ", exclusions).
-		FlagWithArg("--build_super_image ", buildSuperImage.String()).
-		Implicit(buildSuperImage).
-		Implicit(zip2zip).
+		FlagWithArg("--build_super_image ", ctx.Config().HostToolPath(ctx, "build_super_image").String()).
+		ImplicitBuiltTool("build_super_image").
+		ImplicitBuiltTool("zip2zip").
+		ImplicitBuiltTool("lpmake").
 		Input(a.targetFilesZip).
 		Output(updatePackage)
 
@@ -1886,7 +1891,7 @@ func (a *androidDevice) buildWithLicenseZip(ctx android.ModuleContext) {
 	}
 
 	intermediateZip := android.PathForModuleOut(ctx, "with-license", name+".zip")
-	intermediateBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	intermediateBuilder := android.NewRuleBuilder(pctx, ctx)
 	intermediateBuilder.Command().
 		BuiltTool("zip2zip").
 		FlagWithInput("-i ", a.targetFilesZip).
@@ -1897,7 +1902,7 @@ func (a *androidDevice) buildWithLicenseZip(ctx android.ModuleContext) {
 		Text("OTA/android-info.txt:android-info.txt")
 	intermediateBuilder.Build("with_license_intermediate_zip", "with-license intermediate zip")
 
-	withLicenseBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	withLicenseBuilder := android.NewRuleBuilder(pctx, ctx)
 	withLicenseBuilder.Command().
 		BuiltTool("generate-self-extracting-archive").
 		Output(withLicense).
@@ -2173,12 +2178,12 @@ func (a *androidDevice) buildTrebleLabelingTest(ctx android.ModuleContext) andro
 		len(precompiledSepolicies) == 0 ||
 		proptools.String(a.deviceProps.Precompiled_sepolicy_without_vendor) == ""
 
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 
 	if len(precompiledSepolicies) > 1 {
 		errorMessage := fmt.Sprintf("number of precompiled_sepolicy must not be greater than one but was %q", precompiledSepolicies.Strings())
 		rule.Command().
-			Text("echo").
+			BuiltTool("echo").
 			Text(proptools.ShellEscape(errorMessage)).
 			Text(" && exit 1").
 			ImplicitOutput(testTimestamp)
@@ -2191,7 +2196,7 @@ func (a *androidDevice) buildTrebleLabelingTest(ctx android.ModuleContext) andro
 		errorMessage += fmt.Sprintf("precompiled_sepolicy_without_vendor: %q\\n", proptools.String(a.deviceProps.Precompiled_sepolicy_without_vendor))
 
 		rule.Command().
-			Text("echo").
+			BuiltTool("echo").
 			Flag("-e").
 			Text(proptools.ShellEscape(errorMessage)).
 			FlagWithOutput("> ", testTimestamp)
@@ -2205,7 +2210,8 @@ func (a *androidDevice) buildTrebleLabelingTest(ctx android.ModuleContext) andro
 			FlagWithInputList("--platform_seapp_contexts ", platformSeappContexts, " ").
 			FlagWithInputList("--vendor_seapp_contexts ", vendorSeappContexts, " ").
 			FlagWithInputList("--vendor_file_contexts ", vendorFileContexts, " ").
-			FlagWithInput("--aapt2_path ", ctx.Config().HostToolPath(ctx, "aapt2")).
+			FlagWithArg("--aapt2_path ", ctx.Config().HostToolPath(ctx, "aapt2").String()).
+			ImplicitBuiltTool("aapt2").
 			Implicits(platformApps).
 			Implicits(vendorApps)
 
@@ -2260,12 +2266,13 @@ func (a *androidDevice) checkVintf(ctx android.ModuleContext) android.Paths {
 	}
 	checkVintfLogs = append(checkVintfLogs, a.createMonolithicVintfCompatibleLog(ctx, fsInfoMap))
 
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 	rule.SetPhonyOutput()
 	cmd := rule.Command()
 	for _, checkVintfLog := range checkVintfLogs {
 		cmd.Textf(" echo %s; cat %s; echo; ", checkVintfLog, checkVintfLog).Implicit(checkVintfLog)
 	}
+	cmd.ImplicitBuiltTool("cat")
 	cmd.ImplicitOutput(android.PathForPhony(ctx, "check-vintf-all"))
 	rule.Build("check-vintf-all", "check-vintf-all")
 	return checkVintfLogs

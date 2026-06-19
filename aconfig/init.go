@@ -66,12 +66,12 @@ var (
 	AllDeclarationsRule = pctx.AndroidStaticRule("All_aconfig_declarations_dump",
 		blueprint.RuleParams{
 			Command2: blueprint.NewCommand(
-				Aconfig, ` dump-cache --dedup --format protobuf --out ${out} ${cache_files}`),
+				Aconfig, ` dump-cache --dedup --verify-groups --format protobuf --out ${out} ${cache_files}`),
 		}, "cache_files")
 	AllDeclarationsRuleTextProto = pctx.AndroidStaticRule("All_aconfig_declarations_dump_textproto",
 		blueprint.RuleParams{
 			Command2: blueprint.NewCommand(
-				Aconfig, ` dump-cache --dedup --format textproto --out ${out} ${cache_files}`),
+				Aconfig, ` dump-cache --dedup --verify-groups --format textproto --out ${out} ${cache_files}`),
 		}, "cache_files")
 
 	allDeclarationsRuleStoragePackageMap = pctx.AndroidStaticRule("all_aconfig_declarations_storage_package_map",

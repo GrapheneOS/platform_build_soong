@@ -22,6 +22,7 @@ import (
 	"sync"
 
 	"github.com/google/blueprint"
+	"github.com/google/blueprint/pathtools"
 	"github.com/google/blueprint/uniquelist"
 )
 
@@ -114,7 +115,7 @@ func (n *ninjaPhonyManager) GenerateBuildActions(ctx SingletonContext) {
 				globResults := make([][]string, 0, globs.Len())
 				globResultCount := 0
 				for glob := range globs.Iter() {
-					globResult, err := ctx.GlobWithDeps(glob, nil)
+					globResult, err := ctx.Glob(pathtools.GlobArgs{Pattern: glob})
 					if err != nil {
 						ctx.Errorf("%s", err)
 						continue

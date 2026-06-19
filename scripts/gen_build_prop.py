@@ -70,7 +70,7 @@ def parse_args():
   args.config = json.load(args.product_config)
   config = args.config
 
-  if args.partition == "system" or args.partition == "ota_recovery_ramdisk":
+  if args.partition == "system":
     config['ProductBrand'] = config['SystemBrand']
     config['DeviceName'] = config['SystemDevice']
     config['ProductManufacturer'] = config['SystemManufacturer']

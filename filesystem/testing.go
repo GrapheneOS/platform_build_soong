@@ -45,6 +45,13 @@ var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 		"apex_sepolicy_tests",
 		"extract_kernel",
 		"lz4",
+		"img_from_target_files",
+		"build_super_image",
+		"zip2zip",
+		"lpmake",
+		"treble_labeling_tests",
+		"aapt2",
+		"generate-self-extracting-archive",
 	),
 	android.SetBuildDateFileEnvVarForTests(),
 	android.PrepareForTestWithHostTools(

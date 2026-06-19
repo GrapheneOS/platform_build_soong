@@ -2530,7 +2530,7 @@ func TestTransitiveSrcFiles(t *testing.T) {
 
 func TestTradefedOptions(t *testing.T) {
 	t.Parallel()
-	result := PrepareForTestWithJavaBuildComponents.RunTestWithBp(t, `
+	result := PrepareForTestWithJavaDefaultModules.RunTestWithBp(t, `
 java_test_host {
 	name: "foo",
 	test_options: {
@@ -2555,7 +2555,7 @@ java_test_host {
 
 func TestTestRunnerOptions(t *testing.T) {
 	t.Parallel()
-	result := PrepareForTestWithJavaBuildComponents.RunTestWithBp(t, `
+	result := prepareForTestWithJavaDefaultModulesBase.RunTestWithBp(t, `
 java_test_host {
 	name: "foo",
 	test_options: {

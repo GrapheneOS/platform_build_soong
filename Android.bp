@@ -338,6 +338,7 @@ build_prop {
     ota_recovery_ramdisk: true,
     visibility: [
         "//vendor:__subpackages__",
+        "//build/soong/fsgen:__subpackages__",
     ],
 }
 

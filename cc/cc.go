@@ -28,6 +28,7 @@ import (
 
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/depset"
+	"github.com/google/blueprint/pathtools"
 	"github.com/google/blueprint/proptools"
 
 	"android/soong/aidl_library"
@@ -2802,7 +2803,7 @@ func (c *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 	}
 
 	if Bool(c.Properties.Cmake_snapshot_supported) {
-		android.SetProvider(ctx, cmakeSnapshotSourcesProvider, android.GlobFiles(ctx, ctx.ModuleDir()+"/**/*", nil))
+		android.SetProvider(ctx, cmakeSnapshotSourcesProvider, android.GlobFiles(ctx, pathtools.GlobArgs{Pattern: ctx.ModuleDir() + "/**/*"}))
 	}
 
 	c.maybeInstall(ctx, apexInfo)

@@ -17,7 +17,6 @@ package android
 import (
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/google/blueprint"
@@ -102,13 +101,11 @@ func (this *sbomSingleton) GenerateBuildActions(ctx SingletonContext) {
 		})
 
 		snapiSbomFile := PathForOutput(ctx, "sbom", ctx.Config().DeviceProduct(), "snapi-sbom.spdx.json")
-		snapiSbomImplicits := slices.Clone(implicits)
 		soongApiDb := PathForOutput(ctx, "soong_api", ctx.Config().DeviceProduct(), "soong_api.db")
-		snapiSbomImplicits = append(snapiSbomImplicits, soongApiDb)
 		ctx.Build(pctx, BuildParams{
 			Rule:      genSbomWithSnapiRule,
 			Input:     soongApiDb,
-			Implicits: snapiSbomImplicits,
+			Implicits: implicits,
 			Output:    snapiSbomFile,
 			Args: map[string]string{
 				"productOut":           productOut,

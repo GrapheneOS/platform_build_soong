@@ -27,6 +27,7 @@ import (
 	"android/soong/cc"
 	"android/soong/rust/config"
 
+	"github.com/google/blueprint/pathtools"
 	"github.com/google/blueprint/proptools"
 )
 
@@ -340,7 +341,7 @@ func stdlibModuleName(moduleOs android.OsType, moduleArch android.ArchType,
 // getPrebuilt returns the module relative Rust library path and the suffix hash.
 func getPrebuilt(ctx android.LoadHookContext, dir, lib, extension string) (string, string) {
 	globPath := path.Join(ctx.ModuleDir(), dir, lib) + "-*" + extension
-	libMatches := ctx.Glob(globPath, nil)
+	libMatches := ctx.GlobPaths(pathtools.GlobArgs{Pattern: globPath})
 
 	if len(libMatches) > 1 {
 		ctx.ModuleErrorf("Unexpected number of matches for prebuilt libraries at path %q, found %d matches", globPath, len(libMatches))
