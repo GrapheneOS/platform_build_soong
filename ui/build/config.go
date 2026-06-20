@@ -101,6 +101,7 @@ type configImpl struct {
 
 	// From the arguments
 	parallel        int
+	forceLowJ       bool
 	keepGoing       int
 	verbose         bool
 	checkbuild      bool
@@ -1261,6 +1262,7 @@ var envOnlyVars = map[string]bool{
 }
 
 func (c *configImpl) parseArgs(ctx Context, args []string) {
+	requestedJ := -1
 	for i := 0; i < len(args); i++ {
 		arg := strings.TrimSpace(args[i])
 		if arg == "showcommands" {
@@ -1342,6 +1344,8 @@ func (c *configImpl) parseArgs(ctx Context, args []string) {
 			} else {
 				ctx.Fatalf("Error parsing build-time-started-unix-millis", err)
 			}
+		} else if arg == "--force-low-j" {
+			c.forceLowJ = true
 		} else if arg == "--enforce-no-env-changes" {
 			c.enforceNoEnvChanges = true
 		} else if arg == "--run-cipd-proxy-server" {
@@ -1372,7 +1376,7 @@ func (c *configImpl) parseArgs(ctx Context, args []string) {
 			}
 
 			if len(arg) > 1 && arg[1] == 'j' {
-				c.parallel = parseArgNum(c.parallel)
+				requestedJ = parseArgNum(c.parallel)
 			} else if len(arg) > 1 && arg[1] == 'k' {
 				c.keepGoing = parseArgNum(0)
 			} else {
@@ -1396,6 +1400,7 @@ func (c *configImpl) parseArgs(ctx Context, args []string) {
 			c.arguments = append(c.arguments, arg)
 		}
 	}
+	c.parallel = c.validateParallelThreads(ctx, requestedJ)
 }
 
 func validateNinjaWeightList(weightListFilePath string) (err error) {
@@ -1665,6 +1670,36 @@ func (c *configImpl) KatiArgs() []string {
 
 func (c *configImpl) Parallel() int {
 	return c.parallel
+}
+
+func (c *configImpl) validateParallelThreads(ctx Context, requestedJ int) int {
+	defaultJ := runtime.NumCPU() + 2
+
+	// If the user didn't pass -j, use the default.
+	if requestedJ <= 0 {
+		return defaultJ
+	}
+
+	numCPU := runtime.NumCPU()
+	isMemoryConstrained := false
+	if c.totalRAM > 0 {
+		ramGB := float32(c.totalRAM) / (1024 * 1024 * 1024)
+		if ramGB <= 16 || ramGB < float32(numCPU) {
+			isMemoryConstrained = true
+		}
+	}
+
+	// Warn if requestedJ is strictly less than numCPU, memory is not constrained, and --force-low-j was not specified.
+	if requestedJ < numCPU && !isMemoryConstrained && !c.forceLowJ {
+		ctx.Println("========================================================================")
+		ctx.Println("Notice: Soong automatically calculates optimal build parallelism (CPU cores + 2)")
+		ctx.Printf("when no '-j' argument is provided. Your specified '-j %d' is below\n", requestedJ)
+		ctx.Printf("the available CPU cores (%d). On high-core workstations with ample RAM, this may\n", numCPU)
+		ctx.Println("significantly slow down builds. (To silence this notice, omit '-j' or pass '--force-low-j'.)")
+		ctx.Println("========================================================================")
+	}
+
+	return requestedJ
 }
 
 func (c *configImpl) GetSourceRootDirs() []string {
