@@ -1571,10 +1571,11 @@ func TestProfileValidationOptimized(t *testing.T) {
 	rule := foo.Rule("check_profile_symbols")
 
 	// The input to the check_profile_symbols rule should be the unoptimized DEX jar:
-	// out/soong/.intermediates/foo/android_common/dex/foo_unoptimized.jar
+	// out/soong/.intermediates/foo/android_common/dex_unoptimized_aligned/foo_unoptimized.jar
+	unoptimizedJar := foo.Output("dex_unoptimized_aligned/foo_unoptimized.jar").Output
 	foundInput := false
 	for _, input := range rule.Implicits {
-		if strings.HasSuffix(input.String(), "foo_unoptimized.jar") {
+		if strings.HasSuffix(input.String(), unoptimizedJar.String()) {
 			foundInput = true
 			break
 		}

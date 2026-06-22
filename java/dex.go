@@ -1012,14 +1012,15 @@ func (d *dexer) DexOptimizationInfo(ctx android.ModuleContext) DexOptimizationIn
 
 // Return the compiled dex jar and (optional) profile _after_ r8 optimization
 func (d *dexer) compileDex(ctx android.ModuleContext, dexParams *compileDexParams) (android.Path, android.Path) {
+	jarDir := "dex"
+	if dexParams.jarDir != "" {
+		jarDir = dexParams.jarDir
+	}
 
 	// Compile classes.jar into classes.dex and then javalib.jar
-	javalibJar := android.PathForModuleOut(ctx, "dex", dexParams.jarName).OutputPath
-	cleanPhonyPath := android.PathForModuleOut(ctx, "dex", dexParams.jarName+"-partialcompileclean").OutputPath
-	outDir := android.PathForModuleOut(ctx, "dex")
-	if dexParams.jarDir != "" {
-		outDir = android.PathForModuleOut(ctx, dexParams.jarDir)
-	}
+	javalibJar := android.PathForModuleOut(ctx, jarDir, dexParams.jarName).OutputPath
+	cleanPhonyPath := android.PathForModuleOut(ctx, jarDir, dexParams.jarName+"-partialcompileclean").OutputPath
+	outDir := android.PathForModuleOut(ctx, jarDir)
 
 	zipFlags := "--ignore_missing_files --quiet"
 	if proptools.Bool(d.dexProperties.Uncompress_dex) {
@@ -1282,7 +1283,11 @@ func (d *dexer) compileDex(ctx android.ModuleContext, dexParams *compileDexParam
 	}
 
 	if proptools.Bool(d.dexProperties.Uncompress_dex) {
-		alignedJavalibJar := android.PathForModuleOut(ctx, "aligned", dexParams.jarName).OutputPath
+		alignedDir := "aligned"
+		if dexParams.jarDir != "" {
+			alignedDir = dexParams.jarDir + "_aligned"
+		}
+		alignedJavalibJar := android.PathForModuleOut(ctx, alignedDir, dexParams.jarName).OutputPath
 		TransformZipAlign(ctx, alignedJavalibJar, javalibJar, nil)
 		javalibJar = alignedJavalibJar
 	}
