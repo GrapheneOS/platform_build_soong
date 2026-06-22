@@ -177,14 +177,14 @@ func createVendorBootImage(ctx android.LoadHookContext, dtbImg dtbImg) (bool, []
 	partitionSize := getPartitionSizeFromString(ctx, partitionVariables.BoardVendorBootimagePartitionSize, "BOARD_VENDOR_BOOTIMAGE_PARTITION_SIZE")
 
 	var ramdiskFragmentModules []string
+	if ctx.DeviceConfig().BoardIncludeRecoveryRamdiskInVendorBoot() {
+		ramdiskFragmentModules = append(ramdiskFragmentModules, generatedModuleNameForPartition(ctx.Config(), "recovery"))
+	}
 	if buildingVendorRamdiskFragmentDlkm(ctx, partitionVariables) {
 		ramdiskFragmentModules = append(ramdiskFragmentModules, generatedModuleNameForPartition(ctx.Config(), "vendor_ramdisk_fragment_dlkm"))
 	}
 	if ramdisk16kModuleName := createRamdisk16k(ctx); ramdisk16kModuleName != "" {
 		ramdiskFragmentModules = append(ramdiskFragmentModules, ramdisk16kModuleName)
-	}
-	if ctx.DeviceConfig().BoardIncludeRecoveryRamdiskInVendorBoot() {
-		ramdiskFragmentModules = append(ramdiskFragmentModules, generatedModuleNameForPartition(ctx.Config(), "recovery"))
 	}
 
 	ctx.CreateModule(
