@@ -460,8 +460,6 @@ func (s *superImage) dumpDynamicPartitionInfo(ctx android.ModuleContext, sb *str
 	var blockDevices []string
 	for _, bds := range s.properties.Block_device_sizes {
 		blockDevices = append(blockDevices, bds.Name)
-		sizeKey := fmt.Sprintf("super_%s_device_size", bds.Name)
-		addStr(sizeKey, bds.Size)
 	}
 
 	if len(blockDevices) == 0 {
@@ -469,6 +467,10 @@ func (s *superImage) dumpDynamicPartitionInfo(ctx android.ModuleContext, sb *str
 		addStr("super_super_device_size", strconv.Itoa(proptools.Int(s.properties.Size)))
 	} else {
 		addStr("super_block_devices", strings.Join(blockDevices, " "))
+		for _, bds := range s.properties.Block_device_sizes {
+			sizeKey := fmt.Sprintf("super_%s_device_size", bds.Name)
+			addStr(sizeKey, bds.Size)
+		}
 	}
 	var groups, partitionList []string
 	for _, groupInfo := range s.properties.Partition_groups {
@@ -490,13 +492,14 @@ func (s *superImage) dumpDynamicPartitionInfo(ctx android.ModuleContext, sb *str
 		addStr("super_"+groupInfo.Name+"_partition_list", strings.Join(s.filterMissingPartitions(ctx, groupInfo.PartitionList), " "))
 	}
 
+	if ctx.Config().ProductVariables().PartitionVarsForSoongMigrationOnlyDoNotUse.TargetUserimagesSparseExtDisabled ||
+		ctx.Config().ProductVariables().PartitionVarsForSoongMigrationOnlyDoNotUse.TargetUserimagesSparseF2fsDisabled {
+		addStr("build_non_sparse_super_partition", "true")
+	}
 	if proptools.Bool(s.properties.Super_image_in_update_package) {
 		addStr("super_image_in_update_package", "true")
 	}
 	addStr("super_partition_size", strconv.Itoa(proptools.Int(s.properties.Size)))
-	if ctx.Config().ProductVariables().PartitionVarsForSoongMigrationOnlyDoNotUse.TargetUserimagesSparseExtDisabled {
-		addStr("build_non_sparse_super_partition", "true")
-	}
 	if s.properties.Size_warn_limit != nil {
 		addStr("super_partition_warn_limit", strconv.Itoa(proptools.Int(s.properties.Size_warn_limit)))
 	}
