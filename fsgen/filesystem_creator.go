@@ -485,7 +485,8 @@ func (f *filesystemCreator) createInternalModules(ctx android.LoadHookContext) {
 	}
 
 	ctx.Config().Get(fsGenStateOnceKey).(*FsGenState).soongGeneratedPartitions = partitions
-	f.createDeviceModule(ctx, validPartitions, f.properties.Vbmeta_module_names, superImageSubpartitions)
+	desktopImages := createDesktopImages(ctx, validPartitions)
+	f.createDeviceModule(ctx, validPartitions, f.properties.Vbmeta_module_names, superImageSubpartitions, desktopImages)
 }
 
 func generatedModuleName(cfg android.Config, suffix string) string {
@@ -620,6 +621,7 @@ func (f *filesystemCreator) createDeviceModule(
 	partitions allGeneratedPartitionData,
 	vbmetaPartitions []string,
 	superImageSubPartitions []string,
+	desktopImages []filesystem.DesktopImageProperties,
 ) {
 	partitionVars := ctx.Config().ProductVariables().PartitionVarsForSoongMigrationOnlyDoNotUse
 
@@ -767,6 +769,7 @@ func (f *filesystemCreator) createDeviceModule(
 		Vendor_exception_modules:             partitionVars.VendorExceptionModules,
 		Additional_update_package_files:      partitionVars.AdditionalUpdatePackageFiles,
 		Target_files_extras:                  targetFilesExtras,
+		Desktop_images:                       desktopImages,
 	}
 
 	if buildingInitBootImage(partitionVars) {
