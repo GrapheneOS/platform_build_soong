@@ -1194,14 +1194,9 @@ func (c *configImpl) EnforceNoEnvChanges() bool {
 
 // Is Siso racing enabled?
 //
-// If SOONG_SISO_RACING=false, then it's not.
-// Otherwise if either SOONG_SISO_RACING=true or RELEASE_SISO_RACING=true, then it is.
+// If SOONG_SISO_RACING=false, then it's not. Otherwise it is.
 func (c *configImpl) EnableSisoRacing() bool {
-	if c.Environment().IsFalse("SOONG_SISO_RACING") {
-		return false
-	}
-	return isTrue(c.releaseConfigVars["RELEASE_SISO_RACING"]) ||
-		c.Environment().IsEnvTrue("SOONG_SISO_RACING")
+	return !c.Environment().IsFalse("SOONG_SISO_RACING")
 }
 
 func (c *configImpl) FallbackOnExecError() bool {
