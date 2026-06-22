@@ -503,6 +503,12 @@ func TestD8ReleaseMode(t *testing.T) {
 			installable: true,
 			dxflags: ["--release"],
 		}
+
+		android_test {
+			name: "test",
+			srcs: ["foo.java"],
+			platform_apis: true,
+		}
 	`
 
 	testCases := []struct {
@@ -521,6 +527,7 @@ func TestD8ReleaseMode(t *testing.T) {
 				"app":                  "--release",
 				"lib_explicit_debug":   "--debug",
 				"lib_explicit_release": "--release",
+				"test":                 "",
 			},
 		},
 		{
@@ -532,6 +539,7 @@ func TestD8ReleaseMode(t *testing.T) {
 				"app":                  "--release",
 				"lib_explicit_debug":   "--debug",
 				"lib_explicit_release": "--release",
+				"test":                 "",
 			},
 		},
 		{
@@ -543,6 +551,7 @@ func TestD8ReleaseMode(t *testing.T) {
 				"app":                  "--debug",
 				"lib_explicit_debug":   "--debug",
 				"lib_explicit_release": "--release",
+				"test":                 "--debug",
 			},
 		},
 		{
@@ -554,6 +563,7 @@ func TestD8ReleaseMode(t *testing.T) {
 				"app":                  "--debug",
 				"lib_explicit_debug":   "--debug",
 				"lib_explicit_release": "--release",
+				"test":                 "--debug",
 			},
 		},
 		{
@@ -566,6 +576,7 @@ func TestD8ReleaseMode(t *testing.T) {
 				"app":                  "--debug",
 				"lib_explicit_debug":   "--debug",
 				"lib_explicit_release": "--debug", // Overridden by NO_OPTIMIZE_DX
+				"test":                 "--debug",
 			},
 		},
 	}
