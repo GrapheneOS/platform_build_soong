@@ -577,3 +577,24 @@ func TestCollectJavaStatsLogLibraryProperties(t *testing.T) {
 	android.AssertStringEquals(t, "dpInfo.Statsd.PackageName", "com.android.systemui.shared.system", dpInfo.Statsd.PackageName)
 	android.AssertStringEquals(t, "dpInfo.Statsd.ClassName", "SysUiStatsLog", dpInfo.Statsd.ClassName)
 }
+
+func TestCollectJavaLibraryPropertiesAddLint(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t, `
+		java_library {
+			name: "javalib",
+			srcs: ["foo.java"],
+			lint: {
+				baseline_filename: "lint-baseline.xml",
+			},
+		}
+	`)
+	module := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*Library)
+	dpInfo := getIdeInfo(ctx, module)
+
+	if dpInfo.Lint == nil {
+		t.Fatal("Library.IDEInfo() Lint is nil")
+	}
+
+	android.AssertStringEquals(t, "Library.IDEInfo() Lint.Baseline_filename equal to", "lint-baseline.xml", dpInfo.Lint.Baseline_filename)
+}
