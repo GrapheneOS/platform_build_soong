@@ -865,6 +865,14 @@ type PartitionVariables struct {
 
 	AdditionalUpdatePackageFiles []string `json:",omitempty"`
 	BoardBootconfig              []string `json:",omitempty"`
+
+	PackDesktopFilesystemImages      bool   `json:",omitempty"`
+	ProductBuildDesktopRecoveryImage bool   `json:",omitempty"`
+	AndroidDesktopMigrationImage     bool   `json:",omitempty"`
+	BoardAvbDebugKeyPath             string `json:",omitempty"`
+
+	DesktopFirmwareModule                  string `json:",omitempty"`
+	DesktopFirmwareModuleRecoveryIntercept string `json:",omitempty"`
 }
 
 func boolPtr(v bool) *bool {
