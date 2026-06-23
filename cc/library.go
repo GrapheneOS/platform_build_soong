@@ -124,10 +124,6 @@ type LibraryProperties struct {
 
 	// If this is a vendor public library, properties to describe the vendor public library stubs.
 	Vendor_public_library vendorPublicLibraryProperties
-
-	// Name of a cc_library_bundle module that bundles this. Clients will use the bundle library
-	// instead of this.
-	Target_bundle *string
 }
 
 type StubsProperties struct {
@@ -1131,8 +1127,6 @@ type libraryInterface interface {
 	setVersionScriptPath(path android.OptionalPath)
 
 	installable() *bool
-
-	targetBundle() string
 }
 
 func (library *libraryDecorator) symbolsFile() *string {
@@ -1145,10 +1139,6 @@ func (library *libraryDecorator) setSymbolFilePath(path android.Path) {
 
 func (library *libraryDecorator) setVersionScriptPath(path android.OptionalPath) {
 	library.versionScriptPath = path
-}
-
-func (library *libraryDecorator) targetBundle() string {
-	return String(library.Properties.Target_bundle)
 }
 
 // A minimal interface of BaseModuleContext, for use in IncomingTransition.
