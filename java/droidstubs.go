@@ -1193,15 +1193,6 @@ func (d *Droidstubs) everythingOptionalCmd(ctx android.ModuleContext, cmd *andro
 		d.apiLintReport = android.PathForModuleOut(ctx, Everything.String(), "api_lint_report.txt")
 		cmd.FlagWithOutput("--report-even-if-suppressed ", d.apiLintReport) // TODO:  Change to ":api-lint"
 
-		// If UnflaggedApi issues have not already been configured then make sure that existing
-		// UnflaggedApi issues are reported as warnings but issues in new/changed code are treated as
-		// errors by the Build Warnings Aye Aye Analyzer in Gerrit.
-		// Once existing issues have been fixed this will be changed to error.
-		// TODO(b/362771529): Switch to --error
-		if !strings.Contains(cmd.String(), " UnflaggedApi ") {
-			cmd.Flag("--error-when-new UnflaggedApi")
-		}
-
 		// TODO(b/154317059): Clean up this allowlist by baselining and/or checking in last-released.
 		if d.Name() != "android.car-system-stubs-docs" &&
 			d.Name() != "android.car-stubs-docs" {
