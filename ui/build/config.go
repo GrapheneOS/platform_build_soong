@@ -954,6 +954,9 @@ func buildConfig(config Config) *smpb.BuildConfig {
 	if value, ok := config.environ.Get("SOONG_INCREMENTAL_ANALYSIS"); ok {
 		ensure().SoongIncrementalAnalysis = proto.String(value)
 	}
+	if value, ok := config.environ.Get("SOONG_PARTIAL_ANALYSIS"); ok {
+		ensure().SoongPartialAnalysis = proto.String(value)
+	}
 	ensure().SoongSisoRacing = proto.String(strconv.FormatBool(config.EnableSisoRacing()))
 	if value, ok := config.environ.Get("SOONG_SISO_FALLBACK_ON_ERROR"); ok {
 		ensure().SoongSisoFallbackOnError = proto.String(value)
