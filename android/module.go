@@ -3849,6 +3849,8 @@ type IdeInfo struct {
 	Plugins                    []string          `json:"plugins,omitempty"`
 	Jni_libs                   []string          `json:"jni_libs,omitempty"`
 	Ravenwood                  *RavenwoodIdeInfo `json:"ravenwood,omitempty"`
+	Statsd                     *StatsdIdeInfo    `json:"statsd,omitempty"`
+	Lint                       *LintIdeInfo      `json:"lint,omitempty"`
 }
 
 // @auto-generate: gob
@@ -3883,6 +3885,18 @@ type RavenwoodIdeInfo struct {
 	TargetSdkVersionInt *int64   `json:"target_sdk_int,omitempty"`
 	Data                []string `json:"data,omitempty"`
 	TargetPackageName   string   `json:"target_package_name,omitempty"`
+}
+
+// @auto-generate: gob
+type StatsdIdeInfo struct {
+	ModuleName  string `json:"module_name,omitempty"`
+	PackageName string `json:"package_name,omitempty"`
+	ClassName   string `json:"class_name,omitempty"`
+}
+
+// @auto-generate: gob
+type LintIdeInfo struct {
+	Baseline_filename string `json:"baseline_filename,omitempty"`
 }
 
 // Merge merges two IdeInfos and produces a new one, leaving the original unchanged
@@ -3920,6 +3934,8 @@ func (i IdeInfo) Merge(other *IdeInfo) IdeInfo {
 		Plugins:                    mergeStringLists(i.Plugins, other.Plugins),
 		Jni_libs:                   mergeStringLists(i.Jni_libs, other.Jni_libs),
 		Ravenwood:                  i.Ravenwood.merge(other.Ravenwood),
+		Statsd:                     i.Statsd.merge(other.Statsd),
+		Lint:                       i.Lint.merge(other.Lint),
 	}
 }
 
@@ -3981,6 +3997,32 @@ func (r *RavenwoodIdeInfo) merge(other *RavenwoodIdeInfo) *RavenwoodIdeInfo {
 		TargetSdkVersionInt: mergeInt64Ptr(r.TargetSdkVersionInt, other.TargetSdkVersionInt),
 		Data:                mergeStringLists(r.Data, other.Data),
 		TargetPackageName:   mergeString(r.TargetPackageName, other.TargetPackageName),
+	}
+}
+
+func (s *StatsdIdeInfo) merge(other *StatsdIdeInfo) *StatsdIdeInfo {
+	if s == nil {
+		return other
+	}
+	if other == nil {
+		return s
+	}
+	return &StatsdIdeInfo{
+		ModuleName:  mergeString(s.ModuleName, other.ModuleName),
+		PackageName: mergeString(s.PackageName, other.PackageName),
+		ClassName:   mergeString(s.ClassName, other.ClassName),
+	}
+}
+
+func (l *LintIdeInfo) merge(other *LintIdeInfo) *LintIdeInfo {
+	if l == nil {
+		return other
+	}
+	if other == nil {
+		return l
+	}
+	return &LintIdeInfo{
+		Baseline_filename: mergeString(l.Baseline_filename, other.Baseline_filename),
 	}
 }
 

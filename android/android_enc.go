@@ -5231,6 +5231,8 @@ func init() {
 	ProtoIdeInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(ProtoIdeInfo) })
 	AidlIdeInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(AidlIdeInfo) })
 	RavenwoodIdeInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(RavenwoodIdeInfo) })
+	StatsdIdeInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(StatsdIdeInfo) })
+	LintIdeInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(LintIdeInfo) })
 }
 
 func (r Dist) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
@@ -10145,12 +10147,32 @@ func (r IdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 			return err
 		}
 	}
+
+	val29 := r.Statsd == nil
+	if err = gobtools.EncodeBool(buf, val29); err != nil {
+		return err
+	}
+	if !val29 {
+		if err = (*r.Statsd).Encode(ctx, buf); err != nil {
+			return err
+		}
+	}
+
+	val30 := r.Lint == nil
+	if err = gobtools.EncodeBool(buf, val30); err != nil {
+		return err
+	}
+	if !val30 {
+		if err = (*r.Lint).Encode(ctx, buf); err != nil {
+			return err
+		}
+	}
 	return err
 }
 
 func (r IdeInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":android.IdeInfo")
-	hasher.WriteInt(33)
+	hasher.WriteInt(35)
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.BaseModuleName)
 	hasher.WriteString(":.string")
@@ -10374,6 +10396,36 @@ func (r IdeInfo) CustomHash(hasher *proptools.Hasher) error {
 			return nil
 		}
 		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Ravenwood)), val33); err != nil {
+			return err
+		}
+	}
+	hasher.WriteString(":.*StatsdIdeInfo")
+	val34 := r.Statsd == nil
+	if val34 {
+		hasher.WriteByte(0)
+	} else {
+		val35 := func(hasher *proptools.Hasher) error {
+			if err := (*r.Statsd).CustomHash(hasher); err != nil {
+				return err
+			}
+			return nil
+		}
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Statsd)), val35); err != nil {
+			return err
+		}
+	}
+	hasher.WriteString(":.*LintIdeInfo")
+	val36 := r.Lint == nil
+	if val36 {
+		hasher.WriteByte(0)
+	} else {
+		val37 := func(hasher *proptools.Hasher) error {
+			if err := (*r.Lint).CustomHash(hasher); err != nil {
+				return err
+			}
+			return nil
+		}
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Lint)), val37); err != nil {
 			return err
 		}
 	}
@@ -10814,6 +10866,30 @@ func (r *IdeInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		r.Ravenwood = &val110
 	}
 
+	var val114 bool
+	if err = gobtools.DecodeBool(buf, &val114); err != nil {
+		return err
+	}
+	if !val114 {
+		var val113 StatsdIdeInfo
+		if err = val113.Decode(ctx, buf); err != nil {
+			return err
+		}
+		r.Statsd = &val113
+	}
+
+	var val117 bool
+	if err = gobtools.DecodeBool(buf, &val117); err != nil {
+		return err
+	}
+	if !val117 {
+		var val116 LintIdeInfo
+		if err = val116.Decode(ctx, buf); err != nil {
+			return err
+		}
+		r.Lint = &val116
+	}
+
 	return err
 }
 
@@ -11248,6 +11324,96 @@ var RavenwoodIdeInfoGobRegId int16
 
 func (r RavenwoodIdeInfo) GetTypeId() int16 {
 	return RavenwoodIdeInfoGobRegId
+}
+
+func (r StatsdIdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
+	var err error
+
+	if err = gobtools.EncodeString(buf, r.ModuleName); err != nil {
+		return err
+	}
+
+	if err = gobtools.EncodeString(buf, r.PackageName); err != nil {
+		return err
+	}
+
+	if err = gobtools.EncodeString(buf, r.ClassName); err != nil {
+		return err
+	}
+	return err
+}
+
+func (r StatsdIdeInfo) CustomHash(hasher *proptools.Hasher) error {
+	hasher.WriteString(":android.StatsdIdeInfo")
+	hasher.WriteInt(3)
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.ModuleName)
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.PackageName)
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.ClassName)
+	return nil
+}
+
+func (r *StatsdIdeInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
+	var err error
+
+	err = gobtools.DecodeString(buf, &r.ModuleName)
+	if err != nil {
+		return err
+	}
+
+	err = gobtools.DecodeString(buf, &r.PackageName)
+	if err != nil {
+		return err
+	}
+
+	err = gobtools.DecodeString(buf, &r.ClassName)
+	if err != nil {
+		return err
+	}
+
+	return err
+}
+
+var StatsdIdeInfoGobRegId int16
+
+func (r StatsdIdeInfo) GetTypeId() int16 {
+	return StatsdIdeInfoGobRegId
+}
+
+func (r LintIdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
+	var err error
+
+	if err = gobtools.EncodeString(buf, r.Baseline_filename); err != nil {
+		return err
+	}
+	return err
+}
+
+func (r LintIdeInfo) CustomHash(hasher *proptools.Hasher) error {
+	hasher.WriteString(":android.LintIdeInfo")
+	hasher.WriteInt(1)
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.Baseline_filename)
+	return nil
+}
+
+func (r *LintIdeInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
+	var err error
+
+	err = gobtools.DecodeString(buf, &r.Baseline_filename)
+	if err != nil {
+		return err
+	}
+
+	return err
+}
+
+var LintIdeInfoGobRegId int16
+
+func (r LintIdeInfo) GetTypeId() int16 {
+	return LintIdeInfoGobRegId
 }
 
 // end of module.go

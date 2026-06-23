@@ -668,10 +668,14 @@ func (d *dexer) dexCommonFlags(ctx android.ModuleContext,
 		flags = append(flags, "--debug")
 	} else if !d.effectiveOptimizeEnabled(ctx) {
 		// D8 uses --debug by default, whereas R8 uses --release by default.
-		// Override this D8 default if so configured by the corresponding build flag.
-		// For targets that default to R8 usage (e.g., apps), but override this default, we still
-		// want D8 to run in release mode, preserving semantics as much as possible between the two.
-		if ctx.Config().GetBuildFlagBool("RELEASE_D8_RELEASE_MODE_BY_DEFAULT") || d.dexProperties.Optimize.EnabledByDefault {
+		// Override this D8 default for the following scenarios:
+		//   - Targets that normally default to R8 (e.g., apps) but have optimizations disabled.
+		//     This preserves semantics as much as possible between the R8/D8 runs.
+		//   - Non-test targets that default to D8 (e.g., libraries) when the build flag is enabled.
+		//     Release mode for tests is unnecessary and fragile when statically linking platform libs.
+		if d.dexProperties.Optimize.EnabledByDefault {
+			flags = append(flags, "--release")
+		} else if ctx.Config().GetBuildFlagBool("RELEASE_D8_RELEASE_MODE_BY_DEFAULT") && !ctx.InstallInTestcases() {
 			flags = append(flags, "--release")
 		}
 	}
@@ -1008,14 +1012,15 @@ func (d *dexer) DexOptimizationInfo(ctx android.ModuleContext) DexOptimizationIn
 
 // Return the compiled dex jar and (optional) profile _after_ r8 optimization
 func (d *dexer) compileDex(ctx android.ModuleContext, dexParams *compileDexParams) (android.Path, android.Path) {
+	jarDir := "dex"
+	if dexParams.jarDir != "" {
+		jarDir = dexParams.jarDir
+	}
 
 	// Compile classes.jar into classes.dex and then javalib.jar
-	javalibJar := android.PathForModuleOut(ctx, "dex", dexParams.jarName).OutputPath
-	cleanPhonyPath := android.PathForModuleOut(ctx, "dex", dexParams.jarName+"-partialcompileclean").OutputPath
-	outDir := android.PathForModuleOut(ctx, "dex")
-	if dexParams.jarDir != "" {
-		outDir = android.PathForModuleOut(ctx, dexParams.jarDir)
-	}
+	javalibJar := android.PathForModuleOut(ctx, jarDir, dexParams.jarName).OutputPath
+	cleanPhonyPath := android.PathForModuleOut(ctx, jarDir, dexParams.jarName+"-partialcompileclean").OutputPath
+	outDir := android.PathForModuleOut(ctx, jarDir)
 
 	zipFlags := "--ignore_missing_files --quiet"
 	if proptools.Bool(d.dexProperties.Uncompress_dex) {
@@ -1278,7 +1283,11 @@ func (d *dexer) compileDex(ctx android.ModuleContext, dexParams *compileDexParam
 	}
 
 	if proptools.Bool(d.dexProperties.Uncompress_dex) {
-		alignedJavalibJar := android.PathForModuleOut(ctx, "aligned", dexParams.jarName).OutputPath
+		alignedDir := "aligned"
+		if dexParams.jarDir != "" {
+			alignedDir = dexParams.jarDir + "_aligned"
+		}
+		alignedJavalibJar := android.PathForModuleOut(ctx, alignedDir, dexParams.jarName).OutputPath
 		TransformZipAlign(ctx, alignedJavalibJar, javalibJar, nil)
 		javalibJar = alignedJavalibJar
 	}

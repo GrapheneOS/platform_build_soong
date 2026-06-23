@@ -231,3 +231,11 @@ func javaStatsLogLibraryHook(ctx android.LoadHookContext, m *javaStatsLogLibrary
 func (m *javaStatsLogLibrary) MinSdkVersionSupported(ctx android.BaseModuleContext) android.ApiLevel {
 	return android.MinApiLevel
 }
+
+func (m *javaStatsLogLibrary) IDEInfo(ctx android.BaseModuleContext, ideInfo *android.IdeInfo) {
+	ideInfo.Statsd = &android.StatsdIdeInfo{
+		ModuleName:  m.properties.Module_name,
+		PackageName: m.properties.Package_name,
+		ClassName:   m.properties.Class_name,
+	}
+}
