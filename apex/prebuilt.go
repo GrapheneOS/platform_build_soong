@@ -724,6 +724,10 @@ func (p *Prebuilt) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	android.SetProvider(ctx, filesystem.ApexKeyPathInfoProvider, filesystem.ApexKeyPathInfo{p.apexKeysPath})
 
+	android.SetProvider(ctx, android.PrebuiltSourceInfoProvider, android.PrebuiltSourceInfo{
+		Srcs: android.Paths{p.inputApex},
+	})
+
 	ctx.ComplianceMetadataInfo().SetPrebuiltSrc(ctx, prebuiltApex)
 }
 

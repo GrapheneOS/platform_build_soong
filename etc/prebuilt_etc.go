@@ -614,6 +614,10 @@ func (p *PrebuiltEtc) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	SetCommonPrebuiltEtcInfo(ctx, p)
 
+	android.SetProvider(ctx, android.PrebuiltSourceInfoProvider, android.PrebuiltSourceInfo{
+		Srcs: p.sourceFilePaths,
+	})
+
 	if proptools.Bool(p.properties.From_product_copy_files) {
 		entries := make([]string, 0, len(installs))
 		for _, install := range installs {

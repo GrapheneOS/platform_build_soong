@@ -19,6 +19,11 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"android/soong/android"
+	"android/soong/apex"
+	"android/soong/etc"
+	"android/soong/kernel"
 )
 
 func TestSoongApiModuleRecordDirectSourcesAndModuleDepsSerialization(t *testing.T) {
@@ -255,5 +260,139 @@ func TestSoongApiModuleRecordOverrideFieldsSerialization(t *testing.T) {
 				t.Errorf("OverriddenBy round-trip failed: expected %q, got %q", tc.record.OverriddenBy, decoded.OverriddenBy)
 			}
 		})
+	}
+}
+
+type mockPrebuiltModuleProperties struct {
+	Srcs []string `android:"path"`
+}
+
+type mockPrebuiltModule struct {
+	android.ModuleBase
+	properties mockPrebuiltModuleProperties
+}
+
+func (m *mockPrebuiltModule) GenerateAndroidBuildActions(ctx android.ModuleContext) {
+	android.SetProvider(ctx, android.PrebuiltSourceInfoProvider, android.PrebuiltSourceInfo{
+		Srcs: android.PathsForModuleSrc(ctx, m.properties.Srcs),
+	})
+}
+
+func mockPrebuiltModuleFactory() android.Module {
+	m := &mockPrebuiltModule{}
+	m.AddProperties(&m.properties)
+	android.InitAndroidModule(m)
+	return m
+}
+
+func TestSoongApiPrebuiltMetadataCollection(t *testing.T) {
+	result := android.GroupFixturePreparers(
+		android.PrepareForTestWithArchMutator,
+		android.PrepareForTestWithPrebuilts,
+		etc.PrepareForTestWithPrebuiltEtc,
+		apex.PrepareForTestWithApexBuildComponents,
+		kernel.PrepareForTestWithPrebuiltKernelModules,
+		android.FixtureRegisterWithContext(func(ctx android.RegistrationContext) {
+			ctx.RegisterModuleType("prebuilt_build_tool", android.NewPrebuiltBuildTool)
+		}),
+		android.FixtureMergeMockFs(android.MockFS{
+			"foo.conf":     nil,
+			"my_apex.apex": nil,
+			"module.ko":    nil,
+			"tool.sh":      nil,
+		}),
+	).RunTestWithBp(t, `
+		prebuilt_etc {
+			name: "foo.conf",
+			src: "foo.conf",
+		}
+		prebuilt_apex {
+			name: "my_apex",
+			src: "my_apex.apex",
+		}
+		prebuilt_kernel_modules {
+			name: "my_kernel_modules",
+			srcs: ["module.ko"],
+		}
+		prebuilt_build_tool {
+			name: "my_build_tool",
+			src: "tool.sh",
+		}
+		prebuilt_build_tool {
+			name: "kernel_modules_builder",
+			src: "tool.sh",
+		}
+		prebuilt_build_tool {
+			name: "merge_zips",
+			src: "tool.sh",
+		}
+		prebuilt_build_tool {
+			name: "depmod",
+			src: "tool.sh",
+		}
+	`)
+
+	// 1. Verify prebuilt_etc
+	etcMod := result.ModuleForTests(t, "foo.conf", "android_arm64_armv8-a").Module()
+	etcInfo, ok := android.OtherModuleProvider(result.TestContext, etcMod, android.PrebuiltSourceInfoProvider)
+	if !ok {
+		t.Errorf("expected PrebuiltSourceInfoProvider to be set on foo.conf")
+	} else {
+		expected := []string{"foo.conf"}
+		var actual []string
+		for _, path := range etcInfo.Srcs {
+			actual = append(actual, path.String())
+		}
+		if !reflect.DeepEqual(expected, actual) {
+			t.Errorf("etc: expected srcs %v, got %v", expected, actual)
+		}
+	}
+
+	// 2. Verify prebuilt_apex
+	apexMod := result.ModuleForTests(t, "my_apex", "android_common_prebuilt_my_apex").Module()
+	apexInfo, ok := android.OtherModuleProvider(result.TestContext, apexMod, android.PrebuiltSourceInfoProvider)
+	if !ok {
+		t.Errorf("expected PrebuiltSourceInfoProvider to be set on my_apex")
+	} else {
+		expected := []string{"my_apex.apex"}
+		var actual []string
+		for _, path := range apexInfo.Srcs {
+			actual = append(actual, path.String())
+		}
+		if !reflect.DeepEqual(expected, actual) {
+			t.Errorf("apex: expected srcs %v, got %v", expected, actual)
+		}
+	}
+
+	// 3. Verify prebuilt_kernel_modules
+	kernelMod := result.ModuleForTests(t, "my_kernel_modules", "android_arm64_armv8-a").Module()
+	kernelInfo, ok := android.OtherModuleProvider(result.TestContext, kernelMod, android.PrebuiltSourceInfoProvider)
+	if !ok {
+		t.Errorf("expected PrebuiltSourceInfoProvider to be set on my_kernel_modules")
+	} else {
+		expected := []string{"module.ko"}
+		var actual []string
+		for _, path := range kernelInfo.Srcs {
+			actual = append(actual, path.String())
+		}
+		if !reflect.DeepEqual(expected, actual) {
+			t.Errorf("kernel: expected srcs %v, got %v", expected, actual)
+		}
+	}
+
+	// 4. Verify prebuilt_build_tool
+	toolMod := result.ModuleForTests(t, "my_build_tool", "linux_glibc_x86_64").Module()
+	toolInfo, ok := android.OtherModuleProvider(result.TestContext, toolMod, android.PrebuiltSourceInfoProvider)
+	if !ok {
+		t.Errorf("expected PrebuiltSourceInfoProvider to be set on my_build_tool")
+	} else {
+		expected := []string{"tool.sh"}
+		var actual []string
+		for _, path := range toolInfo.Srcs {
+			actual = append(actual, path.String())
+		}
+		if !reflect.DeepEqual(expected, actual) {
+			t.Errorf("tool: expected srcs %v, got %v", expected, actual)
+		}
 	}
 }

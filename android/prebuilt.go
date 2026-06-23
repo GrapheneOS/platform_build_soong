@@ -559,6 +559,14 @@ func PrebuiltSelectModuleMutator(ctx BottomUpMutatorContext) {
 	}
 }
 
+// PrebuiltSourceInfo contains the direct source files of a prebuilt module.
+// @auto-generate: gob
+type PrebuiltSourceInfo struct {
+	Srcs Paths
+}
+
+var PrebuiltSourceInfoProvider = blueprint.NewProvider[PrebuiltSourceInfo]()
+
 var PrebuiltInfoProvider = blueprint.NewMutatorProvider[PrebuiltInfo]("prebuilt_provider")
 
 // @auto-generate: gob
