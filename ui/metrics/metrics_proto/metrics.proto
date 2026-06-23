@@ -229,6 +229,9 @@ message SoongEnvVars {
 
   // SISO_EXPERIMENTS
   optional string siso_experiments = 9;
+
+  // SOONG_PARTIAL_ANALYSIS
+  optional string soong_partial_analysis = 10;
 }
 
 message SystemResourceInfo {
