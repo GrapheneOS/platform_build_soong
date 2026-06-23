@@ -29,7 +29,7 @@
     <!-- Prevent anyone from added new uses of @hide -->
     <issue name="DeprecatedSurfaceDocTag" severity="error"/>
 
-    <!-- Treat unflagged APIs as errors only in new/changed code, warnings in existing code -->
-    <issue name="UnflaggedApi" severity="error-when-new"/>
+    <!-- Treat unflagged APIs as errors -->
+    <issue name="UnflaggedApi" severity="error"/>
   </issues>
 </config>
