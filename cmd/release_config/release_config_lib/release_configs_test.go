@@ -84,10 +84,10 @@ func TestConflictingAliases(t *testing.T) {
 	case err := <-ctx.errorsChan:
 		expectedMsg := fmt.Sprintf("Conflicting alias declarations for alias1:\n  target1 (in %s)\n  target2 (in %s)", map1Path, map2Path)
 		if !strings.Contains(err.Error(), "Conflicting alias declarations for alias1") {
-			t.Errorf("Expected conflicting alias error, got: %v", err)
+			t.Errorf("error: got %v, want to contain %q", err, "Conflicting alias declarations for alias1")
 		}
 		if err.Error() != expectedMsg {
-			t.Errorf("Expected error message:\n%s\nGot:\n%s", expectedMsg, err.Error())
+			t.Errorf("error message: got:\n%s\nwant:\n%s", err.Error(), expectedMsg)
 		}
 	default:
 		t.Errorf("Expected an error for conflicting aliases, but none was found")
@@ -123,9 +123,99 @@ func TestAliasMissingTarget(t *testing.T) {
 	case err := <-ctx.errorsChan:
 		expectedMsg := fmt.Sprintf("Alias alias1 does not specify a target in %s", mapPath)
 		if err.Error() != expectedMsg {
-			t.Errorf("Expected error message:\n%s\nGot:\n%s", expectedMsg, err.Error())
+			t.Errorf("error message: got:\n%s\nwant:\n%s", err.Error(), expectedMsg)
 		}
 	default:
 		t.Errorf("Expected an error for alias missing target, but none was found")
+	}
+}
+
+func TestAconfigValueSetValidation(t *testing.T) {
+	tempDir := t.TempDir()
+	mapPath := filepath.Join(tempDir, "release_config_map.textproto")
+	if err := os.MkdirAll(filepath.Dir(mapPath), 0755); err != nil {
+		t.Fatal(err)
+	}
+	mapProto := &rc_proto.ReleaseConfigMap{
+		DefaultContainers: []string{"system"},
+	}
+	if err := WriteMessage(mapPath, mapProto); err != nil {
+		t.Fatal(err)
+	}
+
+	rcDir := filepath.Join(tempDir, "release_configs")
+	if err := os.MkdirAll(rcDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	myRelease := &rc_proto.ReleaseConfig{
+		Name:             proto.String("my_release"),
+		AconfigValueSets: []string{"my_value_set"},
+	}
+	if err := WriteMessage(filepath.Join(rcDir, "my_release.textproto"), myRelease); err != nil {
+		t.Fatal(err)
+	}
+
+	// Case 1: Validation disabled, no Android.bp exists. Should not error.
+	configs, err := ReadReleaseConfigMaps(StringList{mapPath}, "my_release", "variant", false, false, false, false)
+	if err != nil {
+		t.Errorf("got error %v, want no error when validation is disabled and Android.bp is missing", err)
+	}
+
+	// Case 2: Validation enabled, no Android.bp exists. Should error "missing".
+	_, err = ReadReleaseConfigMaps(StringList{mapPath}, "my_release", "variant", false, false, false, true)
+	expectedBpPath := filepath.Join(tempDir, "aconfig", "my_release", "Android.bp")
+	expectedErrorMsg := fmt.Sprintf("is missing in %s", expectedBpPath)
+	if err == nil {
+		t.Errorf("got no error, want error when validation is enabled and Android.bp is missing")
+	} else if !strings.Contains(err.Error(), expectedErrorMsg) {
+		t.Errorf("error: got %v, want to contain %q", err, expectedErrorMsg)
+	}
+
+	// Create Android.bp with mismatched module name
+	aconfigDir := filepath.Join(tempDir, "aconfig", "my_release")
+	if err := os.MkdirAll(aconfigDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	mismatchedBpContent := `
+aconfig_value_set {
+    name: "wrong_value_set",
+}
+`
+	bpPath := filepath.Join(aconfigDir, "Android.bp")
+	if err := os.WriteFile(bpPath, []byte(mismatchedBpContent), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Case 3: Validation enabled, Android.bp exists but has mismatched name. Should error "mismatch".
+	_, err = ReadReleaseConfigMaps(StringList{mapPath}, "my_release", "variant", false, false, false, true)
+	if err == nil {
+		t.Errorf("got no error, want error when validation is enabled and Android.bp has mismatched name")
+	} else if !strings.Contains(err.Error(), "aconfig_value_set module name mismatch") {
+		t.Errorf("error: got %v, want to contain %q", err, "aconfig_value_set module name mismatch")
+	}
+
+	// Update Android.bp to have matching name
+	matchingBpContent := `
+aconfig_value_set {
+    name: "my_value_set",
+}
+`
+	if err := os.WriteFile(bpPath, []byte(matchingBpContent), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Case 4: Validation enabled, matching Android.bp. Should not error.
+	configs, err = ReadReleaseConfigMaps(StringList{mapPath}, "my_release", "variant", false, false, false, true)
+	if err != nil {
+		t.Errorf("got error %v, want no error when validation is enabled and Android.bp matches", err)
+	}
+
+	// Verify it remembered the module name
+	rcc := configs.ReleaseConfigMaps[0].ReleaseConfigContributions["my_release"]
+	if rcc == nil {
+		t.Fatal("Expected contribution 'my_release' to be found")
+	}
+	if rcc.AconfigValueSetName != "my_value_set" {
+		t.Errorf("AconfigValueSetName: got %q, want %q", rcc.AconfigValueSetName, "my_value_set")
 	}
 }
