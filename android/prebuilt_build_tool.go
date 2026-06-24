@@ -94,6 +94,14 @@ func (t *prebuiltBuildTool) GenerateAndroidBuildActions(ctx ModuleContext) {
 	}
 
 	t.toolPath = OptionalPathForPath(installedPath)
+
+	toolSrcs := make(Paths, 0, 1+len(deps))
+	toolSrcs = append(toolSrcs, sourcePath)
+	toolSrcs = append(toolSrcs, deps...)
+
+	SetProvider(ctx, PrebuiltSourceInfoProvider, PrebuiltSourceInfo{
+		Srcs: toolSrcs,
+	})
 }
 
 func (t *prebuiltBuildTool) MakeVars(ctx MakeVarsModuleContext) []ModuleMakeVarsValue {

@@ -187,6 +187,7 @@ func (c *soongApiSingleton) GenerateBuildActions(ctx android.SingletonContext) {
 		c.fillOverrideMetadata(ctx, m, &record)
 		c.fillFilegroupMetadata(ctx, m, &record)
 		c.fillGenruleMetadata(ctx, m, &record)
+		c.fillPrebuiltMetadata(ctx, m, &record)
 
 		// Final data deduplication and cleanup
 		c.cleanupRecord(&record)
@@ -434,6 +435,13 @@ func (c *soongApiSingleton) fillFilegroupMetadata(ctx android.SingletonContext, 
 func (c *soongApiSingleton) fillGenruleMetadata(ctx android.SingletonContext, m android.ModuleProxy, record *SoongApiModuleRecord) {
 	if genInfo, ok := android.OtherModuleProvider(ctx, m, genrule.GenruleInfoProvider); ok {
 		record.SrcFiles = pathsToStrings(genInfo.Srcs)
+	}
+}
+
+// fillPrebuiltMetadata extracts direct sources for prebuilt modules via PrebuiltSourceInfoProvider.
+func (c *soongApiSingleton) fillPrebuiltMetadata(ctx android.SingletonContext, m android.ModuleProxy, record *SoongApiModuleRecord) {
+	if prebuiltInfo, ok := android.OtherModuleProvider(ctx, m, android.PrebuiltSourceInfoProvider); ok {
+		record.SrcFiles = pathsToStrings(prebuiltInfo.Srcs)
 	}
 }
 
