@@ -599,6 +599,10 @@ func (a *AndroidAppImport) generateAndroidBuildActions(ctx android.ModuleContext
 		InstallFileName:   a.outputFile.Base(),
 	})
 
+	android.SetProvider(ctx, android.PrebuiltSourceInfoProvider, android.PrebuiltSourceInfo{
+		Srcs: android.Paths{srcApk},
+	})
+
 	// TODO: androidmk converter jni libs
 }
 

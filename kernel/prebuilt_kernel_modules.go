@@ -282,6 +282,17 @@ func (pkm *prebuiltKernelModules) GenerateAndroidBuildActions(ctx android.Module
 
 	ctx.SetOutputFiles(android.Paths{installsZip}, ".modules.zip")
 
+	var moduleSrcs android.Paths
+	moduleSrcs = append(moduleSrcs, android.PathsForModuleSrc(ctx, pkm.properties.Srcs.GetOrDefault(ctx, nil))...)
+	moduleSrcs = append(moduleSrcs, android.PathsForModuleSrc(ctx, pkm.properties.Srcs_16k)...)
+	if proptools.String(pkm.properties.Zip.Src) != "" {
+		moduleSrcs = append(moduleSrcs, android.PathForModuleSrc(ctx, *pkm.properties.Zip.Src))
+	}
+
+	android.SetProvider(ctx, android.PrebuiltSourceInfoProvider, android.PrebuiltSourceInfo{
+		Srcs: moduleSrcs,
+	})
+
 	// TODO(b/466436522): we no longer include the files in the zip file here.
 	android.SetProvider(ctx, android.PrebuiltKernelModulesComplianceMetadataProvider,
 		android.PrebuiltKernelModulesComplianceMetadata{

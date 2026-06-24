@@ -19,6 +19,14 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"android/soong/android"
+	"android/soong/apex"
+	"android/soong/cc"
+	"android/soong/etc"
+	"android/soong/java"
+	"android/soong/kernel"
+	"android/soong/rust"
 )
 
 func TestSoongApiModuleRecordDirectSourcesAndModuleDepsSerialization(t *testing.T) {
@@ -255,5 +263,314 @@ func TestSoongApiModuleRecordOverrideFieldsSerialization(t *testing.T) {
 				t.Errorf("OverriddenBy round-trip failed: expected %q, got %q", tc.record.OverriddenBy, decoded.OverriddenBy)
 			}
 		})
+	}
+}
+
+type mockPrebuiltModuleProperties struct {
+	Srcs []string `android:"path"`
+}
+
+type mockPrebuiltModule struct {
+	android.ModuleBase
+	properties mockPrebuiltModuleProperties
+}
+
+func (m *mockPrebuiltModule) GenerateAndroidBuildActions(ctx android.ModuleContext) {
+	android.SetProvider(ctx, android.PrebuiltSourceInfoProvider, android.PrebuiltSourceInfo{
+		Srcs: android.PathsForModuleSrc(ctx, m.properties.Srcs),
+	})
+}
+
+func mockPrebuiltModuleFactory() android.Module {
+	m := &mockPrebuiltModule{}
+	m.AddProperties(&m.properties)
+	android.InitAndroidModule(m)
+	return m
+}
+
+func TestSoongApiPrebuiltMetadataCollection(t *testing.T) {
+	result := android.GroupFixturePreparers(
+		android.PrepareForTestWithArchMutator,
+		android.PrepareForTestWithPrebuilts,
+		etc.PrepareForTestWithPrebuiltEtc,
+		apex.PrepareForTestWithApexBuildComponents,
+		kernel.PrepareForTestWithPrebuiltKernelModules,
+		java.PrepareForTestWithJavaDefaultModules,
+		cc.PrepareForTestWithCcDefaultModules,
+		rust.PrepareForTestWithRustDefaultModules,
+		android.FixtureRegisterWithContext(func(ctx android.RegistrationContext) {
+			ctx.RegisterModuleType("rust_prebuilt_proc_macro", rust.PrebuiltProcMacroFactory)
+		}),
+		android.FixtureMergeMockFs(android.MockFS{
+			"foo.conf":     nil,
+			"my_apex.apex": nil,
+			"module.ko":    nil,
+			"tool.sh":      nil,
+			"a.jar":        nil,
+			"b.jar":        nil,
+			"aary.aar":     nil,
+			"a.apk":        nil,
+			"a.srcjar":     nil,
+			"libfoo.so":    nil,
+			"my_bin":       nil,
+			"libfoo.rlib":  nil,
+		}),
+	).RunTestWithBp(t, `
+		prebuilt_etc {
+			name: "foo.conf",
+			src: "foo.conf",
+		}
+		prebuilt_apex {
+			name: "my_apex",
+			src: "my_apex.apex",
+		}
+		prebuilt_kernel_modules {
+			name: "my_kernel_modules",
+			srcs: ["module.ko"],
+		}
+		prebuilt_build_tool {
+			name: "my_build_tool",
+			src: "tool.sh",
+		}
+		prebuilt_build_tool {
+			name: "kernel_modules_builder",
+			src: "tool.sh",
+		}
+		prebuilt_build_tool {
+			name: "merge_zips",
+			src: "tool.sh",
+		}
+		prebuilt_build_tool {
+			name: "depmod",
+			src: "tool.sh",
+		}
+		java_import {
+			name: "my_java_import",
+			jars: ["a.jar", "b.jar"],
+		}
+		android_library_import {
+			name: "my_aar_import",
+			aars: ["aary.aar"],
+			sdk_version: "current",
+		}
+		android_app_import {
+			name: "my_app_import",
+			apk: "a.apk",
+			presigned: true,
+		}
+		prebuilt_stubs_sources {
+			name: "my_stubs_sources",
+			srcs: ["a.srcjar"],
+		}
+		cc_prebuilt_library_shared {
+			name: "libfoo",
+			srcs: ["libfoo.so"],
+		}
+		cc_prebuilt_binary {
+			name: "my_bin",
+			srcs: ["my_bin"],
+		}
+		rust_prebuilt_library {
+			name: "libfoo_rust",
+			srcs: ["libfoo.rlib"],
+			crate_name: "foo_rust",
+		}
+		rust_prebuilt_proc_macro {
+			name: "libfoo_macro",
+			srcs: ["libfoo.so"],
+			crate_name: "foo_macro",
+		}
+	`)
+
+	// 1. Verify prebuilt_etc
+	etcMod := result.ModuleForTests(t, "foo.conf", "android_arm64_armv8-a").Module()
+	etcInfo, ok := android.OtherModuleProvider(result.TestContext, etcMod, android.PrebuiltSourceInfoProvider)
+	if !ok {
+		t.Errorf("expected PrebuiltSourceInfoProvider to be set on foo.conf")
+	} else {
+		expected := []string{"foo.conf"}
+		var actual []string
+		for _, path := range etcInfo.Srcs {
+			actual = append(actual, path.String())
+		}
+		if !reflect.DeepEqual(expected, actual) {
+			t.Errorf("etc: expected srcs %v, got %v", expected, actual)
+		}
+	}
+
+	// 2. Verify prebuilt_apex
+	apexMod := result.ModuleForTests(t, "my_apex", "android_common_prebuilt_my_apex").Module()
+	apexInfo, ok := android.OtherModuleProvider(result.TestContext, apexMod, android.PrebuiltSourceInfoProvider)
+	if !ok {
+		t.Errorf("expected PrebuiltSourceInfoProvider to be set on my_apex")
+	} else {
+		expected := []string{"my_apex.apex"}
+		var actual []string
+		for _, path := range apexInfo.Srcs {
+			actual = append(actual, path.String())
+		}
+		if !reflect.DeepEqual(expected, actual) {
+			t.Errorf("apex: expected srcs %v, got %v", expected, actual)
+		}
+	}
+
+	// 3. Verify prebuilt_kernel_modules
+	kernelMod := result.ModuleForTests(t, "my_kernel_modules", "android_arm64_armv8-a").Module()
+	kernelInfo, ok := android.OtherModuleProvider(result.TestContext, kernelMod, android.PrebuiltSourceInfoProvider)
+	if !ok {
+		t.Errorf("expected PrebuiltSourceInfoProvider to be set on my_kernel_modules")
+	} else {
+		expected := []string{"module.ko"}
+		var actual []string
+		for _, path := range kernelInfo.Srcs {
+			actual = append(actual, path.String())
+		}
+		if !reflect.DeepEqual(expected, actual) {
+			t.Errorf("kernel: expected srcs %v, got %v", expected, actual)
+		}
+	}
+
+	// 4. Verify prebuilt_build_tool
+	toolMod := result.ModuleForTests(t, "my_build_tool", result.Config.BuildOSTarget.String()).Module()
+	toolInfo, ok := android.OtherModuleProvider(result.TestContext, toolMod, android.PrebuiltSourceInfoProvider)
+	if !ok {
+		t.Errorf("expected PrebuiltSourceInfoProvider to be set on my_build_tool")
+	} else {
+		expected := []string{"tool.sh"}
+		var actual []string
+		for _, path := range toolInfo.Srcs {
+			actual = append(actual, path.String())
+		}
+		if !reflect.DeepEqual(expected, actual) {
+			t.Errorf("tool: expected srcs %v, got %v", expected, actual)
+		}
+	}
+
+	// 5. Verify java_import
+	javaImportMod := result.ModuleForTests(t, "my_java_import", "android_common").Module()
+	javaImportInfo, ok := android.OtherModuleProvider(result.TestContext, javaImportMod, android.PrebuiltSourceInfoProvider)
+	if !ok {
+		t.Errorf("expected PrebuiltSourceInfoProvider to be set on my_java_import")
+	} else {
+		expected := []string{"a.jar", "b.jar"}
+		var actual []string
+		for _, path := range javaImportInfo.Srcs {
+			actual = append(actual, path.String())
+		}
+		if !reflect.DeepEqual(expected, actual) {
+			t.Errorf("java_import: expected srcs %v, got %v", expected, actual)
+		}
+	}
+
+	// 6. Verify android_library_import
+	aarImportMod := result.ModuleForTests(t, "my_aar_import", "android_common").Module()
+	aarImportInfo, ok := android.OtherModuleProvider(result.TestContext, aarImportMod, android.PrebuiltSourceInfoProvider)
+	if !ok {
+		t.Errorf("expected PrebuiltSourceInfoProvider to be set on my_aar_import")
+	} else {
+		expected := []string{"aary.aar"}
+		var actual []string
+		for _, path := range aarImportInfo.Srcs {
+			actual = append(actual, path.String())
+		}
+		if !reflect.DeepEqual(expected, actual) {
+			t.Errorf("android_library_import: expected srcs %v, got %v", expected, actual)
+		}
+	}
+
+	// 7. Verify android_app_import
+	appImportMod := result.ModuleForTests(t, "my_app_import", "android_common").Module()
+	appImportInfo, ok := android.OtherModuleProvider(result.TestContext, appImportMod, android.PrebuiltSourceInfoProvider)
+	if !ok {
+		t.Errorf("expected PrebuiltSourceInfoProvider to be set on my_app_import")
+	} else {
+		expected := []string{"a.apk"}
+		var actual []string
+		for _, path := range appImportInfo.Srcs {
+			actual = append(actual, path.String())
+		}
+		if !reflect.DeepEqual(expected, actual) {
+			t.Errorf("android_app_import: expected srcs %v, got %v", expected, actual)
+		}
+	}
+
+	// 8. Verify prebuilt_stubs_sources
+	stubsMod := result.ModuleForTests(t, "my_stubs_sources", "android_common").Module()
+	stubsInfo, ok := android.OtherModuleProvider(result.TestContext, stubsMod, android.PrebuiltSourceInfoProvider)
+	if !ok {
+		t.Errorf("expected PrebuiltSourceInfoProvider to be set on my_stubs_sources")
+	} else {
+		expected := []string{"a.srcjar"}
+		var actual []string
+		for _, path := range stubsInfo.Srcs {
+			actual = append(actual, path.String())
+		}
+		if !reflect.DeepEqual(expected, actual) {
+			t.Errorf("prebuilt_stubs_sources: expected srcs %v, got %v", expected, actual)
+		}
+	}
+
+	// 9. Verify cc_prebuilt_library_shared
+	ccLibMod := result.ModuleForTests(t, "libfoo", "android_arm64_armv8-a_shared").Module()
+	ccLibInfo, ok := android.OtherModuleProvider(result.TestContext, ccLibMod, android.PrebuiltSourceInfoProvider)
+	if !ok {
+		t.Errorf("expected PrebuiltSourceInfoProvider to be set on libfoo")
+	} else {
+		expected := []string{"libfoo.so"}
+		var actual []string
+		for _, path := range ccLibInfo.Srcs {
+			actual = append(actual, path.String())
+		}
+		if !reflect.DeepEqual(expected, actual) {
+			t.Errorf("cc_prebuilt_library_shared: expected srcs %v, got %v", expected, actual)
+		}
+	}
+
+	// 10. Verify cc_prebuilt_binary
+	ccBinMod := result.ModuleForTests(t, "my_bin", "android_arm64_armv8-a").Module()
+	ccBinInfo, ok := android.OtherModuleProvider(result.TestContext, ccBinMod, android.PrebuiltSourceInfoProvider)
+	if !ok {
+		t.Errorf("expected PrebuiltSourceInfoProvider to be set on my_bin")
+	} else {
+		expected := []string{"my_bin"}
+		var actual []string
+		for _, path := range ccBinInfo.Srcs {
+			actual = append(actual, path.String())
+		}
+		if !reflect.DeepEqual(expected, actual) {
+			t.Errorf("cc_prebuilt_binary: expected srcs %v, got %v", expected, actual)
+		}
+	}
+
+	// 11. Verify rust_prebuilt_library
+	rustLibMod := result.ModuleForTests(t, "libfoo_rust", "android_arm64_armv8-a_rlib").Module()
+	rustLibInfo, ok := android.OtherModuleProvider(result.TestContext, rustLibMod, android.PrebuiltSourceInfoProvider)
+	if !ok {
+		t.Errorf("expected PrebuiltSourceInfoProvider to be set on libfoo_rust")
+	} else {
+		expected := []string{"libfoo.rlib"}
+		var actual []string
+		for _, path := range rustLibInfo.Srcs {
+			actual = append(actual, path.String())
+		}
+		if !reflect.DeepEqual(expected, actual) {
+			t.Errorf("rust_prebuilt_library: expected srcs %v, got %v", expected, actual)
+		}
+	}
+
+	// 12. Verify rust_prebuilt_proc_macro
+	rustMacroMod := result.ModuleForTests(t, "libfoo_macro", result.Config.BuildOSTarget.String()).Module()
+	rustMacroInfo, ok := android.OtherModuleProvider(result.TestContext, rustMacroMod, android.PrebuiltSourceInfoProvider)
+	if !ok {
+		t.Errorf("expected PrebuiltSourceInfoProvider to be set on libfoo_macro")
+	} else {
+		expected := []string{"libfoo.so"}
+		var actual []string
+		for _, path := range rustMacroInfo.Srcs {
+			actual = append(actual, path.String())
+		}
+		if !reflect.DeepEqual(expected, actual) {
+			t.Errorf("rust_prebuilt_proc_macro: expected srcs %v, got %v", expected, actual)
+		}
 	}
 }

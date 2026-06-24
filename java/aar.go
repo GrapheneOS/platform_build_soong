@@ -1799,6 +1799,10 @@ func (a *AARImport) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	ctx.SetOutputFiles([]android.Path{a.implementationAndResourcesJarFile}, "")
 	ctx.SetOutputFiles([]android.Path{a.aarPath}, ".aar")
 
+	android.SetProvider(ctx, android.PrebuiltSourceInfoProvider, android.PrebuiltSourceInfo{
+		Srcs: android.PathsForModuleSrc(ctx, a.properties.Aars),
+	})
+
 	buildComplianceMetadata(ctx)
 
 	moduleInfoJSON := ctx.ModuleInfoJSON()

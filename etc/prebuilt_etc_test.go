@@ -17,6 +17,7 @@ package etc
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -704,4 +705,27 @@ func TestPrebuiltMediaAutoDirPath(t *testing.T) {
 	p := result.Module("foo", "android_common").(*PrebuiltEtc)
 	expected := "out/target/product/test_device/product/media/alarms"
 	android.AssertPathRelativeToTopEquals(t, "install dir", expected, p.installDirPaths[0])
+}
+
+func TestPrebuiltEtcPrebuiltSourceInfoProvider(t *testing.T) {
+	result := prepareForPrebuiltEtcTest.RunTestWithBp(t, `
+		prebuilt_etc {
+			name: "foo.conf",
+			src: "foo.conf",
+		}
+	`)
+
+	foo := result.ModuleForTests(t, "foo.conf", "android_arm64_armv8-a").Module()
+	info, ok := android.OtherModuleProvider(result.TestContext, foo, android.PrebuiltSourceInfoProvider)
+	if !ok {
+		t.Fatalf("expected PrebuiltSourceInfoProvider to be set on foo.conf")
+	}
+	expectedSrcs := []string{"foo.conf"}
+	var actualSrcs []string
+	for _, path := range info.Srcs {
+		actualSrcs = append(actualSrcs, path.String())
+	}
+	if !reflect.DeepEqual(expectedSrcs, actualSrcs) {
+		t.Errorf("expected Srcs %v, got %v", expectedSrcs, actualSrcs)
+	}
 }

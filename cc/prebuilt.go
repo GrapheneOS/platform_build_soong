@@ -130,6 +130,10 @@ func (p *prebuiltLibraryLinker) link(ctx ModuleContext,
 
 		in := android.PathForModuleSrc(ctx, srcs[0])
 
+		android.SetProvider(ctx, android.PrebuiltSourceInfoProvider, android.PrebuiltSourceInfo{
+			Srcs: android.Paths{in},
+		})
+
 		if String(p.prebuiltLinker.properties.Prefix_symbols) != "" {
 			prefixed := android.PathForModuleOut(ctx, "prefixed", srcs[0])
 			transformBinaryPrefixSymbols(ctx, String(p.prebuiltLinker.properties.Prefix_symbols),
@@ -390,6 +394,9 @@ func (p *prebuiltObjectLinker) link(ctx ModuleContext,
 	if len(p.properties.Srcs) > 0 {
 		// Copy objects to a name matching the final installed name
 		in := p.Prebuilt.SingleSourcePath(ctx)
+		android.SetProvider(ctx, android.PrebuiltSourceInfoProvider, android.PrebuiltSourceInfo{
+			Srcs: android.Paths{in},
+		})
 		outputFile := android.PathForModuleOut(ctx, ctx.ModuleName()+".o")
 		ctx.Build(pctx, android.BuildParams{
 			Rule:        android.CpExecutable,
@@ -443,6 +450,9 @@ func (p *prebuiltBinaryLinker) link(ctx ModuleContext,
 	if len(p.properties.Srcs.GetOrDefault(ctx, nil)) > 0 {
 		fileName := p.getStem(ctx) + flags.Toolchain.ExecutableSuffix()
 		in := p.Prebuilt.SingleSourcePath(ctx)
+		android.SetProvider(ctx, android.PrebuiltSourceInfoProvider, android.PrebuiltSourceInfo{
+			Srcs: android.Paths{in},
+		})
 		outputFile := android.PathForModuleOut(ctx, fileName)
 		p.unstrippedOutputFile = in
 

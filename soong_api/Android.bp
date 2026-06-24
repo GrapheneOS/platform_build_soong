@@ -30,6 +30,9 @@ bootstrap_go_package {
         "soong-rust",
         "soong-testconfigs",
         "soong-android-cipd",
+        "soong-etc",
+        "soong-apex",
+        "soong-kernel",
     ],
     srcs: [
         "soong_api.go",

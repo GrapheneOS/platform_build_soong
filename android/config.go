@@ -2011,6 +2011,10 @@ func (c *deviceConfig) BuildingVendorImage() bool {
 	return proptools.Bool(c.config.productVariables.BuildingVendorImage)
 }
 
+func (c *deviceConfig) BoardPrebuiltVendorImage() bool {
+	return proptools.Bool(c.config.productVariables.BoardPrebuiltVendorImage)
+}
+
 func (c *deviceConfig) CurrentApiLevelForVendorModules() string {
 	return StringDefault(c.config.productVariables.DeviceCurrentApiLevelForVendorModules, "current")
 }

@@ -14675,7 +14675,92 @@ func (r PhonyInfo) GetTypeId() int16 {
 
 // begin of prebuilt.go
 func init() {
+	PrebuiltSourceInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(PrebuiltSourceInfo) })
 	PrebuiltInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(PrebuiltInfo) })
+}
+
+func (r PrebuiltSourceInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
+	var err error
+
+	if r.Srcs == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.Srcs)); err != nil {
+			return err
+		}
+		for val1 := 0; val1 < len(r.Srcs); val1++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.Srcs[val1]); err != nil {
+				return err
+			}
+		}
+	}
+	return err
+}
+
+func (r PrebuiltSourceInfo) CustomHash(hasher *proptools.Hasher) error {
+	hasher.WriteString(":android.PrebuiltSourceInfo")
+	hasher.WriteInt(1)
+	hasher.WriteString(":android.Paths")
+	hasher.WriteString(":.[]Path")
+	hasher.WriteInt(len(r.Srcs))
+	for val1 := 0; val1 < len(r.Srcs); val1++ {
+		hasher.WriteString(":android.Path")
+		val2 := r.Srcs[val1] == nil
+		if val2 {
+			hasher.WriteByte(0)
+		} else {
+			if v := reflect.ValueOf(r.Srcs[val1]); v.Kind() == reflect.Ptr {
+				if v.IsNil() {
+					panic(fmt.Errorf("nil pointer is not supported in interface"))
+				} else {
+					val3 := r.Srcs[val1] == nil
+					if val3 {
+						hasher.WriteByte(0)
+					} else {
+						val4 := func(hasher *proptools.Hasher) error { return r.Srcs[val1].(proptools.CustomHash).CustomHash(hasher) }
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val4); err != nil {
+							return err
+						}
+					}
+				}
+			} else {
+				r.Srcs[val1].(proptools.CustomHash).CustomHash(hasher)
+			}
+		}
+	}
+	return nil
+}
+
+func (r *PrebuiltSourceInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
+	var err error
+
+	var val3 int
+	err = gobtools.DecodeInt(buf, &val3)
+	if err != nil {
+		return err
+	}
+	if val3 != -1 {
+		r.Srcs = make([]Path, val3)
+		for val4 := 0; val4 < int(val3); val4++ {
+			if val6, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+				return err
+			} else if val6 == nil {
+				r.Srcs[val4] = nil
+			} else {
+				r.Srcs[val4] = val6.(Path)
+			}
+		}
+	}
+
+	return err
+}
+
+var PrebuiltSourceInfoGobRegId int16
+
+func (r PrebuiltSourceInfo) GetTypeId() int16 {
+	return PrebuiltSourceInfoGobRegId
 }
 
 func (r PrebuiltInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {

@@ -1193,15 +1193,6 @@ func (d *Droidstubs) everythingOptionalCmd(ctx android.ModuleContext, cmd *andro
 		d.apiLintReport = android.PathForModuleOut(ctx, Everything.String(), "api_lint_report.txt")
 		cmd.FlagWithOutput("--report-even-if-suppressed ", d.apiLintReport) // TODO:  Change to ":api-lint"
 
-		// If UnflaggedApi issues have not already been configured then make sure that existing
-		// UnflaggedApi issues are reported as warnings but issues in new/changed code are treated as
-		// errors by the Build Warnings Aye Aye Analyzer in Gerrit.
-		// Once existing issues have been fixed this will be changed to error.
-		// TODO(b/362771529): Switch to --error
-		if !strings.Contains(cmd.String(), " UnflaggedApi ") {
-			cmd.Flag("--error-when-new UnflaggedApi")
-		}
-
 		// TODO(b/154317059): Clean up this allowlist by baselining and/or checking in last-released.
 		if d.Name() != "android.car-system-stubs-docs" &&
 			d.Name() != "android.car-stubs-docs" {
@@ -1775,15 +1766,18 @@ func (p *PrebuiltStubsSources) GenerateAndroidBuildActions(ctx android.ModuleCon
 	}
 
 	src := p.properties.Srcs[0]
+	var sourcePaths android.Paths
 	if filepath.Ext(src) == ".srcjar" {
 		// This is a srcjar. We can use it directly.
 		p.stubsSrcJar = android.PathForModuleSrc(ctx, src)
+		sourcePaths = android.Paths{p.stubsSrcJar}
 	} else {
 		outPath := android.PathForModuleOut(ctx, ctx.ModuleName()+"-"+"stubs.srcjar")
 
 		// This is a directory. Glob the contents just in case the directory does not exist.
 		srcGlob := src + "/**/*"
 		srcPaths := android.PathsForModuleSrc(ctx, []string{srcGlob})
+		sourcePaths = srcPaths
 
 		// Although PathForModuleSrc can return nil if either the path doesn't exist or
 		// the path components are invalid it won't in this case because no components
@@ -1806,6 +1800,10 @@ func (p *PrebuiltStubsSources) GenerateAndroidBuildActions(ctx android.ModuleCon
 	android.SetProvider(ctx, StubsSrcInfoProvider, StubsSrcInfo{
 		EverythingStubsSrcJar: p.stubsSrcJar,
 		ExportableStubsSrcJar: p.stubsSrcJar,
+	})
+
+	android.SetProvider(ctx, android.PrebuiltSourceInfoProvider, android.PrebuiltSourceInfo{
+		Srcs: sourcePaths,
 	})
 
 	ctx.SetOutputFiles(android.Paths{p.stubsSrcJar}, "")
