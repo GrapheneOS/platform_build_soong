@@ -162,16 +162,19 @@ func (ctx *Context) GetAbi() string {
 	return ""
 }
 
-// GetInstructionSet translates the primary ABI into its corresponding ART instruction set architecture (ISA).
+var AbiToIsa = map[string]string{
+	"armeabi":          "arm",
+	"armeabi-v7a":      "arm",
+	"arm64-v8a":        "arm64",
+	"arm64-v8a-hwasan": "arm64",
+	"x86":              "x86",
+	"x86_64":           "x86_64",
+	"riscv64":          "riscv64",
+}
+
 func (ctx *Context) GetInstructionSet() string {
-	mapping := map[string]string{
-		"armeabi-v7a": "arm",
-		"arm64-v8a":   "arm64",
-		"x86":         "x86",
-		"x86_64":      "x86_64",
-		"riscv64":     "riscv64",
-	}
-	if isa, ok := mapping[ctx.GetAbi()]; ok {
+	abi := ctx.GetAbi()
+	if isa, ok := AbiToIsa[abi]; ok {
 		return isa
 	}
 	return ""
