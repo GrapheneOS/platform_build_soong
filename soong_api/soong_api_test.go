@@ -431,7 +431,7 @@ func TestSoongApiPrebuiltMetadataCollection(t *testing.T) {
 	}
 
 	// 4. Verify prebuilt_build_tool
-	toolMod := result.ModuleForTests(t, "my_build_tool", "linux_glibc_x86_64").Module()
+	toolMod := result.ModuleForTests(t, "my_build_tool", result.Config.BuildOSTarget.String()).Module()
 	toolInfo, ok := android.OtherModuleProvider(result.TestContext, toolMod, android.PrebuiltSourceInfoProvider)
 	if !ok {
 		t.Errorf("expected PrebuiltSourceInfoProvider to be set on my_build_tool")
@@ -559,7 +559,7 @@ func TestSoongApiPrebuiltMetadataCollection(t *testing.T) {
 	}
 
 	// 12. Verify rust_prebuilt_proc_macro
-	rustMacroMod := result.ModuleForTests(t, "libfoo_macro", "linux_glibc_x86_64").Module()
+	rustMacroMod := result.ModuleForTests(t, "libfoo_macro", result.Config.BuildOSTarget.String()).Module()
 	rustMacroInfo, ok := android.OtherModuleProvider(result.TestContext, rustMacroMod, android.PrebuiltSourceInfoProvider)
 	if !ok {
 		t.Errorf("expected PrebuiltSourceInfoProvider to be set on libfoo_macro")
