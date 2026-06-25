@@ -106,12 +106,6 @@ func (lto *lto) flags(ctx ModuleContext, flags Flags) Flags {
 		return flags
 	}
 
-	if c, ok := ctx.Module().(*Module); ok {
-		if c.bundleStatic() {
-			return flags
-		}
-	}
-
 	if lto.Properties.LtoEnabled {
 		ltoCFlags := []string{"-flto=thin", "-fsplit-lto-unit"}
 		var ltoLdFlags []string
@@ -184,7 +178,7 @@ func ltoPropagateViaDepTag(tag blueprint.DependencyTag) bool {
 	if isLibTag {
 		return libTag.static()
 	} else {
-		return tag == objDepTag || tag == reuseObjTag || tag == staticVariantTag
+		return tag == objDepTag || tag == reuseObjTag || tag == staticVariantTag || tag == bundleDepTag
 	}
 }
 
@@ -210,10 +204,6 @@ func (l *ltoTransitionMutator) OutgoingTransition(ctx android.OutgoingTransition
 			return ""
 		}
 
-		if m.bundleStatic() {
-			return ""
-		}
-
 		if sourceVariation != "" {
 			return sourceVariation
 		}
@@ -234,7 +224,7 @@ func (l *ltoTransitionMutator) IncomingTransition(ctx android.IncomingTransition
 		if m.lto.Never() {
 			return ""
 		}
-		if ctx.Target().LFI && m.staticLibrary() {
+		if ctx.Target().LFI && (m.staticLibrary() || m.bundleStatic()) {
 			return ""
 		}
 		// Rewrite explicit variations back to the default variation if the default variation matches.
