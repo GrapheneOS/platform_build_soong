@@ -96,10 +96,10 @@ var (
 		SandboxDisabled: true,
 	})
 	fsConfigRule = pctx.AndroidStaticRule("fs_config_rule", blueprint.RuleParams{
-		Command:         `(cd ${rootDir}; find . -type d | sed 's,$$,/,'; find . \! -type d) | cut -c 3- | sort | sed 's,^,${prefix},' | ${fs_config} -C -D ${rootDir} -R "${prefix}" > ${out}`,
+		Command:         `(cd ${rootDir}; find . -type d | sed 's,$$,/,'; find . \! -type d) | cut -c 3- | sort | sed 's,^,${prefix},' | ${fs_config} -C -D ${productOut} -R "${prefix}" > ${out}`,
 		CommandDeps:     []string{"${fs_config}"},
 		SandboxDisabled: true,
-	}, "rootDir", "prefix")
+	}, "rootDir", "prefix", "productOut")
 	zipFiles = pctx.AndroidStaticRule("SnapshotZipFiles", blueprint.RuleParams{
 		Command:         `${SoongZipCmd}  -r $out.rsp -o $out`,
 		CommandDeps:     []string{"${SoongZipCmd}"},
@@ -1272,14 +1272,25 @@ func (f *filesystem) generateFilesystemConfig(ctx android.ModuleContext, rootDir
 		// https://cs.android.com/android/_/android/platform/build/+/2a0ef42a432d4da00201e8eb7697dcaa68fd2389:core/Makefile;l=6957-6962;drc=9ea8ad9232cef4d0a24d70133b1b9d2ce2defe5f;bpv=1;bpt=0
 		prefix = ""
 	}
+
+	// fs_config host tool has special handling for the "system" partition:
+	// it automatically strips the "/system" suffix from the product out directory
+	// passed via -D. For all other partitions, we must manually pop the partition
+	// directory to pass the correct product out directory (parent directory).
+	productOut := rebasedDir.String()
+	if f.partitionName() != "system" {
+		productOut = filepath.Dir(productOut)
+	}
+
 	out := android.PathForModuleOut(ctx, "filesystem_config.txt")
 	ctx.Build(pctx, android.BuildParams{
 		Rule:   fsConfigRule,
 		Input:  f.fileystemStagingDirTimestamp(ctx), // assemble the staging directory
 		Output: out,
 		Args: map[string]string{
-			"rootDir": rootDirString,
-			"prefix":  prefix,
+			"rootDir":    rootDirString,
+			"prefix":     prefix,
+			"productOut": productOut,
 		},
 	})
 	return out
