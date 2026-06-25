@@ -292,3 +292,81 @@ func TestAconfigDeclarationsWithGroupDeclarations(t *testing.T) {
 			RunTestWithBp(t, bp)
 	})
 }
+
+func TestAconfigDeclarationsWithValuesProperty(t *testing.T) {
+	bp := `
+		aconfig_declarations {
+			name: "module_name",
+			package: "com.example.package",
+			container: "com.android.foo",
+			srcs: [
+				"foo.aconfig",
+			],
+			values: [
+				"foo.textproto",
+			],
+		}
+	`
+
+	t.Run("allowed path - build/soong/aconfig", func(t *testing.T) {
+		errorHandler := android.FixtureExpectsNoErrors
+		android.GroupFixturePreparers(
+			PrepareForTestWithAconfigBuildComponents,
+			android.FixtureAddTextFile("build/soong/aconfig/Android.bp", bp),
+			android.FixtureAddTextFile("build/soong/aconfig/foo.aconfig", ""),
+			android.FixtureAddTextFile("build/soong/aconfig/foo.textproto", ""),
+		).
+			ExtendWithErrorHandler(errorHandler).
+			RunTest(t)
+	})
+
+	t.Run("allowed path - build/make/tools/aconfig", func(t *testing.T) {
+		errorHandler := android.FixtureExpectsNoErrors
+		android.GroupFixturePreparers(
+			PrepareForTestWithAconfigBuildComponents,
+			android.FixtureAddTextFile("build/make/tools/aconfig/Android.bp", bp),
+			android.FixtureAddTextFile("build/make/tools/aconfig/foo.aconfig", ""),
+			android.FixtureAddTextFile("build/make/tools/aconfig/foo.textproto", ""),
+		).
+			ExtendWithErrorHandler(errorHandler).
+			RunTest(t)
+	})
+
+	t.Run("disallowed path", func(t *testing.T) {
+		errorHandler := android.FixtureExpectsAtLeastOneErrorMatchingPattern("strictly restricted to aconfig internal testing")
+		android.GroupFixturePreparers(
+			PrepareForTestWithAconfigBuildComponents,
+			android.FixtureAddTextFile("frameworks/base/Android.bp", bp),
+			android.FixtureAddTextFile("frameworks/base/foo.aconfig", ""),
+			android.FixtureAddTextFile("frameworks/base/foo.textproto", ""),
+		).
+			ExtendWithErrorHandler(errorHandler).
+			RunTest(t)
+	})
+}
+
+func TestAconfigDeclarationsOutputFileProducer(t *testing.T) {
+	bp := `
+		aconfig_declarations {
+			name: "module_name",
+			package: "com.example.package",
+			container: "com.android.foo",
+			srcs: [
+				"foo.aconfig",
+			],
+		}
+
+		filegroup {
+			name: "my_filegroup",
+			srcs: [
+				":module_name",
+			],
+		}
+	`
+	android.GroupFixturePreparers(
+		PrepareForTestWithAconfigBuildComponents,
+		android.PrepareForTestWithFilegroup,
+	).
+		ExtendWithErrorHandler(android.FixtureExpectsNoErrors).
+		RunTestWithBp(t, bp)
+}
