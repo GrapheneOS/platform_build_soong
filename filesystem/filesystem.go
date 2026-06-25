@@ -892,6 +892,8 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		rootDir = rootDir.Join(ctx, "root")
 	}
 
+	configFile := f.generateFilesystemConfig(ctx, rootDir, rebasedDir)
+
 	switch f.fsType(ctx) {
 	case ext4Type, erofsType, f2fsType:
 		buildImagePropFile, buildImagePropFileDeps = f.buildPropFile(ctx)
@@ -912,9 +914,9 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 			f.output = prebuiltInfo.Output
 		}
 	case compressedCpioType:
-		f.output, extraRootDirs = f.buildCpioImage(ctx, builder, rootDir, true)
+		f.output, extraRootDirs = f.buildCpioImage(ctx, builder, rootDir, configFile, true)
 	case cpioType:
-		f.output, extraRootDirs = f.buildCpioImage(ctx, builder, rootDir, false)
+		f.output, extraRootDirs = f.buildCpioImage(ctx, builder, rootDir, configFile, false)
 	default:
 		return
 	}
@@ -1065,7 +1067,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		ErofsCompressHints: erofsCompressHints,
 		ErofsCompressor:    erofsCompressor,
 		SelinuxFc:          f.selinuxFc,
-		FilesystemConfig:   f.generateFilesystemConfig(ctx, rootDir, rebasedDir),
+		FilesystemConfig:   configFile,
 		Owners: depset.New(
 			depset.POSTORDER,
 			f.gatherOwners(specs),
@@ -2023,6 +2025,7 @@ func (f *filesystem) buildCpioImage(
 	ctx android.ModuleContext,
 	builder *android.RuleBuilder,
 	rootDir android.OutputPath,
+	configFile android.Path,
 	compressed bool,
 ) (android.Path, android.Paths) {
 	if proptools.Bool(f.properties.Use_avb) {
@@ -2039,6 +2042,7 @@ func (f *filesystem) buildCpioImage(
 	output := android.PathForModuleOut(ctx, f.installFileName())
 	cmd := builder.Command().
 		BuiltTool("mkbootfs").
+		FlagWithInput("-f ", configFile).
 		Implicit(f.fileystemStagingDirTimestamp(ctx)).
 		Text(rootDir.String()) // input directory
 
