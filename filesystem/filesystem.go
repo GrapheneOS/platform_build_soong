@@ -1269,9 +1269,12 @@ func (f *filesystem) generateFilesystemConfig(ctx android.ModuleContext, rootDir
 	if f.partitionName() == "system" {
 		rootDirString = rebasedDir.String()
 	}
-	if f.partitionName() == "ramdisk" || f.partitionName() == "recovery" {
-		// Hardcoded to match make behavior.
-		// https://cs.android.com/android/_/android/platform/build/+/2a0ef42a432d4da00201e8eb7697dcaa68fd2389:core/Makefile;l=6957-6962;drc=9ea8ad9232cef4d0a24d70133b1b9d2ce2defe5f;bpv=1;bpt=0
+	fsType := f.fsType(ctx)
+	// CPIO archives (ramdisks) are built using mkbootfs, which scans the staging
+	// directory from its root. Consequently, the paths it sees internally do not
+	// have a partition prefix. We use an empty prefix here to ensure the config
+	// rules match the files processed by mkbootfs.
+	if fsType == cpioType || fsType == compressedCpioType {
 		prefix = ""
 	}
 	out := android.PathForModuleOut(ctx, "filesystem_config.txt")
