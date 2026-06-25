@@ -43,10 +43,7 @@ func SetupOutDir(ctx Context, config Config) {
 	ensureEmptyFileExists(ctx, filepath.Join(config.OutDir(), ".out-dir"))
 
 	if buildDateTimeFile, ok := config.environ.Get("BUILD_DATETIME_FILE"); ok {
-		err := os.WriteFile(buildDateTimeFile, []byte(config.buildDateTime), 0666) // a+rw
-		if err != nil {
-			ctx.Fatalln("Failed to write BUILD_DATETIME to file:", err)
-		}
+		writeValueIfChanged(ctx, buildDateTimeFile, config.buildDateTime)
 	} else {
 		ctx.Fatalln("Missing BUILD_DATETIME_FILE")
 	}
