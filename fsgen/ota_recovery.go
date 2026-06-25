@@ -36,15 +36,17 @@ func (f *filesystemCreator) createOtaRecoveryModules(ctx android.LoadHookContext
 	otaRamdiskBaseProps := generateOtaBaseProps(proptools.StringPtr(generatedModuleName(ctx.Config(), "ota_recovery_ramdisk_image")), ctx.Config())
 
 	ctx.CreateModule(filesystem.OtaRecoveryRamdiskFactory, otaRamdiskBaseProps, &struct {
-		Defaults         []string
-		Include_files_of []string
-		Type             *string
-		Compile_multilib *string
+		Defaults          []string
+		Include_files_of  []string
+		Type              *string
+		Compile_multilib  *string
+		Is_auto_generated *bool
 	}{
-		Defaults:         []string{"ota_recovery_ramdisk_defaults"},
-		Include_files_of: []string{"//:ota_recovery_generated_firmware_fragment"},
-		Type:             proptools.StringPtr("compressed_cpio"),
-		Compile_multilib: proptools.StringPtr("first"),
+		Defaults:          []string{"ota_recovery_ramdisk_defaults"},
+		Include_files_of:  []string{"//:ota_recovery_generated_firmware_fragment"},
+		Type:              proptools.StringPtr("compressed_cpio"),
+		Compile_multilib:  proptools.StringPtr("first"),
+		Is_auto_generated: proptools.BoolPtr(true),
 	})
 
 	// 2. Create the ota_recovery_dlkm_image filesystem module
@@ -59,11 +61,13 @@ func (f *filesystemCreator) createOtaRecoveryModules(ctx android.LoadHookContext
 
 	otaDlkmBaseProps := generateOtaBaseProps(proptools.StringPtr(generatedModuleName(ctx.Config(), "ota_recovery_dlkm_image")), ctx.Config())
 	ctx.CreateModule(filesystem.OtaRecoveryDlkmFactory, otaDlkmBaseProps, &struct {
-		Deps []string
-		Type *string
+		Deps              []string
+		Type              *string
+		Is_auto_generated *bool
 	}{
-		Deps: otaDlkmKernelModDeps,
-		Type: proptools.StringPtr("compressed_cpio"),
+		Deps:              otaDlkmKernelModDeps,
+		Type:              proptools.StringPtr("compressed_cpio"),
+		Is_auto_generated: proptools.BoolPtr(true),
 	})
 
 	// 3. Create the ota_recovery_boot_image bootimg module

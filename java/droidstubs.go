@@ -679,12 +679,18 @@ func (d *Droidstubs) apiLevelsGenerationFlags(ctx android.ModuleContext, cmd *an
 	apiVersionRange := fmt.Sprintf("1:%s", ctx.Config().PlatformSdkVersionFull())
 	cmd.FlagWithArg("--api-version-range ", apiVersionRange)
 
-	// If prospectiveFullSdkVersion is set, pass it to metalava to let metava know
-	// that sources should be included and that they should be consdered this api
-	// version. If prospectiveFullSdkVersion is not set metalava will only
-	// consider the historic apis when generating api-versions.xml
-	if prospectiveFullSdkVersion := ctx.Config().PlatformProspectiveSdkVersionFull(); len(prospectiveFullSdkVersion) > 0 {
+	// If prospectiveFullSdkVersion is set, pass it to metalava to let metalava know
+	// that sources should be included and that they should be considered this api
+	// version. If prospectiveFullSdkVersion is not set and we are during active
+	// development (codename is not REL), fallback to passing "10000" (sdk_development)
+	// so that current sources/stubs are still included under the development version,
+	// enabling Android Lint to check unfinalized flagged APIs. Otherwise, metalava
+	// will only consider the historic apis.
+	prospectiveFullSdkVersion := ctx.Config().PlatformProspectiveSdkVersionFull()
+	if len(prospectiveFullSdkVersion) > 0 {
 		cmd.FlagWithArg("--api-version-for-sources ", prospectiveFullSdkVersion)
+	} else if ctx.Config().PlatformSdkCodename() != "REL" {
+		cmd.FlagWithArg("--api-version-for-sources ", sdk_development)
 	}
 
 	filename := proptools.StringDefault(d.properties.Api_levels_jar_filename, "android.jar")

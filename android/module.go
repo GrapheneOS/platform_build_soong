@@ -3838,6 +3838,7 @@ type IdeInfo struct {
 	SrcJars                    []string          `json:"srcjars,omitempty"`
 	Paths                      []string          `json:"path,omitempty"`
 	Static_libs                []string          `json:"static_libs,omitempty"`
+	Exported_static_libs       []string          `json:"exported_static_libs,omitempty"`
 	Libs                       []string          `json:"libs,omitempty"`
 	Asset_dirs                 []string          `json:"asset_dirs,omitempty"`
 	Resource_dirs              []string          `json:"resource_dirs,omitempty"`
@@ -3923,6 +3924,7 @@ func (i IdeInfo) Merge(other *IdeInfo) IdeInfo {
 		SrcJars:                    mergeStringLists(i.SrcJars, other.SrcJars),
 		Paths:                      mergeStringLists(i.Paths, other.Paths),
 		Static_libs:                mergeStringLists(i.Static_libs, other.Static_libs),
+		Exported_static_libs:       mergeStringLists(i.Exported_static_libs, other.Exported_static_libs),
 		Libs:                       mergeStringLists(i.Libs, other.Libs),
 		Asset_dirs:                 mergeStringLists(i.Asset_dirs, other.Asset_dirs),
 		Resource_dirs:              mergeStringLists(i.Resource_dirs, other.Resource_dirs),
