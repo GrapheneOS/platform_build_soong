@@ -58,15 +58,7 @@ func EncodeSharedLibraries(context *Context, deps []string, onHost bool) (clcStr
 			return "", nil, fmt.Errorf("failed to pull shared library %q jar %q: %w", name, lib.Path, err)
 		}
 
-		var filteredDeps []string
-		for _, dep := range lib.Deps {
-			depLib := context.GetSharedLibrary(dep)
-			if depLib != nil {
-				filteredDeps = append(filteredDeps, dep)
-			}
-		}
-
-		encoded, subFiles, err := EncodeClc(context, []DevicePath{DevicePath(path)}, filteredDeps, onHost)
+		encoded, subFiles, err := EncodeClc(context, []DevicePath{DevicePath(path)}, lib.Deps, onHost)
 		if err != nil {
 			return "", nil, err
 		}

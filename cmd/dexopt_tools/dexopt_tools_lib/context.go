@@ -26,15 +26,18 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
 // SharedLibrary represents a shared Java library on the device, parsed from
 // system configuration files (e.g., /system/etc/permissions/*.xml).
 type SharedLibrary struct {
-	Name string
-	Path DevicePath
-	Deps []string
+	Name                  string
+	Path                  DevicePath
+	Deps                  []string
+	OnBootclasspathSince  string
+	OnBootclasspathBefore string
 }
 
 // Filesystem abstracts the device's partitions, allowing the host to query
@@ -217,19 +220,23 @@ func (ctx *Context) GetApexRoots() ([]DevicePath, error) {
 }
 
 type permissionsXml struct {
-	XMLName   xml.Name         `xml:"permissions"`
-	Libraries []libraryXmlNode `xml:"library"`
+	XMLName       xml.Name         `xml:"permissions"`
+	Libraries     []libraryXmlNode `xml:"library"`
+	ApexLibraries []libraryXmlNode `xml:"apex-library"`
 }
 
 type configXml struct {
-	XMLName   xml.Name         `xml:"config"`
-	Libraries []libraryXmlNode `xml:"library"`
+	XMLName       xml.Name         `xml:"config"`
+	Libraries     []libraryXmlNode `xml:"library"`
+	ApexLibraries []libraryXmlNode `xml:"apex-library"`
 }
 
 type libraryXmlNode struct {
-	Name       string `xml:"name,attr"`
-	File       string `xml:"file,attr"`
-	Dependency string `xml:"dependency,attr"`
+	Name                  string `xml:"name,attr"`
+	File                  string `xml:"file,attr"`
+	Dependency            string `xml:"dependency,attr"`
+	OnBootclasspathSince  string `xml:"on-bootclasspath-since,attr"`
+	OnBootclasspathBefore string `xml:"on-bootclasspath-before,attr"`
 }
 
 // InitSharedLibraries scans the device partitions for XML permission/config files,
@@ -246,16 +253,20 @@ func (ctx *Context) InitSharedLibraries() (map[string]*SharedLibrary, error) {
 	var xmlDirsToCheck []DevicePath
 	for _, root := range roots {
 		xmlDirsToCheck = append(xmlDirsToCheck, root.Join("etc/permissions"))
+		xmlDirsToCheck = append(xmlDirsToCheck, root.Join("etc/sysconfig"))
 	}
 
 	if sku := ctx.GetProperty("ro.boot.product.hardware.sku"); sku != "" {
 		xmlDirsToCheck = append(xmlDirsToCheck, DevicePath("/odm").Join("etc/permissions/sku_"+sku))
+		xmlDirsToCheck = append(xmlDirsToCheck, DevicePath("/odm").Join("etc/sysconfig/sku_"+sku))
 	}
 	if sku := ctx.GetProperty("ro.boot.product.vendor.sku"); sku != "" {
 		xmlDirsToCheck = append(xmlDirsToCheck, DevicePath("/vendor").Join("etc/permissions/sku_"+sku))
+		xmlDirsToCheck = append(xmlDirsToCheck, DevicePath("/vendor").Join("etc/sysconfig/sku_"+sku))
 	}
 	if sku := ctx.GetProperty("ro.boot.hardware.sku"); sku != "" {
 		xmlDirsToCheck = append(xmlDirsToCheck, DevicePath("/product").Join("etc/permissions/sku_"+sku))
+		xmlDirsToCheck = append(xmlDirsToCheck, DevicePath("/product").Join("etc/sysconfig/sku_"+sku))
 	}
 
 	var xmlDirs []DevicePath
@@ -287,11 +298,6 @@ func (ctx *Context) InitSharedLibraries() (map[string]*SharedLibrary, error) {
 		return nil, err
 	}
 
-	bootClasspathSet := make(map[DevicePath]bool)
-	for _, jar := range ctx.GetClasspath("BOOTCLASSPATH") {
-		bootClasspathSet[jar] = true
-	}
-
 	for _, hostPath := range hostPaths {
 		data, err := os.ReadFile(hostPath.String())
 		if err != nil {
@@ -302,40 +308,59 @@ func (ctx *Context) InitSharedLibraries() (map[string]*SharedLibrary, error) {
 
 		var permXml permissionsXml
 		if err := xml.Unmarshal(data, &permXml); err == nil && permXml.XMLName.Local == "permissions" {
-			nodes = permXml.Libraries
+			nodes = append(permXml.Libraries, permXml.ApexLibraries...)
 		} else {
 			var cfgXml configXml
 			if err := xml.Unmarshal(data, &cfgXml); err == nil && cfgXml.XMLName.Local == "config" {
-				nodes = cfgXml.Libraries
+				nodes = append(cfgXml.Libraries, cfgXml.ApexLibraries...)
 			}
 		}
 
 		for _, node := range nodes {
 			if node.Name != "" && node.File != "" {
-				if bootClasspathSet[DevicePath(node.File)] {
+				deps := []string{}
+				if node.Dependency != "" {
+					deps = strings.Split(node.Dependency, ":")
+				}
+
+				lib := &SharedLibrary{
+					Name:                  node.Name,
+					Path:                  DevicePath(node.File),
+					Deps:                  deps,
+					OnBootclasspathSince:  node.OnBootclasspathSince,
+					OnBootclasspathBefore: node.OnBootclasspathBefore,
+				}
+
+				// If it is in BCP, it can be safely ignored, so we don't care if the jar exists.
+				// We register it so we can prune it from other libraries' dependencies.
+				if ctx.CanBeSafelyIgnored(lib) {
+					res[node.Name] = lib
 					continue
 				}
 
-				exists, err := ctx.Fs.Exists(DevicePath(node.File))
+				exists, err := ctx.Fs.Exists(lib.Path)
 				if err != nil {
 					return nil, fmt.Errorf("failed to check existence of shared library %s jar %s: %w", node.Name, node.File, err)
 				}
 				if !exists {
 					continue
 				}
-
-				deps := []string{}
-				if node.Dependency != "" {
-					deps = strings.Split(node.Dependency, ":")
-				}
-
-				res[node.Name] = &SharedLibrary{
-					Name: node.Name,
-					Path: DevicePath(node.File),
-					Deps: deps,
-				}
+				res[node.Name] = lib
 			}
 		}
+	}
+
+	// Post-process to prune ignored or missing libraries from dependencies.
+	for _, lib := range res {
+		var activeDeps []string
+		for _, depName := range lib.Deps {
+			depLib := res[depName]
+			if depLib == nil || ctx.CanBeSafelyIgnored(depLib) {
+				continue
+			}
+			activeDeps = append(activeDeps, depName)
+		}
+		lib.Deps = activeDeps
 	}
 
 	return res, nil
@@ -538,4 +563,48 @@ func (ctx *Context) copyFile(src, dst HostPath) error {
 
 	_, err = io.Copy(out, in)
 	return err
+}
+
+func (ctx *Context) CanBeSafelyIgnored(lib *SharedLibrary) bool {
+	if lib == nil {
+		return false
+	}
+	for _, jar := range ctx.GetClasspath("BOOTCLASSPATH") {
+		if lib.Path == jar {
+			return true
+		}
+	}
+
+	if lib.OnBootclasspathSince != "" && ctx.IsAtLeastSdkLevel(lib.OnBootclasspathSince) {
+		return true
+	}
+	if lib.OnBootclasspathBefore != "" && !ctx.IsAtLeastSdkLevel(lib.OnBootclasspathBefore) {
+		return true
+	}
+	return false
+}
+
+func (ctx *Context) getDeviceSdk() int {
+	sdkStr := ctx.GetProperty("ro.build.version.sdk")
+	sdk, err := strconv.Atoi(sdkStr)
+	if err != nil {
+		return 0
+	}
+	codename := ctx.GetProperty("ro.build.version.codename")
+	if codename != "REL" {
+		return 10000
+	}
+	return sdk
+}
+
+func (ctx *Context) IsAtLeastSdkLevel(level string) bool {
+	deviceCodename := ctx.GetProperty("ro.build.version.codename")
+	if deviceCodename != "REL" {
+		return true
+	}
+	targetSdk, err := strconv.Atoi(level)
+	if err != nil {
+		return false
+	}
+	return ctx.getDeviceSdk() >= targetSdk
 }

@@ -3,6 +3,7 @@ package dexopt_tools_lib
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -116,7 +117,7 @@ func TestEncodeSharedLibraries_PullFailure(t *testing.T) {
 	}
 }
 
-func TestEncodeClc_WithMissingDependency(t *testing.T) {
+func TestEncodeClc_WithMissingDependencyFails(t *testing.T) {
 	hostRoot := t.TempDir()
 	ctx := &Context{
 		SharedLibraries: map[string]*SharedLibrary{
@@ -136,26 +137,11 @@ func TestEncodeClc_WithMissingDependency(t *testing.T) {
 
 	classpath := []DevicePath{DevicePath("/system/framework/foo.jar")}
 
-	res, files, err := EncodeClc(ctx, classpath, []string{"libA"}, false)
-	if err != nil {
-		t.Fatal(err)
+	_, _, err := EncodeClc(ctx, classpath, []string{"libA"}, false)
+	if err == nil {
+		t.Fatal("expected error for missing dependency, got nil")
 	}
-
-	expected := "PCL[/system/framework/foo.jar]{PCL[/system/framework/libA.jar]}"
-	if res != expected {
-		t.Errorf("expected %q, got %q", expected, res)
-	}
-
-	expectedFiles := []string{
-		filepath.Join(hostRoot, "system/framework/libA.jar"),
-	}
-	if len(files) != len(expectedFiles) {
-		t.Errorf("expected %d files, got %d", len(expectedFiles), len(files))
-	} else {
-		for i, f := range files {
-			if f != expectedFiles[i] {
-				t.Errorf("expected file %d to be %q, got %q", i, expectedFiles[i], f)
-			}
-		}
+	if !strings.Contains(err.Error(), `shared library "libB" not found in context`) {
+		t.Errorf("expected error about missing library libB, got: %v", err)
 	}
 }

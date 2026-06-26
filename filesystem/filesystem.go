@@ -1002,7 +1002,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 				`(app|priv-app)/.*\.apk|` + // Apps
 				`.*\.(jar|prof|vdex|oat|art|prop)|` + // Binaries/Metadata
 				`apex/.*\.(apex|capex)|` + // Apex
-				`etc/(permissions/.*\.xml|classpaths/.*\.pb|dexpreopt_config\.json)` + // Etc
+				`etc/(permissions/.*\.xml|sysconfig/.*\.xml|classpaths/.*\.pb|dexpreopt_config\.json)` + // Etc
 				`)$`)
 			for _, info := range fullInstallPaths {
 				if info.IsDir {

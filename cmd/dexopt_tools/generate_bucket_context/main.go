@@ -782,16 +782,16 @@ func resolveSharedLibraryDeps(ctx *dexopt_tools_lib.Context, info *badgingInfo) 
 
 	// 8. TODO: WindowManagerExtensionsUpdater
 
-	// 9. TODO: ApexSharedLibraryUpdater
-
-	// Resolve the final list of shared libraries
+	// ApexSharedLibraryUpdater
 	var sharedLibraryDeps []string
 	for _, libName := range requiredLibs {
 		lib := ctx.GetSharedLibrary(libName)
 		if lib == nil {
 			return nil, fmt.Errorf("required shared library %q not found in context (missing library or jar)", libName)
 		}
-		sharedLibraryDeps = append(sharedLibraryDeps, libName)
+		if !ctx.CanBeSafelyIgnored(lib) {
+			sharedLibraryDeps = append(sharedLibraryDeps, libName)
+		}
 	}
 
 	for _, libName := range optionalLibs {
@@ -800,7 +800,9 @@ func resolveSharedLibraryDeps(ctx *dexopt_tools_lib.Context, info *badgingInfo) 
 			// Optional library is missing, skip it
 			continue
 		}
-		sharedLibraryDeps = append(sharedLibraryDeps, libName)
+		if !ctx.CanBeSafelyIgnored(lib) {
+			sharedLibraryDeps = append(sharedLibraryDeps, libName)
+		}
 	}
 
 	return sharedLibraryDeps, nil

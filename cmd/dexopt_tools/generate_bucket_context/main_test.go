@@ -956,3 +956,112 @@ func TestRun_AndroidTestBaseAdded_Implicit(t *testing.T) {
 		"PCL[]{PCL[host_root/system/framework/android.test.base.jar]#PCL[host_root/system/framework/android.test.mock.jar]#PCL[host_root/system/framework/android.test.runner.jar]}",
 		false)
 }
+
+func TestRun_ApexSharedLibraryPruning(t *testing.T) {
+	tempDir := must2(os.MkdirTemp("", "generate_bucket_apex_pruning_test"))
+	defer os.RemoveAll(tempDir)
+
+	hostRoot := filepath.Join(tempDir, "host_root")
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/priv-app/StandardApp"), 0755))
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/etc/classpaths"), 0755))
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/framework/arm64"), 0755))
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/etc/permissions"), 0755))
+
+	must(os.WriteFile(filepath.Join(hostRoot, "system/etc/permissions/libApexIgnored.xml"),
+		[]byte(`<permissions><library name="libApexIgnored" file="/system/framework/libApexIgnored.jar" on-bootclasspath-since="34"/></permissions>`), 0644))
+	must(os.WriteFile(filepath.Join(hostRoot, "system/framework/libApexIgnored.jar"), []byte("jar content"), 0644))
+
+	must(os.WriteFile(filepath.Join(hostRoot, "system/etc/permissions/libApexNotIgnored.xml"),
+		[]byte(`<permissions><library name="libApexNotIgnored" file="/system/framework/libApexNotIgnored.jar" on-bootclasspath-since="35"/></permissions>`), 0644))
+	must(os.WriteFile(filepath.Join(hostRoot, "system/framework/libApexNotIgnored.jar"), []byte("jar content"), 0644))
+
+	buildProp := `ro.product.cpu.abilist=arm64-v8a
+ro.product.cpu.abilist64=arm64-v8a
+ro.build.version.sdk=34
+ro.build.version.codename=REL
+ro.build.version.known_codenames=REL
+ro.bionic.arch=arm64-v8a
+`
+	must(os.WriteFile(filepath.Join(hostRoot, "system/build.prop"), []byte(buildProp), 0644))
+	must(os.WriteFile(filepath.Join(hostRoot, "system/etc/classpaths/bootclasspath.pb"), []byte("pb content"), 0644))
+	must(os.WriteFile(filepath.Join(hostRoot, "system/framework/arm64/boot.art"), []byte("art content"), 0644))
+	must(createApkWithDex(filepath.Join(hostRoot, "system/priv-app/StandardApp/StandardApp.apk")))
+
+	derivePath := filepath.Join(tempDir, "derive_classpath")
+	must(os.WriteFile(derivePath, []byte("#!/bin/bash\necho \"export DEX2OATBOOTCLASSPATH /system/framework/core-oj.jar\"\necho \"export BOOTCLASSPATH /system/framework/core-oj.jar\"\n"), 0755))
+
+	aapt2Path := filepath.Join(tempDir, "aapt2")
+	aapt2Out := `echo "targetSdkVersion:'33'"
+echo "uses-library:'libApexIgnored'"
+echo "uses-library:'libApexNotIgnored'"
+`
+	must(os.WriteFile(aapt2Path, []byte("#!/bin/bash\n"+aapt2Out), 0755))
+
+	cfg := config{
+		Partition:             "system",
+		NumBuckets:            1,
+		OutDir:                filepath.Join(tempDir, "out"),
+		Threads:               1,
+		DeriveClasspathPath:   derivePath,
+		Aapt2Path:             aapt2Path,
+		DefaultCompilerFilter: "speed",
+	}
+
+	fs := &mockFs{hostRoot: hostRoot}
+
+	if err := run(fs, cfg, tempDir); err != nil {
+		t.Fatalf("run failed: %v", err)
+	}
+
+	outFiles := must2(os.ReadDir(cfg.OutDir))
+	var foundManifest bool
+	for _, f := range outFiles {
+		if !strings.HasSuffix(f.Name(), ".zip") {
+			continue
+		}
+
+		zipPath := filepath.Join(cfg.OutDir, f.Name())
+		r, err := zip.OpenReader(zipPath)
+		if err != nil {
+			t.Fatalf("failed to open generated zip %s: %v", f.Name(), err)
+		}
+
+		for _, zf := range r.File {
+			if zf.Name == "commands.json" {
+				foundManifest = true
+				rc := must2(zf.Open())
+				data := must2(io.ReadAll(rc))
+				rc.Close()
+
+				var manifest manifest
+				if err := json.Unmarshal(data, &manifest); err != nil {
+					t.Fatalf("failed to parse commands.json: %v", err)
+				}
+
+				if len(manifest.Commands) == 0 {
+					continue
+				}
+
+				cmd := manifest.Commands[0]
+				var clcArg string
+				for _, arg := range cmd.Args {
+					if strings.HasPrefix(arg, "--class-loader-context=") {
+						clcArg = arg
+						break
+					}
+				}
+
+				expectedClc := "PCL[]{PCL[host_root/system/framework/libApexNotIgnored.jar]}"
+				expectedClcArg := "--class-loader-context=" + expectedClc
+				if clcArg != expectedClcArg {
+					t.Errorf("expected %q, got: %q", expectedClcArg, clcArg)
+				}
+			}
+		}
+		r.Close()
+	}
+
+	if !foundManifest {
+		t.Errorf("failed to find any commands.json in generated buckets")
+	}
+}
