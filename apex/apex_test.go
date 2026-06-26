@@ -2428,6 +2428,82 @@ func TestApexMinSdkVersion_InVendorApex(t *testing.T) {
 	android.AssertStringDoesContain(t, "cflags", cflags, "-target aarch64-linux-android29")
 }
 
+func TestVendorApex_MinSdkVersionUsesVendorApiLevel(t *testing.T) {
+	t.Parallel()
+	ctx := testApex(t, `
+		apex {
+			name: "myapex",
+			key: "myapex.key",
+			updatable: false,
+			vendor: true,
+			min_sdk_version: "36",
+		}
+		apex_key {
+			name: "myapex.key",
+			public_key: "testkey.avbpubkey",
+			private_key: "testkey.pem",
+		}
+	`,
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.VendorApiLevel = proptools.StringPtr("202604")
+			variables.Platform_sdk_final = proptools.BoolPtr(true)
+		}))
+
+	apexRule := ctx.ModuleForTests(t, "myapex", "android_common_myapex").Rule("apexRule")
+	android.AssertStringDoesContain(t, "sdkVersion", apexRule.Args["opt_flags"], "--min_sdk_version 36")
+	android.AssertStringDoesContain(t, "sdkVersion", apexRule.Args["opt_flags"], "--target_sdk_version 37")
+}
+
+func TestVendorApex_MinSdkVersionUsesVendorApiLevel_IfMissing(t *testing.T) {
+	t.Parallel()
+	ctx := testApex(t, `
+		apex {
+			name: "myapex",
+			key: "myapex.key",
+			updatable: false,
+			vendor: true,
+		}
+		apex_key {
+			name: "myapex.key",
+			public_key: "testkey.avbpubkey",
+			private_key: "testkey.pem",
+		}
+	`,
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.VendorApiLevel = proptools.StringPtr("202604")
+			variables.Platform_sdk_final = proptools.BoolPtr(true)
+		}))
+
+	apexRule := ctx.ModuleForTests(t, "myapex", "android_common_myapex").Rule("apexRule")
+	android.AssertStringDoesContain(t, "sdkVersion", apexRule.Args["opt_flags"], "--min_sdk_version 37")
+	android.AssertStringDoesContain(t, "sdkVersion", apexRule.Args["opt_flags"], "--target_sdk_version 37")
+}
+
+func TestVendorApex_MinSdkVersionUsesPlatformSdk_IfPreview(t *testing.T) {
+	t.Parallel()
+	ctx := testApex(t, `
+		apex {
+			name: "myapex",
+			key: "myapex.key",
+			updatable: false,
+			vendor: true,
+		}
+		apex_key {
+			name: "myapex.key",
+			public_key: "testkey.avbpubkey",
+			private_key: "testkey.pem",
+		}
+	`,
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.VendorApiLevel = proptools.StringPtr("202604")
+			variables.Platform_sdk_final = proptools.BoolPtr(false)
+		}))
+
+	apexRule := ctx.ModuleForTests(t, "myapex", "android_common_myapex").Rule("apexRule")
+	android.AssertStringDoesContain(t, "sdkVersion", apexRule.Args["opt_flags"], "--min_sdk_version Q")
+	android.AssertStringDoesContain(t, "sdkVersion", apexRule.Args["opt_flags"], "--target_sdk_version 10000")
+}
+
 func TestPlatformUsesLatestStubsFromApexes(t *testing.T) {
 	t.Parallel()
 	ctx := testApex(t, `
