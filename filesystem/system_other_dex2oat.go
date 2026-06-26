@@ -127,6 +127,7 @@ func (m *systemOtherDex2oatImage) DepsMutator(ctx android.BottomUpMutatorContext
 }
 
 func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.ModuleContext) {
+	global := dexpreopt.GetGlobalConfig(ctx)
 	dex2oatModuleName := dexpreopt.Dex2oatModuleName(ctx.Config())
 	var systemImg, systemExtImg, productImg, vendorImg, odmImg android.Path
 	var systemPrebuilt, systemExtPrebuilt, productPrebuilt, vendorPrebuilt, odmPrebuilt bool
@@ -275,6 +276,9 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 		bucketCmd.Flag("--aprotoc-path ").BuiltTool("aprotoc")
 		bucketCmd.Flag("--derive-classpath-path ").BuiltTool("derive_classpath")
 		bucketCmd.FlagWithInput("--apex-manifest-proto-path ", android.PathForModuleSrc(ctx, proptools.String(m.properties.Apex_manifest_proto)))
+		if global.DefaultCompilerFilter != "" {
+			bucketCmd.FlagWithArg("--default-compiler-filter ", global.DefaultCompilerFilter)
+		}
 
 		bucketBuilder.Restat()
 		bucketBuilder.Build("dexopt_generate_buckets_"+p.name, "generate buckets for "+p.name)
