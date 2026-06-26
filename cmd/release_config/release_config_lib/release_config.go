@@ -45,6 +45,9 @@ type ReleaseConfigContribution struct {
 
 	// Quick access to FlagValues based on flag name.
 	FlagValues map[string]*FlagValue
+
+	// The parsed aconfig_value_set module name from aconfig/{name}/Android.bp in the same directory.
+	AconfigValueSetName string
 }
 
 // A generated release config.

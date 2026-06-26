@@ -144,7 +144,7 @@ func TestGetCommand(t *testing.T) {
 	_, cleanup := setupTestEnv(t, []testFileData{})
 	defer cleanup()
 
-	configs, err := rc_lib.ReadReleaseConfigMaps(getGlobalFlags().maps, "trunk_staging", "eng", false, false, false)
+	configs, err := rc_lib.ReadReleaseConfigMaps(getGlobalFlags().maps, "trunk_staging", "eng", false, false, false, false)
 	if err != nil {
 		t.Fatalf("Failed to read release configs: %v", err)
 	}
@@ -352,7 +352,7 @@ func runSetCommand(t *testing.T, tmpDir string, rcName string, globFunc func(*Gl
 	if globFunc != nil {
 		globFunc(&globalFlags)
 	}
-	configs, err := rc_lib.ReadReleaseConfigMaps(globalFlags.maps, rcName, "eng", true, false, false)
+	configs, err := rc_lib.ReadReleaseConfigMaps(globalFlags.maps, rcName, "eng", true, false, false, false)
 	if err != nil {
 		return "", fmt.Errorf("Failed to read release configs: %v", err)
 	}
