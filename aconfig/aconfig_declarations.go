@@ -51,6 +51,8 @@ type DeclarationsModule struct {
 		// Container(system/system_ext/vendor/apex) that this module belongs to
 		Container string
 
+		Group_declarations []string
+
 		// The flags will only be repackaged if this prop is true.
 		Exportable bool
 	}
@@ -75,6 +77,12 @@ type implicitValuesTagType struct {
 }
 
 var implicitValuesTag = implicitValuesTagType{}
+
+type groupDeclarationsTagType struct {
+	blueprint.BaseDependencyTag
+}
+
+var groupDeclarationsTag = groupDeclarationsTagType{}
 
 func (module *DeclarationsModule) DepsMutator(ctx android.BottomUpMutatorContext) {
 	// Validate Properties
@@ -102,6 +110,9 @@ func (module *DeclarationsModule) DepsMutator(ctx android.BottomUpMutatorContext
 		if len(valueSets) > 0 {
 			ctx.AddDependency(ctx.Module(), implicitValuesTagType{ReleaseConfig: rcName}, valueSets...)
 		}
+	}
+	if len(module.properties.Group_declarations) > 0 {
+		ctx.AddDependency(ctx.Module(), groupDeclarationsTag, module.properties.Group_declarations...)
 	}
 }
 
@@ -147,12 +158,13 @@ func (module *DeclarationsModule) GenerateAndroidBuildActions(ctx android.Module
 
 	values := make(map[string][]string)
 	valuesFiles := make(map[string][]android.Path, 0)
+	groupCaches := make(map[string][]android.Path)
 	providerData := android.AconfigReleaseDeclarationsProviderData{
 		Data: map[string]android.AconfigDeclarationsProviderData{},
 	}
 	ctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
+		depTag := ctx.OtherModuleDependencyTag(dep)
 		if depData, ok := android.OtherModuleProvider(ctx, dep, valueSetProviderKey); ok {
-			depTag := ctx.OtherModuleDependencyTag(dep)
 			for _, config := range configs {
 				tag := implicitValuesTagType{ReleaseConfig: config}
 				if depTag == tag {
@@ -161,6 +173,19 @@ func (module *DeclarationsModule) GenerateAndroidBuildActions(ctx android.Module
 						valuesFiles[config] = append(valuesFiles[config], paths...)
 						for _, path := range paths {
 							values[config] = append(values[config], path.String())
+						}
+					}
+				}
+			}
+		}
+		if depTag == groupDeclarationsTag {
+			if depData, ok := android.OtherModuleProvider(ctx, dep, android.AconfigReleaseDeclarationsProviderKey); ok {
+				for _, config := range configs {
+					if data, ok := depData.Data[config]; ok {
+						if data.Container != module.properties.Container {
+							ctx.PropertyErrorf("group_declarations", "container %q does not match %q", data.Container, module.properties.Container)
+						} else {
+							groupCaches[config] = append(groupCaches[config], data.IntermediateCacheOutputPath)
 						}
 					}
 				}
@@ -192,6 +217,7 @@ func (module *DeclarationsModule) GenerateAndroidBuildActions(ctx android.Module
 		inputFiles := make([]android.Path, len(declarationFiles))
 		copy(inputFiles, declarationFiles)
 		inputFiles = append(inputFiles, valuesFiles[config]...)
+		inputFiles = append(inputFiles, groupCaches[config]...)
 		mainlineBetaNamespaceConfig := ctx.Config().ReleaseMainlineBetaNamespaceConfig()
 		if mainlineBetaNamespaceConfig != "" {
 			inputFiles = append(inputFiles, android.PathForSource(ctx, mainlineBetaNamespaceConfig))
@@ -205,6 +231,7 @@ func (module *DeclarationsModule) GenerateAndroidBuildActions(ctx android.Module
 			"allow-read-write":               optionalVariable(" --allow-read-write ", strconv.FormatBool(allowReadWrite)),
 			"mainline-beta-namespace-config": optionalVariable(" --mainline-beta-namespace-config ", mainlineBetaNamespaceConfig),
 			"force-read-only":                optionalVariable(" --force-read-only ", strconv.FormatBool(forceReadOnly)),
+			"group_caches":                   android.JoinPathsWithPrefix(groupCaches[config], "--group-cache "),
 		}
 		if len(module.properties.Container) > 0 {
 			args["container"] = "--container " + module.properties.Container

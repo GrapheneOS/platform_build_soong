@@ -848,22 +848,41 @@ func (a *apexBundle) buildApex(ctx android.ModuleContext) {
 	// bundletool doesn't understand what "current" is. We need to transform it to
 	// codename
 	if moduleMinSdkVersion.IsCurrent() || moduleMinSdkVersion.IsNone() {
-		minSdkVersion = ctx.Config().DefaultAppTargetSdk(ctx).String()
-
-		if useApiFingerprint, fingerprintMinSdkVersion, fingerprintDeps :=
-			java.UseApiFingerprint(ctx); useApiFingerprint {
-			minSdkVersion = fingerprintMinSdkVersion
-			implicitInputs = append(implicitInputs, fingerprintDeps)
+		if ctx.Config().PlatformSdkFinal() && (a.SocSpecific() || a.DeviceSpecific()) {
+			// Vendor APEX should map "current" to the SDK version of the current Vendor API Level
+			sdkVersion, err := android.GetSdkVersionForVendorApiLevel(ctx.Config().VendorApiLevel())
+			if err != nil {
+				ctx.ModuleErrorf("Can't map Vendor API Level %q to SDK Version: %s",
+					ctx.Config().VendorApiLevel(), err)
+			}
+			minSdkVersion = sdkVersion.String()
+		} else {
+			minSdkVersion = ctx.Config().DefaultAppTargetSdk(ctx).String()
+			if useApiFingerprint, fingerprintMinSdkVersion, fingerprintDeps :=
+				java.UseApiFingerprint(ctx); useApiFingerprint {
+				minSdkVersion = fingerprintMinSdkVersion
+				implicitInputs = append(implicitInputs, fingerprintDeps)
+			}
 		}
 	}
-	// apex module doesn't have a concept of target_sdk_version, hence for the time
-	// being targetSdkVersion == default targetSdkVersion of the branch.
-	targetSdkVersion := strconv.Itoa(ctx.Config().DefaultAppTargetSdk(ctx).FinalOrFutureInt())
-
-	if useApiFingerprint, fingerprintTargetSdkVersion, fingerprintDeps :=
-		java.UseApiFingerprint(ctx); useApiFingerprint {
-		targetSdkVersion = fingerprintTargetSdkVersion
-		implicitInputs = append(implicitInputs, fingerprintDeps)
+	var targetSdkVersion string
+	if ctx.Config().PlatformSdkFinal() && (a.SocSpecific() || a.DeviceSpecific()) {
+		// Vendor APEX use the SDK version of the current Vendor API Level as target_sdk_version
+		sdkVersion, err := android.GetSdkVersionForVendorApiLevel(ctx.Config().VendorApiLevel())
+		if err != nil {
+			ctx.ModuleErrorf("Can't map Vendor API Level %q to SDK Version: %s",
+				ctx.Config().VendorApiLevel(), err)
+		}
+		targetSdkVersion = sdkVersion.String()
+	} else {
+		// apex module doesn't have a concept of target_sdk_version, hence for the time
+		// being targetSdkVersion == default targetSdkVersion of the branch.
+		targetSdkVersion = strconv.Itoa(ctx.Config().DefaultAppTargetSdk(ctx).FinalOrFutureInt())
+		if useApiFingerprint, fingerprintTargetSdkVersion, fingerprintDeps :=
+			java.UseApiFingerprint(ctx); useApiFingerprint {
+			targetSdkVersion = fingerprintTargetSdkVersion
+			implicitInputs = append(implicitInputs, fingerprintDeps)
+		}
 	}
 	optFlags = append(optFlags, "--target_sdk_version "+targetSdkVersion)
 	optFlags = append(optFlags, "--min_sdk_version "+minSdkVersion)

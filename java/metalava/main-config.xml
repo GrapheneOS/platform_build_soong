@@ -22,6 +22,11 @@
     <api-surface name="public">
       <selection-criteria unannotated="show">
         <annotation-rule pattern="android.annotation.Hide" effect="hide"/>
+        <!--
+         ! `LegacyPublicApi` is used to allow items from a `com.android.internal` subpackage to be included in an API
+         ! even though that package is annotated with `@Hide`.
+         !-->
+        <annotation-rule pattern="android.annotation.LegacyPublicApi"/>
       </selection-criteria>
     </api-surface>
     <api-surface name="system" extends="public">
