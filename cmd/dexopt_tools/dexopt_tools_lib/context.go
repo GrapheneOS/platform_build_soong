@@ -316,6 +316,14 @@ func (ctx *Context) InitSharedLibraries() (map[string]*SharedLibrary, error) {
 					continue
 				}
 
+				exists, err := ctx.Fs.Exists(DevicePath(node.File))
+				if err != nil {
+					return nil, fmt.Errorf("failed to check existence of shared library %s jar %s: %w", node.Name, node.File, err)
+				}
+				if !exists {
+					continue
+				}
+
 				deps := []string{}
 				if node.Dependency != "" {
 					deps = strings.Split(node.Dependency, ":")

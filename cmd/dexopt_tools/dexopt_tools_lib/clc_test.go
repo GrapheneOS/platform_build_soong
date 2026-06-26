@@ -115,3 +115,47 @@ func TestEncodeSharedLibraries_PullFailure(t *testing.T) {
 		t.Errorf("expected error due to pull failure")
 	}
 }
+
+func TestEncodeClc_WithMissingDependency(t *testing.T) {
+	hostRoot := t.TempDir()
+	ctx := &Context{
+		SharedLibraries: map[string]*SharedLibrary{
+			"libA": {
+				Name: "libA",
+				Path: DevicePath("/system/framework/libA.jar"),
+				Deps: []string{"libB"},
+			},
+		},
+		Fs: &mockFsForProps{
+			hostRoot: hostRoot,
+			files: map[string]string{
+				"/system/framework/libA.jar": "mock jar A content",
+			},
+		},
+	}
+
+	classpath := []DevicePath{DevicePath("/system/framework/foo.jar")}
+
+	res, files, err := EncodeClc(ctx, classpath, []string{"libA"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expected := "PCL[/system/framework/foo.jar]{PCL[/system/framework/libA.jar]}"
+	if res != expected {
+		t.Errorf("expected %q, got %q", expected, res)
+	}
+
+	expectedFiles := []string{
+		filepath.Join(hostRoot, "system/framework/libA.jar"),
+	}
+	if len(files) != len(expectedFiles) {
+		t.Errorf("expected %d files, got %d", len(expectedFiles), len(files))
+	} else {
+		for i, f := range files {
+			if f != expectedFiles[i] {
+				t.Errorf("expected file %d to be %q, got %q", i, expectedFiles[i], f)
+			}
+		}
+	}
+}

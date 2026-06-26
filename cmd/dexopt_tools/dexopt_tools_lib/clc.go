@@ -39,12 +39,9 @@ func EncodeClc(context *Context, classpath []DevicePath, deps []string, onHost b
 // This is necessary because ART requires a full tree of dependencies to correctly
 // validate class loader isolation at runtime.
 func EncodeSharedLibraries(context *Context, deps []string, onHost bool) (clcStr string, filePaths []string, err error) {
-	if len(deps) == 0 {
-		return "", nil, nil
-	}
-
 	var encodedLibs []string
 	for _, name := range deps {
+
 		lib := context.GetSharedLibrary(name)
 		if lib == nil {
 			return "", nil, fmt.Errorf("shared library %q not found in context", name)
@@ -61,12 +58,24 @@ func EncodeSharedLibraries(context *Context, deps []string, onHost bool) (clcStr
 			return "", nil, fmt.Errorf("failed to pull shared library %q jar %q: %w", name, lib.Path, err)
 		}
 
-		encoded, subFiles, err := EncodeClc(context, []DevicePath{DevicePath(path)}, lib.Deps, onHost)
+		var filteredDeps []string
+		for _, dep := range lib.Deps {
+			depLib := context.GetSharedLibrary(dep)
+			if depLib != nil {
+				filteredDeps = append(filteredDeps, dep)
+			}
+		}
+
+		encoded, subFiles, err := EncodeClc(context, []DevicePath{DevicePath(path)}, filteredDeps, onHost)
 		if err != nil {
 			return "", nil, err
 		}
 		encodedLibs = append(encodedLibs, encoded)
 		filePaths = append(filePaths, subFiles...)
+	}
+
+	if len(encodedLibs) == 0 {
+		return "", filePaths, nil
 	}
 
 	return fmt.Sprintf("{%s}", strings.Join(encodedLibs, "#")), filePaths, nil

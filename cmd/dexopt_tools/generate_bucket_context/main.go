@@ -94,8 +94,9 @@ func parseConfig() config {
 }
 
 type appInfo struct {
-	DevicePath dexopt_tools_lib.DevicePath
-	AppType    string
+	DevicePath  dexopt_tools_lib.DevicePath
+	AppType     string
+	IsSubdirApk bool
 }
 
 type command struct {
@@ -254,7 +255,12 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 		}
 	}
 
-	ctx, err := dexopt_tools_lib.NewContext(dexopt_tools_lib.HostPath(filepath.Join(tempDir, "boot_images")), toolPaths, fs, bootconfig)
+	ctx, err := dexopt_tools_lib.NewContext(
+		dexopt_tools_lib.HostPath(filepath.Join(tempDir, "boot_images")),
+		toolPaths,
+		fs,
+		bootconfig,
+	)
 	if err != nil {
 		return fmt.Errorf("failed to initialize context: %v", err)
 	}
@@ -346,45 +352,44 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 			continue
 		}
 
-		appDirs, err := fs.ListDir(rootPath, true)
+		apks, err := scanApks(fs, rootPath)
 		if err != nil {
-			continue
+			return err
 		}
 
-		for _, appDir := range appDirs {
-			items, err := fs.ListDir(appDir, false)
+		for _, item := range apks {
+			relPath, err := filepath.Rel(path.Join("/", cfg.Partition), item.String())
 			if err != nil {
+				return fmt.Errorf("failed to get relative path for %s: %v", item, err)
+			}
+			if excludeList[relPath] {
 				continue
 			}
 
-			for _, item := range items {
-				if item.Ext() == ".apk" {
-					relPath := strings.TrimPrefix(item.String(), path.Join("/", cfg.Partition))
-					if excludeList[relPath] {
-						continue
-					}
-
-					if _, err := fs.PullFiles([]dexopt_tools_lib.DevicePath{item}); err != nil {
-						return fmt.Errorf("failed to pull %s: %v", item, err)
-					}
-
-					hostApk := fs.GetFileOnHost(item).String()
-					if !hasCode(hostApk) {
-						continue
-					}
-
-					bid := ""
-					// Prebuilt flows don't support stay-in-partition because we can't easily merge
-					// artifacts back into a pre-signed, pre-compiled partition image.
-					if !cfg.IsPrebuilt && stayInPartitionList[relPath] {
-						bid = "dexopt" // Special bucket that gets merged back to the source partition
-					} else {
-						// Stable assignment ensures incremental changes don't cause massive recompilation
-						bid = strconv.Itoa(getBucketId(item.String(), cfg.NumBuckets))
-					}
-					appsByBucket[bid] = append(appsByBucket[bid], appInfo{item, appType})
-				}
+			if _, err := fs.PullFiles([]dexopt_tools_lib.DevicePath{item}); err != nil {
+				return fmt.Errorf("failed to pull %s: %v", item, err)
 			}
+
+			hostApk := fs.GetFileOnHost(item).String()
+			if !hasCode(hostApk) {
+				continue
+			}
+
+			bid := ""
+			// Prebuilt flows don't support stay-in-partition because we can't easily merge
+			// artifacts back into a pre-signed, pre-compiled partition image.
+			if !cfg.IsPrebuilt && stayInPartitionList[relPath] {
+				bid = "dexopt" // Special bucket that gets merged back to the source partition
+			} else {
+				// Stable assignment ensures incremental changes don't cause massive recompilation
+				bid = strconv.Itoa(getBucketId(item.String(), cfg.NumBuckets))
+			}
+			isSubdir := isSubdirectoryApk(relPath)
+			appsByBucket[bid] = append(appsByBucket[bid], appInfo{
+				DevicePath:  item,
+				AppType:     appType,
+				IsSubdirApk: isSubdir,
+			})
 		}
 	}
 
@@ -441,7 +446,10 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 
 	for _, app := range apks {
 		appId := strings.TrimSuffix(app.DevicePath.Base(), ".apk")
-		relPath := strings.TrimPrefix(app.DevicePath.String(), path.Join("/", p.partitionName))
+		relPath, err := filepath.Rel(path.Join("/", p.partitionName), app.DevicePath.String())
+		if err != nil {
+			return fmt.Errorf("failed to get relative path for %s: %v", app.DevicePath, err)
+		}
 		if _, err := p.ctx.Fs.PullFiles([]dexopt_tools_lib.DevicePath{app.DevicePath}); err != nil {
 			return fmt.Errorf("failed to pull %s in bucket %s: %w", app.DevicePath, bid, err)
 		}
@@ -465,64 +473,30 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 		}
 
 		targetSdkVersion := "10000"
-		sharedLibraryDeps := []string{}
+		var sharedLibraryDeps []string
 
-		// Use aapt2 to extract the targetSdkVersion and any <uses-library> tags.
-		// The uses-library tags dictate the Class Loader Context (CLC) required by the app.
-		aapt2, err := p.ctx.GetHostTool("aapt2")
-		if err != nil {
-			return fmt.Errorf("aapt2 tool not found: %w", err)
-		}
-		cmd := dexopt_tools_lib.Command(aapt2, "dump", "badging", hostApk)
-		output, err := cmd.CombinedOutput()
-		if err != nil {
-			return fmt.Errorf("aapt2 dump badging failed for %s: %v", hostApk, err)
-		}
-
-		if match := sdkRegex.FindSubmatch(output); len(match) > 1 {
-			if _, err := strconv.Atoi(string(match[1])); err == nil {
-				targetSdkVersion = string(match[1])
-			} else {
-				targetSdkVersion = "10000"
+		if app.IsSubdirApk {
+			compilerFilter = "verify"
+		} else {
+			badging, err := runAapt2Badging(p.ctx, hostApk)
+			if err != nil {
+				return err
 			}
-		}
-		matches := libRegex.FindAllSubmatch(output, -1)
-		for _, m := range matches {
-			libName := string(m[2])
-			// If m[1] is empty, it's a required uses-library. We only track it if it exists in our context.
-			if string(m[1]) == "" || p.ctx.GetSharedLibrary(libName) != nil {
-				sharedLibraryDeps = append(sharedLibraryDeps, libName)
+			targetSdkVersion = badging.targetSdkVersion
+			sharedLibraryDeps, err = resolveSharedLibraryDeps(p.ctx, badging)
+			if err != nil {
+				return err
 			}
-		}
 
-		targetSdkVersionInt, _ := strconv.Atoi(targetSdkVersion)
-		var compatLibs []string
-		addCompatLib := func(lib string, required bool) {
-			if required || p.ctx.GetSharedLibrary(lib) != nil {
-				if !slices.Contains(sharedLibraryDeps, lib) {
-					compatLibs = append(compatLibs, lib)
-				}
+			// Recursively track and bundle all shared libraries in the CLC dependency tree
+			// so that dex2oat has local access to them during compilation.
+			_, clcFiles, err := dexopt_tools_lib.EncodeClc(p.ctx, nil, sharedLibraryDeps, true)
+			if err != nil {
+				return fmt.Errorf("failed to encode host CLC for %s: %w", app.DevicePath, err)
 			}
-		}
-		if targetSdkVersionInt < 30 {
-			addCompatLib("android.test.base", false)
-			addCompatLib("android.test.mock", false)
-		}
-		if targetSdkVersionInt < 29 {
-			addCompatLib("android.hidl.manager-V1.0-java", true)
-			addCompatLib("android.hidl.base-V1.0-java", true)
-		}
-		if targetSdkVersionInt < 28 {
-			addCompatLib("org.apache.http.legacy", false)
-		}
-
-		sharedLibraryDeps = append(compatLibs, sharedLibraryDeps...)
-
-		// Recursively track and bundle all shared libraries in the CLC dependency tree
-		// so that dex2oat has local access to them during compilation.
-		_, clcFiles, _ := dexopt_tools_lib.EncodeClc(p.ctx, nil, sharedLibraryDeps, true)
-		for _, h := range clcFiles {
-			zipMap[h] = strings.TrimPrefix(h, p.tempDir+"/")
+			for _, h := range clcFiles {
+				zipMap[h] = strings.TrimPrefix(h, p.tempDir+"/")
+			}
 		}
 
 		targetIsas := getIsasForApk(hostApk, p.defaultIsa, p.supportedIsas)
@@ -531,10 +505,10 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 
 		for _, isa := range targetIsas {
 			// Using standard string concatenation for paths since this must match the expected format string exactly
-			appOutDir := fmt.Sprintf("%s/%s/%s/oat/%s", p.partitionName, app.AppType, appId, isa)
+			appOutDir := path.Join(p.partitionName, path.Dir(relPath), "oat", isa)
 			appSymbolsOutDir := appOutDir
 			if bid == "dexopt" {
-				appOutDir = fmt.Sprintf("%s/%s/oat/%s", app.AppType, appId, isa)
+				appOutDir = path.Join(path.Dir(relPath), "oat", isa)
 			}
 
 			dex2oatCmd := []string{
@@ -581,7 +555,9 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 			}
 
 			dex2oatCmd = append(dex2oatCmd, "--oat-file="+appOutDir+"/"+appId+".odex")
-			dex2oatCmd = append(dex2oatCmd, "--app-image-file="+appOutDir+"/"+appId+".art")
+			if compilerFilter == "speed-profile" {
+				dex2oatCmd = append(dex2oatCmd, "--app-image-file="+appOutDir+"/"+appId+".art")
+			}
 			dex2oatCmd = append(dex2oatCmd, "--instruction-set="+isa)
 
 			if feat := p.ctx.GetProperty(fmt.Sprintf("dalvik.vm.isa.%s.features", isa)); feat != "" {
@@ -690,4 +666,173 @@ func writeBucketZip(outPath string, zipMap map[string]string, manifestPath strin
 		return fmt.Errorf("failed to create zip %s: %w", outPath, err)
 	}
 	return nil
+}
+
+func scanApks(fs dexopt_tools_lib.Filesystem, root dexopt_tools_lib.DevicePath) ([]dexopt_tools_lib.DevicePath, error) {
+	var apks []dexopt_tools_lib.DevicePath
+	hostRoot := fs.GetFileOnHost(root).String()
+
+	err := filepath.WalkDir(hostRoot, func(hostPath string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && filepath.Ext(hostPath) == ".apk" {
+			rel, err := filepath.Rel(hostRoot, hostPath)
+			if err != nil {
+				return err
+			}
+			apks = append(apks, root.Join(filepath.ToSlash(rel)))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return apks, nil
+}
+
+var standardAppPattern = regexp.MustCompile(`^(priv-)?app/[^/]+/[^/]+\.apk$`)
+
+func isSubdirectoryApk(relPath string) bool {
+	return !standardAppPattern.MatchString(relPath)
+}
+
+type badgingInfo struct {
+	targetSdkVersion string
+	requiredLibs     []string
+	optionalLibs     []string
+}
+
+func runAapt2Badging(ctx *dexopt_tools_lib.Context, hostApk string) (*badgingInfo, error) {
+	aapt2, err := ctx.GetHostTool("aapt2")
+	if err != nil {
+		return nil, fmt.Errorf("aapt2 tool not found: %w", err)
+	}
+	cmd := dexopt_tools_lib.Command(aapt2, "dump", "badging", hostApk)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("aapt2 dump badging failed for %s: %v", hostApk, err)
+	}
+
+	info := &badgingInfo{
+		targetSdkVersion: "10000",
+	}
+
+	if match := sdkRegex.FindSubmatch(output); len(match) > 1 {
+		if _, err := strconv.Atoi(string(match[1])); err == nil {
+			info.targetSdkVersion = string(match[1])
+		}
+	}
+
+	matches := libRegex.FindAllSubmatch(output, -1)
+	for _, m := range matches {
+		libName := string(m[2])
+		isRequired := (string(m[1]) == "")
+		if isRequired {
+			info.requiredLibs = append(info.requiredLibs, libName)
+		} else {
+			info.optionalLibs = append(info.optionalLibs, libName)
+		}
+	}
+
+	return info, nil
+}
+
+func resolveSharedLibraryDeps(ctx *dexopt_tools_lib.Context, info *badgingInfo) ([]string, error) {
+	requiredLibs := slices.Clone(info.requiredLibs)
+	optionalLibs := slices.Clone(info.optionalLibs)
+	targetSdkVersionInt, _ := strconv.Atoi(info.targetSdkVersion)
+
+	// 1. WearSdkUpdater: Remove wear-sdk unconditionally
+	removeLibrary(&requiredLibs, &optionalLibs, "wear-sdk")
+
+	// 2. AndroidNetIpSecIkeUpdater: Remove android.net.ipsec.ike unconditionally
+	removeLibrary(&requiredLibs, &optionalLibs, "android.net.ipsec.ike")
+
+	// 3. ComGoogleAndroidMapsUpdater: Remove com.google.android.maps unconditionally
+	removeLibrary(&requiredLibs, &optionalLibs, "com.google.android.maps")
+
+	// 4. OrgApacheHttpLegacyUpdater: Add org.apache.http.legacy if target < 28 (P)
+	if targetSdkVersionInt < 28 {
+		prefixRequiredLibrary(&requiredLibs, &optionalLibs, "org.apache.http.legacy")
+	}
+
+	// 5. AndroidHidlUpdater: Add android.hidl.base/manager if target < 29 (Q), else remove them
+	if targetSdkVersionInt < 29 {
+		prefixRequiredLibrary(&requiredLibs, &optionalLibs, "android.hidl.base-V1.0-java")
+		prefixRequiredLibrary(&requiredLibs, &optionalLibs, "android.hidl.manager-V1.0-java")
+	} else {
+		removeLibrary(&requiredLibs, &optionalLibs, "android.hidl.base-V1.0-java")
+		removeLibrary(&requiredLibs, &optionalLibs, "android.hidl.manager-V1.0-java")
+	}
+
+	// 6. AndroidTestRunnerSplitUpdater: Add android.test.mock if android.test.runner is present
+	if hasLibrary(requiredLibs, optionalLibs, "android.test.runner") {
+		prefixImplicitDependency(&requiredLibs, &optionalLibs, "android.test.runner", "android.test.mock")
+	}
+
+	// 7. AndroidTestBaseUpdater: Add android.test.base if target < 30 (R), else if runner is present
+	if targetSdkVersionInt < 30 {
+		prefixRequiredLibrary(&requiredLibs, &optionalLibs, "android.test.base")
+	} else {
+		if hasLibrary(requiredLibs, optionalLibs, "android.test.runner") {
+			prefixImplicitDependency(&requiredLibs, &optionalLibs, "android.test.runner", "android.test.base")
+		}
+	}
+
+	// 8. TODO: WindowManagerExtensionsUpdater
+
+	// 9. TODO: ApexSharedLibraryUpdater
+
+	// Resolve the final list of shared libraries
+	var sharedLibraryDeps []string
+	for _, libName := range requiredLibs {
+		lib := ctx.GetSharedLibrary(libName)
+		if lib == nil {
+			return nil, fmt.Errorf("required shared library %q not found in context (missing library or jar)", libName)
+		}
+		sharedLibraryDeps = append(sharedLibraryDeps, libName)
+	}
+
+	for _, libName := range optionalLibs {
+		lib := ctx.GetSharedLibrary(libName)
+		if lib == nil {
+			// Optional library is missing, skip it
+			continue
+		}
+		sharedLibraryDeps = append(sharedLibraryDeps, libName)
+	}
+
+	return sharedLibraryDeps, nil
+}
+
+func removeLibrary(required, optional *[]string, libName string) {
+	*required = slices.DeleteFunc(*required, func(s string) bool { return s == libName })
+	*optional = slices.DeleteFunc(*optional, func(s string) bool { return s == libName })
+}
+
+func hasLibrary(required, optional []string, libName string) bool {
+	return slices.Contains(required, libName) || slices.Contains(optional, libName)
+}
+
+func prefixRequiredLibrary(required, optional *[]string, libName string) {
+	if !hasLibrary(*required, *optional, libName) {
+		*required = append([]string{libName}, *required...)
+	}
+}
+
+// Add an implicit dependency.
+//
+// If the package has an existing dependency on `existing`, then prefix it with the `implicit` if it
+// is not already in the list of libraries.
+func prefixImplicitDependency(required, optional *[]string, existing, implicit string) {
+	if hasLibrary(*required, *optional, implicit) {
+		return
+	}
+
+	if slices.Contains(*required, existing) {
+		*required = append([]string{implicit}, *required...)
+	} else if slices.Contains(*optional, existing) {
+		*optional = append([]string{implicit}, *optional...)
+	}
 }

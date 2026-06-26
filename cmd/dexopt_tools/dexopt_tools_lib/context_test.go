@@ -1,6 +1,7 @@
 package dexopt_tools_lib
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,8 +19,12 @@ func (m *mockFsForContext) PullFiles(devicePaths []DevicePath) ([]HostPath, erro
 	for _, p := range devicePaths {
 		hostPath := m.GetFileOnHost(p)
 		if content, ok := m.files[p.String()]; ok {
-			os.MkdirAll(hostPath.Dir().String(), 0755)
-			os.WriteFile(hostPath.String(), []byte(content), 0644)
+			if err := os.MkdirAll(hostPath.Dir().String(), 0755); err != nil {
+				panic(fmt.Sprintf("MkdirAll failed for %s: %v", hostPath.Dir(), err))
+			}
+			if err := os.WriteFile(hostPath.String(), []byte(content), 0644); err != nil {
+				panic(fmt.Sprintf("WriteFile failed for %s: %v", hostPath, err))
+			}
 		} else {
 			return nil, os.ErrNotExist
 		}
@@ -167,5 +172,56 @@ echo "export BOOTCLASSPATH /system/framework/core-oj.jar:/system/framework/core-
 
 	if !reflect.DeepEqual(classpaths["BOOTCLASSPATH"], []DevicePath{"/system/framework/core-oj.jar", "/system/framework/core-libart.jar"}) {
 		t.Errorf("unexpected BOOTCLASSPATH: %v", classpaths["BOOTCLASSPATH"])
+	}
+}
+
+func TestInitSharedLibraries_MissingJar(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "context_test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	fs := &mockFsForContext{
+		hostRoot: tempDir,
+		dirs: map[string][]string{
+			"/apex":                   {},
+			"/system/etc/permissions": {"platform.xml"},
+			"/vendor/etc/permissions": {"vendor.xml"},
+		},
+		files: map[string]string{
+			"/system/etc/permissions/platform.xml": `
+<permissions>
+    <library name="android.test.base" file="/system/framework/android.test.base.jar" />
+</permissions>`,
+			"/vendor/etc/permissions/vendor.xml": `
+<permissions>
+    <library name="vendor.lib" file="/vendor/framework/vendor.lib.jar" dependency="android.test.base" />
+</permissions>`,
+			"/system/framework/android.test.base.jar": "jar_content",
+			// "/vendor/framework/vendor.lib.jar" is missing!
+		},
+	}
+
+	ctx := Context{
+		Fs:         fs,
+		Properties: map[string]string{},
+	}
+
+	libs, err := ctx.InitSharedLibraries()
+	if err != nil {
+		t.Fatalf("InitSharedLibraries failed: %v", err)
+	}
+
+	if len(libs) != 1 {
+		t.Errorf("expected 1 library (vendor.lib should be filtered out), got %v", len(libs))
+	}
+
+	if libs["android.test.base"] == nil {
+		t.Errorf("expected android.test.base to be present")
+	}
+
+	if libs["vendor.lib"] != nil {
+		t.Errorf("expected vendor.lib to be absent")
 	}
 }
