@@ -22,6 +22,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -116,6 +117,9 @@ type ReleaseConfigs struct {
 	// case, we will substitute `trunk_staging` values, but the release
 	// config will not be in ALL_RELEASE_CONFIGS_FOR_PRODUCT.
 	allowMissing bool
+
+	// True if we should error on aconfig_value_set mismatch.
+	expectAconfigValueSet bool
 
 	// Hash of all the paths used and their contents.
 	FilesUsedHash []byte
@@ -529,6 +533,17 @@ func (ctx *loadContext) contribReader() {
 			ctx.errorsChan <- err
 			continue
 		}
+		name := *rcc.proto.Name
+		dir := filepath.Dir(req.Map.path)
+		bpPath := filepath.Join(dir, "aconfig", name, "Android.bp")
+		if _, err := os.Stat(bpPath); err == nil {
+			moduleName, err := parseAconfigBp(ctx.fUsage, bpPath)
+			if err != nil {
+				ctx.errorsChan <- err
+			} else {
+				rcc.AconfigValueSetName = moduleName
+			}
+		}
 		ctx.infoHandlerChan <- &fileInfo{contrib: &contribInfo{Req: req, Contrib: rcc}}
 	}
 }
@@ -651,6 +666,22 @@ func (configs *ReleaseConfigs) LoadReleaseConfigMap(ctx *loadContext, path strin
 
 	configs.releaseConfigMapsMap[dir] = m
 	return m, nil
+}
+
+func parseAconfigBp(fUsage *FileUsageContext, bpPath string) (string, error) {
+	data, err := ReadTrackedFile(fUsage, bpPath)
+	if err != nil {
+		return "", err
+	}
+	lines := strings.Split(string(data), "\n")
+	nameRegex := regexp.MustCompile(`^\s*name\s*:\s*"([^"]+)"`)
+	for _, line := range lines {
+		matches := nameRegex.FindStringSubmatch(line)
+		if len(matches) > 1 {
+			return matches[1], nil
+		}
+	}
+	return "", fmt.Errorf("No module name found in %s", bpPath)
 }
 
 func (configs *ReleaseConfigs) GetReleaseConfig(name string) (*ReleaseConfig, error) {
@@ -779,7 +810,7 @@ func (configs *ReleaseConfigs) GenerateReleaseConfigs(targetRelease string) erro
 	return err
 }
 
-func ReadReleaseConfigMaps(releaseConfigMapPaths StringList, targetRelease, variant string, useBuildVar, allowMissing, declarationsOnly bool) (*ReleaseConfigs, error) {
+func ReadReleaseConfigMaps(releaseConfigMapPaths StringList, targetRelease, variant string, useBuildVar, allowMissing, declarationsOnly, expectAconfigValueSet bool) (*ReleaseConfigs, error) {
 	var err error
 
 	if len(releaseConfigMapPaths) == 0 {
@@ -796,6 +827,7 @@ func ReadReleaseConfigMaps(releaseConfigMapPaths StringList, targetRelease, vari
 	}
 
 	configs := ReleaseConfigsFactory(allowMissing, variant)
+	configs.expectAconfigValueSet = expectAconfigValueSet
 	ctx := createLoadContext(configs, declarationsOnly)
 
 	var loadErrors []error
@@ -929,6 +961,24 @@ func (configs *ReleaseConfigs) Finalize(ctx *loadContext, targetRelease string) 
 			config.AconfigFlagsOnly = config.AconfigFlagsOnly || rcc.proto.GetAconfigFlagsOnly()
 			config.DisallowLunchUse = config.DisallowLunchUse || rcc.proto.GetDisallowLunchUse()
 			config.Contributions = append(config.Contributions, rcc)
+
+			if configs.expectAconfigValueSet && len(rcc.proto.AconfigValueSets) > 0 {
+				bpModuleName := rcc.AconfigValueSetName
+				if bpModuleName == "" {
+					bpPath := filepath.Join(dirName, "aconfig", name, "Android.bp")
+					ctx.errorsChan <- fmt.Errorf("aconfig_value_set module %q for release config %q is missing in %s", rcc.proto.AconfigValueSets, name, bpPath)
+				} else {
+					matched := false
+					if len(rcc.proto.AconfigValueSets) == 1 {
+						matched = rcc.proto.AconfigValueSets[0] == bpModuleName
+					} else {
+						matched = slices.Contains(rcc.proto.AconfigValueSets, bpModuleName)
+					}
+					if !matched {
+						ctx.errorsChan <- fmt.Errorf("aconfig_value_set module name mismatch for release config %q: release config expects %v, but Android.bp defines %q", name, rcc.proto.AconfigValueSets, bpModuleName)
+					}
+				}
+			}
 		}
 	}
 	for k := range buildFlagContainersMap {

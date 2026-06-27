@@ -40,6 +40,7 @@ func main() {
 	var withVariant bool
 	var guard bool
 	var duplicateFlags bool
+	var expectAconfigValueSet bool
 
 	defaultProduct := os.Getenv("TARGET_PRODUCT")
 	defaultRelease := os.Getenv("TARGET_RELEASE")
@@ -71,6 +72,7 @@ func main() {
 	flag.BoolVar(&guard, "guard", false, "obsolete")
 	flag.BoolVar(&withVariant, "with-variant", false, "include build variant in artifact names")
 	flag.BoolVar(&duplicateFlags, "duplicate-flags", false, "write duplicate flags artifact")
+	flag.BoolVar(&expectAconfigValueSet, "expect-aconfig-value-set", false, "make it an error when there is not an aconfig_value_set module where we expect it to be, or if the names are different")
 
 	flag.Parse()
 
@@ -94,7 +96,7 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	configs, err = rc_lib.ReadReleaseConfigMaps(releaseConfigMapPaths, targetRelease, variant, useBuildVar, allowMissing, false)
+	configs, err = rc_lib.ReadReleaseConfigMaps(releaseConfigMapPaths, targetRelease, variant, useBuildVar, allowMissing, false, expectAconfigValueSet)
 	if err != nil {
 		panic(err)
 	}

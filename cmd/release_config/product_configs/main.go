@@ -15,6 +15,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/hex"
 	"errors"
@@ -69,6 +70,9 @@ type Flags struct {
 	// Formats for artifacts
 	Textproto bool
 	Json      bool
+
+	// Error if aconfig_value_set is missing or name is different.
+	ExpectAconfigValueSet bool
 }
 
 type ProductMaps struct {
@@ -152,6 +156,7 @@ func main() {
 	flag.StringVar(&flags.WorkDir, "intermediate-dir", "", "path to a directory for intermediates")
 	flag.BoolVar(&flags.Textproto, "textproto", false, "Whether to also generate textproto artifacts")
 	flag.BoolVar(&flags.Json, "json", false, "Whether to also generate json artifacts")
+	flag.BoolVar(&flags.ExpectAconfigValueSet, "expect-aconfig-value-set", false, "make it an error when there is not an aconfig_value_set module where we expect it to be, or if the names are different")
 
 	flag.Parse()
 	flags.Products = flag.Args()
@@ -271,9 +276,11 @@ func ExpandEnvWithDefault(name, defVal string) string {
 func CommandRun(bin string, args, env []string) (err error) {
 	cmd := exec.Command(bin, args...)
 	cmd.Env = append(cmd.Environ(), env...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	err = cmd.Run()
-	if exitErr, _ := err.(*exec.ExitError); exitErr != nil {
-		return fmt.Errorf("failed to run %s\n%s", cmd, string(exitErr.Stderr))
+	if err != nil {
+		return fmt.Errorf("failed to run %s\n%s", cmd, stderr.String())
 	}
 	return
 }
@@ -484,6 +491,7 @@ func GenerateReleaseConfigs(flags Flags, mapsInfo MapsInfo, errCh chan error) {
 					"--variant", variant,
 					"--out_dir", variantDir,
 					"--duplicate-flags",
+					fmt.Sprintf("--expect-aconfig-value-set=%v", flags.ExpectAconfigValueSet),
 				)
 				if idx == 0 {
 					// Only generate the inheritance graph once.

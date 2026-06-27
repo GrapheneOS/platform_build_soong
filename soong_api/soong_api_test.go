@@ -574,3 +574,109 @@ func TestSoongApiPrebuiltMetadataCollection(t *testing.T) {
 		}
 	}
 }
+
+func TestSoongApiTestOwnershipMetadataCollection(t *testing.T) {
+	result := android.GroupFixturePreparers(
+		android.PrepareForTestWithArchMutator,
+		android.PrepareForTestWithTeamBuildComponents,
+		android.FixtureRegisterWithContext(func(ctx android.RegistrationContext) {
+			android.RegisterTestOwnershipBuildComponents(ctx)
+		}),
+	).RunTestWithBp(t, `
+		team {
+			name: "my_trendy_team",
+			trendy_team_id: "987654",
+		}
+
+		test_ownership {
+			name: "my_test_ownership",
+			test_module: "MyTestModule",
+			component_id: 12345,
+			class_owners: [
+				{
+					class_pattern: "com.example.TestClass",
+					team: "my_trendy_team",
+					component_id: 67890,
+				}
+			]
+		}
+	`)
+
+	mod := result.ModuleForTests(t, "my_test_ownership", "").Module()
+	info, ok := android.OtherModuleProvider(result.TestContext, mod, android.TestOwnershipInfoProvider)
+	if !ok {
+		t.Fatalf("expected TestOwnershipInfoProvider to be set on my_test_ownership")
+	}
+
+	// Verify the provider's properties directly
+	if info.Properties.Test_module == nil || *info.Properties.Test_module != "MyTestModule" {
+		t.Errorf("expected test_module 'MyTestModule', got %v", info.Properties.Test_module)
+	}
+	if info.Properties.Component_id == nil || *info.Properties.Component_id != 12345 {
+		t.Errorf("expected component_id 12345, got %v", info.Properties.Component_id)
+	}
+	if len(info.Properties.Class_owners) != 1 {
+		t.Fatalf("expected 1 class owner, got %d", len(info.Properties.Class_owners))
+	}
+	co := info.Properties.Class_owners[0]
+	if co.Class_pattern == nil || *co.Class_pattern != "com.example.TestClass" {
+		t.Errorf("expected class_pattern 'com.example.TestClass', got %v", co.Class_pattern)
+	}
+	if co.Team == nil || *co.Team != "my_trendy_team" {
+		t.Errorf("expected team 'my_trendy_team', got %v", co.Team)
+	}
+	if co.Component_id == nil || *co.Component_id != 67890 {
+		t.Errorf("expected component_id 67890, got %v", co.Component_id)
+	}
+}
+
+func TestSoongApiModuleRecordTestOwnershipSerialization(t *testing.T) {
+	record := SoongApiModuleRecord{
+		Name: "my_test_ownership",
+		Type: "test_ownership",
+		TestOwnership: &TestOwnershipInfoRecord{
+			TestModule:  "MyTestModule",
+			ComponentId: 12345,
+			Team:        "my_team",
+			ClassOwners: []ClassOwnerRecord{
+				{
+					ClassPattern: "com.example.TestClass",
+					Team:         "class_team",
+					ComponentId:  67890,
+				},
+			},
+		},
+	}
+
+	data, err := json.Marshal(record)
+	if err != nil {
+		t.Fatalf("failed to marshal record: %v", err)
+	}
+
+	jsonStr := string(data)
+	expectedSubstrings := []string{
+		`"test_ownership"`,
+		`"test_module":"MyTestModule"`,
+		`"component_id":12345`,
+		`"team":"my_team"`,
+		`"class_pattern":"com.example.TestClass"`,
+		`"team":"class_team"`,
+		`"component_id":67890`,
+	}
+
+	for _, expected := range expectedSubstrings {
+		if !strings.Contains(jsonStr, expected) {
+			t.Errorf("expected JSON to contain %q, but got: %s", expected, jsonStr)
+		}
+	}
+
+	// Test deserialization round-trip
+	var decoded SoongApiModuleRecord
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("failed to unmarshal record: %v", err)
+	}
+
+	if !reflect.DeepEqual(record.TestOwnership, decoded.TestOwnership) {
+		t.Errorf("TestOwnership round-trip failed: expected %+v, got %+v", record.TestOwnership, decoded.TestOwnership)
+	}
+}

@@ -145,6 +145,24 @@ type SoongApiModuleRecord struct {
 	// Relational fields for overriding & overridden modules
 	OverridesModule string `json:"overrides_module,omitempty"`
 	OverriddenBy    string `json:"overridden_by,omitempty"`
+
+	// Test ownership properties
+	TestOwnership *TestOwnershipInfoRecord `json:"test_ownership,omitempty"`
+}
+
+// ClassOwnerRecord represents a class-level test owner routing.
+type ClassOwnerRecord struct {
+	ClassPattern string `json:"class_pattern,omitempty"`
+	Team         string `json:"team,omitempty"`
+	ComponentId  int64  `json:"component_id,omitempty"`
+}
+
+// TestOwnershipInfoRecord represents the parsed metadata from a test_ownership module.
+type TestOwnershipInfoRecord struct {
+	TestModule  string             `json:"test_module,omitempty"`
+	ComponentId int64              `json:"component_id,omitempty"`
+	Team        string             `json:"team,omitempty"`
+	ClassOwners []ClassOwnerRecord `json:"class_owners,omitempty"`
 }
 
 func soongApiSingletonFactory() android.Singleton {
@@ -188,6 +206,7 @@ func (c *soongApiSingleton) GenerateBuildActions(ctx android.SingletonContext) {
 		c.fillFilegroupMetadata(ctx, m, &record)
 		c.fillGenruleMetadata(ctx, m, &record)
 		c.fillPrebuiltMetadata(ctx, m, &record)
+		c.fillTestOwnershipMetadata(ctx, m, &record)
 
 		// Final data deduplication and cleanup
 		c.cleanupRecord(&record)
@@ -442,6 +461,48 @@ func (c *soongApiSingleton) fillGenruleMetadata(ctx android.SingletonContext, m 
 func (c *soongApiSingleton) fillPrebuiltMetadata(ctx android.SingletonContext, m android.ModuleProxy, record *SoongApiModuleRecord) {
 	if prebuiltInfo, ok := android.OtherModuleProvider(ctx, m, android.PrebuiltSourceInfoProvider); ok {
 		record.SrcFiles = pathsToStrings(prebuiltInfo.Srcs)
+	}
+}
+
+// fillTestOwnershipMetadata extracts class-level and module-level test ownership routing info.
+func (c *soongApiSingleton) fillTestOwnershipMetadata(ctx android.SingletonContext, m android.ModuleProxy, record *SoongApiModuleRecord) {
+	if info, ok := android.OtherModuleProvider(ctx, m, android.TestOwnershipInfoProvider); ok {
+		var classOwners []ClassOwnerRecord
+		for _, co := range info.Properties.Class_owners {
+			var pattern, team string
+			var compId int64
+			if co.Class_pattern != nil {
+				pattern = *co.Class_pattern
+			}
+			if co.Team != nil {
+				team = *co.Team
+			}
+			if co.Component_id != nil {
+				compId = *co.Component_id
+			}
+			classOwners = append(classOwners, ClassOwnerRecord{
+				ClassPattern: pattern,
+				Team:         team,
+				ComponentId:  compId,
+			})
+		}
+		var testMod, team string
+		var compId int64
+		if info.Properties.Test_module != nil {
+			testMod = *info.Properties.Test_module
+		}
+		if info.Properties.Team != nil {
+			team = *info.Properties.Team
+		}
+		if info.Properties.Component_id != nil {
+			compId = *info.Properties.Component_id
+		}
+		record.TestOwnership = &TestOwnershipInfoRecord{
+			TestModule:  testMod,
+			ComponentId: compId,
+			Team:        team,
+			ClassOwners: classOwners,
+		}
 	}
 }
 
