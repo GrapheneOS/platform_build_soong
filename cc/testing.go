@@ -734,6 +734,22 @@ var PrepareForTestWithFdoProfile = android.FixtureRegisterWithContext(func(ctx a
 	ctx.RegisterModuleType("fdo_profile", FdoProfileFactory)
 })
 
+// PrepareForTestWithAsan defines mock ASan runtime libraries.
+var PrepareForAsanTest = android.FixtureAddFile("asan/Android.bp", []byte(`
+	cc_library_shared {
+		name: "libclang_rt.asan",
+		host_supported: true,
+	}
+	cc_library_static {
+		name: "libclang_rt.asan.static",
+		host_supported: true,
+	}
+	cc_library_static {
+		name: "libclang_rt.asan_cxx.static",
+		host_supported: true,
+	}
+`))
+
 // TestConfig is the legacy way of creating a test Config for testing cc modules.
 //
 // See testCc for an explanation as to how to stop using this deprecated method.

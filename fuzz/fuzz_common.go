@@ -513,7 +513,7 @@ func SetFuzzPackagedModuleInfo(ctx android.ModuleContext, fm *FuzzPackagedModule
 	android.SetProvider(ctx, FuzzPackagedModuleInfoProvider, info)
 }
 
-func GetFramework(ctx android.LoadHookContext, lang Lang) Framework {
+func GetFramework(ctx android.EarlyModuleContext, lang Lang) Framework {
 	framework := ctx.Config().Getenv("FUZZ_FRAMEWORK")
 
 	if lang == Cc {
