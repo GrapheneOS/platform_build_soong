@@ -107,6 +107,8 @@ type SoongApiModuleRecord struct {
 
 	////////// Language Specific Properties //////////
 
+	Language string `json:"language,omitempty"`
+
 	// Java / CC / Rust
 	Libs           []string `json:"libs,omitempty"`             // Java javalib / CC sharedLibs
 	LibFiles       []string `json:"lib_files,omitempty"`        // Path to jars or .a
@@ -328,19 +330,26 @@ func (c *soongApiSingleton) fillTestMetadata(ctx android.SingletonContext, m and
 func (c *soongApiSingleton) fillLanguageMetadata(ctx android.SingletonContext, m android.ModuleProxy, record *SoongApiModuleRecord) {
 	javaInfo, isJava := android.OtherModuleProvider(ctx, m, java.JavaInfoProvider)
 	if isJava {
+		record.Language = "java"
 		record.SrcFiles = pathsToStrings(javaInfo.DirectSrcFiles)
 		record.KotlinCommonSrcFiles = pathsToStrings(javaInfo.KotlinCommonSrcFiles)
+
+		record.BuiltFiles = append(record.BuiltFiles, javaInfo.ResourceJars.Strings()...)
+		record.BuiltFiles = append(record.BuiltFiles, javaInfo.ImplementationJars.Strings()...)
 	}
 	ccInfo, isCc := android.OtherModuleProvider(ctx, m, cc.CcInfoProvider)
 	if isCc && ccInfo.CompilerInfo != nil {
+		record.Language = "cc"
 		record.SrcFiles = pathsToStrings(ccInfo.CompilerInfo.Srcs)
 	}
 	rustInfo, isRust := android.OtherModuleProvider(ctx, m, rust.RustInfoProvider)
 	if isRust && rustInfo.CompilerInfo != nil {
+		record.Language = "rust"
 		record.SrcFiles = pathsToStrings(rustInfo.CompilerInfo.Srcs)
 	}
 	pythonInfo, isPython := android.OtherModuleProvider(ctx, m, python.PythonLibraryInfoProvider)
 	if isPython {
+		record.Language = "python"
 		record.SrcFiles = pathsToStrings(pythonInfo.DirectSrcFiles)
 	}
 
@@ -365,13 +374,16 @@ func (c *soongApiSingleton) fillLanguageMetadata(ctx android.SingletonContext, m
 
 		if isJava {
 			if depJavaInfo, ok := android.OtherModuleProvider(ctx, dep, java.JavaInfoProvider); ok {
-				depFiles := depJavaInfo.ImplementationJars.Strings()
+				implJars := depJavaInfo.ImplementationJars.Strings()
+				resJars := depJavaInfo.ResourceJars.Strings()
 				if java.IsStaticLibDepTag(tag) {
 					record.StaticLibs = append(record.StaticLibs, depName)
-					record.StaticLibFiles = append(record.StaticLibFiles, depFiles...)
+					record.StaticLibFiles = append(record.StaticLibFiles, implJars...)
+					record.StaticLibFiles = append(record.StaticLibFiles, resJars...)
 				} else if java.IsRuntimeDepTag(tag) {
 					record.Libs = append(record.Libs, depName)
-					record.LibFiles = append(record.LibFiles, depFiles...)
+					record.LibFiles = append(record.LibFiles, implJars...)
+					record.LibFiles = append(record.LibFiles, resJars...)
 				}
 			}
 		}
