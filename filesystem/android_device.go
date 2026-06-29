@@ -1579,10 +1579,10 @@ func (a *androidDevice) createFastbootInfo(ctx android.ModuleContext) android.Pa
 	}
 	for _, partition := range []string{
 		"system",
-		"system_dlkm",
-		"system_ext",
-		"product",
 		"vendor",
+		"product",
+		"system_ext",
+		"system_dlkm",
 		"vendor_dlkm",
 	} {
 		if _, exists := partitionsInSuper[partition]; exists {
