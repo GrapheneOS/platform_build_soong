@@ -740,3 +740,59 @@ func TestRuleBuilder_BuiltTools(t *testing.T) {
 		AssertArrayString(t, "rule.Tools()", wantTools, rule.Tools().Strings())
 	})
 }
+
+type testBuildParamsContext struct {
+	PathContext
+	buildParams []BuildParams
+}
+
+func (testBuildParamsContext) Rule(PackageContext, string, blueprint.RuleParams, ...string) blueprint.Rule {
+	return nil
+}
+
+func (t *testBuildParamsContext) Build(pctx PackageContext, params BuildParams) {
+	t.buildParams = append(t.buildParams, params)
+}
+
+func (t *testBuildParamsContext) otherModuleProvider(m ModuleOrProxy, provider blueprint.AnyProviderKey) (any, bool) {
+	return nil, false
+}
+
+func TestRuleBuilder_DirectoryDependencies(t *testing.T) {
+	fs := map[string][]byte{
+		"input_dir/file1":  nil,
+		"shared_dir/file2": nil,
+	}
+
+	pathCtx := PathContextForTesting(TestConfig("out_local", nil, "", fs))
+	ctx := &testBuildParamsContext{
+		PathContext: pathCtx,
+	}
+
+	rule := NewRuleBuilder(pctx, ctx)
+	cmd := rule.Command()
+
+	cmd.Output(PathForOutput(ctx, "module/Output"))
+	cmd.ImplicitDirectory(PathForSource(ctx, "input_dir"))
+	cmd.ImplicitDirectory(PathForOutput(ctx, "shared_dir"))
+	cmd.ImplicitDirectoryOutput(PathForOutput(ctx, "shared_dir"))
+	cmd.ImplicitDirectoryOutput(PathForOutput(ctx, "output_dir"))
+
+	AssertDeepEquals(t, "directoryImplicits", Paths{PathForSource(ctx, "input_dir"), PathForOutput(ctx, "shared_dir")}, rule.directoryImplicits)
+	AssertDeepEquals(t, "directoryOutputs", WritablePaths{PathForOutput(ctx, "output_dir"), PathForOutput(ctx, "shared_dir")}, rule.directoryOutputs())
+
+	rule.Build("rule", "desc")
+	if len(ctx.buildParams) != 1 {
+		t.Fatalf("expected 1 BuildParams, got %d", len(ctx.buildParams))
+	}
+	params := ctx.buildParams[0]
+
+	wantImplicits := Paths{PathForSource(ctx, "input_dir")}
+	AssertDeepEquals(t, "BuildParams.DirectoryImplicits", wantImplicits, params.DirectoryImplicits)
+
+	wantOutputs := WritablePaths{PathForOutput(ctx, "output_dir"), PathForOutput(ctx, "shared_dir")}
+	AssertDeepEquals(t, "BuildParams.DirectoryOutputs", wantOutputs, params.DirectoryOutputs)
+
+	AssertPathRelativeToTopEquals(t, "BuildParams.Output", "out_local/soong/module/Output", params.Output)
+
+}
