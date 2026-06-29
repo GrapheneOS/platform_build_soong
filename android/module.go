@@ -3897,7 +3897,8 @@ type StatsdIdeInfo struct {
 
 // @auto-generate: gob
 type LintIdeInfo struct {
-	Baseline_filename string `json:"baseline_filename,omitempty"`
+	Baseline_filename   string   `json:"baseline_filename,omitempty"`
+	Extra_check_modules []string `json:"extra_check_modules,omitempty"`
 }
 
 // Merge merges two IdeInfos and produces a new one, leaving the original unchanged
@@ -4024,7 +4025,8 @@ func (l *LintIdeInfo) merge(other *LintIdeInfo) *LintIdeInfo {
 		return l
 	}
 	return &LintIdeInfo{
-		Baseline_filename: mergeString(l.Baseline_filename, other.Baseline_filename),
+		Baseline_filename:   mergeString(l.Baseline_filename, other.Baseline_filename),
+		Extra_check_modules: mergeStringLists(l.Extra_check_modules, other.Extra_check_modules),
 	}
 }
 
