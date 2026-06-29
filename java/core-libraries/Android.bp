@@ -482,3 +482,11 @@ java_system_modules {
         "art-module-intra-core-api-stubs-system-modules-lib",
     ],
 }
+
+// Jarjar rules to remove stub-annotations from stubs libraries when they are
+// compiled from source (which happens when system_modules is "none").
+filegroup {
+    name: "stub-annotations-jarjar-rules",
+    srcs: ["stub-annotations-jarjar-rules.txt"],
+    visibility: ["//visibility:public"],
+}
