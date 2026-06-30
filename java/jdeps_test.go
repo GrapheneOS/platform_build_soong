@@ -599,6 +599,35 @@ func TestCollectJavaLibraryPropertiesAddLint(t *testing.T) {
 	android.AssertStringEquals(t, "Library.IDEInfo() Lint.Baseline_filename equal to", "lint-baseline.xml", dpInfo.Lint.Baseline_filename)
 }
 
+func TestCollectJavaLibraryPropertiesAddLintExtraCheckModules(t *testing.T) {
+	t.Parallel()
+	ctx, _ := testJava(t, `
+		java_library {
+			name: "my_lint_plugin",
+			srcs: ["plugin.java"],
+			host_supported: true,
+		}
+		java_library {
+			name: "javalib",
+			srcs: ["foo.java"],
+			lint: {
+				extra_check_modules: ["my_lint_plugin"],
+			},
+		}
+	`)
+	module := ctx.ModuleForTests(t, "javalib", "android_common").Module().(*Library)
+	dpInfo := getIdeInfo(ctx, module)
+
+	if dpInfo.Lint == nil {
+		t.Fatal("Library.IDEInfo() Lint is nil")
+	}
+
+	expected := []string{"my_lint_plugin"}
+	if !reflect.DeepEqual(dpInfo.Lint.Extra_check_modules, expected) {
+		t.Errorf("Library.IDEInfo() Lint.Extra_check_modules = %v, want %v", dpInfo.Lint.Extra_check_modules, expected)
+	}
+}
+
 func TestCollectJavaLibraryPropertiesAddExportedStaticLibsDeps(t *testing.T) {
 	t.Parallel()
 	ctx, _ := testJava(t,
