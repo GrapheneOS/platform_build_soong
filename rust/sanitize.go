@@ -145,7 +145,8 @@ func (sanitize *sanitize) begin(ctx BaseModuleContext) {
 		}
 	}
 
-	if len(globalSanitizers) > 0 {
+	hasGlobalSanitizers := len(globalSanitizers) > 0
+	if hasGlobalSanitizers {
 		var found bool
 
 		// Global Sanitizers
@@ -177,6 +178,21 @@ func (sanitize *sanitize) begin(ctx BaseModuleContext) {
 		if found, _ = android.RemoveFromList("memtag_heap", globalSanitizersDiag); found &&
 			s.Diag.Memtag_heap == nil && Bool(s.Memtag_heap) {
 			s.Diag.Memtag_heap = proptools.BoolPtr(true)
+		}
+	}
+
+	if Bool(s.Fuzzer) && !hasGlobalSanitizers {
+		// Fuzzer is generally useless if not accompanied by
+		// memory-safety checking, and asan is a safe default. Enable
+		// asan for fuzzer unless (1) asan is explicitly disabled or
+		// (2) hwasan, MTE, is explicitly enabled, or (3) code coverage
+		// is enabled. (2) and (3) are scenarios where we don't want a
+		// fallback sanitizer.
+		asanDisabled := s.Address != nil && !Bool(s.Address)
+		otherSanEnabled := Bool(s.Hwaddress) || Bool(s.Memtag_heap)
+		miscEnabledCase := ctx.DeviceConfig().ClangCoverageEnabled()
+		if !asanDisabled && !otherSanEnabled && !miscEnabledCase {
+			s.Address = proptools.BoolPtr(true)
 		}
 	}
 

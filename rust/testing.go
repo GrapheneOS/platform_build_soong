@@ -135,11 +135,19 @@ func GatherRequiredDepsForTest() string {
 			system_shared_libs: [],
 			export_include_dirs: ["libprotobuf-cpp-full-includes"],
 		}
-		cc_library {
+		cc_library_shared {
 			name: "libclang_rt.asan",
 			no_libcrt: true,
 			nocrt: true,
 			system_shared_libs: [],
+			host_supported: true,
+		}
+		cc_library_static {
+			name: "libclang_rt.asan.static",
+			no_libcrt: true,
+			nocrt: true,
+			system_shared_libs: [],
+			host_supported: true,
 		}
 		cc_library {
 			name: "libclang_rt.hwasan_static",

@@ -513,9 +513,9 @@ func (b *bootimg) addAvbFooter(ctx android.ModuleContext, unsignedImage android.
 		cmd.ImplicitBuiltTool("sha256sum")
 		cmd.ImplicitBuiltTool("cut")
 	} else {
-		cmd.Textf(`--salt $(sha256sum "%s" "%s" | cut -d " " -f 1 | tr -d '\n')`, ctx.Config().BuildNumberFile(ctx), ctx.Config().BuildDateFile(ctx))
-		cmd.OrderOnly(ctx.Config().BuildNumberFile(ctx))
-		cmd.OrderOnly(ctx.Config().BuildDateFile(ctx))
+		fingerprintFile := ctx.Config().BuildFingerprintFile(ctx)
+		cmd.Textf(`--salt $(tr -d '\n' < "%s" | sha256sum | cut -d " " -f 1)`, fingerprintFile.String())
+		cmd.OrderOnly(fingerprintFile)
 		cmd.ImplicitBuiltTool("sha256sum")
 		cmd.ImplicitBuiltTool("cut")
 		cmd.ImplicitBuiltTool("tr")

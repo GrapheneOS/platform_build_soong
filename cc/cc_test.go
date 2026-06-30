@@ -1845,18 +1845,19 @@ func TestAFLFuzzTargetForLinuxHost(t *testing.T) {
 	VerifyAFLFuzzTargetVariant(t, "linux_glibc_x86_64")
 }
 
-// Simple smoke test for the cc_fuzz target that ensures the rule compiles
-// correctly.
 func TestFuzzTarget(t *testing.T) {
 	t.Parallel()
-	ctx := testCc(t, `
+	result := android.GroupFixturePreparers(
+		prepareForCcTest,
+		PrepareForAsanTest,
+	).RunTestWithBp(t, `
 		cc_fuzz {
 			name: "fuzz_smoke_test",
 			srcs: ["foo.c"],
 		}`)
 
-	variant := "android_arm64_armv8-a_fuzzer"
-	ctx.ModuleForTests(t, "fuzz_smoke_test", variant).Rule("cc")
+	variant := "android_arm64_armv8-a_asan_fuzzer"
+	result.ModuleForTests(t, "fuzz_smoke_test", variant).Rule("cc")
 }
 
 func assertString(t *testing.T, got, expected string) {
