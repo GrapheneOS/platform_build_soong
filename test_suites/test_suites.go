@@ -168,6 +168,12 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 		}
 	})
 
+	for _, suite := range allCompatibilitySuitePackages {
+		if !android.InList(suite.Name, allTestSuitesWithHostSharedLibs) {
+			allTestSuitesWithHostSharedLibs = append(allTestSuitesWithHostSharedLibs, suite.Name)
+		}
+	}
+
 	sort.Strings(allTestSuitesWithHostSharedLibs)
 	slices.SortFunc(allTestSuiteConfigs, func(a testSuiteConfig, b testSuiteConfig) int {
 		return strings.Compare(a.name, b.name)
@@ -175,6 +181,15 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 
 	for suite, suiteInstalls := range allTestSuiteInstalls {
 		allTestSuiteInstalls[suite] = android.SortedUniquePaths(suiteInstalls)
+	}
+
+	compatSubdirs := make(map[string]string)
+	for _, suite := range allCompatibilitySuitePackages {
+		subdir := fmt.Sprintf("android-%s", suite.Name)
+		if suite.TestSuiteSubdir != "" {
+			subdir = suite.TestSuiteSubdir
+		}
+		compatSubdirs[suite.Name] = subdir
 	}
 
 	hostSharedLibs := gatherHostSharedLibs(ctx, sharedLibRoots, sharedLibGraph)
@@ -196,18 +211,22 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 	}
 	for _, suite := range allTestSuitesWithHostSharedLibs {
 		var myTestCases android.WritablePath = hostOutTestCases
-		switch suite {
-		case "vts", "tvts", "sdvts", "cts-sdv":
-			suiteInfo := ctx.Config().CompatibilityTestcases()[suite]
-			outDir := suiteInfo.OutDir
-			if outDir == "" {
-				continue
+		if subdir, ok := compatSubdirs[suite]; ok {
+			myTestCases = android.PathForHostInstall(ctx, suite, subdir, "testcases")
+		} else {
+			switch suite {
+			case "vts", "tvts", "sdvts", "cts-sdv":
+				suiteInfo := ctx.Config().CompatibilityTestcases()[suite]
+				outDir := suiteInfo.OutDir
+				if outDir == "" {
+					continue
+				}
+				rel, err := filepath.Rel(ctx.Config().OutDir(), outDir)
+				if err != nil || strings.HasPrefix(rel, "..") {
+					panic(fmt.Sprintf("Could not make COMPATIBILITY_TESTCASES_OUT_%s (%s) relative to the out dir (%s)", suite, suiteInfo.OutDir, ctx.Config().OutDir()))
+				}
+				myTestCases = android.PathForArbitraryOutput(ctx, rel)
 			}
-			rel, err := filepath.Rel(ctx.Config().OutDir(), outDir)
-			if err != nil || strings.HasPrefix(rel, "..") {
-				panic(fmt.Sprintf("Could not make COMPATIBILITY_TESTCASES_OUT_%s (%s) relative to the out dir (%s)", suite, suiteInfo.OutDir, ctx.Config().OutDir()))
-			}
-			myTestCases = android.PathForArbitraryOutput(ctx, rel)
 		}
 
 		for _, f := range hostSharedLibs[suite] {
