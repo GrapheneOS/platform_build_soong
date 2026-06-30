@@ -213,6 +213,7 @@ type ModuleContext interface {
 	InstallInSystemDlkm() bool
 	InstallInVendorDlkm() bool
 	InstallInOdmDlkm() bool
+	InstallInAndroidEsp() bool
 	InstallForceOS() (*OsType, *ArchType)
 
 	RequiredModuleNames(ctx ConfigurableEvaluatorContext) []string
@@ -663,6 +664,10 @@ func (m *moduleContext) InstallInVendorDlkm() bool {
 
 func (m *moduleContext) InstallInOdmDlkm() bool {
 	return m.module.InstallInOdmDlkm()
+}
+
+func (m *moduleContext) InstallInAndroidEsp() bool {
+	return m.module.InstallInAndroidEsp()
 }
 
 func (m *moduleContext) skipInstall() bool {
