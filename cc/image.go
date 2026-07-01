@@ -472,6 +472,7 @@ func MutateImage(mctx android.ImageInterfaceContext, m ImageMutatableModule) {
 
 	// Disable the module if no variants are needed.
 	if !ramdiskVariantNeeded &&
+		!vendorRamdiskVariantNeeded &&
 		!recoveryVariantNeeded &&
 		!otaRecoveryRamdiskVariantNeeded &&
 		!coreVariantNeeded &&
