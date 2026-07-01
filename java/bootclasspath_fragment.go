@@ -627,7 +627,7 @@ func (b *BootclasspathFragmentModule) GenerateAndroidBuildActions(ctx android.Mo
 		CorePlatformApiStubLibs: b.properties.Core_platform_api.Stub_libs.GetOrDefault(ctx, nil),
 		Fragments:               filteredFragmentProperties,
 		ProfilePathOnHost:       b.profilePath,
-		DexPreoptProfileGuided:  ctx.Config().GetBuildFlagBool("RELEASE_ART_COMPILE_BCP_APEX_SPEED_PROFILE") && b.properties.Dex_preopt.Profile.GetOrDefault(ctx, "") != "",
+		DexPreoptProfileGuided:  b.properties.Dex_preopt.Profile.GetOrDefault(ctx, "") != "",
 	})
 
 	ctx.ComplianceMetadataInfo().AddBuiltFiles(classpathProtoOutputPath.String())
@@ -649,11 +649,6 @@ func (b *BootclasspathFragmentModule) getProfileProviderApexFromSource(ctx andro
 		return "", nil
 	}
 
-	// Only use the profile from the art apex if the RELEASE_ART_COMPILE_BCP_APEX_SPEED_PROFILE
-	// flag is disabled.
-	if "art" != proptools.String(b.properties.Image_name) && !ctx.Config().GetBuildFlagBool("RELEASE_ART_COMPILE_BCP_APEX_SPEED_PROFILE") {
-		return "", nil
-	}
 
 	profile := b.properties.Dex_preopt.Profile.GetOrDefault(ctx, "")
 	if profile != "" {

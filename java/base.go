@@ -2946,9 +2946,13 @@ func (j *Module) IDEInfo(ctx android.BaseModuleContext, dpInfo *android.IdeInfo)
 		dpInfo.Strict_deps = *j.properties.Strict_deps
 	}
 
-	if j.linter.properties.Lint.Baseline_filename != nil {
-		dpInfo.Lint = &android.LintIdeInfo{
-			Baseline_filename: android.PathForModuleSrc(ctx, *j.linter.properties.Lint.Baseline_filename).String(),
+	if j.linter.properties.Lint.Baseline_filename != nil || len(j.linter.properties.Lint.Extra_check_modules) > 0 {
+		dpInfo.Lint = &android.LintIdeInfo{}
+		if j.linter.properties.Lint.Baseline_filename != nil {
+			dpInfo.Lint.Baseline_filename = android.PathForModuleSrc(ctx, *j.linter.properties.Lint.Baseline_filename).String()
+		}
+		if len(j.linter.properties.Lint.Extra_check_modules) > 0 {
+			dpInfo.Lint.Extra_check_modules = j.linter.properties.Lint.Extra_check_modules
 		}
 	}
 

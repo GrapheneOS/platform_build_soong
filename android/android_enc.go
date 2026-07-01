@@ -11424,14 +11424,35 @@ func (r LintIdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 	if err = gobtools.EncodeString(buf, r.Baseline_filename); err != nil {
 		return err
 	}
+
+	if r.Extra_check_modules == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.Extra_check_modules)); err != nil {
+			return err
+		}
+		for val1 := 0; val1 < len(r.Extra_check_modules); val1++ {
+			if err = gobtools.EncodeString(buf, r.Extra_check_modules[val1]); err != nil {
+				return err
+			}
+		}
+	}
 	return err
 }
 
 func (r LintIdeInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":android.LintIdeInfo")
-	hasher.WriteInt(1)
+	hasher.WriteInt(2)
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.Baseline_filename)
+	hasher.WriteString(":.[]string")
+	hasher.WriteInt(len(r.Extra_check_modules))
+	for val1 := 0; val1 < len(r.Extra_check_modules); val1++ {
+		hasher.WriteString(":.string")
+		hasher.WriteString(r.Extra_check_modules[val1])
+	}
 	return nil
 }
 
@@ -11441,6 +11462,21 @@ func (r *LintIdeInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 	err = gobtools.DecodeString(buf, &r.Baseline_filename)
 	if err != nil {
 		return err
+	}
+
+	var val3 int
+	err = gobtools.DecodeInt(buf, &val3)
+	if err != nil {
+		return err
+	}
+	if val3 != -1 {
+		r.Extra_check_modules = make([]string, val3)
+		for val4 := 0; val4 < int(val3); val4++ {
+			err = gobtools.DecodeString(buf, &r.Extra_check_modules[val4])
+			if err != nil {
+				return err
+			}
+		}
 	}
 
 	return err

@@ -84,6 +84,19 @@ var PrepareForTestWithJavaBuildComponents = android.GroupFixturePreparers(
             srcs: ["default-unsafe-ignore-missing-latest-api.txt"],
         }
 			`),
+		"tools/metalava/Android.bp": []byte(`
+			filegroup {
+				name: "stub-annotations-sources",
+				srcs: ["stub-annotations/src/main/java/**/*.java"],
+			}
+		`),
+		"build/soong/java/core-libraries/Android.bp": []byte(`
+			filegroup {
+				name: "stub-annotations-jarjar-rules",
+				srcs: ["stub-annotations-jarjar-rules.txt"],
+			}
+		`),
+		"build/soong/java/core-libraries/stub-annotations-jarjar-rules.txt": nil,
 		// Needed for apps that do not provide their own.
 		"build/make/target/product/security/default_testkey.x509.pem": nil,
 		"external/error_prone/Android.bp": []byte(`
