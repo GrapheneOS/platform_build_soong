@@ -883,6 +883,8 @@ func (p TestingBuildParams) RelativeToTop() TestingBuildParams {
 	bparams.OrderOnly = bparams.OrderOnly.RelativeToTop()
 	bparams.Validation = normalizePathRelativeToTop(bparams.Validation)
 	bparams.Validations = bparams.Validations.RelativeToTop()
+	bparams.DirectoryImplicits = bparams.DirectoryImplicits.RelativeToTop()
+	bparams.DirectoryOutputs = bparams.DirectoryOutputs.RelativeToTop()
 	bparams.Args = normalizeStringMapRelativeToTop(p.config, bparams.Args)
 
 	// Ditto for any fields in the RuleParams.
