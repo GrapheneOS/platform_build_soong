@@ -1366,6 +1366,32 @@ func TestJavaSdkLibrary_Scope_Libs_PassedToDroidstubs(t *testing.T) {
 	android.AssertStringListContains(t, "foo stubs should depend on bar-lib", fooStubsSources.Javadoc.properties.Libs.GetOrDefault(eval, nil), "bar-lib")
 }
 
+func TestJavaSdkLibrary_ExcludeSrcs_PassedToDroidstubs(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		prepareForJavaTest,
+		PrepareForTestWithJavaSdkLibraryFiles,
+		FixtureWithLastReleaseApis("foo"),
+	).RunTestWithBp(t, `
+		java_defaults {
+			name: "foo-defaults",
+			srcs: ["a.java", "b.java"],
+			exclude_srcs: ["b.java"],
+		}
+		java_sdk_library {
+			name: "foo",
+			defaults: ["foo-defaults"],
+			public: {
+				enabled: true,
+			},
+		}
+		`)
+
+	fooStubsSources := result.ModuleForTests(t, "foo.stubs.source", "android_common").Module().(*Droidstubs)
+	eval := fooStubsSources.ConfigurableEvaluator(android.PanickingConfigAndErrorContext(result.TestContext))
+	android.AssertArrayString(t, "foo stubs should exclude b.java", []string{"b.java"}, fooStubsSources.Javadoc.properties.Exclude_srcs.GetOrDefault(eval, nil))
+}
+
 func TestJavaSdkLibrary_ApiLibrary(t *testing.T) {
 	t.Parallel()
 	result := android.GroupFixturePreparers(
