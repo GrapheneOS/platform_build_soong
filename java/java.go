@@ -931,9 +931,17 @@ func getJavaVersion(ctx android.ModuleContext, javaVersion string, sdkContext an
 	}
 }
 
+// Java version for stubs generation as a string, resolved from release config flag
+func getStubsJavaVersionString(config android.Config) string {
+	if val, ok := config.GetBuildFlag("RELEASE_SDK_JAVA_VERSION"); ok && val != "" {
+		return val
+	}
+	return "1.8"
+}
+
 // Java version for stubs generation
-func getStubsJavaVersion() javaVersion {
-	return JAVA_VERSION_8
+func getStubsJavaVersion(ctx android.EarlyModuleContext) javaVersion {
+	return normalizeJavaVersion(ctx, getStubsJavaVersionString(ctx.Config()))
 }
 
 type javaVersion int
@@ -996,7 +1004,7 @@ func (v javaVersion) usesJavaModules() bool {
 	return v >= 9
 }
 
-func normalizeJavaVersion(ctx android.BaseModuleContext, javaVersion string) javaVersion {
+func normalizeJavaVersion(ctx android.EarlyModuleContext, javaVersion string) javaVersion {
 	switch javaVersion {
 	case "1.6", "6":
 		// Java version 1.6 no longer supported, bumping to 1.8
@@ -3101,7 +3109,7 @@ func (al *ApiLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	rule.Build("metalava", "metalava merged text")
 
 	javacFlags := javaBuilderFlags{
-		javaVersion:   getStubsJavaVersion(),
+		javaVersion:   getStubsJavaVersion(ctx),
 		javacFlags:    strings.Join(al.properties.Javacflags, " "),
 		classpath:     classpath(classPaths),
 		bootClasspath: classpath(append(systemModulesPaths, bootclassPaths...)),

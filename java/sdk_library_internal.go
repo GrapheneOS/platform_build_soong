@@ -488,7 +488,7 @@ func (module *SdkLibrary) stubsLibraryProps(mctx android.DefaultableHookContext,
 		props.Jarjar_rules = proptools.StringPtr(":stub-annotations-jarjar-rules")
 	}
 	// We compile the stubs with the system-wide stubs Java version.
-	props.Java_version = proptools.NewSimpleConfigurable(getStubsJavaVersion().String())
+	props.Java_version = proptools.NewSimpleConfigurable(getStubsJavaVersion(mctx).String())
 	props.Is_stubs_module = proptools.BoolPtr(true)
 	props.Stub_contributing_api = proptools.StringPtr(apiScope.kind.String())
 
