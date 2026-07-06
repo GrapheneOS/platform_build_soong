@@ -59,6 +59,32 @@ func TestValidate(t *testing.T) {
 			wantEmpty: true,
 		},
 		{
+			name: "group level imports success",
+			suiteIndex: &SuiteIndex{
+				TestSuitesMap: map[string][]string{
+					"MyValidTest": {"general-tests"},
+				},
+				EnabledMap: map[string]bool{
+					"MyValidTest": true,
+				},
+			},
+			results: []FileResult{
+				{
+					Path: "a/TEST_MAPPING",
+					RawData: map[string]json.RawMessage{
+						"presubmit": json.RawMessage(`[
+							{"name": "MyValidTest"},
+							{"imports": [{"path": "starfleet/enterprise"}]}
+						]`),
+					},
+				},
+			},
+			moduleInfo: map[string]bool{
+				"MyValidTest": true,
+			},
+			wantEmpty: true,
+		},
+		{
 			name: "mainline bracket formatting success",
 			suiteIndex: &SuiteIndex{
 				TestSuitesMap: map[string][]string{"CtsGestureTestCases": {"general-tests"}},

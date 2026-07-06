@@ -43,6 +43,7 @@ func validate(suiteIndex *SuiteIndex, results []FileResult, moduleInfo map[strin
 			continue
 		}
 
+		var errs []string
 		// Iterate through all configured groups dynamically
 		for key, rawVal := range result.RawData {
 			if key == importsKey {
@@ -50,20 +51,33 @@ func validate(suiteIndex *SuiteIndex, results []FileResult, moduleInfo map[strin
 			}
 
 			// Any key that is not "imports" is a list of test configurations
-			var tests []TestConfig
-			if err := json.Unmarshal(rawVal, &tests); err != nil {
-				errStr := fmt.Sprintf("failed to parse test group %q: %v", key, err)
-				if fd.ParsingError == "" {
-					fd.ParsingError = errStr
-				} else {
-					fd.ParsingError = fd.ParsingError + "; " + errStr
-				}
+			var rawTests []json.RawMessage
+			if err := json.Unmarshal(rawVal, &rawTests); err != nil {
+				errs = append(errs, fmt.Sprintf("failed to parse test group %q: %v", key, err))
 				continue
 			}
 
-			for _, test := range tests {
+			for _, rawTest := range rawTests {
+				var inspect map[string]json.RawMessage
+				if err := json.Unmarshal(rawTest, &inspect); err == nil {
+					if _, hasImports := inspect["imports"]; hasImports {
+						// This is a group-level imports config element, skip module-info verification.
+						continue
+					}
+				}
+
+				// Otherwise, unmarshal and validate as a standard TestConfig
+				var test TestConfig
+				if err := json.Unmarshal(rawTest, &test); err != nil {
+					errs = append(errs, fmt.Sprintf("failed to parse test entry in group %q: %v", key, err))
+					continue
+				}
 				validateTestEntry(test, suiteIndex, moduleInfo, fd)
 			}
+		}
+
+		if len(errs) > 0 {
+			fd.ParsingError = strings.Join(errs, "; ")
 		}
 
 		// Record issues if the file contains any.
