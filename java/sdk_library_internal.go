@@ -487,9 +487,8 @@ func (module *SdkLibrary) stubsLibraryProps(mctx android.DefaultableHookContext,
 		props.Srcs = []string{":stub-annotations-sources"}
 		props.Jarjar_rules = proptools.StringPtr(":stub-annotations-jarjar-rules")
 	}
-	// We compile the stubs for 1.8 in line with the main android.jar stubs, and potential
-	// interop with older developer tools that don't support 1.9.
-	props.Java_version = proptools.NewSimpleConfigurable("1.8")
+	// We compile the stubs with the system-wide stubs Java version.
+	props.Java_version = proptools.NewSimpleConfigurable(getStubsJavaVersion().String())
 	props.Is_stubs_module = proptools.BoolPtr(true)
 	props.Stub_contributing_api = proptools.StringPtr(apiScope.kind.String())
 
