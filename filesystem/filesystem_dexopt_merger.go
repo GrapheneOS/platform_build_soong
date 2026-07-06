@@ -78,7 +78,7 @@ func (m *dexoptMerger) DepsMutator(ctx android.BottomUpMutatorContext) {
 		android.ExtractSourcesDeps(ctx, []string{*m.properties.Dexopt_artifacts_zip})
 	}
 
-	ctx.AddHostToolDependencies("fsck.erofs", "build_image", "fec", "zipsync")
+	ctx.AddHostToolDependencies("fsck.erofs", "build_image", "fec", "zipsync", "avbtool", "avb_openssl", "fileslist")
 }
 
 func (m *dexoptMerger) GenerateAndroidBuildActions(ctx android.ModuleContext) {
@@ -108,20 +108,28 @@ func (m *dexoptMerger) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	output := android.PathForModuleOut(ctx, baseFsInfo.PartitionName+".img")
 	m.output = output
 
-	stagingDirBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled() // for build_image
+	stagingDirBuilder := android.NewRuleBuilder(pctx, ctx) // for build_image
 	stagingDir := android.PathForModuleOutDir(ctx, baseFsInfo.PartitionName)
 	stagingDirTimestamp := android.PathForModuleOut(ctx, baseFsInfo.PartitionName+".timestamp")
-	stagingDirBuilder.Command().Text("rm -rf").Text(stagingDir.String())
-	stagingDirBuilder.Command().Text("mkdir -p").Text(stagingDir.String())
+	stagingDirBuilder.Command().
+		BuiltTool("rm").
+		Text("-rf").
+		Text(stagingDir.String())
+	stagingDirBuilder.Command().
+		BuiltTool("mkdir").
+		Text("-p").
+		Text(stagingDir.String()).
+		ImplicitDirectoryOutput(stagingDir)
 
 	// Copy the base image's root dir to the staging dir
 	if baseFsInfo.RootDirTimestamp != nil {
 		stagingDirBuilder.Command().
-			Text("cp").
+			BuiltTool("cp").
 			Flag("-a").
 			Text(baseFsInfo.RootDir.String() + "/.").
 			Text(stagingDir.String()).
-			Implicit(baseFsInfo.RootDirTimestamp)
+			Implicit(baseFsInfo.RootDirTimestamp).
+			ImplicitDirectory(baseFsInfo.RootDir)
 	} else {
 		ctx.PropertyErrorf("base_image", "dep %q must provide staging dir", baseFsInfo.ModuleName)
 		return
@@ -138,24 +146,28 @@ func (m *dexoptMerger) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		Flag("--keep-existing-files").
 		Input(dexoptArtifactsZip)
 
-	stagingDirBuilder.Command().Text("touch").Output(stagingDirTimestamp)
+	stagingDirBuilder.Command().BuiltTool("touch").Output(stagingDirTimestamp)
 	stagingDirBuilder.Build("staging_dir_timestamp", "staging_dir_timestamp")
 
 	// Repack using build_image
 	fec := ctx.Config().HostToolPath(ctx, "fec")
 	pathToolDirs := []string{filepath.Dir(fec.String())}
 
-	imageBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	imageBuilder := android.NewRuleBuilder(pctx, ctx)
 	imageBuilder.Command().
 		Textf("PATH=%s:$PATH", strings.Join(pathToolDirs, ":")).
 		BuiltTool("build_image").
+		ImplicitBuiltTool("avbtool").
+		ImplicitBuiltTool("avb_openssl").
+		ImplicitBuiltTool("du").
 		Text(stagingDir.String()).
 		Input(baseFsInfo.BuildImagePropFile).
 		Implicits(baseFsInfo.BuildImagePropFileDeps).
-		Implicit(fec).
+		ImplicitBuiltTool("fec").
 		Output(output).
 		Text(stagingDir.String()).
-		Implicit(stagingDirTimestamp)
+		Implicit(stagingDirTimestamp).
+		ImplicitDirectory(stagingDir)
 
 	imageBuilder.Build("dexopt_merger", "merge dexopt artifacts into "+baseFsInfo.PartitionName)
 
