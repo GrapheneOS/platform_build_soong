@@ -708,7 +708,24 @@ func isSelected(psi PrebuiltSelectionInfoMap, m Module) bool {
 		// Stub library created by java_sdk_library
 		return psi.IsSelected(sln)
 	}
-	return psi.IsSelected(m.Name())
+
+	name := m.Name()
+	if psi.IsSelected(name) {
+		return true
+	}
+
+	// m.Name() eventually calls Prebuilt.Name(), which will prepend the "prebuilt_" prefix
+	// unconditionally, even if the module has been renamed to the unprefixed name by
+	// PrebuiltRenameMutator. However the user may have specified the unprefixed name in that case, so
+	// check that too.
+	unprefixed := RemoveOptionalPrebuiltPrefix(name)
+	if unprefixed != name {
+		if p := GetEmbeddedPrebuilt(m); p != nil && p.properties.PrebuiltRenamedToSource {
+			return psi.IsSelected(unprefixed)
+		}
+	}
+
+	return false
 }
 
 // implemented by child modules of java_sdk_library_import

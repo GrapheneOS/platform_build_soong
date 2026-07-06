@@ -698,21 +698,34 @@ func TestDexpreoptProfileWithMultiplePrebuiltArtApexes(t *testing.T) {
 		desc                         string
 		selectedArtApexContributions string
 		expectedProfile              string
+		expectedUsePrebuilt          map[string]bool
 	}{
 		{
 			desc:                         "Source apex com.android.art is selected, profile should come from source java library",
 			selectedArtApexContributions: "art.source.contributions",
 			expectedProfile:              "out/soong/.intermediates/art-bootclasspath-fragment/android_common_com.android.art/art-bootclasspath-fragment/boot.prof",
+			expectedUsePrebuilt: map[string]bool{
+				"prebuilt_com.android.art": false,
+				"com.android.art.v2":       false,
+			},
 		},
 		{
 			desc:                         "Prebuilt apex prebuilt_com.android.art is selected, profile should come from .prof deapexed from the prebuilt",
 			selectedArtApexContributions: "art.prebuilt.contributions",
 			expectedProfile:              "out/soong/.intermediates/prebuilt_com.android.art/android_common_prebuilt_com.android.art/deapexer/etc/boot-image.prof",
+			expectedUsePrebuilt: map[string]bool{
+				"prebuilt_com.android.art": true,
+				"com.android.art.v2":       false,
+			},
 		},
 		{
 			desc:                         "Prebuilt apex prebuilt_com.android.art.v2 is selected, profile should come from .prof deapexed from the prebuilt",
 			selectedArtApexContributions: "art.prebuilt.v2.contributions",
 			expectedProfile:              "out/soong/.intermediates/com.android.art.v2/android_common_prebuilt_com.android.art/deapexer/etc/boot-image.prof",
+			expectedUsePrebuilt: map[string]bool{
+				"prebuilt_com.android.art": false,
+				"com.android.art.v2":       true,
+			},
 		},
 	}
 	for _, tc := range testCases {
@@ -730,6 +743,17 @@ func TestDexpreoptProfileWithMultiplePrebuiltArtApexes(t *testing.T) {
 
 		inputs := rule.Implicits.Strings()
 		android.AssertStringListContains(t, tc.desc, inputs, tc.expectedProfile)
+
+		for moduleName, expectedUsePrebuilt := range tc.expectedUsePrebuilt {
+			// Both modules have the same variant name since they use `apex_name: "com.android.art"`.
+			module := result.ModuleForTests(t, moduleName, "android_common_prebuilt_com.android.art").Module()
+			if prebuilt, ok := module.(android.PrebuiltInterface); ok {
+				actualUsePrebuilt := prebuilt.Prebuilt().UsePrebuilt()
+				android.AssertBoolEquals(t, "UsePrebuilt for "+moduleName, expectedUsePrebuilt, actualUsePrebuilt)
+			} else {
+				t.Errorf("Module %s is not a PrebuiltInterface", moduleName)
+			}
+		}
 	}
 }
 
