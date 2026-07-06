@@ -249,7 +249,7 @@ func (module *SdkLibrary) createDroidstubs(mctx android.DefaultableHookContext, 
 		Output_javadoc_comments          *bool
 		Arg_files                        []string
 		Args                             *string
-		Java_version                     *string
+		Java_version                     proptools.Configurable[string]
 		Annotations_enabled              *bool
 		Source_model_provider            *string
 		Merge_annotations_dirs           []string
@@ -443,7 +443,7 @@ type libraryProperties struct {
 	// containers, ensuring downstream projects pass StrictDeps checks cleanly.
 	Exported_static_libs []string
 	Compile_dex          *bool
-	Java_version         *string
+	Java_version         proptools.Configurable[string]
 	Jarjar_rules         *string
 	Openjdk9             struct {
 		Srcs       []string
@@ -489,7 +489,7 @@ func (module *SdkLibrary) stubsLibraryProps(mctx android.DefaultableHookContext,
 	}
 	// We compile the stubs for 1.8 in line with the main android.jar stubs, and potential
 	// interop with older developer tools that don't support 1.9.
-	props.Java_version = proptools.StringPtr("1.8")
+	props.Java_version = proptools.NewSimpleConfigurable("1.8")
 	props.Is_stubs_module = proptools.BoolPtr(true)
 	props.Stub_contributing_api = proptools.StringPtr(apiScope.kind.String())
 
