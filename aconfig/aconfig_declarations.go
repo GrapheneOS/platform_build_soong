@@ -53,6 +53,9 @@ type DeclarationsModule struct {
 
 		Group_declarations []string
 
+		// Values for local overrides, strictly restricted to internal testing
+		Values []string
+
 		// The flags will only be repackaged if this prop is true.
 		Exportable bool
 	}
@@ -192,6 +195,22 @@ func (module *DeclarationsModule) GenerateAndroidBuildActions(ctx android.Module
 			}
 		}
 	})
+
+	if len(module.properties.Values) > 0 {
+		dir := ctx.ModuleDir()
+		if !strings.HasPrefix(dir, "build/make/tools/aconfig") && !strings.HasPrefix(dir, "build/soong/aconfig") {
+			ctx.PropertyErrorf("values", "The 'values' property is strictly restricted to aconfig internal testing and cannot be used in this directory.")
+			return
+		}
+		localValues := android.PathsForModuleSrc(ctx, module.properties.Values)
+		for _, config := range configs {
+			valuesFiles[config] = append(valuesFiles[config], localValues...)
+			for _, path := range localValues {
+				values[config] = append(values[config], path.String())
+			}
+		}
+	}
+
 	for _, config := range configs {
 		module.properties.ReleaseConfigValues = append(module.properties.ReleaseConfigValues, AconfigReleaseConfigValue{
 			ReleaseConfig: config,
@@ -243,6 +262,10 @@ func (module *DeclarationsModule) GenerateAndroidBuildActions(ctx android.Module
 			Description: "aconfig_declarations",
 			Args:        args,
 		})
+
+		if config == "" {
+			ctx.SetOutputFiles(android.Paths{intermediateCacheFilePath}, "")
+		}
 
 		intermediateDumpFilePath := android.PathForModuleOut(ctx, assembleFileName(config, "aconfig-flags.txt"))
 		ctx.Build(pctx, android.BuildParams{
