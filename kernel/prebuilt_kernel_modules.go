@@ -180,7 +180,7 @@ func (pkm *prebuiltKernelModules) KernelVersion() string {
 }
 
 func (pkm *prebuiltKernelModules) DepsMutator(ctx android.BottomUpMutatorContext) {
-	ctx.AddHostToolDependencies("kernel_modules_builder", "zipsync", "soong_zip", "merge_zips", "depmod")
+	ctx.AddHostToolDependencies("kernel_modules_builder", "zipsync", "soong_zip", "merge_zips", "depmod", "sbox")
 }
 
 func (pkm *prebuiltKernelModules) GenerateAndroidBuildActions(ctx android.ModuleContext) {
@@ -215,7 +215,6 @@ func (pkm *prebuiltKernelModules) GenerateAndroidBuildActions(ctx android.Module
 	tempDir := sboxDir.Join(ctx, "temp")
 
 	builder := android.NewRuleBuilder(pctx, ctx).
-		SandboxDisabled().
 		Sbox(sboxDir, sboxManifest)
 
 	llvmStrip := config.ClangPath(ctx, "bin/llvm-strip")
@@ -245,6 +244,7 @@ func (pkm *prebuiltKernelModules) GenerateAndroidBuildActions(ctx android.Module
 		Text(tempDir.String()).
 		Output(loadFile).
 		Output(installsZip).
+		ImplicitBuiltTool("cp").
 		Implicits(deps)
 	builder.Build("zip_modules", "zip kernel modules")
 
