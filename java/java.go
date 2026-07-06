@@ -726,6 +726,14 @@ var (
 	usesLibCompat29ReqTag   = makeUsesLibraryDependencyTag(29, false)
 	usesLibCompat30OptTag   = makeUsesLibraryDependencyTag(30, true)
 	usesLibStagingTag       = usesLibStagingTagStruct{}
+	// stubAnnotationsSourcesTag is used to identify the dependency on the stub-annotations-sources
+	// filegroup, containing the source files of stub annotations, so that they can be compiled
+	// from source in ApiLibrary when system_modules is "none".
+	stubAnnotationsSourcesTag = dependencyTag{name: "stub-annotations-sources"}
+	// stubAnnotationsJarjarRulesTag is used to identify the dependency on the stub-annotations-jarjar-rules
+	// filegroup, containing the jarjar rules to strip annotations, so that jarjar can be run on
+	// ApiLibrary when system_modules is "none".
+	stubAnnotationsJarjarRulesTag = dependencyTag{name: "stub-annotations-jarjar-rules"}
 )
 
 // A list of tags for deps used for compiling a module.
@@ -2926,7 +2934,13 @@ func (al *ApiLibrary) DepsMutator(ctx android.BottomUpMutatorContext) {
 		}
 	}
 	// Ensure that stub-annotations is added to the classpath before any other libs
-	ctx.AddVariationDependencies(nil, libTag, "stub-annotations")
+	systemModules := proptools.StringDefault(al.properties.System_modules, "none")
+	if systemModules != "none" {
+		ctx.AddVariationDependencies(nil, libTag, "stub-annotations")
+	} else {
+		ctx.AddDependency(ctx.Module(), stubAnnotationsSourcesTag, "stub-annotations-sources")
+		ctx.AddDependency(ctx.Module(), stubAnnotationsJarjarRulesTag, "stub-annotations-jarjar-rules")
+	}
 	ctx.AddVariationDependencies(nil, libTag, al.properties.Libs.GetOrDefault(ctx, nil)...)
 	ctx.AddVariationDependencies(nil, staticLibTag, al.properties.Static_libs.GetOrDefault(ctx, nil)...)
 
@@ -3011,6 +3025,8 @@ func (al *ApiLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	var systemModulesPaths android.Paths
 	var java9ClassPaths android.Paths
 	var systemModulesInfo *systemModules
+	var stubAnnotationsSrcs android.Paths
+	var stubAnnotationsJarjarRules android.Path
 	ctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
 		tag := ctx.OtherModuleDependencyTag(dep)
 		switch tag {
@@ -3046,6 +3062,12 @@ func (al *ApiLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		case java9LibTag:
 			if provider, ok := android.OtherModuleProvider(ctx, dep, JavaInfoProvider); ok {
 				java9ClassPaths = append(java9ClassPaths, provider.HeaderJars...)
+			}
+		case stubAnnotationsSourcesTag:
+			stubAnnotationsSrcs = append(stubAnnotationsSrcs, android.OutputFilesForModule(ctx, dep, "")...)
+		case stubAnnotationsJarjarRulesTag:
+			if outputs := android.OutputFilesForModule(ctx, dep, ""); len(outputs) > 0 {
+				stubAnnotationsJarjarRules = outputs[0]
 			}
 		case metalavaCurrentApiTimestampTag:
 			if currentApiTimestampProvider, ok := android.OtherModuleProvider(ctx, dep, DroidStubsInfoProvider); ok {
@@ -3126,10 +3148,33 @@ func (al *ApiLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		systemModules:  systemModulesInfo,
 	}
 
+	// If compiling stubs with no system modules (systemModulesInfo == nil) targeting Java 9+,
+	// we are compiling the core bootstrap classes (e.g. java.lang.Object) from source.
+	// The modular compiler (javac) requires us to patch the java.base module to allow
+	// compiling classes under the java.lang package in unnamed module code.
+	if systemModulesInfo == nil && javacFlags.javaVersion.usesJavaModules() {
+		patchPaths := []string{stubsDir.Path().String()}
+		for _, src := range stubAnnotationsSrcs {
+			srcDir := filepath.Dir(src.String())
+			if !slices.Contains(patchPaths, srcDir) {
+				patchPaths = append(patchPaths, srcDir)
+			}
+		}
+		javacFlags.javacFlags += " --patch-module=java.base=" + strings.Join(patchPaths, ":")
+	}
+
 	annoSrcJar := android.PathForModuleOut(ctx, ctx.ModuleName(), "anno.srcjar")
 
-	TransformJavaToClasses(ctx, al.stubsJarWithoutStaticLibs, 0, android.Paths{},
-		android.Paths{al.stubsSrcJar}, annoSrcJar, javacFlags, android.Paths{}, nil, nil)
+	if stubAnnotationsJarjarRules != nil {
+		stubsJarBeforeJarjar := android.PathForModuleOut(ctx, "jarjar", "stubs.jar")
+		TransformJavaToClasses(ctx, stubsJarBeforeJarjar, 0, stubAnnotationsSrcs,
+			android.Paths{al.stubsSrcJar}, annoSrcJar, javacFlags, android.Paths{}, nil, nil)
+
+		TransformJarJar(ctx, al.stubsJarWithoutStaticLibs, stubsJarBeforeJarjar, stubAnnotationsJarjarRules)
+	} else {
+		TransformJavaToClasses(ctx, al.stubsJarWithoutStaticLibs, 0, android.Paths{},
+			android.Paths{al.stubsSrcJar}, annoSrcJar, javacFlags, android.Paths{}, nil, nil)
+	}
 
 	builder := android.NewRuleBuilder(pctx, ctx)
 	builder.Command().

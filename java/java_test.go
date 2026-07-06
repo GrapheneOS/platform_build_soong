@@ -2384,6 +2384,78 @@ func TestJavaApiLibrarySystemModules(t *testing.T) {
 	}
 }
 
+func TestJavaApiLibrarySystemModulesNone(t *testing.T) {
+	t.Parallel()
+	provider_bp := `
+	java_api_contribution {
+		name: "foo",
+		api_file: "current.txt",
+		api_surface: "public",
+	}
+	`
+	ctx := android.GroupFixturePreparers(
+		prepareForJavaTest,
+		android.FixtureMergeMockFs(
+			map[string][]byte{
+				"a/Android.bp": []byte(provider_bp),
+				"tools/metalava/stub-annotations/src/main/java/UnsupportedAppUsage.java": nil,
+			},
+		),
+		android.FixtureMergeEnv(
+			map[string]string{
+				"DISABLE_STUB_VALIDATION": "true",
+			},
+		),
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.BuildFlags = map[string]string{
+				"RELEASE_SDK_JAVA_VERSION": "9",
+			}
+		}),
+	).RunTestWithBp(t, `
+		java_api_library {
+			name: "foo_api_lib",
+			api_surface: "public",
+			api_contributions: ["foo"],
+			stubs_type: "everything",
+			sdk_version: "none",
+			system_modules: "none",
+		}
+	`)
+
+	// foo_api_lib stubs compile rule should use system=none.
+	javacRule := ctx.ModuleForTests(t, "foo_api_lib", "android_common").Rule("javac")
+	bootClasspath := javacRule.Args["bootClasspath"]
+	if bootClasspath != "--system=none" {
+		t.Errorf("bootclasspath of foo_api_lib stubs must be --system=none, but was %#v.", bootClasspath)
+	}
+
+	javacFlags := javacRule.Args["javacFlags"]
+	expectedPatchModule := "--patch-module=java.base=out/soong/.intermediates/foo_api_lib/android_common/metalava/stubsDir:tools/metalava/stub-annotations/src/main/java"
+	if !strings.Contains(javacFlags, expectedPatchModule) {
+		t.Errorf("expected %q in javacFlags, but got %q", expectedPatchModule, javacFlags)
+	}
+
+	// foo_api_lib stubs compile rule should have stub-annotations-sources (.java files) in the inputs
+	inputs := javacRule.Inputs.Strings()
+	var hasStubAnnotationsSource bool
+	for _, input := range inputs {
+		if strings.Contains(input, "UnsupportedAppUsage.java") {
+			hasStubAnnotationsSource = true
+			break
+		}
+	}
+	if !hasStubAnnotationsSource {
+		t.Errorf("expected stub-annotations sources in javac inputs, but got: %v", inputs)
+	}
+
+	// foo_api_lib should have a jarjar rule applied to its stubs jar
+	jarjarRule := ctx.ModuleForTests(t, "foo_api_lib", "android_common").Rule("jarjar")
+	jarjarRulesFile := jarjarRule.Implicit.String()
+	if !strings.Contains(jarjarRulesFile, "stub-annotations-jarjar-rules.txt") {
+		t.Errorf("expected jarjar rule to use stub-annotations-jarjar-rules.txt, but got: %s", jarjarRulesFile)
+	}
+}
+
 func TestJavaApiLibraryLibsLink(t *testing.T) {
 	t.Parallel()
 	provider_bp_a := `
