@@ -1439,7 +1439,7 @@ func (d *Droidstubs) ForceStubKindForSdkDeps(ctx android.ConfigContext) StubKind
 func (d *Droidstubs) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	deps := d.Javadoc.collectDeps(ctx)
 
-	javaVersion := getJavaVersion(ctx, String(d.Javadoc.properties.Java_version), android.SdkContext(d))
+	javaVersion := getJavaVersion(ctx, d.Javadoc.properties.Java_version.GetOrDefault(ctx, ""), android.SdkContext(d))
 	generateStubs := BoolDefault(d.properties.Generate_stubs, true)
 
 	// Add options for the other optional tasks: API-lint and check-released.

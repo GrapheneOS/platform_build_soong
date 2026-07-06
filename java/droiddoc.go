@@ -80,7 +80,7 @@ type JavadocProperties struct {
 	}
 
 	// If not blank, set the java version passed to javadoc as -source
-	Java_version *string
+	Java_version proptools.Configurable[string]
 
 	// local files that are used within user customized droiddoc options.
 	Arg_files []string `android:"path"`
@@ -585,7 +585,7 @@ func (j *Javadoc) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	srcJarList := zipSyncCmd(ctx, rule, srcJarDir, j.srcJars)
 
-	javaVersion := getJavaVersion(ctx, String(j.properties.Java_version), android.SdkContext(j))
+	javaVersion := getJavaVersion(ctx, j.properties.Java_version.GetOrDefault(ctx, ""), android.SdkContext(j))
 
 	var cmd *android.RuleBuilderCommand
 	if javaVersion.usesJavaModules() {
