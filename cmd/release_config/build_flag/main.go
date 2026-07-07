@@ -503,9 +503,11 @@ func SetCommand(configs *rc_lib.ReleaseConfigs, globalFlags GlobalFlags, setFlag
 			Name: proto.String(flagName),
 		}
 		switch {
-		case reFields["value"] != "":
+		case reFields["redacted"] != "":
+			flagValue.Redacted = proto.Bool(true)
+		case strings.Contains(arg, "="):
 			flagValue.Value = rc_lib.UnmarshalValue(reFields["value"])
-		case reFields["redacted"] != "" || setFlags.redacted:
+		case setFlags.redacted:
 			flagValue.Redacted = proto.Bool(true)
 		default:
 			return fmt.Errorf("Expected either '=VALUE' or ':redacted' in %q", arg)
