@@ -772,14 +772,18 @@ func TestRuleBuilder_DirectoryDependencies(t *testing.T) {
 	rule := NewRuleBuilder(pctx, ctx)
 	cmd := rule.Command()
 
-	cmd.Output(PathForOutput(ctx, "module/Output"))
-	cmd.ImplicitDirectory(PathForSource(ctx, "input_dir"))
-	cmd.ImplicitDirectory(PathForOutput(ctx, "shared_dir"))
-	cmd.ImplicitDirectoryOutput(PathForOutput(ctx, "shared_dir"))
-	cmd.ImplicitDirectoryOutput(PathForOutput(ctx, "output_dir"))
+	inputDir := &directoryPath{basePath: basePath{path: "input_dir"}}
+	outputDir := &writableDirectoryPath{fullPath: "out_local/soong/output_dir"}
+	sharedDirOut := &writableDirectoryPath{fullPath: "out_local/soong/shared_dir"}
 
-	AssertDeepEquals(t, "directoryImplicits", Paths{PathForSource(ctx, "input_dir"), PathForOutput(ctx, "shared_dir")}, rule.directoryImplicits)
-	AssertDeepEquals(t, "directoryOutputs", WritablePaths{PathForOutput(ctx, "output_dir"), PathForOutput(ctx, "shared_dir")}, rule.directoryOutputs())
+	cmd.Output(PathForOutput(ctx, "module/Output"))
+	cmd.ImplicitDirectory(inputDir)
+	cmd.ImplicitDirectory(sharedDirOut)
+	cmd.ImplicitDirectoryOutput(sharedDirOut)
+	cmd.ImplicitDirectoryOutput(outputDir)
+
+	AssertDeepEquals(t, "directoryImplicits", DirectoryPaths{inputDir, sharedDirOut}, rule.directoryImplicits)
+	AssertDeepEquals(t, "directoryOutputs", WritableDirectoryPaths{outputDir, sharedDirOut}, rule.directoryOutputs())
 
 	rule.Build("rule", "desc")
 	if len(ctx.buildParams) != 1 {
@@ -787,12 +791,54 @@ func TestRuleBuilder_DirectoryDependencies(t *testing.T) {
 	}
 	params := ctx.buildParams[0]
 
-	wantImplicits := Paths{PathForSource(ctx, "input_dir")}
+	wantImplicits := DirectoryPaths{inputDir}
 	AssertDeepEquals(t, "BuildParams.DirectoryImplicits", wantImplicits, params.DirectoryImplicits)
 
-	wantOutputs := WritablePaths{PathForOutput(ctx, "output_dir"), PathForOutput(ctx, "shared_dir")}
+	wantOutputs := WritableDirectoryPaths{outputDir, sharedDirOut}
 	AssertDeepEquals(t, "BuildParams.DirectoryOutputs", wantOutputs, params.DirectoryOutputs)
 
 	AssertPathRelativeToTopEquals(t, "BuildParams.Output", "out_local/soong/module/Output", params.Output)
 
+}
+
+type badPathStruct struct {
+	Path
+	str string
+}
+
+func (b badPathStruct) String() string {
+	return b.str
+}
+
+func TestConvertBuildParams_TrailingSlashPanics(t *testing.T) {
+	fs := map[string][]byte{
+		"input/file1": nil,
+	}
+
+	ctx := PathContextForTesting(TestConfig("out_local", nil, "", fs))
+
+	badPath := badPathStruct{
+		Path: PathForSource(ctx, "input/file1"),
+		str:  "input/file1/",
+	}
+
+	params := BuildParams{
+		Rule:   nil,
+		Output: PathForOutput(ctx, "output"),
+		Inputs: Paths{badPath},
+	}
+
+	defer func() {
+		if r := recover(); r == nil {
+			t.Errorf("expected panic for trailing slash in file dependency, but it succeeded")
+		} else {
+			// Panic occurred as expected
+			msg := fmt.Sprintf("%v", r)
+			if !strings.Contains(msg, "must not end in a slash") {
+				t.Errorf("unexpected panic message: %s", msg)
+			}
+		}
+	}()
+
+	convertBuildParams(params)
 }

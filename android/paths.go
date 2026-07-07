@@ -633,10 +633,16 @@ func (d *directoryPath) base() basePath {
 	return d.basePath
 }
 
+func (d *directoryPath) RelativeToTop() DirectoryPath {
+	ensureTestOnly()
+	return d
+}
+
 // DirectoryPath represents a source path for directories. Incompatible with Path by design.
 type DirectoryPath interface {
 	String() string
 	base() basePath
+	RelativeToTop() DirectoryPath
 }
 
 var _ DirectoryPath = (*directoryPath)(nil)
@@ -648,6 +654,71 @@ func (paths DirectoryPaths) Strings() []string {
 	ret := make([]string, 0, len(paths))
 	for _, path := range paths {
 		ret = append(ret, path.String())
+	}
+	return ret
+}
+
+// RelativeToTop creates a new DirectoryPaths containing the result of calling DirectoryPath.RelativeToTop on each
+// element.
+func (paths DirectoryPaths) RelativeToTop() DirectoryPaths {
+	ret := make(DirectoryPaths, len(paths))
+	for i, path := range paths {
+		ret[i] = path.RelativeToTop()
+	}
+	return ret
+}
+
+// WritableDirectoryPath represents a directory output path. Incompatible with WritablePath by design.
+type WritableDirectoryPath interface {
+	DirectoryPath
+	writableDirectoryPath()
+}
+
+// @auto-generate: gob
+type writableDirectoryPath struct {
+	basePath
+
+	// The base out directory for this path, either Config.SoongOutDir() or Config.OutDir()
+	outDir string
+
+	fullPath string
+}
+
+func (d *writableDirectoryPath) String() string {
+	return d.fullPath
+}
+
+func (d *writableDirectoryPath) base() basePath {
+	return d.basePath
+}
+
+func (d *writableDirectoryPath) writableDirectoryPath() {}
+
+func (d *writableDirectoryPath) RelativeToTop() DirectoryPath {
+	ensureTestOnly()
+	d.fullPath = StringPathRelativeToTop(d.outDir, d.fullPath)
+	return d
+}
+
+var _ WritableDirectoryPath = (*writableDirectoryPath)(nil)
+
+// @auto-generate: gob
+type WritableDirectoryPaths []WritableDirectoryPath
+
+func (paths WritableDirectoryPaths) Strings() []string {
+	ret := make([]string, 0, len(paths))
+	for _, path := range paths {
+		ret = append(ret, path.String())
+	}
+	return ret
+}
+
+// RelativeToTop creates a new WritableDirectoryPaths containing the result of calling WritableDirectoryPath.RelativeToTop on each
+// element.
+func (paths WritableDirectoryPaths) RelativeToTop() WritableDirectoryPaths {
+	ret := make(WritableDirectoryPaths, len(paths))
+	for i, path := range paths {
+		ret[i] = path.RelativeToTop().(WritableDirectoryPath)
 	}
 	return ret
 }
@@ -1060,6 +1131,22 @@ func firstUniqueInstallPathsMap(list InstallPaths) InstallPaths {
 			continue
 		}
 		seen[list[i]] = true
+		list[k] = list[i]
+		k++
+	}
+	return list[:k]
+}
+
+// FirstUniqueDirectoryPaths returns all unique elements of a DirectoryPaths, keeping the first copy of each.
+func FirstUniqueDirectoryPaths(list DirectoryPaths) DirectoryPaths {
+	k := 0
+	seen := make(map[string]bool)
+	for i := 0; i < len(list); i++ {
+		str := list[i].String()
+		if seen[str] {
+			continue
+		}
+		seen[str] = true
 		list[k] = list[i]
 		k++
 	}
@@ -1741,6 +1828,17 @@ func PathForModuleOut(ctx ModuleOutPathContext, paths ...string) ModuleOutPath {
 	}
 }
 
+// PathForModuleOutDir returns a WritableDirectoryPath representing a directory under the
+// module's output directory.
+func PathForModuleOutDir(ctx ModuleOutPathContext, paths ...string) WritableDirectoryPath {
+	p := PathForModuleOut(ctx, paths...)
+	return &writableDirectoryPath{
+		basePath: p.OutputPath.basePath,
+		outDir:   p.OutputPath.outDir,
+		fullPath: p.OutputPath.fullPath,
+	}
+}
+
 // ModuleGenPath is a Path representing the 'gen' directory in a module's output
 // directory. Mainly used for generated sources.
 // @auto-generate: gob
@@ -1964,6 +2062,17 @@ func PathForHostDexInstall(ctx ModuleInstallPathContext, pathComponents ...strin
 func PathForModuleInPartitionInstall(ctx ModuleInstallPathContext, partition string, pathComponents ...string) InstallPath {
 	os, arch := osAndArch(ctx)
 	return pathForInstall(ctx, os, arch, partition, pathComponents...)
+}
+
+// PathForModuleInPartitionInstallDir returns a WritableDirectoryPath representing a directory
+// under the partition's install directory.
+func PathForModuleInPartitionInstallDir(ctx ModuleInstallPathContext, partition string, pathComponents ...string) WritableDirectoryPath {
+	p := PathForModuleInPartitionInstall(ctx, partition, pathComponents...)
+	return &writableDirectoryPath{
+		basePath: p.basePath,
+		outDir:   p.soongOutDir,
+		fullPath: p.fullPath,
+	}
 }
 
 // PathForHostInstall returns an InstallPath representing the install path for a host file.
