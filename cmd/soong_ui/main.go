@@ -136,8 +136,6 @@ func main() {
 
 	checkEnvsetupIsFromCurrentTree()
 
-	maybeCoerceEnvForABFS()
-
 	// Resolve Soong environment variable values.
 	// If any defaults are provided for ${TARGET_RELEASE}, use them for any unset variables.
 	err := build.ResolveSoongEnvVars()
@@ -145,6 +143,11 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Error resolving `soong` environment: %s.\n", err)
 		os.Exit(1)
 	}
+
+	// If ABFS is active, it unconditionally overrides certain environment variables to
+	// the values required for ABFS.
+	maybeCoerceEnvForABFS()
+
 	c, args, err := getCommand(os.Args)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error parsing `soong` args: %s.\n", err)
