@@ -665,15 +665,12 @@ func (d *Droiddoc) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 }
 
-func (d *Droiddoc) doclavaDocsFlags(ctx android.ModuleContext, cmd *android.RuleBuilderCommand, docletPath classpath) {
+func (d *Droiddoc) doclavaDocsFlags(ctx android.ModuleContext, cmd *android.RuleBuilderCommand, docletPath classpath, javaVersion javaVersion) {
 	cmd.ImplicitBuiltTool("cat").ImplicitBuiltTool("date")
 
 	buildNumberFile := ctx.Config().BuildNumberFile(ctx)
 	buildDateFile := ctx.Config().BuildDateFile(ctx)
-	// Droiddoc always gets "-source 1.8" because it doesn't support 1.9 sources.  For modules with 1.9
-	// sources, droiddoc will get sources produced by metalava which will have already stripped out the
-	// 1.9 language features.
-	cmd.FlagWithArg("-source ", getStubsJavaVersion(ctx).String()).
+	cmd.FlagWithArg("-source ", javaVersion.String()).
 		Flag("-J-Xmx1600m").
 		Flag("-J-XX:-OmitStackTraceInFastThrow").
 		Flag("-XDignore.symbol.file").
@@ -881,12 +878,19 @@ func (d *Droiddoc) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	srcJarList := zipSyncCmd(ctx, rule, srcJarDir, d.Javadoc.srcJars)
 
+	javaVersion := getStubsJavaVersion(ctx)
+
 	var cmd *android.RuleBuilderCommand
 	if Bool(d.properties.Dokka_enabled) {
 		cmd = dokkaCmd(ctx, rule, outDir, srcJarDir, deps.bootClasspath, deps.classpath)
 	} else {
-		cmd = javadocBootclasspathCmd(ctx, rule, d.Javadoc.srcFiles, outDir, srcJarDir, srcJarList,
-			deps.bootClasspath, deps.classpath, d.Javadoc.sourcepaths)
+		if javaVersion.usesJavaModules() {
+			cmd = javadocSystemModulesCmd(ctx, rule, d.Javadoc.srcFiles, outDir, srcJarDir, srcJarList,
+				deps.systemModules, deps.classpath, d.Javadoc.sourcepaths)
+		} else {
+			cmd = javadocBootclasspathCmd(ctx, rule, d.Javadoc.srcFiles, outDir, srcJarDir, srcJarList,
+				deps.bootClasspath, deps.classpath, d.Javadoc.sourcepaths)
+		}
 	}
 
 	d.expandArgs(ctx, cmd)
@@ -900,7 +904,7 @@ func (d *Droiddoc) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	if Bool(d.properties.Dokka_enabled) {
 		desc = "dokka"
 	} else {
-		d.doclavaDocsFlags(ctx, cmd, classpath{jsilver, doclava})
+		d.doclavaDocsFlags(ctx, cmd, classpath{jsilver, doclava}, javaVersion)
 
 		for _, o := range d.Javadoc.properties.Out {
 			cmd.ImplicitOutput(android.PathForModuleGen(ctx, o))
