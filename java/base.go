@@ -147,7 +147,7 @@ type CommonProperties struct {
 	Jarjar_shards proptools.Configurable[string]
 
 	// If not blank, set the java version passed to javac as -source and -target
-	Java_version *string
+	Java_version proptools.Configurable[string]
 
 	// If set to "warn" or "error", enables strict dependency checking for this module.
 	// This ensures that the module only references classes that are provided by its direct
@@ -1183,7 +1183,7 @@ func (j *Module) collectBuilderFlags(ctx android.ModuleContext, deps deps) javaB
 	var flags javaBuilderFlags
 
 	// javaVersion flag.
-	flags.javaVersion = getJavaVersion(ctx, String(j.properties.Java_version), android.SdkContext(j))
+	flags.javaVersion = getJavaVersion(ctx, j.properties.Java_version.GetOrDefault(ctx, ""), android.SdkContext(j))
 
 	epEnabled := j.properties.Errorprone.Enabled
 	if (ctx.Config().RunErrorProne() && epEnabled == nil) || Bool(epEnabled) {
