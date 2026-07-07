@@ -3641,3 +3641,66 @@ func TestRoomSchemaAnnotationProcessorFlagsValidation(t *testing.T) {
 	fixture.ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern("annotation_processor_flags: cannot specify room.schemaLocation in Blueprint file; use room_schema_dir or export_room_schema instead")).
 		RunTestWithBp(t, bp)
 }
+
+func TestApiLibraryUnbundledBuild(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		prepareForJavaTest,
+		PrepareForTestWithJavaSdkLibraryFiles,
+		FixtureWithPrebuiltApis(map[string][]string{
+			"29":      {},
+			"30":      {"foo"},
+			"current": {},
+		}),
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.Unbundled_build = proptools.BoolPtr(true)
+			variables.Always_use_prebuilt_sdks = proptools.BoolPtr(true)
+		}),
+		android.FixtureModifyEnv(func(env map[string]string) {
+			env["SOONG_SDK_SNAPSHOT_JAVA_VERSION"] = "1.8"
+		}),
+	).RunTestWithBp(t, `
+		java_sdk_library {
+			name: "foo",
+			srcs: ["a.java"],
+			api_packages: ["foo"],
+			sdk_version: "29",
+		}
+	`)
+
+	m := result.ModuleForTests(t, "foo.stubs.from-text", "android_common")
+	javac := m.Rule("javac")
+	android.AssertStringDoesContain(t, "javac command bootclasspath", javac.Args["bootClasspath"],
+		`prebuilts/sdk/29/public/android.jar`)
+}
+
+func TestApiLibraryUnbundledBuildJava9(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		prepareForJavaTest,
+		PrepareForTestWithJavaSdkLibraryFiles,
+		FixtureWithPrebuiltApis(map[string][]string{
+			"30":      {"foo"},
+			"current": {},
+		}),
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.Unbundled_build = proptools.BoolPtr(true)
+			variables.Always_use_prebuilt_sdks = proptools.BoolPtr(true)
+			variables.BuildFlags = map[string]string{
+				"RELEASE_SDK_JAVA_VERSION": "17",
+			}
+		}),
+	).RunTestWithBp(t, `
+		java_sdk_library {
+			name: "foo",
+			srcs: ["a.java"],
+			api_packages: ["foo"],
+			sdk_version: "30",
+		}
+	`)
+
+	m := result.ModuleForTests(t, "foo.stubs.from-text", "android_common")
+	javac := m.Rule("javac")
+	android.AssertStringDoesContain(t, "javac command system modules", javac.Args["bootClasspath"],
+		`--system=out/soong/.intermediates/prebuilts/sdk/sdk_public_30_system_modules/android_common/system`)
+}
