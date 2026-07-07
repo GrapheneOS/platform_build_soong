@@ -269,6 +269,16 @@ func genSources(
 
 	var generatedSources android.Paths = nil
 
+	var protoFiles android.Paths
+	for _, srcFile := range srcFiles {
+		if srcFile.Ext() == ".proto" {
+			protoFiles = append(protoFiles, srcFile)
+		}
+	}
+	if len(protoFiles) > 0 {
+		buildFlags.proto.Deps = append(buildFlags.proto.Deps, protoFiles...)
+	}
+
 	for i, srcFile := range srcFiles {
 		switch srcFile.Ext() {
 		case ".y":
