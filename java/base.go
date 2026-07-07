@@ -1900,7 +1900,7 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 		// if we are not sharding, let's first run turbine APT, generate some sources + res, hand them to turbine, plus pass them to javac
 		srcJarsForTurbine := slices.Clone(srcJars)
 		errorPronePlanned := errorproneExplicitlyEnabled || errorProneEnabled
-		if !enableSharding && ctx.Config().GetBuildFlagBool("RELEASE_USE_TURBINE_APT_JAVAC") {
+		if !enableSharding {
 			if len(flags.processorPath) > 0 {
 				turbineAptSrcJar := android.PathForModuleOut(ctx, "turbine-apt", "turbine-apt-sources.jar")
 				turbineAptResJar := android.PathForModuleOut(ctx, "turbine-apt", "turbine-apt-res.jar")
@@ -3232,7 +3232,7 @@ func (j *Module) collectDeps(ctx android.ModuleContext) deps {
 				}
 				deps.aidlIncludeDirs = append(deps.aidlIncludeDirs, dep.AidlIncludeDirs...)
 				addPlugins(&deps, dep.ExportedPlugins, dep.ExportedPluginClasses...)
-				deps.disableTurbine = !ctx.Config().GetBuildFlagBool("RELEASE_USE_TURBINE_APT_JAVAC") && (deps.disableTurbine || dep.ExportedPluginDisableTurbine)
+				deps.disableTurbine = false
 
 				transitiveClasspathHeaderJars = append(transitiveClasspathHeaderJars, dep.TransitiveStaticLibsHeaderJars)
 			case headerJarOverrideTag:
@@ -3269,7 +3269,7 @@ func (j *Module) collectDeps(ctx android.ModuleContext) deps {
 				// Turbine doesn't run annotation processors, so any module that uses an
 				// annotation processor that generates API is incompatible with the turbine
 				// optimization.
-				deps.disableTurbine = !ctx.Config().GetBuildFlagBool("RELEASE_USE_TURBINE_APT_JAVAC") && (deps.disableTurbine || dep.ExportedPluginDisableTurbine)
+				deps.disableTurbine = false
 				deps.aconfigProtoFiles = append(deps.aconfigProtoFiles, dep.AconfigIntermediateCacheOutputPaths...)
 
 				transitiveClasspathHeaderJars = append(transitiveClasspathHeaderJars, dep.TransitiveStaticLibsHeaderJars)
@@ -3286,7 +3286,7 @@ func (j *Module) collectDeps(ctx android.ModuleContext) deps {
 					// Turbine doesn't run annotation processors, so any module that uses an
 					// annotation processor that generates API is incompatible with the turbine
 					// optimization.
-					deps.disableTurbine = !ctx.Config().GetBuildFlagBool("RELEASE_USE_TURBINE_APT_JAVAC") && (deps.disableTurbine || plugin.GeneratesApi)
+					deps.disableTurbine = false
 					if len(plugin.PluginOutputs) > 0 {
 						for _, output := range plugin.PluginOutputs {
 							deps.pluginOutputs = append(deps.pluginOutputs, pluginOutput{

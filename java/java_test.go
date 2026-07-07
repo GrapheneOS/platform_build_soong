@@ -415,8 +415,8 @@ func TestExportedPlugins(t *testing.T) {
 				java_library{name: "bar", srcs: ["a.java"], static_libs: ["exports"]}
 			`,
 			results: []Result{
-				{library: "foo", processors: "-processor com.android.TestPlugin", disableTurbine: true},
-				{library: "bar", processors: "-processor com.android.TestPlugin", disableTurbine: true},
+				{library: "foo", processors: "-processor com.android.TestPlugin"},
+				{library: "bar", processors: "-processor com.android.TestPlugin"},
 			},
 		},
 	}
@@ -437,9 +437,18 @@ func TestExportedPlugins(t *testing.T) {
 			`+test.extra)
 
 			for _, want := range test.results {
-				javac := ctx.ModuleForTests(t, want.library, "android_common").Rule("javac")
-				if javac.Args["processor"] != want.processors {
-					t.Errorf("For library %v, expected %v, found %v", want.library, want.processors, javac.Args["processor"])
+				if want.processors != "-proc:none" {
+					turbineApt := ctx.ModuleForTests(t, want.library, "android_common").Description("turbine apt")
+					expected := strings.ReplaceAll(want.processors, "-processor ", "--processors ")
+					expected = strings.ReplaceAll(expected, ",", " ")
+					if !strings.Contains(turbineApt.Args["turbineFlags"], expected) {
+						t.Errorf("For library %v, expected turbineFlags to contain %v, found %v", want.library, expected, turbineApt.Args["turbineFlags"])
+					}
+				} else {
+					javac := ctx.ModuleForTests(t, want.library, "android_common").Rule("javac")
+					if javac.Args["processor"] != want.processors {
+						t.Errorf("For library %v, expected %v, found %v", want.library, want.processors, javac.Args["processor"])
+					}
 				}
 				turbine := ctx.ModuleForTests(t, want.library, "android_common").MaybeRule("turbine")
 				disableTurbine := turbine.BuildParams.Rule == nil
