@@ -115,23 +115,17 @@ func (this *sbomSingleton) GenerateBuildActions(ctx SingletonContext) {
 			},
 		})
 
-		finalSbomFile := sbomFile
-		if ctx.Config().KatiEnabled() {
-			finalSbomFile = snapiSbomFile
-		}
-
 		ctx.Build(pctx, BuildParams{
 			Rule:   blueprint.Phony,
-			Inputs: []Path{finalSbomFile},
+			Inputs: []Path{sbomFile},
 			Output: PathForPhony(ctx, "sbom"),
 		})
-
 		ctx.Build(pctx, BuildParams{
 			Rule:   blueprint.Phony,
 			Inputs: []Path{snapiSbomFile},
 			Output: PathForPhony(ctx, "sbom-snapi"),
 		})
-		ctx.DistForGoalWithFilename("droid", finalSbomFile, "sbom/sbom.spdx.json")
+		ctx.DistForGoalWithFilename("droid", sbomFile, "sbom/sbom.spdx.json")
 	}
 }
 
