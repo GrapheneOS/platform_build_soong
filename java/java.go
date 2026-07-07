@@ -2927,10 +2927,14 @@ func (al *ApiLibrary) DepsMutator(ctx android.BottomUpMutatorContext) {
 	if ctx.Device() {
 		sdkDep := decodeSdkDep(ctx, android.SdkContext(al))
 		if sdkDep.useModule {
-			ctx.AddVariationDependencies(nil, systemModulesTag, sdkDep.systemModules)
 			ctx.AddVariationDependencies(nil, libTag, sdkDep.classpath...)
 			ctx.AddVariationDependencies(nil, bootClasspathTag, sdkDep.bootclasspath...)
 			ctx.AddVariationDependencies(nil, java9LibTag, sdkDep.java9Classpath...)
+		}
+		if sdkDep.systemModules != "" {
+			// Add system modules dependency if it is not empty, even if useModule is false
+			// (e.g. in unbundled builds where useFiles is true).
+			ctx.AddVariationDependencies(nil, systemModulesTag, sdkDep.systemModules)
 		}
 	}
 	// Ensure that stub-annotations is added to the classpath before any other libs
@@ -3087,6 +3091,15 @@ func (al *ApiLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 			}
 		}
 	})
+
+	if ctx.Device() {
+		sdkDep := decodeSdkDep(ctx, android.SdkContext(al))
+		if sdkDep.useFiles {
+			// In unbundled builds, we compile against prebuilt SDKs (useFiles is true).
+			// Append the prebuilt SDK jars (e.g. android.jar) to the bootclasspath.
+			bootclassPaths = append(bootclassPaths, sdkDep.jars...)
+		}
+	}
 
 	srcFilesInfo = al.sortApiFilesByApiScope(ctx, srcFilesInfo)
 	var srcFiles android.Paths
