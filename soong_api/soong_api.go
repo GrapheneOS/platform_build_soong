@@ -141,6 +141,8 @@ type SoongApiModuleRecord struct {
 	SrcFiles      []string `json:"src_files,omitempty"`
 	SrcModuleDeps []string `json:"src_module_deps,omitempty"`
 
+	CrateRoot string `json:"crate_root,omitempty"`
+
 	// Java
 	KotlinCommonSrcFiles []string `json:"kotlin_common_src_files,omitempty"`
 
@@ -346,6 +348,9 @@ func (c *soongApiSingleton) fillLanguageMetadata(ctx android.SingletonContext, m
 	if isRust && rustInfo.CompilerInfo != nil {
 		record.Language = "rust"
 		record.SrcFiles = pathsToStrings(rustInfo.CompilerInfo.Srcs)
+		if rustInfo.CompilerInfo.CrateRootPath != nil {
+			record.CrateRoot = rustInfo.CompilerInfo.CrateRootPath.String()
+		}
 	}
 	pythonInfo, isPython := android.OtherModuleProvider(ctx, m, python.PythonLibraryInfoProvider)
 	if isPython {
