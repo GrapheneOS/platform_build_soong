@@ -939,11 +939,20 @@ func getJavaVersion(ctx android.ModuleContext, javaVersion string, sdkContext an
 	}
 }
 
-// Java version for stubs generation as a string, resolved from release config flag
+// Java version for stubs generation as a string
 func getStubsJavaVersionString(config android.Config) string {
+	// First, check to see if this is building a mainline module sdk snapshot, if it is use its java
+	// version.
+	if val := config.Getenv("SOONG_SDK_SNAPSHOT_JAVA_VERSION"); val != "" {
+		return val
+	}
+
+	// Then check to see if the release config flag is set to control the java version.
 	if val, ok := config.GetBuildFlag("RELEASE_SDK_JAVA_VERSION"); ok && val != "" {
 		return val
 	}
+
+	// Finally use the legacy default.
 	return "1.8"
 }
 
