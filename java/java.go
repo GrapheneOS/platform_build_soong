@@ -2922,9 +2922,11 @@ func (al *ApiLibrary) DepsMutator(ctx android.BottomUpMutatorContext) {
 			ctx.AddVariationDependencies(nil, systemModulesTag, sdkDep.systemModules)
 			ctx.AddVariationDependencies(nil, libTag, sdkDep.classpath...)
 			ctx.AddVariationDependencies(nil, bootClasspathTag, sdkDep.bootclasspath...)
-
+			ctx.AddVariationDependencies(nil, java9LibTag, sdkDep.java9Classpath...)
 		}
 	}
+	// Ensure that stub-annotations is added to the classpath before any other libs
+	ctx.AddVariationDependencies(nil, libTag, "stub-annotations")
 	ctx.AddVariationDependencies(nil, libTag, al.properties.Libs.GetOrDefault(ctx, nil)...)
 	ctx.AddVariationDependencies(nil, staticLibTag, al.properties.Static_libs.GetOrDefault(ctx, nil)...)
 
@@ -3007,6 +3009,8 @@ func (al *ApiLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	var bootclassPaths android.Paths
 	var staticLibs android.Paths
 	var systemModulesPaths android.Paths
+	var java9ClassPaths android.Paths
+	var systemModulesInfo *systemModules
 	ctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
 		tag := ctx.OtherModuleDependencyTag(dep)
 		switch tag {
@@ -3037,6 +3041,11 @@ func (al *ApiLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		case systemModulesTag:
 			if sm, ok := android.OtherModuleProvider(ctx, dep, SystemModulesProvider); ok {
 				systemModulesPaths = append(systemModulesPaths, sm.HeaderJars...)
+				systemModulesInfo = &systemModules{sm.OutputDir, sm.OutputDirDeps}
+			}
+		case java9LibTag:
+			if provider, ok := android.OtherModuleProvider(ctx, dep, JavaInfoProvider); ok {
+				java9ClassPaths = append(java9ClassPaths, provider.HeaderJars...)
 			}
 		case metalavaCurrentApiTimestampTag:
 			if currentApiTimestampProvider, ok := android.OtherModuleProvider(ctx, dep, DroidStubsInfoProvider); ok {
@@ -3109,10 +3118,12 @@ func (al *ApiLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	rule.Build("metalava", "metalava merged text")
 
 	javacFlags := javaBuilderFlags{
-		javaVersion:   getStubsJavaVersion(ctx),
-		javacFlags:    strings.Join(al.properties.Javacflags, " "),
-		classpath:     classpath(classPaths),
-		bootClasspath: classpath(append(systemModulesPaths, bootclassPaths...)),
+		javaVersion:    getStubsJavaVersion(ctx),
+		javacFlags:     strings.Join(al.properties.Javacflags, " "),
+		classpath:      classpath(classPaths),
+		bootClasspath:  classpath(append(systemModulesPaths, bootclassPaths...)),
+		java9Classpath: classpath(java9ClassPaths),
+		systemModules:  systemModulesInfo,
 	}
 
 	annoSrcJar := android.PathForModuleOut(ctx, ctx.ModuleName(), "anno.srcjar")

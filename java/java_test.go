@@ -2327,6 +2327,63 @@ func TestJavaApiLibraryJarGeneration(t *testing.T) {
 	}
 }
 
+func TestJavaApiLibrarySystemModules(t *testing.T) {
+	t.Parallel()
+	provider_bp := `
+	java_api_contribution {
+		name: "foo",
+		api_file: "current.txt",
+		api_surface: "public",
+	}
+	`
+	ctx := android.GroupFixturePreparers(
+		prepareForJavaTest,
+		android.FixtureMergeMockFs(
+			map[string][]byte{
+				"a/Android.bp": []byte(provider_bp),
+				"a.java":       nil,
+			},
+		),
+		android.FixtureMergeEnv(
+			map[string]string{
+				"DISABLE_STUB_VALIDATION": "true",
+			},
+		),
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.BuildFlags = map[string]string{
+				"RELEASE_SDK_JAVA_VERSION": "9",
+			}
+		}),
+	).RunTestWithBp(t, `
+		java_library {
+			name: "bar",
+			srcs: ["a.java"],
+		}
+		java_system_modules {
+			name: "baz",
+			libs: ["bar"],
+		}
+		java_api_library {
+			name: "foo_api_lib",
+			api_surface: "public",
+			api_contributions: ["foo"],
+			stubs_type: "everything",
+			sdk_version: "none",
+			system_modules: "baz",
+		}
+	`)
+
+	// foo_api_lib stubs compile rule should use baz system modules.
+	javacRule := ctx.ModuleForTests(t, "foo_api_lib", "android_common").Rule("javac")
+	bootClasspath := javacRule.Args["bootClasspath"]
+	if !strings.HasPrefix(bootClasspath, "--system=") {
+		t.Errorf("bootclasspath of foo_api_lib stubs must start with --system=, but was %#v.", bootClasspath)
+	}
+	if !strings.Contains(bootClasspath, "baz") {
+		t.Errorf("bootclasspath of foo_api_lib stubs must contain system modules baz, but was %#v.", bootClasspath)
+	}
+}
+
 func TestJavaApiLibraryLibsLink(t *testing.T) {
 	t.Parallel()
 	provider_bp_a := `
