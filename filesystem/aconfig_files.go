@@ -41,7 +41,7 @@ func (f *filesystem) buildAconfigFlagsFiles(
 	ctx android.ModuleContext,
 	builder *android.RuleBuilder,
 	specs map[string]android.PackagingSpec,
-	dir android.OutputPath,
+	dir android.WritableDirectoryPath,
 	fullInstallPaths *[]FullInstallPathInfo,
 	platformGeneratedFiles *[]string,
 ) {
@@ -69,7 +69,7 @@ func (f *filesystem) buildAconfigFlagsFiles(
 	}
 	caches = android.SortedUniquePaths(caches)
 
-	buildAconfigFlagsFiles := func(container string, dir android.OutputPath, fullInstallPath android.InstallPath) {
+	buildAconfigFlagsFiles := func(container string, dir android.WritableDirectoryPath, fullInstallPath android.InstallPath) {
 		aconfigFlagsPb := android.PathForModuleOut(ctx, "aconfig", container, "aconfig_flags.pb")
 		aconfigFlagsPbBuilder := android.NewRuleBuilder(pctx, ctx)
 		cmd := aconfigFlagsPbBuilder.Command().
@@ -84,7 +84,7 @@ func (f *filesystem) buildAconfigFlagsFiles(
 		aconfigFlagsPbBuilder.Build(container+"_aconfig_flags_pb", "build aconfig_flags.pb")
 
 		installEtcDir := dir.Join(ctx, "etc")
-		installAconfigFlagsPath := installEtcDir.Join(ctx, "aconfig_flags.pb")
+		installAconfigFlagsPath := installEtcDir.JoinFile(ctx, "aconfig_flags.pb")
 		builder.Command().Text("mkdir -p ").Text(installEtcDir.String())
 		builder.Command().Text("cp").Input(aconfigFlagsPb).Text(installAconfigFlagsPath.String())
 		installPath := fullInstallPath.Join(ctx, "etc/aconfig_flags.pb")
@@ -101,7 +101,7 @@ func (f *filesystem) buildAconfigFlagsFiles(
 
 		generatePartitionAconfigStorageFile := func(fileType, fileName string) {
 			outPath := android.PathForModuleOut(ctx, "aconfig", container, fileName)
-			installPath := installAconfigStorageDir.Join(ctx, fileName)
+			installPath := installAconfigStorageDir.JoinFile(ctx, fileName)
 			ctx.Build(pctx, android.BuildParams{
 				Rule:   aconfigCreateStorage,
 				Input:  aconfigFlagsPb,

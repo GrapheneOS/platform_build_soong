@@ -731,15 +731,15 @@ func (p *PackagingBase) GatherPackagingSpecs(ctx ModuleContext) map[string]Packa
 
 // CopySpecsToDir is a helper that will add commands to the rule builder to copy the PackagingSpec
 // entries into the specified directory.
-func (p *PackagingBase) CopySpecsToDir(ctx ModuleContext, builder *RuleBuilder, specs map[string]PackagingSpec, dir WritablePath) (entries []string) {
-	dirsToSpecs := make(map[WritablePath]map[string]PackagingSpec)
+func (p *PackagingBase) CopySpecsToDir(ctx ModuleContext, builder *RuleBuilder, specs map[string]PackagingSpec, dir WritableDirectoryPath) (entries []string) {
+	dirsToSpecs := make(map[WritableDirectoryPath]map[string]PackagingSpec)
 	dirsToSpecs[dir] = specs
 	return p.CopySpecsToDirs(ctx, builder, dirsToSpecs, false)
 }
 
 // CopySpecsToDirs is a helper that will add commands to the rule builder to copy the PackagingSpec
 // entries into corresponding directories.
-func (p *PackagingBase) CopySpecsToDirs(ctx ModuleContext, builder *RuleBuilder, dirsToSpecs map[WritablePath]map[string]PackagingSpec, preserveTimestamps bool) (entries []string) {
+func (p *PackagingBase) CopySpecsToDirs(ctx ModuleContext, builder *RuleBuilder, dirsToSpecs map[WritableDirectoryPath]map[string]PackagingSpec, preserveTimestamps bool) (entries []string) {
 	empty := true
 	for _, specs := range dirsToSpecs {
 		if len(specs) > 0 {
@@ -753,7 +753,7 @@ func (p *PackagingBase) CopySpecsToDirs(ctx ModuleContext, builder *RuleBuilder,
 
 	seenDir := make(map[string]bool)
 
-	dirs := make([]WritablePath, 0, len(dirsToSpecs))
+	dirs := make([]WritableDirectoryPath, 0, len(dirsToSpecs))
 	for dir, _ := range dirsToSpecs {
 		dirs = append(dirs, dir)
 	}
@@ -799,7 +799,7 @@ func (p *PackagingBase) CopySpecsToDirs(ctx ModuleContext, builder *RuleBuilder,
 func (p *PackagingBase) CopyDepsToZip(ctx ModuleContext, specs map[string]PackagingSpec, zipOut WritablePath) (entries []string) {
 	builder := NewRuleBuilder(pctx, ctx).SandboxDisabled()
 
-	dir := PathForModuleOut(ctx, ".zip")
+	dir := PathForModuleOutDir(ctx, ".zip")
 	builder.Command().Text("rm").Flag("-rf").Text(dir.String())
 	builder.Command().Text("mkdir").Flag("-p").Text(dir.String())
 	entries = p.CopySpecsToDir(ctx, builder, specs, dir)

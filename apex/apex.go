@@ -2438,8 +2438,8 @@ func (a *apexBundle) buildFsverityMetadataFiles(ctx android.ModuleContext) []str
 				RelPathInPackage: f.path(),
 			})
 		}
-		outDir := android.PathForModuleOut(ctx, "image"+imageApexSuffix)
-		destFiles, fileSpecs := fsverity.BuildFsverityMetadataFiles(ctx, nil, inputs, outDir.OutputPath, a.properties.Fsverity)
+		outDir := android.PathForModuleOutDir(ctx, "image"+imageApexSuffix)
+		destFiles, fileSpecs := fsverity.BuildFsverityMetadataFiles(ctx, nil, inputs, outDir, a.properties.Fsverity)
 
 		fsvMetaFiles = make([]string, len(destFiles))
 		for i, metadataFile := range destFiles {

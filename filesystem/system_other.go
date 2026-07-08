@@ -99,7 +99,7 @@ func (m *systemOtherImage) GenerateAndroidBuildActions(ctx android.ModuleContext
 	}
 
 	output := android.PathForModuleOut(ctx, "system_other.img")
-	stagingDir := android.PathForModuleOut(ctx, "system_other").OutputPath
+	stagingDir := android.PathForModuleOutDir(ctx, "system_other")
 	stagingDirTimestamp := android.PathForModuleOut(ctx, "staging_dir.timestamp")
 
 	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
@@ -212,7 +212,7 @@ func (m *systemOtherImage) GenerateAndroidBuildActions(ctx android.ModuleContext
 	complianceMetadataInfo.SetPlatformGeneratedFiles(platformGenerated)
 }
 
-func (s *systemOtherImage) generateFilesystemConfig(ctx android.ModuleContext, stagingDir, stagingDirTimestamp android.Path) android.Path {
+func (s *systemOtherImage) generateFilesystemConfig(ctx android.ModuleContext, stagingDir android.WritableDirectoryPath, stagingDirTimestamp android.Path) android.Path {
 	out := android.PathForModuleOut(ctx, "filesystem_config.txt")
 	ctx.Build(pctx, android.BuildParams{
 		Rule:   fsConfigRule,

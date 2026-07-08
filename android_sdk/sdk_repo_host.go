@@ -115,10 +115,10 @@ func (s *sdkRepoHost) DepsMutator(ctx android.BottomUpMutatorContext) {
 }
 
 func (s *sdkRepoHost) GenerateAndroidBuildActions(ctx android.ModuleContext) {
-	dir := android.PathForModuleOut(ctx, "zip")
-	outputZipFile := dir.Join(ctx, "output.zip")
+	dir := android.PathForModuleOutDir(ctx, "zip")
+	outputZipFile := dir.JoinFile(ctx, "output.zip")
 	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled().
-		Sbox(dir, android.PathForModuleOut(ctx, "out.sbox.textproto"))
+		Sbox(android.PathForModuleOut(ctx, "zip"), android.PathForModuleOut(ctx, "out.sbox.textproto"))
 
 	// Always create the dir not rely on BuildNoticeTextOutputFromLicenseMetadata because the notice text may not be generated if there's not other deps.
 	builder.Command().Textf("mkdir -p %s", dir)

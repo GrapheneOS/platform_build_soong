@@ -672,6 +672,9 @@ func (paths DirectoryPaths) RelativeToTop() DirectoryPaths {
 type WritableDirectoryPath interface {
 	DirectoryPath
 	writableDirectoryPath()
+	Join(ctx PathContext, paths ...string) WritableDirectoryPath
+	// JoinFile returns a WritablePath representing a file under this directory.
+	JoinFile(ctx PathContext, paths ...string) WritablePath
 }
 
 // @auto-generate: gob
@@ -698,6 +701,31 @@ func (d *writableDirectoryPath) RelativeToTop() DirectoryPath {
 	ensureTestOnly()
 	d.fullPath = StringPathRelativeToTop(d.outDir, d.fullPath)
 	return d
+}
+
+func (d *writableDirectoryPath) Join(ctx PathContext, paths ...string) WritableDirectoryPath {
+	p, err := validatePath(paths...)
+	if err != nil {
+		reportPathError(ctx, err)
+	}
+	return &writableDirectoryPath{
+		basePath: d.basePath.withRel(p),
+		outDir:   d.outDir,
+		fullPath: filepath.Join(d.fullPath, p),
+	}
+}
+
+// JoinFile returns a WritablePath representing a file under this directory.
+func (d *writableDirectoryPath) JoinFile(ctx PathContext, paths ...string) WritablePath {
+	p, err := validatePath(paths...)
+	if err != nil {
+		reportPathError(ctx, err)
+	}
+	return OutputPath{
+		basePath: d.basePath.withRel(p),
+		outDir:   d.outDir,
+		fullPath: filepath.Join(d.fullPath, p),
+	}
 }
 
 var _ WritableDirectoryPath = (*writableDirectoryPath)(nil)

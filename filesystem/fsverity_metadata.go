@@ -66,8 +66,8 @@ func (f *filesystem) writeManifestGeneratorListFile(
 	ctx android.ModuleContext,
 	outputPath android.WritablePath,
 	matchedFiles []fsverity.FsveritySrcDest,
-	rootDir android.OutputPath,
-	rebasedDir android.OutputPath,
+	rootDir android.WritableDirectoryPath,
+	rebasedDir android.WritableDirectoryPath,
 ) []android.Path {
 	prefix, err := filepath.Rel(rootDir.String(), rebasedDir.String())
 	if err != nil {
@@ -112,8 +112,8 @@ func (f *filesystem) buildFsverityMetadataFiles(
 	ctx android.ModuleContext,
 	builder *android.RuleBuilder,
 	specs map[string]android.PackagingSpec,
-	rootDir android.OutputPath,
-	rebasedDir android.OutputPath,
+	rootDir android.WritableDirectoryPath,
+	rebasedDir android.WritableDirectoryPath,
 	fullInstallPaths *[]FullInstallPathInfo,
 	platformGeneratedFiles *[]string,
 ) {
@@ -206,8 +206,8 @@ func (f *filesystem) buildFsverityMetadataFiles(
 	apkBuilder.Build("fsverity_apk", "build fsverity apk")
 
 	// STEP 2-4: Install the apk into the staging directory
-	installedApkPath := rebasedDir.Join(ctx, "etc", "security", "fsverity", fmt.Sprintf("BuildManifest%s.apk", apkNameSuffix))
-	installedIdsigPath := rebasedDir.Join(ctx, "etc", "security", "fsverity", fmt.Sprintf("BuildManifest%s.apk.idsig", apkNameSuffix))
+	installedApkPath := rebasedDir.JoinFile(ctx, "etc", "security", "fsverity", fmt.Sprintf("BuildManifest%s.apk", apkNameSuffix))
+	installedIdsigPath := rebasedDir.JoinFile(ctx, "etc", "security", "fsverity", fmt.Sprintf("BuildManifest%s.apk.idsig", apkNameSuffix))
 	builder.Command().Text("mkdir -p").Text(filepath.Dir(installedApkPath.String()))
 	builder.Command().Text("cp").Input(apkPath).Text(installedApkPath.String())
 	builder.Command().Text("cp").Input(idsigPath).Text(installedIdsigPath.String())

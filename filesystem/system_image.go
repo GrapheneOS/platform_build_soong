@@ -47,7 +47,7 @@ func (s systemImage) FsProps() FilesystemProperties {
 func (s *systemImage) BuildLinkerConfigFile(
 	ctx android.ModuleContext,
 	builder *android.RuleBuilder,
-	rebasedDir android.OutputPath,
+	rebasedDir android.WritableDirectoryPath,
 	fullInstallPaths *[]FullInstallPathInfo,
 	platformGeneratedFiles *[]string,
 ) {
@@ -55,7 +55,7 @@ func (s *systemImage) BuildLinkerConfigFile(
 		return
 	}
 
-	output := rebasedDir.Join(ctx, "etc", "linker.config.pb")
+	output := rebasedDir.JoinFile(ctx, "etc", "linker.config.pb")
 	if s.filesystem.properties.Linker_config.Linker_config_srcs != nil {
 		provideModules, requireModules := s.getLibsForLinkerConfig(ctx)
 		intermediateOutput := android.PathForModuleOut(ctx, "linker.config.pb")
