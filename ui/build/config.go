@@ -1704,7 +1704,7 @@ func (c *configImpl) canSupportRBE() bool {
 	if !c.StubbyExists() && strings.Contains(authType, "use_google_prod_creds") {
 		return false
 	}
-	if c.UseABFS() {
+	if c.ninjaCommand == NINJA_NINJAGO {
 		return false
 	}
 	return true
