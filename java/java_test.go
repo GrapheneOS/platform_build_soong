@@ -3090,9 +3090,9 @@ func TestDroidstubsAconfigPropagation(t *testing.T) {
 	android.AssertIntEquals(t, "Expected to provide one aconfig proto file", 1, len(aconfigProtos))
 	android.AssertStringDoesContain(
 		t,
-		"Expected to provide bar/aconfig-cache.pb",
+		"Expected to provide bar/bar.aconfig.pb",
 		strings.Join(aconfigProtos.Strings(), " "),
-		"bar/aconfig-cache.pb",
+		"bar/bar.aconfig.pb",
 	)
 }
 
