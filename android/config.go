@@ -2742,6 +2742,8 @@ var (
 		"RELEASE_APEX_CONTRIBUTIONS_UWB":                     "com.android.uwb",
 		"RELEASE_APEX_CONTRIBUTIONS_WEBAPP":                  "com.android.webapp",
 		"RELEASE_APEX_CONTRIBUTIONS_WIFI":                    "com.android.wifi",
+		// For unit tests only
+		"RELEASE_APEX_CONTRIBUTIONS_TEST": "com.android.test_apex",
 	}
 )
 
