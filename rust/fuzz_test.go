@@ -64,6 +64,9 @@ func TestRustFuzz(t *testing.T) {
 	if !android.InList("libtest_fuzzing.rlib-std", fuzz_libtest_mod.Properties.AndroidMkRlibs) {
 		t.Errorf("rustlibs not linked as rlib for rust_fuzz module.")
 	}
+	if !android.InList("libclang_rt.asan", fuzz_libtest_mod.transitiveAndroidMkSharedLibs.ToList()) {
+		t.Errorf("libclang_rt.asan shared library dependency missing for fuzz_libtest module. Shared libs: %#v", fuzz_libtest_mod.transitiveAndroidMkSharedLibs.ToList())
+	}
 
 	// Check that compiler flags are set appropriately .
 	fuzz_libtest := ctx.ModuleForTests(t, "fuzz_libtest", "android_arm64_armv8-a_asan_fuzzer").Rule("rustc")
@@ -73,10 +76,14 @@ func TestRustFuzz(t *testing.T) {
 	}
 
 	// Check that host modules support fuzzing.
-	host_fuzzer := ctx.ModuleForTests(t, "fuzz_libtest", "android_arm64_armv8-a_asan_fuzzer").Rule("rustc")
+	host_fuzzer := ctx.ModuleForTests(t, "host_fuzzer", "linux_glibc_x86_64_asan_fuzzer").Rule("rustc")
 	if !strings.Contains(host_fuzzer.Args["rustcFlags"], "-C passes='sancov-module'") ||
 		!strings.Contains(host_fuzzer.Args["rustcFlags"], "--cfg fuzzing") {
 		t.Errorf("rust_fuzz_host module does not contain the expected flags (sancov-module, cfg fuzzing).")
+	}
+	host_fuzzer_mod := ctx.ModuleForTests(t, "host_fuzzer", "linux_glibc_x86_64_asan_fuzzer").Module().(*Module)
+	if android.InList("libclang_rt.ubsan_standalone", host_fuzzer_mod.transitiveAndroidMkSharedLibs.ToList()) {
+		t.Errorf("libclang_rt.ubsan_standalone shared library dependency present for host fuzzer module. Shared libs: %#v", host_fuzzer_mod.transitiveAndroidMkSharedLibs.ToList())
 	}
 
 	// Check that dependencies have 'fuzzer' variants produced for them as well.
@@ -89,12 +96,19 @@ func TestRustFuzz(t *testing.T) {
 	// Check that fuzzer libraries that request hwasan or MTE don't have a default asan sanitizer.
 	fuzz_hwasan_mod := ctx.ModuleForTests(t, "fuzz_hwasan", "android_arm64_armv8-a_hwasan_fuzzer").Module().(*Module)
 	if !android.InList("liblibfuzzer_sys.rlib-std", fuzz_hwasan_mod.Properties.AndroidMkRlibs) {
-		t.Errorf("liblibfuzzer_sys rlib library dependency missing for rust_fuzz module. %#v", fuzz_libtest_mod.Properties.AndroidMkRlibs)
+		t.Errorf("liblibfuzzer_sys rlib library dependency missing for rust_fuzz module. %#v", fuzz_hwasan_mod.Properties.AndroidMkRlibs)
+	}
+	if !android.InList("libclang_rt.hwasan", fuzz_hwasan_mod.transitiveAndroidMkSharedLibs.ToList()) {
+		t.Errorf("libclang_rt.hwasan shared library dependency missing for fuzz_hwasan module. Shared libs: %#v", fuzz_hwasan_mod.transitiveAndroidMkSharedLibs.ToList())
 	}
 	fuzz_mte_mod := ctx.ModuleForTests(t, "fuzz_mte", "android_arm64_armv8-a_fuzzer").Module().(*Module)
 	if !android.InList("liblibfuzzer_sys.rlib-std", fuzz_mte_mod.Properties.AndroidMkRlibs) {
-		t.Errorf("liblibfuzzer_sys rlib library dependency missing for rust_fuzz module. %#v", fuzz_libtest_mod.Properties.AndroidMkRlibs)
+		t.Errorf("liblibfuzzer_sys rlib library dependency missing for rust_fuzz module. %#v", fuzz_mte_mod.Properties.AndroidMkRlibs)
 	}
+	if !android.InList("libclang_rt.ubsan_standalone", fuzz_mte_mod.transitiveAndroidMkSharedLibs.ToList()) {
+		t.Errorf("libclang_rt.ubsan_standalone shared library dependency missing for rust_mte module. Shared libs: %#v", fuzz_mte_mod.transitiveAndroidMkSharedLibs.ToList())
+	}
+
 }
 
 func TestRustFuzzDepBundling(t *testing.T) {
