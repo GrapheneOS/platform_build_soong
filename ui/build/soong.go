@@ -755,12 +755,10 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 			cmd := Command(ctx, config, e, "soong bootstrap",
 				ninjaCmd, ninjaArgs...)
 
-			// This is currently how the command line to invoke soong_build finds the
-			// root of the source tree and the output root
-			ninjaEnv.Set("TOP", os.Getenv("TOP"))
+			// if PATH was completely unset, the shell would set a default one, which
+			// we don't want to use, so set a placeholder value instead.
+			ninjaEnv.Set("PATH", "path_disabled")
 			SetupLitePath(ctx, config, "")
-			ninjaPath, _ := config.Environment().Get("PATH")
-			ninjaEnv.Set("PATH", ninjaPath)
 
 			cmd.Environment = &ninjaEnv
 			cmd.Sandbox = soongSandbox
@@ -772,7 +770,7 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 		}
 	}
 
-	targets := make([]string, 0, 0)
+	var targets []string
 
 	if config.JsonModuleGraph() {
 		targets = append(targets, config.ModuleGraphFile())
