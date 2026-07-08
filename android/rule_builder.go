@@ -72,7 +72,7 @@ type RuleBuilder struct {
 	nsjailImplicits    Paths
 	dirDepsFile        WritablePath
 	sandboxDisabled    bool
-	directoryImplicits Paths
+	directoryImplicits DirectoryPaths
 
 	remote         blueprint.RemoteEnabledStatus
 	remotePlatform blueprint.RemotePlatform
@@ -412,19 +412,17 @@ func (r *RuleBuilder) Outputs() WritablePaths {
 
 // directoryOutputs returns the list of directory paths that were passed to the RuleBuilderCommand
 // methods that take directory output paths. The list is sorted and duplicates removed.
-func (r *RuleBuilder) directoryOutputs() WritablePaths {
-	outputs := make(map[string]WritablePath)
+func (r *RuleBuilder) directoryOutputs() WritableDirectoryPaths {
+	outputs := make(map[string]WritableDirectoryPath)
 	for _, c := range r.commands {
 		for _, output := range c.directoryOutputs {
 			outputs[output.String()] = output
 		}
 	}
 
-	var outputList WritablePaths
+	var outputList WritableDirectoryPaths
 	for _, output := range outputs {
-		if !r.temporariesSet[output] {
-			outputList = append(outputList, output)
-		}
+		outputList = append(outputList, output)
 	}
 
 	sort.Slice(outputList, func(i, j int) bool {
@@ -1033,12 +1031,12 @@ func (r *RuleBuilder) Build(name string, desc string) {
 		panic(fmt.Sprintf("runtime.Caller returned absolute path, missing -trimpath? %s", file))
 	}
 
-	var directoryImplicits Paths
+	var directoryImplicits DirectoryPaths
 	directoryImplicits = append(directoryImplicits, r.directoryImplicits...)
 	for _, dir := range r.implicitDirectories() {
-		directoryImplicits = append(directoryImplicits, PathForSource(r.ctx, dir.String()))
+		directoryImplicits = append(directoryImplicits, dir)
 	}
-	directoryImplicits = FirstUniquePaths(directoryImplicits)
+	directoryImplicits = FirstUniqueDirectoryPaths(directoryImplicits)
 
 	if len(r.directoryOutputs()) > 0 {
 		directoryOutputs := make(map[string]bool)
@@ -1046,7 +1044,7 @@ func (r *RuleBuilder) Build(name string, desc string) {
 			directoryOutputs[dir.String()] = true
 		}
 
-		var filteredImplicits Paths
+		var filteredImplicits DirectoryPaths
 		for _, dir := range directoryImplicits {
 			if !directoryOutputs[dir.String()] {
 				filteredImplicits = append(filteredImplicits, dir)
@@ -1097,7 +1095,7 @@ type RuleBuilderCommand struct {
 	orderOnlys          Paths
 	validations         Paths
 	outputs             WritablePaths
-	directoryOutputs    WritablePaths
+	directoryOutputs    WritableDirectoryPaths
 	depFiles            WritablePaths
 	tools               Paths
 	packagedTools       []PackagingSpec
@@ -1597,19 +1595,15 @@ func (c *RuleBuilderCommand) Implicits(paths Paths) *RuleBuilderCommand {
 }
 
 // ImplicitDirectory adds the specified input directory to the dependencies without modifying the
-// command line. Added directories will be bind-mounted for the nsjail.
-// It accepts either a DirectoryPath (for legacy Sbox rules) or a Path (for standard Siso rules).
-func (c *RuleBuilderCommand) ImplicitDirectory(path any) *RuleBuilderCommand {
-	switch p := path.(type) {
-	case DirectoryPath:
-		if !c.rule.nsjail && !c.rule.sbox {
-			panic("ImplicitDirectory(DirectoryPath) must be called after Nsjail() or Sbox()")
-		}
-		c.implicitDirectories = append(c.implicitDirectories, p)
-	case Path:
-		c.rule.directoryImplicits = append(c.rule.directoryImplicits, p)
-	default:
-		panic(fmt.Sprintf("ImplicitDirectory only accepts Path or DirectoryPath, but got %T", path))
+// command line.
+// If the directory is a read-only source directory and the rule runs in a sandbox (nsjail or sbox),
+// the directory will be bind-mounted. If it is a writable output directory, it is tracked as a
+// build-time dependency.
+func (c *RuleBuilderCommand) ImplicitDirectory(path DirectoryPath) *RuleBuilderCommand {
+	if _, isWritable := path.(WritableDirectoryPath); !isWritable && (c.rule.nsjail || c.rule.sbox) {
+		c.implicitDirectories = append(c.implicitDirectories, path)
+	} else {
+		c.rule.directoryImplicits = append(c.rule.directoryImplicits, path)
 	}
 	return c
 }
@@ -1707,7 +1701,7 @@ func (c *RuleBuilderCommand) ImplicitOutputs(paths WritablePaths) *RuleBuilderCo
 
 // ImplicitDirectoryOutput adds the specified directory output path to the dependencies returned by
 // RuleBuilder.directoryOutputs without modifying the command line.
-func (c *RuleBuilderCommand) ImplicitDirectoryOutput(path WritablePath) *RuleBuilderCommand {
+func (c *RuleBuilderCommand) ImplicitDirectoryOutput(path WritableDirectoryPath) *RuleBuilderCommand {
 	c.directoryOutputs = append(c.directoryOutputs, path)
 	return c
 }

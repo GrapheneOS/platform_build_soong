@@ -13778,6 +13778,8 @@ func init() {
 	PathsGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(Paths) })
 	directoryPathGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(directoryPath) })
 	DirectoryPathsGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(DirectoryPaths) })
+	writableDirectoryPathGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(writableDirectoryPath) })
+	WritableDirectoryPathsGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(WritableDirectoryPaths) })
 	basePathGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(basePath) })
 	SourcePathGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(SourcePath) })
 	OutputPathGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(OutputPath) })
@@ -14055,6 +14057,143 @@ var DirectoryPathsGobRegId int16
 
 func (r DirectoryPaths) GetTypeId() int16 {
 	return DirectoryPathsGobRegId
+}
+
+func (r writableDirectoryPath) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
+	var err error
+
+	if err = r.basePath.Encode(ctx, buf); err != nil {
+		return err
+	}
+
+	if err = gobtools.EncodeString(buf, r.outDir); err != nil {
+		return err
+	}
+
+	if err = gobtools.EncodeString(buf, r.fullPath); err != nil {
+		return err
+	}
+	return err
+}
+
+func (r writableDirectoryPath) CustomHash(hasher *proptools.Hasher) error {
+	hasher.WriteString(":android.writableDirectoryPath")
+	hasher.WriteInt(3)
+	if err := r.basePath.CustomHash(hasher); err != nil {
+		return err
+	}
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.outDir)
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.fullPath)
+	return nil
+}
+
+func (r *writableDirectoryPath) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
+	var err error
+
+	if err = r.basePath.Decode(ctx, buf); err != nil {
+		return err
+	}
+
+	err = gobtools.DecodeString(buf, &r.outDir)
+	if err != nil {
+		return err
+	}
+
+	err = gobtools.DecodeString(buf, &r.fullPath)
+	if err != nil {
+		return err
+	}
+
+	return err
+}
+
+var writableDirectoryPathGobRegId int16
+
+func (r writableDirectoryPath) GetTypeId() int16 {
+	return writableDirectoryPathGobRegId
+}
+
+func (r WritableDirectoryPaths) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
+	var err error
+
+	if r == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r)); err != nil {
+			return err
+		}
+		for val1 := 0; val1 < len(r); val1++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r[val1]); err != nil {
+				return err
+			}
+		}
+	}
+	return err
+}
+
+func (r WritableDirectoryPaths) CustomHash(hasher *proptools.Hasher) error {
+	hasher.WriteString(":.[]WritableDirectoryPath")
+	hasher.WriteInt(len(r))
+	for val1 := 0; val1 < len(r); val1++ {
+		hasher.WriteString(":android.WritableDirectoryPath")
+		val2 := r[val1] == nil
+		if val2 {
+			hasher.WriteByte(0)
+		} else {
+			if v := reflect.ValueOf(r[val1]); v.Kind() == reflect.Ptr {
+				if v.IsNil() {
+					panic(fmt.Errorf("nil pointer is not supported in interface"))
+				} else {
+					val3 := r[val1] == nil
+					if val3 {
+						hasher.WriteByte(0)
+					} else {
+						val4 := func(hasher *proptools.Hasher) error { return r[val1].(proptools.CustomHash).CustomHash(hasher) }
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val4); err != nil {
+							return err
+						}
+					}
+				}
+			} else {
+				r[val1].(proptools.CustomHash).CustomHash(hasher)
+			}
+		}
+	}
+	return nil
+}
+
+func (r *WritableDirectoryPaths) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
+	var err error
+
+	var val2 int
+	err = gobtools.DecodeInt(buf, &val2)
+	if err != nil {
+		return err
+	}
+	if val2 != -1 {
+		(*r) = make([]WritableDirectoryPath, val2)
+		for val3 := 0; val3 < int(val2); val3++ {
+			if val5, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+				return err
+			} else if val5 == nil {
+				(*r)[val3] = nil
+			} else {
+				(*r)[val3] = val5.(WritableDirectoryPath)
+			}
+		}
+	}
+
+	return err
+}
+
+var WritableDirectoryPathsGobRegId int16
+
+func (r WritableDirectoryPaths) GetTypeId() int16 {
+	return WritableDirectoryPathsGobRegId
 }
 
 func (r basePath) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
