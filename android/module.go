@@ -3741,6 +3741,11 @@ func (c *buildTargetSingleton) GenerateBuildActions(ctx SingletonContext) {
 		checkbuildDeps = append(checkbuildDeps, PathForPhony(ctx, "blueprint_tests"))
 	}
 
+	// checkbuild should run checkapi on all java_sdk_library and droidstubs modules
+	// defined in the tree, regardless of whether they are transitive dependencies of
+	// droid.
+	checkbuildDeps = append(checkbuildDeps, PathForPhony(ctx, "checkapi"))
+
 	suffix := ""
 	if ctx.Config().KatiEnabled() {
 		suffix = "-soong"
