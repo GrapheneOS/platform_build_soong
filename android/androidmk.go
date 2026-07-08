@@ -566,6 +566,20 @@ func allModulesSorted(ctx SingletonContext) []ModuleOrProxy {
 	// Sort the module list by the module names to eliminate random churns, which may erroneously
 	// invoke additional build processes.
 	sort.SliceStable(allModules, func(i, j int) bool {
+		a := allModules[i]
+		b := allModules[j]
+		if ctx.ModuleName(a) == ctx.ModuleName(b) {
+			aCommonInfo := OtherModulePointerProviderOrDefault(ctx, a, CommonModuleInfoProvider)
+			bCommonInfo := OtherModulePointerProviderOrDefault(ctx, b, CommonModuleInfoProvider)
+			// Notice File generation logic in Make packaging expect the host variant to appear first.
+			if aCommonInfo.Target.Os.Class == Host && bCommonInfo.Target.Os.Class == Device {
+				return true
+			}
+			if aCommonInfo.Target.Os.Class == Device && bCommonInfo.Target.Os.Class == Host {
+				return false
+			}
+			return a.String() < b.String()
+		}
 		return ctx.ModuleName(allModules[i]) < ctx.ModuleName(allModules[j])
 	})
 
