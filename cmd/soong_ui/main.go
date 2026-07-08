@@ -136,8 +136,6 @@ func main() {
 
 	checkEnvsetupIsFromCurrentTree()
 
-	maybeCoerceEnvForABFS()
-
 	// Resolve Soong environment variable values.
 	// If any defaults are provided for ${TARGET_RELEASE}, use them for any unset variables.
 	err := build.ResolveSoongEnvVars()
@@ -145,6 +143,11 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Error resolving `soong` environment: %s.\n", err)
 		os.Exit(1)
 	}
+
+	// If ABFS is active, it unconditionally overrides certain environment variables to
+	// the values required for ABFS.
+	maybeCoerceEnvForABFS()
+
 	c, args, err := getCommand(os.Args)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error parsing `soong` args: %s.\n", err)
@@ -714,7 +717,12 @@ func maybeCoerceEnvForABFS() {
 		return
 	}
 
-	os.Setenv("SOONG_NINJA", "ninjago")         // Use ninjago for ABFS
+	if os.Getenv("USE_RBE_ON_ABFS") != "" {
+		os.Setenv("SOONG_NINJA", "siso")
+		os.Setenv("USE_RBE", "true")
+	} else {
+		os.Setenv("SOONG_NINJA", "ninjago") // Use ninjago for ABFS
+	}
 	os.Setenv("BUILD_HOSTNAME", "abfs-builder") // Static hostname for cache hit
 	os.Setenv("BUILD_DATETIME", "1")            // Static datetime for cache hit
 	os.Setenv("BUILD_USERNAME", "abfs-builder") // Static username for cache hit

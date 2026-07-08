@@ -56,7 +56,7 @@ type BuildParams struct {
 	ImplicitOutputs WritablePaths
 	// DirectoryOutputs is a slice of output directory dependencies to the Ninja action.
 	// They will be written to Ninja with a trailing slash to identify them as directory outputs.
-	DirectoryOutputs WritablePaths
+	DirectoryOutputs WritableDirectoryPaths
 	// Input is an input file to the Ninja action. When using this field, references to $in in the
 	// Ninja command will refer to this file.
 	Input Path
@@ -71,7 +71,7 @@ type BuildParams struct {
 	Implicits Paths
 	// DirectoryImplicits is a slice of input directory dependencies to the Ninja action.
 	// They will be written to Ninja with a trailing slash to identify them as directory inputs.
-	DirectoryImplicits Paths
+	DirectoryImplicits DirectoryPaths
 	// OrderOnly are Ninja order-only inputs to the action. When these are out of date, the output is
 	// not rebuilt until they are built, but changes in order-only dependencies alone do not cause the
 	// output to be rebuilt.
@@ -413,6 +413,34 @@ func (m *moduleContext) ninjaError(params BuildParams, err error) (PackageContex
 // Convert build parameters from their concrete Android types into their string representations,
 // and combine the singular and plural fields of the same type (e.g. Output and Outputs).
 func convertBuildParams(params BuildParams) blueprint.BuildParams {
+	checkNoSlash := func(path Path) {
+		if path != nil && strings.HasSuffix(path.String(), "/") {
+			panic(fmt.Sprintf("Regular file dependency %q must not end in a slash", path.String()))
+		}
+	}
+	checkNoSlashPaths := func(paths Paths) {
+		for _, path := range paths {
+			checkNoSlash(path)
+		}
+	}
+	checkNoSlashWritablePaths := func(paths WritablePaths) {
+		for _, path := range paths {
+			checkNoSlash(path)
+		}
+	}
+
+	checkNoSlashWritablePaths(params.Outputs)
+	checkNoSlashWritablePaths(params.ImplicitOutputs)
+	checkNoSlashPaths(params.Inputs)
+	checkNoSlashPaths(params.Implicits)
+	checkNoSlashPaths(params.OrderOnly)
+	checkNoSlashPaths(params.Validations)
+	checkNoSlash(params.Output)
+	checkNoSlash(params.ImplicitOutput)
+	checkNoSlash(params.Input)
+	checkNoSlash(params.Implicit)
+	checkNoSlash(params.Validation)
+
 	bparams := blueprint.BuildParams{
 		Rule:            params.Rule,
 		Description:     params.Description,

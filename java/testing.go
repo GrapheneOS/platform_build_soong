@@ -468,7 +468,7 @@ func registerRequiredBuildComponentsForTest(ctx android.RegistrationContext) {
 // be moved into GatherRequiredDepsForTest for use by tests that have not yet switched to use test
 // fixtures.
 func gatherRequiredDepsForTest() string {
-	var bp string
+	var bp strings.Builder
 
 	extraModules := []string{
 		"core-lambda-stubs",
@@ -509,7 +509,7 @@ func gatherRequiredDepsForTest() string {
 		if android.InList(extra, implicitKotlinLibs) {
 			hostSupported = "host_supported: true,"
 		}
-		bp += fmt.Sprintf(`
+		fmt.Fprintf(&bp, `
 			java_library {
 				name: "%s",
 				srcs: ["a.java"],
@@ -527,7 +527,7 @@ func gatherRequiredDepsForTest() string {
 	}
 
 	for _, coreModule := range coreModules {
-		bp += fmt.Sprintf(`
+		fmt.Fprintf(&bp, `
 			java_library {
 				name: "%s",
 				host_supported: true,
@@ -598,7 +598,7 @@ func gatherRequiredDepsForTest() string {
 	}
 
 	for _, droidstubs := range droidstubsStructs {
-		bp += fmt.Sprintf(`
+		fmt.Fprintf(&bp, `
 			droidstubs {
 				name: "%s",
 				api_surface: "%s",
@@ -618,7 +618,7 @@ func gatherRequiredDepsForTest() string {
 	}
 
 	for libName, droidstubs := range extraApiLibraryModules {
-		bp += fmt.Sprintf(`
+		fmt.Fprintf(&bp, `
 		java_api_library {
 			name: "%s",
 			api_contributions: ["%s"],
@@ -629,7 +629,7 @@ func gatherRequiredDepsForTest() string {
         `, libName, droidstubs.name+".api.contribution")
 	}
 
-	bp += `
+	bp.WriteString(`
 		java_library {
 			name: "framework",
 			srcs: ["a.java"],
@@ -666,7 +666,7 @@ func gatherRequiredDepsForTest() string {
 			name: "framework-private-proguard",
 			srcs: ["framework-private.flags"],
 		}
-		`
+		`)
 
 	systemModules := []string{
 		"core-public-stubs-system-modules",
@@ -680,7 +680,7 @@ func gatherRequiredDepsForTest() string {
 	}
 
 	for _, extra := range systemModules {
-		bp += fmt.Sprintf(`
+		fmt.Fprintf(&bp, `
 			java_system_modules {
 				name: "%[1]s",
 				libs: ["%[1]s-lib"],
@@ -695,18 +695,18 @@ func gatherRequiredDepsForTest() string {
 	}
 
 	// Make sure that the dex_bootjars singleton module is instantiated for the tests.
-	bp += `
+	bp.WriteString(`
 		dex_bootjars {
 			name: "dex_bootjars",
 		}
-`
+`)
 
-	bp += `
+	bp.WriteString(`
 		all_apex_contributions {
 			name: "all_apex_contributions",
 		}
-`
-	return bp
+`)
+	return bp.String()
 }
 
 func getModuleDependencies(t *testing.T, ctx *android.TestContext, name, variant string) []string {
