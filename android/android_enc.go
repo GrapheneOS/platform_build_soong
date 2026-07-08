@@ -8755,12 +8755,16 @@ func (r NinjaPhoniesGlobsInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer
 			return err
 		}
 	}
+
+	if err = gobtools.EncodeBool(buf, r.FilterDanglingSymlinks); err != nil {
+		return err
+	}
 	return err
 }
 
 func (r NinjaPhoniesGlobsInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":android.NinjaPhoniesGlobsInfo")
-	hasher.WriteInt(1)
+	hasher.WriteInt(2)
 	hasher.WriteString(":.uniquelist.UniqueList[string]")
 	val2 := func(hasher *proptools.Hasher, val1 string) error {
 		hasher.WriteString(":.string")
@@ -8769,6 +8773,12 @@ func (r NinjaPhoniesGlobsInfo) CustomHash(hasher *proptools.Hasher) error {
 	}
 	if err := r.Globs.Hash(hasher, "string", val2); err != nil {
 		return err
+	}
+	hasher.WriteString(":.bool")
+	if r.FilterDanglingSymlinks {
+		hasher.WriteByte(1)
+	} else {
+		hasher.WriteByte(0)
 	}
 	return nil
 }
@@ -8804,6 +8814,11 @@ func (r *NinjaPhoniesGlobsInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reade
 			return err
 		}
 		r.Globs = *tmp
+	}
+
+	err = gobtools.DecodeBool(buf, &r.FilterDanglingSymlinks)
+	if err != nil {
+		return err
 	}
 
 	return err
