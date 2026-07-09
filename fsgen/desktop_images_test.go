@@ -1,0 +1,258 @@
+package fsgen
+
+import (
+	"testing"
+
+	"android/soong/android"
+	"android/soong/cc"
+	sbox_proto "android/soong/cmd/sbox/sbox_proto"
+	"android/soong/filesystem"
+	"android/soong/genrule"
+	"android/soong/golang"
+	"android/soong/phony"
+
+	"github.com/google/blueprint/proptools"
+)
+
+func TestDesktopImagesGenerationSpec(t *testing.T) {
+	result := android.GroupFixturePreparers(
+		android.PrepareForIntegrationTestWithAndroid,
+		android.PrepareForTestWithAndroidBuildComponents,
+		android.PrepareForTestWithAllowMissingDependencies,
+		filesystem.PrepareForTestWithFilesystemBuildComponents,
+		genrule.PrepareForTestWithGenRuleBuildComponents,
+		cc.PrepareForTestWithCcBuildComponents,
+		prepareForTestWithFsgenBuildComponents,
+		phony.PrepareForTestWithPhony,
+		android.FixtureRegisterWithContext(golang.RegisterGoModuleTypes),
+		android.FixtureAddTextFile("zstd_bin", ""),
+		android.FixtureAddTextFile("zstd.go", "package main\nfunc main() {}\n"),
+		android.FixtureModifyConfig(func(config android.Config) {
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.PackDesktopFilesystemImages = true
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.AndroidDesktopMigrationImage = true
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductBuildDesktopRecoveryImage = true
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.DesktopFirmwareModule = "firmware"
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardAvbDebugKeyPath = "external/avb/testkey.pem"
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardAvbEnable = true
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardBootHeaderVersion = "4"
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductBuildVendorBootImage = "true"
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BuildingRamdiskImage = true
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BuildingVbmetaImage = true
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.PartitionQualifiedVariables = map[string]android.PartitionQualifiedVariablesType{
+				"vendor_boot":    {BuildingImage: true},
+				"vendor_ramdisk": {BuildingImage: true},
+				"vbmeta":         {BuildingImage: true},
+			}
+		}),
+		android.FixtureAddTextFile("external/avb/testkey.pem", ""),
+		android.FixtureAddTextFile("external/avb/test/data/testkey_rsa4096.pem", ""),
+		android.FixtureAddTextFile("device/google/desktop/common/testkeys/testkey_recovery_rsa8192.pem", ""),
+		android.FixtureMergeMockFs(android.MockFS{
+			"ramdisk_node_list/ramdisk_node_list": nil,
+			"ramdisk_node_list/Android.bp": []byte(`
+				filegroup {
+					name: "ramdisk_node_list",
+					srcs: ["ramdisk_node_list"],
+				}
+			`),
+			"build/soong/fsgen/Android.bp": []byte(`
+				soong_filesystem_creator {
+					name: "soong_filesystem_creator",
+				}
+			`),
+			"device/google/desktop/common/testkeys/Android.bp": []byte(`
+				filegroup {
+					name: "desktop-testkey-recovery-rsa8192",
+					srcs: ["testkey_recovery_rsa8192.pem"],
+				}
+			`),
+			"device/google/desktop/common/recovery_media/Android.bp": []byte(`
+				filegroup {
+					name: "recovery_media",
+					srcs: ["recovery_media"],
+				}
+				filegroup {
+					name: "recovery_media_init_rc_config",
+					srcs: ["recovery_media.rc"],
+				}
+				filegroup {
+					name: "cgpt",
+					srcs: ["cgpt"],
+				}
+				filegroup {
+					name: "partition-common-device",
+					srcs: ["partition-common.sh"],
+				}
+				filegroup {
+					name: "partition-script-device",
+					srcs: ["partition-script.sh"],
+				}
+				filegroup {
+					name: "partition-common-cgpt-device",
+					srcs: ["partition-common-cgpt.sh"],
+				}
+			`),
+			"device/google/desktop/common/recovery_media/recovery_media":           nil,
+			"device/google/desktop/common/recovery_media/recovery_media.rc":        nil,
+			"device/google/desktop/common/recovery_media/cgpt":                     nil,
+			"device/google/desktop/common/recovery_media/partition-common.sh":      nil,
+			"device/google/desktop/common/recovery_media/partition-script.sh":      nil,
+			"device/google/desktop/common/recovery_media/partition-common-cgpt.sh": nil,
+		}),
+	).RunTestWithBp(t, `
+		phony {
+			name: "pack_image",
+			host_supported: true,
+		}
+		phony {
+			name: "pack_migration_image",
+			host_supported: true,
+		}
+		phony {
+			name: "cpio",
+			host_supported: true,
+		}
+		phony {
+			name: "lz4",
+			host_supported: true,
+		}
+		phony {
+			name: "mkfs.erofs",
+			host_supported: true,
+		}
+		phony {
+			name: "desktop_insecure_recovery_image_builder",
+			host_supported: true,
+		}
+		phony {
+			name: "sgdisk",
+			host_supported: true,
+		}
+		phony {
+			name: "mkuserimg_mke2fs",
+			host_supported: true,
+		}
+		phony {
+			name: "mkbootfs",
+			host_supported: true,
+		}
+		blueprint_go_binary {
+			name: "zstd",
+			srcs: ["zstd.go"],
+		}
+		phony {
+			name: "desktop_recovery_kernel_builder",
+			host_supported: true,
+		}
+		phony {
+			name: "gzip",
+			host_supported: true,
+		}
+		phony {
+			name: "toybox",
+			host_supported: true,
+		}
+		filegroup {
+			name: "firmware",
+			srcs: ["firmware.squashfs"],
+		}
+		filegroup {
+			name: "gen-partition-image",
+			srcs: ["partition.img"],
+		}
+	`)
+
+	if len(result.Errs) > 0 {
+		for _, err := range result.Errs {
+			t.Errorf("Error during test run: %s", err)
+		}
+		t.FailNow()
+	}
+
+	// 1. Verify Main Desktop Image Targets (Makefile lines 8382-8399)
+	mainModuleName := generatedModuleName(result.Config, "desktop_image")
+	assertSboxCommand(t, result, mainModuleName, "android_arm64_armv8-a", "desktop_image.sbox.textproto", "pack_image")
+
+	mainArchiveName := generatedModuleName(result.Config, "desktop_image_archive")
+	assertArchive(t, result, mainArchiveName, "gzip -c", []string{"dist_files"}, nil)
+
+	// 2. Verify Migration Desktop Image Targets (Makefile lines 8485-8501)
+	migModuleName := generatedModuleName(result.Config, "desktop_migration_image")
+	assertSboxCommand(t, result, migModuleName, "android_arm64_armv8-a", "desktop_image.sbox.textproto", "pack_migration_image")
+
+	migArchiveName := generatedModuleName(result.Config, "desktop_migration_image_archive")
+	assertArchive(t, result, migArchiveName, "zstd", []string{"dist_files"}, nil)
+
+	// 3. Verify Desktop Recovery Image Targets (Makefile lines 8404-8438)
+	recModuleName := generatedModuleName(result.Config, "desktop_recovery_image")
+	assertSboxCommand(t, result, recModuleName, "android_arm64_armv8-a", "recovery.sbox.textproto", "--recovery")
+
+	recArchiveName := generatedModuleName(result.Config, "desktop_recovery_image_archive")
+	assertArchive(t, result, recArchiveName, "zstd", []string{"dist_files"}, nil)
+
+	recZipName := generatedModuleName(result.Config, "desktop_recovery_image_archive_zip")
+	assertArchive(t, result, recZipName, "soong_zip", []string{"dist_files"}, proptools.StringPtr("recovery_util/recovery.zip"))
+
+	// 4. Verify Insecure Desktop Recovery Image Targets (Makefile lines 8443-8476)
+	insecModuleName := generatedModuleName(result.Config, "desktop_insecure_recovery_image")
+	assertSboxCommand(t, result, insecModuleName, "android_arm64_armv8-a", "insecure_recovery.sbox.textproto", "desktop_insecure_recovery_image_builder")
+
+	insecArchiveName := generatedModuleName(result.Config, "desktop_insecure_recovery_image_archive")
+	assertArchive(t, result, insecArchiveName, "zstd", []string{"dist_files"}, nil)
+
+	// 5. Verify Phony Targets
+	deviceModuleName := generatedModuleName(result.Config, "device")
+	deviceMod := result.ModuleForTests(t, deviceModuleName, "android_arm64_armv8-a")
+	deviceInfo := android.OtherModuleProviderOrDefault(result, deviceMod.Module(), android.CommonModuleInfoProvider)
+
+	if deviceInfo.Phonies == nil {
+		t.Fatal("No phony targets registered on device module")
+	}
+	phonies := deviceInfo.Phonies.Phonies
+
+	assertPhonyTarget := func(t *testing.T, name string, expectedOutput string) {
+		t.Helper()
+		paths, ok := phonies[name]
+		if !ok {
+			t.Errorf("Phony target %q not found", name)
+			return
+		}
+		android.AssertStringEquals(t, "phony target output", expectedOutput, paths[0].Base())
+	}
+
+	assertPhonyTarget(t, "pack-image", "android-desktop_image.bin")
+	assertPhonyTarget(t, "pack-image-archive", "android-desktop_image.bin.gz")
+	assertPhonyTarget(t, "pack-migration-image", "android-desktop_migration_image.bin")
+	assertPhonyTarget(t, "pack-migration-image-archive", "android-desktop_migration_image.bin.zst")
+	assertPhonyTarget(t, "pack-recovery-image", "android-desktop_recovery_image.bin")
+	assertPhonyTarget(t, "pack-recovery-image-archive", "android-desktop_recovery_image.bin.zst")
+	assertPhonyTarget(t, "pack-recovery-image-archive-zip", "android-desktop_recovery_image.bin.zip")
+	assertPhonyTarget(t, "pack-insecure-recovery-image", "android-desktop_insecure_recovery_image.bin")
+	assertPhonyTarget(t, "pack-insecure-recovery-image-archive", "android-desktop_insecure_recovery_image.bin.zst")
+}
+
+func getSboxProtoForTest(t *testing.T, result *android.TestResult, params android.TestingBuildParams) *sbox_proto.Manifest {
+	t.Helper()
+	return android.RuleBuilderSboxProtoForTests(t, result.TestContext, params)
+}
+
+func assertSboxCommand(t *testing.T, result *android.TestResult, name, variant, outputName, expectedCmd string) {
+	t.Helper()
+	mod := result.ModuleForTests(t, name, variant)
+	sbox := getSboxProtoForTest(t, result, mod.Output(outputName))
+	android.AssertStringDoesContain(t, name+" command", sbox.Commands[0].GetCommand(), expectedCmd)
+}
+
+func assertArchive(t *testing.T, result *android.TestResult, name, expectedCmd string, distTargets []string, distDest *string) {
+	t.Helper()
+	mod := result.ModuleForTests(t, name, "")
+	sbox := getSboxProtoForTest(t, result, mod.Output("genrule.sbox.textproto"))
+	android.AssertStringDoesContain(t, name+" command", sbox.Commands[0].GetCommand(), expectedCmd)
+
+	info := android.OtherModuleProviderOrDefault(result, mod.Module(), android.CommonModuleInfoProvider)
+	android.AssertIntEquals(t, name+" dists count", 1, len(info.Dists))
+	android.AssertArrayString(t, name+" dist targets", info.Dists[0].Targets, distTargets)
+	if distDest != nil {
+		android.AssertStringEquals(t, name+" dist dest", *distDest, *info.Dists[0].Dest)
+	}
+}
