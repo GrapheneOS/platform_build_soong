@@ -87,8 +87,9 @@ func (a *aconfigDecorator) GenerateSource(ctx rust.ModuleContext, deps rust.Path
 		},
 		Description: "rust_aconfig_library",
 		Args: map[string]string{
-			"gendir": generatedDir.String(),
-			"mode":   mode,
+			"gendir":  generatedDir.String(),
+			"mode":    mode,
+			"package": declarations.Package,
 		},
 	})
 	a.BaseSourceProvider.OutputFiles = android.Paths{generatedSource}

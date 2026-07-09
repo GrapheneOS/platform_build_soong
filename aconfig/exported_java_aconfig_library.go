@@ -43,6 +43,9 @@ func (this *exportedJavaDeclarationsLibrarySingleton) GenerateBuildActions(ctx a
 			Input:       decl.IntermediateCacheOutputPath,
 			Output:      srcJar,
 			Description: "exported_java_source_" + module.Name(),
+			Args: map[string]string{
+				"package": decl.Package,
+			},
 		})
 		srcJars = append(srcJars, srcJar)
 	})

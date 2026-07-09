@@ -126,13 +126,14 @@ var (
 				`      --mode=exported`,
 				`      --single-exported-file true`,
 				`      --allow-impl-interface-removal false`,
+				`      --package ${package}`,
 				`      --out ${out}.tmp; `,
 				`fi && `,
 				soongZip, ` -write_if_changed -jar -o ${out} -C ${out}.tmp -D ${out}.tmp && `,
 				rm, ` -rf ${out}.tmp ${out}.pb`,
 			),
 			Restat: true,
-		})
+		}, "package")
 )
 
 func init() {

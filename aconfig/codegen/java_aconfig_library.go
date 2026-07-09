@@ -123,6 +123,7 @@ func (callbacks *JavaAconfigDeclarationsLibraryCallbacks) GenerateSourceJarBuild
 		Args: map[string]string{
 			"mode":                         mode,
 			"allow_impl_interface_removal": strconv.FormatBool(allow_impl_interface_removal),
+			"package":                      declarations.Package,
 		},
 	})
 
