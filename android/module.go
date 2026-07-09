@@ -2230,10 +2230,16 @@ type CommonModuleInfo struct {
 	RuntimeHostToolOrderOnlys      Paths
 }
 
+// The information used to run the globs for this ninja phony.
+// This struct must be comparable.
 // @auto-generate: gob
 type NinjaPhoniesGlobsInfo struct {
 	Globs                  uniquelist.UniqueList[string]
 	FilterDanglingSymlinks bool
+}
+
+func (n *NinjaPhoniesGlobsInfo) String() string {
+	return fmt.Sprintf("(Globs: %v, FilterDanglingSymlinks: %t)", n.Globs.ToSlice(), n.FilterDanglingSymlinks)
 }
 
 // @auto-generate: gob
