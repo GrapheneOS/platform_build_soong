@@ -28,7 +28,7 @@ func TestPrebuiltFileSystem(t *testing.T) {
 	t.Parallel()
 	prebuiltFixture := android.GroupFixturePreparers(
 		fixture,
-		android.PrepareForTestWithHostTools("fsck.erofs"),
+		android.PrepareForTestWithHostTools("fsck.erofs", "debugfs"),
 	)
 	result := prebuiltFixture.RunTestWithBp(t, `
 		android_filesystem_prebuilt {
