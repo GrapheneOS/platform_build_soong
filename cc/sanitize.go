@@ -1211,6 +1211,8 @@ func IsSanitizableDependencyTag(tag blueprint.DependencyTag) bool {
 		return t == reuseObjTag || t == objDepTag
 	case libraryDependencyTag:
 		return true
+	case bundleDependencyTag:
+		return true
 	default:
 		return false
 	}
@@ -1523,7 +1525,7 @@ func sanitizerRuntimeDepsMutator(mctx android.BottomUpMutatorContext) {
 		}
 
 		// If this is a static library with a runtime requirement then re-export the requirement.
-		if c.static() && (info != SanitizerRuntimeDepInfo{}) {
+		if c.StaticallyLinked() && (info != SanitizerRuntimeDepInfo{}) {
 			android.SetProvider(mctx, SanitizerRuntimeDepInfoProvider, info)
 		}
 	}
@@ -1724,7 +1726,7 @@ func sanitizerRuntimeMutator(mctx android.BottomUpMutatorContext) {
 				// If not, treat the runtime shared library as a static library and hope for
 				// the best.
 				addStaticDeps(runtimeSharedLibrary, true)
-			} else if !c.static() && !c.Header() {
+			} else if !c.StaticallyLinked() && !c.Header() {
 				// Skip apex dependency check for sharedLibraryDependency
 				// when sanitizer diags are enabled. Skipping the check will allow
 				// building with diag libraries without having to list the
@@ -1784,7 +1786,7 @@ func (c *Module) IsSanitizerEnabled(t SanitizerType) bool {
 }
 
 func (c *Module) StaticallyLinked() bool {
-	return c.static()
+	return c.static() || c.bundleStatic()
 }
 
 func (c *Module) SetInSanitizerDir() {

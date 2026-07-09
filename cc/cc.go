@@ -324,8 +324,8 @@ func RegisterCCBuildComponents(ctx android.RegistrationContext) {
 		ctx.Transition("link", &linkageTransitionMutator{})
 		ctx.Transition("version", &versionTransitionMutator{})
 		ctx.BottomUp("begin", BeginMutator)
-		ctx.BottomUp("bundle", bundleMutator)
-		ctx.BottomUp("bundle_mark", bundleMarkMutator)
+		ctx.BottomUp("bundle_deps", bundleDepsMutator)
+		ctx.Transition("bundle", &bundleTransitionMutator{})
 	})
 
 	ctx.PostDepsMutators(func(ctx android.RegisterMutatorsContext) {
@@ -1979,7 +1979,7 @@ func (c *Module) checkBootstrapBinaryCantUseApexLibs(ctx ModuleContext, deps Pat
 	// performed on the small number of bootstrap binaries in the system.
 	ctx.WalkDepsProxy(func(child, parent android.ModuleProxy) bool {
 		depTag := ctx.OtherModuleDependencyTag(child)
-		if libDepTag, ok := depTag.(libraryDependencyTag); (ok && libDepTag.shared()) || depTag == bundleInstallDepTag {
+		if libDepTag, ok := depTag.(libraryDependencyTag); ok && libDepTag.shared() {
 			if info, ok := android.OtherModuleProvider(ctx, child, SharedLibraryInfoProvider); ok {
 				if info.ImplFromApex && !isBionic(ctx.OtherModuleName(child)) {
 					path := []string{}
@@ -3479,17 +3479,10 @@ func AddSharedLibDependenciesWithVersions(ctx android.BottomUpMutatorContext, mo
 		}
 	}
 
-	var modules []android.ModuleProxy
 	if far {
-		modules = ctx.AddFarVariationDependencies(variations, depTag, name)
+		ctx.AddFarVariationDependencies(variations, depTag, name)
 	} else {
-		modules = ctx.AddVariationDependencies(variations, depTag, name)
-	}
-
-	// If the dep is bundled, add "installDep" to the bundle library as well so that the bundle
-	// is installed.
-	if len(modules) > 0 && !modules[0].IsNil() {
-		addBundleDependencyIfBundled(ctx, modules[0])
+		ctx.AddVariationDependencies(variations, depTag, name)
 	}
 }
 
@@ -4151,6 +4144,12 @@ func (c *Module) depsToPaths(ctx ModuleContext) PathDeps {
 			depPaths.LlndkSystemIncludeDirs = append(depPaths.LlndkSystemIncludeDirs, depExporterInfo.SystemIncludeDirs...)
 		}
 
+		// Cc_library_bundle needs rust deps from bundled libs
+		if depTag == bundleDepTag {
+			depExporterInfo, _ := android.OtherModuleProvider(ctx, dep, FlagExporterInfoProvider)
+			depPaths.RustRlibDeps = append(depPaths.RustRlibDeps, depExporterInfo.RustRlibDeps...)
+		}
+
 		linkFile := linkableInfo.OutputFile
 
 		if libDepTag, ok := depTag.(libraryDependencyTag); ok {
@@ -4382,7 +4381,7 @@ func (c *Module) depsToPaths(ctx ModuleContext) PathDeps {
 			depPaths.RustRlibDeps = append(depPaths.RustRlibDeps, depExporterInfo.RustRlibDeps...)
 
 			// Only re-export RustRlibDeps for cc static libs
-			if c.static() {
+			if c.static() || c.bundleStatic() {
 				depPaths.ReexportedRustRlibDeps = append(depPaths.ReexportedRustRlibDeps, depExporterInfo.RustRlibDeps...)
 			}
 
@@ -5137,6 +5136,13 @@ func DefaultsFactory(props ...interface{}) android.Module {
 
 func (c *Module) IsSdkVariant() bool {
 	return c.Properties.IsSdkVariant
+}
+
+func (c *Module) bundleStatic() bool {
+	if l, ok := c.linker.(*libraryDecorator); ok {
+		return l.bundleStatic()
+	}
+	return false
 }
 
 func kytheExtractAllFactory() android.Singleton {

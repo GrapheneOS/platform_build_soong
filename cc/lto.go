@@ -105,6 +105,13 @@ func (lto *lto) flags(ctx ModuleContext, flags Flags) Flags {
 	if ctx.isCfi() || ctx.isFuzzer() {
 		return flags
 	}
+
+	if c, ok := ctx.Module().(*Module); ok {
+		if c.bundleStatic() {
+			return flags
+		}
+	}
+
 	if lto.Properties.LtoEnabled {
 		ltoCFlags := []string{"-flto=thin", "-fsplit-lto-unit"}
 		var ltoLdFlags []string
@@ -200,6 +207,10 @@ func (l *ltoTransitionMutator) SplitOnDemand(ctx android.BaseModuleContext) []st
 func (l *ltoTransitionMutator) OutgoingTransition(ctx android.OutgoingTransitionContext, sourceVariation string) string {
 	if m, ok := ctx.Module().(*Module); ok && m.lto != nil {
 		if !ltoPropagateViaDepTag(ctx.DepTag()) {
+			return ""
+		}
+
+		if m.bundleStatic() {
 			return ""
 		}
 
