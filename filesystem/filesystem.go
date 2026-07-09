@@ -137,7 +137,7 @@ type filesystem struct {
 }
 
 type filesystemBuilder interface {
-	BuildLinkerConfigFile(ctx android.ModuleContext, builder *android.RuleBuilder, rebasedDir android.OutputPath, fullInstallPaths *[]FullInstallPathInfo, platformGeneratedFiles *[]string)
+	BuildLinkerConfigFile(ctx android.ModuleContext, builder *android.RuleBuilder, rebasedDir android.WritableDirectoryPath, fullInstallPaths *[]FullInstallPathInfo, platformGeneratedFiles *[]string)
 	// Function that filters PackagingSpec in PackagingBase.GatherPackagingSpecs()
 	FilterPackagingSpec(spec android.PackagingSpec) bool
 	// Function that modifies PackagingSpec in PackagingBase.GatherPackagingSpecs() to customize.
@@ -564,15 +564,15 @@ type FilesystemInfo struct {
 	// The root staging directory used to build the output filesystem. If consuming this, make sure
 	// to add a dependency on the Output file, as you cannot add dependencies on directories
 	// in ninja.
-	RootDir android.OutputPath
+	RootDir android.WritableDirectoryPath
 	// Extra root directories that are also built into the partition. Currently only used for
 	// including the recovery partition files into the vendor_boot image.
-	ExtraRootDirs android.Paths
+	ExtraRootDirs android.WritableDirectoryPaths
 	// The rebased staging directory used to build the output filesystem. If consuming this, make
 	// sure to add a dependency on the Output file, as you cannot add dependencies on directories
 	// in ninja. In many cases this is the same as RootDir, only in the system partition is it
 	// different. There, it points to the "system" sub-directory of RootDir.
-	RebasedDir android.OutputPath
+	RebasedDir android.WritableDirectoryPath
 	// Name of the module that produced this FilesystemInfo origionally. (though it may be
 	// re-exported by super images or boot images)
 	ModuleName string
@@ -739,7 +739,7 @@ func (f *filesystem) ModifyPackagingSpec(ps *android.PackagingSpec) {
 	}
 }
 
-func buildInstalledFiles(ctx android.ModuleContext, partition string, rootDir android.Path, image android.Path) InstalledFilesStruct {
+func buildInstalledFiles(ctx android.ModuleContext, partition string, rootDir android.WritableDirectoryPath, image android.Path) InstalledFilesStruct {
 	fileName := "installed-files"
 	if len(partition) > 0 {
 		fileName += fmt.Sprintf("-%s", partition)
@@ -792,7 +792,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		ctx.PropertyErrorf("include_files_of", "include_files_of is only supported for cpio and compressed cpio filesystem types.")
 	}
 
-	rootDir := android.PathForModuleOut(ctx, f.rootDirString()).OutputPath
+	rootDir := android.PathForModuleOutDir(ctx, f.rootDirString())
 	rebasedDir := rootDir
 	if f.properties.Base_dir != nil {
 		rebasedDir = rootDir.Join(ctx, *f.properties.Base_dir)
@@ -885,7 +885,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	builder = android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
 	var buildImagePropFile android.Path
 	var buildImagePropFileDeps android.Paths
-	var extraRootDirs android.Paths
+	var extraRootDirs android.WritableDirectoryPaths
 	var propFileForMiscInfo android.Path
 
 	if f.partitionName() == "recovery" {
@@ -953,7 +953,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	if !usePrebuilt {
 		installedFilesStructList = []InstalledFilesStruct{buildInstalledFiles(ctx, partitionNameForInstalledFiles, rebasedDir, f.output)}
 		if f.partitionName() == "system" {
-			rootDirForInstalledFiles := android.PathForModuleOut(ctx, "root_for_installed_files", "root")
+			rootDirForInstalledFiles := android.PathForModuleOutDir(ctx, "root_for_installed_files", "root")
 			copyToRootTimestamp := android.PathForModuleOut(ctx, "root_copy_timestamp")
 
 			builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
@@ -1142,7 +1142,7 @@ func (f *filesystem) buildDexpreoptExcludeList(
 	ctx android.ModuleContext,
 	builder *android.RuleBuilder,
 	specs map[string]android.PackagingSpec,
-	dir android.OutputPath,
+	dir android.WritableDirectoryPath,
 	fullInstallPaths *[]FullInstallPathInfo,
 	platformGeneratedFiles *[]string,
 ) {
@@ -1245,7 +1245,7 @@ func (f *filesystem) buildDexpreoptExcludeList(
 	android.WriteFileRule(ctx, configFile, string(data))
 
 	installEtcDir := dir.Join(ctx, "etc")
-	installConfigPath := installEtcDir.Join(ctx, "dexpreopt_config.json")
+	installConfigPath := installEtcDir.JoinFile(ctx, "dexpreopt_config.json")
 	builder.Command().Text("mkdir -p").Text(installEtcDir.String())
 	builder.Command().Text("cp").Input(configFile).Text(installConfigPath.String())
 
@@ -1263,7 +1263,7 @@ func (f *filesystem) fileystemStagingDirTimestamp(ctx android.ModuleContext) and
 	return android.PathForModuleOut(ctx, "staging_dir.timestamp")
 }
 
-func (f *filesystem) generateFilesystemConfig(ctx android.ModuleContext, rootDir android.Path, rebasedDir android.Path) android.Path {
+func (f *filesystem) generateFilesystemConfig(ctx android.ModuleContext, rootDir android.WritableDirectoryPath, rebasedDir android.WritableDirectoryPath) android.Path {
 	rootDirString := rootDir.String()
 	prefix := f.partitionName() + "/"
 	if f.partitionName() == "system" {
@@ -1391,8 +1391,8 @@ func validatePartitionType(ctx android.ModuleContext, p partition) {
 func (f *filesystem) buildNonDepsFiles(
 	ctx android.ModuleContext,
 	builder *android.RuleBuilder,
-	rootDir android.OutputPath,
-	rebasedDir android.OutputPath,
+	rootDir android.WritableDirectoryPath,
+	rebasedDir android.WritableDirectoryPath,
 	fullInstallPaths *[]FullInstallPathInfo,
 	platformGeneratedFiles *[]string,
 ) {
@@ -1436,7 +1436,7 @@ func (f *filesystem) buildNonDepsFiles(
 		}
 
 		// OutputPath.Join verifies name. don't need to verify target.
-		dst := rootDir.Join(ctx, name)
+		dst := rootDir.JoinFile(ctx, name)
 		builder.Command().Textf("(! [ -e %s -o -L %s ] || (echo \"%s already exists from an earlier stage of the build\" && exit 1))", dst, dst, dst)
 		builder.Command().Text("mkdir -p").Text(filepath.Dir(dst.String()))
 		builder.Command().Text("ln -sf").Text(proptools.ShellEscape(target)).Text(dst.String())
@@ -1468,11 +1468,11 @@ func (f *filesystem) buildNonDepsFiles(
 	// https://cs.android.com/android/platform/superproject/main/+/main:build/make/core/Makefile;l=2835;drc=b186569ef00ff2f2a1fab28aedc75ebc32bcd67b
 	if f.partitionName() == "recovery" {
 		builder.Command().Text("mkdir -p").Text(rootDir.Join(ctx, "root/linkerconfig").String())
-		builder.Command().Text("touch").Text(rootDir.Join(ctx, "root/linkerconfig/ld.config.txt").String())
+		builder.Command().Text("touch").Text(rootDir.JoinFile(ctx, "root/linkerconfig/ld.config.txt").String())
 	}
 }
 
-func (f *filesystem) copyPackagingSpecs(ctx android.ModuleContext, builder *android.RuleBuilder, specs map[string]android.PackagingSpec, rootDir, rebasedDir android.WritablePath) []string {
+func (f *filesystem) copyPackagingSpecs(ctx android.ModuleContext, builder *android.RuleBuilder, specs map[string]android.PackagingSpec, rootDir, rebasedDir android.WritableDirectoryPath) []string {
 	rootDirSpecs := make(map[string]android.PackagingSpec)
 	rebasedDirSpecs := make(map[string]android.PackagingSpec)
 
@@ -1484,7 +1484,7 @@ func (f *filesystem) copyPackagingSpecs(ctx android.ModuleContext, builder *andr
 		}
 	}
 
-	dirsToSpecs := make(map[android.WritablePath]map[string]android.PackagingSpec)
+	dirsToSpecs := make(map[android.WritableDirectoryPath]map[string]android.PackagingSpec)
 	dirsToSpecs[rootDir] = rootDirSpecs
 	dirsToSpecs[rebasedDir] = rebasedDirSpecs
 
@@ -1583,7 +1583,7 @@ func (f *filesystem) verifyGenericConfig(ctx android.ModuleContext) {
 
 type buildImageParams struct {
 	// inputs
-	rootDir  android.OutputPath
+	rootDir  android.WritableDirectoryPath
 	propFile android.Path
 	toolDeps android.Paths
 	// outputs
@@ -1978,7 +1978,7 @@ func (f *filesystem) checkFsTypePropertyError(ctx android.ModuleContext, t fsTyp
 	}
 }
 
-func includeFilesRootDir(ctx android.ModuleContext) (rootDirs android.Paths, partitions android.Paths) {
+func includeFilesRootDir(ctx android.ModuleContext) (rootDirs android.WritableDirectoryPaths, partitions android.Paths) {
 	ctx.VisitDirectDepsProxyWithTag(interPartitionInstallDependencyTag, func(m android.ModuleProxy) {
 		if fsProvider, ok := android.OtherModuleProvider(ctx, m, FilesystemProvider); ok {
 			rootDirs = append(rootDirs, fsProvider.RootDir)
@@ -2016,10 +2016,10 @@ func (f *filesystem) hasOrIsRecovery(ctx android.ModuleContext) bool {
 func (f *filesystem) buildCpioImage(
 	ctx android.ModuleContext,
 	builder *android.RuleBuilder,
-	rootDir android.OutputPath,
+	rootDir android.WritableDirectoryPath,
 	configFile android.Path,
 	compressed bool,
-) (android.Path, android.Paths) {
+) (android.Path, android.WritableDirectoryPaths) {
 	if proptools.Bool(f.properties.Use_avb) {
 		ctx.PropertyErrorf("use_avb", "signing compresed cpio image using avbtool is not supported."+
 			"Consider adding this to bootimg module and signing the entire boot image.")
@@ -2090,7 +2090,7 @@ var validPartitions = []string{
 func (f *filesystem) buildEventLogtagsFile(
 	ctx android.ModuleContext,
 	builder *android.RuleBuilder,
-	rebasedDir android.OutputPath,
+	rebasedDir android.WritableDirectoryPath,
 	fullInstallPaths *[]FullInstallPathInfo,
 	platformGeneratedFiles *[]string,
 ) {
@@ -2099,7 +2099,7 @@ func (f *filesystem) buildEventLogtagsFile(
 	}
 
 	etcPath := rebasedDir.Join(ctx, "etc")
-	eventLogtagsPath := etcPath.Join(ctx, "event-log-tags")
+	eventLogtagsPath := etcPath.JoinFile(ctx, "event-log-tags")
 	builder.Command().Text("mkdir").Flag("-p").Text(etcPath.String())
 	builder.Command().Text("cp").Input(android.MergedLogtagsPath(ctx)).Text(eventLogtagsPath.String())
 
@@ -2115,7 +2115,7 @@ func (f *filesystem) buildEventLogtagsFile(
 func (f *filesystem) buildSysconfigFiles(
 	ctx android.ModuleContext,
 	builder *android.RuleBuilder,
-	rebasedDir android.OutputPath,
+	rebasedDir android.WritableDirectoryPath,
 	sysconfigInputs android.Paths,
 	fullInstallPaths *[]FullInstallPathInfo,
 	platformGeneratedFiles *[]string,
@@ -2130,7 +2130,7 @@ func (f *filesystem) buildSysconfigFiles(
 	// We currently restrict the merging feature to preinstalled-packages-*.xml allowlist
 	// files rather than all sysconfig XML files.
 	filename := "preinstalled-packages-merged-" + f.PartitionType() + ".xml"
-	outputPath := etcSysconfigPath.Join(ctx, filename)
+	outputPath := etcSysconfigPath.JoinFile(ctx, filename)
 
 	builder.Command().
 		BuiltTool("merge_sysconfig").
@@ -2150,7 +2150,7 @@ func (f *filesystem) buildSysconfigFiles(
 func (f *filesystem) BuildLinkerConfigFile(
 	ctx android.ModuleContext,
 	builder *android.RuleBuilder,
-	rebasedDir android.OutputPath,
+	rebasedDir android.WritableDirectoryPath,
 	fullInstallPaths *[]FullInstallPathInfo,
 	platformGeneratedFiles *[]string,
 ) {
@@ -2161,7 +2161,7 @@ func (f *filesystem) BuildLinkerConfigFile(
 	provideModules, _ := f.getLibsForLinkerConfig(ctx)
 	intermediateOutput := android.PathForModuleOut(ctx, "linker.config.pb")
 	linkerconfig.BuildLinkerConfig(ctx, android.PathsForModuleSrc(ctx, f.properties.Linker_config.Linker_config_srcs), provideModules, nil, intermediateOutput)
-	output := rebasedDir.Join(ctx, "etc", "linker.config.pb")
+	output := rebasedDir.JoinFile(ctx, "etc", "linker.config.pb")
 	builder.Command().Text("cp").Input(intermediateOutput).Output(output)
 
 	installPath := android.PathForModuleInPartitionInstall(ctx, f.PartitionType(), "etc", "linker.config.pb")
@@ -2180,7 +2180,7 @@ func (f *filesystem) BuildLinkerConfigFile(
 func (f *filesystem) assembleVintfs(
 	ctx android.ModuleContext,
 	builder *android.RuleBuilder,
-	rebasedDir android.OutputPath,
+	rebasedDir android.WritableDirectoryPath,
 	fullInstallPaths *[]FullInstallPathInfo,
 	platformGeneratedFiles *[]string,
 ) {
@@ -2203,7 +2203,7 @@ func (f *filesystem) assembleVintfs(
 			Input:  vintf,
 			Output: soongAssembledVintf,
 		})
-		soongAssembledVintfInStagingDir := vintfInStagingDir.Join(ctx, vintf.Base())
+		soongAssembledVintfInStagingDir := vintfInStagingDir.JoinFile(ctx, vintf.Base())
 		builder.Command().Text("cp").Input(soongAssembledVintf).Output(soongAssembledVintfInStagingDir)
 		f.appendToEntry(ctx, soongAssembledVintfInStagingDir)
 
@@ -2532,7 +2532,7 @@ func setCommonFilesystemInfo(ctx android.ModuleContext, m Filesystem) {
 }
 
 // Runs checkvintf on the staging directory of the filesystem.
-func (f *filesystem) checkVintf(ctx android.ModuleContext, rebasedDir android.OutputPath) android.Path {
+func (f *filesystem) checkVintf(ctx android.ModuleContext, rebasedDir android.WritableDirectoryPath) android.Path {
 	if !proptools.Bool(f.properties.Check_vintf) {
 		return nil
 	}

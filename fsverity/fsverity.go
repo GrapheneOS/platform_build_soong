@@ -83,7 +83,7 @@ func BuildFsverityMetadataFiles(
 	ctx android.ModuleContext,
 	builder *android.RuleBuilder,
 	inputs []FsverityInput,
-	outDir android.OutputPath,
+	outDir android.WritableDirectoryPath,
 	props FsverityProperties,
 ) (destFiles android.Paths, fileSpecs []FsveritySrcDest) {
 	match := func(path string) bool {
@@ -107,8 +107,8 @@ func BuildFsverityMetadataFiles(
 
 		rel := input.RelPathInPackage + ".fsv_meta"
 		outPath := android.PathForModuleOut(ctx, "fsverity/meta_files", rel)
-		var destPath android.OutputPath
-		destPath = outDir.Join(ctx, rel)
+		var destPath android.WritablePath
+		destPath = outDir.JoinFile(ctx, rel)
 
 		if input.SrcPath != nil {
 			// srcPath is copied by CopySpecsToDir()

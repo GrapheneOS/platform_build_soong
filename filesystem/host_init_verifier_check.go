@@ -30,7 +30,7 @@ var hostInitVerifierPartitionsToCheck = []string{"system", "system_ext", "vendor
 // and not being built it returns the directory inside the partition that contains the optional partition
 // (e.g. system/product if product is not built).
 func partitionStagingPath(ctx android.ModuleContext, partitions map[string]FilesystemInfo,
-	partitionType string) (android.OutputPath, android.Path, bool) {
+	partitionType string) (android.WritableDirectoryPath, android.Path, bool) {
 
 	fsInfo, ok := partitions[partitionType]
 
@@ -51,7 +51,7 @@ func partitionStagingPath(ctx android.ModuleContext, partitions map[string]Files
 		}
 	}
 
-	return android.OutputPath{}, nil, false
+	return nil, nil, false
 }
 
 func propertyContextsModuleName(partitionType string) string {

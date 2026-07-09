@@ -313,9 +313,8 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 		}
 	}
 
-	mergeDir := android.PathForModuleOut(ctx, "merge")
-	stagingDir := mergeDir.Join(ctx, "system_other")
-	stagingDirTimestamp := mergeDir.Join(ctx, "staging_dir.timestamp")
+	stagingDir := android.PathForModuleOutDir(ctx, "merge", "system_other")
+	stagingDirTimestamp := android.PathForModuleOut(ctx, "merge", "staging_dir.timestamp")
 
 	mergeBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
 
@@ -392,7 +391,7 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 	}
 }
 
-func (s *systemOtherDex2oatImage) generateFilesystemConfig(ctx android.ModuleContext, stagingDir, stagingDirTimestamp android.Path) android.Path {
+func (s *systemOtherDex2oatImage) generateFilesystemConfig(ctx android.ModuleContext, stagingDir android.WritableDirectoryPath, stagingDirTimestamp android.Path) android.Path {
 	out := android.PathForModuleOut(ctx, "filesystem_config.txt")
 	ctx.Build(pctx, android.BuildParams{
 		Rule:   fsConfigRule,

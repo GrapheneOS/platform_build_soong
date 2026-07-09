@@ -33,7 +33,7 @@ type prebuiltFilesystem struct {
 
 func (p *prebuiltFilesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	input := android.PathForModuleSrc(ctx, proptools.String(p.prebuiltProperties.Src))
-	rootDir := android.PathForModuleOut(ctx, p.rootDirString()).OutputPath
+	rootDir := android.PathForModuleOutDir(ctx, p.rootDirString())
 	output := android.PathForModuleOut(ctx, p.installFileName())
 	p.output = output
 	rebasedDir := rootDir

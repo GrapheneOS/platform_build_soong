@@ -109,7 +109,7 @@ func (m *dexoptMerger) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	m.output = output
 
 	stagingDirBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled() // for build_image
-	stagingDir := android.PathForModuleOut(ctx, baseFsInfo.PartitionName)
+	stagingDir := android.PathForModuleOutDir(ctx, baseFsInfo.PartitionName)
 	stagingDirTimestamp := android.PathForModuleOut(ctx, baseFsInfo.PartitionName+".timestamp")
 	stagingDirBuilder.Command().Text("rm -rf").Text(stagingDir.String())
 	stagingDirBuilder.Command().Text("mkdir -p").Text(stagingDir.String())
@@ -128,7 +128,7 @@ func (m *dexoptMerger) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	}
 
 	// Merge dexopt artifacts
-	var rebasedDir android.Path = stagingDir
+	rebasedDir := stagingDir
 	if baseFsInfo.PartitionName == "system" {
 		rebasedDir = stagingDir.Join(ctx, "system")
 	}
@@ -173,13 +173,13 @@ func (m *dexoptMerger) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	// Re-export filesystem info
 	fsInfo := baseFsInfo
 	fsInfo.Output = output
-	fsInfo.RootDir = stagingDir.OutputPath
+	fsInfo.RootDir = stagingDir
 	fsInfo.RootDirTimestamp = stagingDirTimestamp
 	fsInfo.FileListFile = fileListFile
 	if baseFsInfo.PartitionName == "system" {
-		fsInfo.RebasedDir = stagingDir.OutputPath.Join(ctx, "system")
+		fsInfo.RebasedDir = stagingDir.Join(ctx, "system")
 	} else {
-		fsInfo.RebasedDir = stagingDir.OutputPath
+		fsInfo.RebasedDir = stagingDir
 	}
 	fsInfo.FilesystemConfig = m.generateFilesystemConfig(ctx, fsInfo.RootDir, fsInfo.RebasedDir, baseFsInfo.PartitionName, stagingDirTimestamp)
 
@@ -220,7 +220,7 @@ func (m *dexoptMerger) OutputPath() android.Path {
 	return m.output
 }
 
-func (m *dexoptMerger) generateFilesystemConfig(ctx android.ModuleContext, rootDir android.Path, rebasedDir android.Path, partitionName string, rootdirTimestamp android.Path) android.Path {
+func (m *dexoptMerger) generateFilesystemConfig(ctx android.ModuleContext, rootDir android.WritableDirectoryPath, rebasedDir android.WritableDirectoryPath, partitionName string, rootdirTimestamp android.Path) android.Path {
 	rootDirString := rootDir.String()
 	prefix := partitionName + "/"
 	if partitionName == "system" {
