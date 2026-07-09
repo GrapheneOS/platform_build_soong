@@ -422,11 +422,13 @@ func Build(ctx Context, config Config) {
 			installCleanIfNecessary(ctx, config)
 		}
 		partialCompileCleanIfNecessary(ctx, config)
+		cleanCheckApiDir(ctx, config)
 		runNinjaForBuild(ctx, config)
 		updateBuildIdDir(ctx, config)
 
 		runUpdateApi(ctx, config)
 		runUpdateAidlApi(ctx, config)
+		runCheckApi(ctx, config)
 		createCompDbSymlink(ctx, config)
 		createRustProjectSymlink(ctx, config)
 	}

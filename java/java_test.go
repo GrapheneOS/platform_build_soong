@@ -2792,7 +2792,7 @@ func TestApiLibraryDroidstubsDependency(t *testing.T) {
 		}
 	`)
 
-	currentApiTimestampPath := "api-stubs-docs-non-updatable/android_common/everything/check_current_api.timestamp"
+	checkApiCmdPath := "soong/check_api/default_java_api-stubs-docs-non-updatable_android_common.cmd"
 	foo := result.ModuleForTests(t, "foo", "android_common").Module().(*ApiLibrary)
 	fooValidationPathsString := strings.Join(foo.validationPaths.Strings(), " ")
 	bar := result.ModuleForTests(t, "bar", "android_common").Module().(*ApiLibrary)
@@ -2800,12 +2800,12 @@ func TestApiLibraryDroidstubsDependency(t *testing.T) {
 	android.AssertStringDoesContain(t,
 		"Module expected to have validation",
 		fooValidationPathsString,
-		currentApiTimestampPath,
+		checkApiCmdPath,
 	)
 	android.AssertStringDoesNotContain(t,
 		"Module expected to not have validation",
 		barValidationPathsString,
-		currentApiTimestampPath,
+		checkApiCmdPath,
 	)
 }
 
