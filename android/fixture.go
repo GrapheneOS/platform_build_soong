@@ -366,7 +366,7 @@ func FixtureMergeEnv(env map[string]string) FixturePreparer {
 			if k == "PATH" {
 				panic("Cannot set PATH environment variable")
 			}
-			config.env[k] = v
+			config.env.Entries[k] = v
 		}
 	})
 }
@@ -376,9 +376,9 @@ func FixtureMergeEnv(env map[string]string) FixturePreparer {
 // Will panic if the mutator changes the PATH environment variable.
 func FixtureModifyEnv(mutator func(env map[string]string)) FixturePreparer {
 	return FixtureModifyConfig(func(config Config) {
-		oldPath := config.env["PATH"]
-		mutator(config.env)
-		newPath := config.env["PATH"]
+		oldPath := config.env.Entries["PATH"]
+		mutator(config.env.Entries)
+		newPath := config.env.Entries["PATH"]
 		if newPath != oldPath {
 			panic(fmt.Errorf("Cannot change PATH environment variable from %q to %q", oldPath, newPath))
 		}
@@ -986,11 +986,11 @@ var defaultTestRunner FixtureTestRunner = &standardTestRunner{}
 
 func (f *fixture) outputDebugState() {
 	fmt.Printf("Begin Fixture State for %s\n", f.t.Name())
-	if len(f.config.env) == 0 {
+	if len(f.config.env.Entries) == 0 {
 		fmt.Printf("  Fixture Env is empty\n")
 	} else {
 		fmt.Printf("  Begin Env\n")
-		for k, v := range f.config.env {
+		for k, v := range f.config.env.Entries {
 			fmt.Printf("  - %s=%s\n", k, v)
 		}
 		fmt.Printf("  End Env\n")

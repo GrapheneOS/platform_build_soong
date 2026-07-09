@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -396,7 +397,7 @@ type config struct {
 
 	runGoTests bool
 
-	env     map[string]string
+	env     shared.EnvFileData
 	envDeps *envDeps
 
 	// Changes behavior based on whether Kati runs after soong_build, or if soong_build
@@ -759,7 +760,7 @@ func NullConfig(outDir, soongOutDir string) Config {
 	}
 }
 
-func initConfig(cmdArgs CmdArgs, availableEnv map[string]string) (*config, error) {
+func initConfig(cmdArgs CmdArgs, availableEnv shared.EnvFileData) (*config, error) {
 	// Make a config with default options.
 	newConfig := &config{
 		ProductVariablesFileName: cmdArgs.SoongVariables,
@@ -960,7 +961,7 @@ func overrideGenericConfig(config *config) {
 // NewConfig creates a new Config object. It also loads the config file, if
 // found. The Config object includes a duplicated Config object in it for the
 // generic configuration that does not provide any product specific information.
-func NewConfig(cmdArgs CmdArgs, availableEnv map[string]string) (Config, error) {
+func NewConfig(cmdArgs CmdArgs, availableEnv shared.EnvFileData) (Config, error) {
 	config, err := initConfig(cmdArgs, availableEnv)
 	if err != nil {
 		return Config{}, err
@@ -1184,7 +1185,12 @@ func (c *config) Getenv(key string) string {
 		if c.envDeps.envFrozen {
 			panic("Cannot access new environment variables after envdeps are frozen")
 		}
-		val, _ = c.env[key]
+		// Tests don't run soong_ui, so they don't read the soong_used_env_vars.txt files, so allowed is empty.
+		// Skip the check for allowed variables in tests.
+		if !c.env.IsTest && !slices.Contains(c.env.Allowed, key) {
+			panic(fmt.Sprintf("Not a valid environment variable: %q. All environment variables must be predeclared in a soong_used_env_vars.txt file.", key))
+		}
+		val, _ = c.env.Entries[key]
 		c.envDeps.envDeps[key] = val
 	}
 	return val

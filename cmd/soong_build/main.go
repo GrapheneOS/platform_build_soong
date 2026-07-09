@@ -173,7 +173,7 @@ func writeNinjaHint(ctx *android.Context) error {
 }
 
 func writeMetrics(ctx *android.Context, configuration android.Config, eventHandler *metrics.EventHandler, metricsDir string) {
-	if len(metricsDir) < 1 {
+	if metricsDir == "" {
 		fmt.Fprintf(os.Stderr, "\nMissing required env var for generating soong metrics: LOG_DIR\n")
 		os.Exit(1)
 	}
@@ -304,7 +304,7 @@ func runSoongOnlyBuild(ctx *android.Context) (string, []string) {
 //
 // The dependency of build.ninja on soong.environment.used is declared in
 // build.ninja.d
-func parseAvailableEnv() map[string]string {
+func parseAvailableEnv() shared.EnvFileData {
 	if availableEnvFile == "" {
 		fmt.Fprintf(os.Stderr, "--available_env not set\n")
 		os.Exit(1)
@@ -338,7 +338,7 @@ func main() {
 
 	// Bypass configuration.Getenv, as LOG_DIR does not need to be dependency tracked. By definition, it will
 	// change between every CI build, so tracking it would require re-running Soong for every build.
-	metricsDir := availableEnv["LOG_DIR"]
+	metricsDir := availableEnv.Entries["LOG_DIR"]
 
 	ctx := newContext(configuration)
 	android.StartBackgroundMetrics(configuration)
@@ -386,9 +386,7 @@ func main() {
 	writeDepFile(finalOutputFile, ctx.EventHandler, ninjaDeps)
 
 	if ctx.GetIncrementalEnabled() {
-		data, err := shared.EnvFileContents(configuration.EnvDeps())
-		maybeQuit(err, "")
-		configCache.EnvDepsHash, err = proptools.CalculateHashReflection(data)
+		configCache.EnvDepsHash, err = proptools.CalculateHashReflection(configuration.EnvDeps())
 		maybeQuit(err, "")
 		writeConfigCache(configCache, configFile)
 	}
@@ -415,7 +413,11 @@ func writeUsedEnvironmentFile(configuration android.Config) {
 	}
 
 	path := shared.JoinPath(topDir, usedEnvFile)
-	data, err := shared.EnvFileContents(configuration.EnvDeps())
+	contents := shared.EnvFileData{
+		Entries: configuration.EnvDeps(),
+	}
+
+	data, err := contents.JSON()
 	maybeQuit(err, "error writing used environment file '%s'\n", usedEnvFile)
 
 	err = pathtools.WriteFileIfChanged(path, data, 0666)

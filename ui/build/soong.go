@@ -21,10 +21,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"android/soong/ui/tracer"
 
@@ -63,8 +65,56 @@ var (
 	numFound, numUpdated uint32
 )
 
-func writeEnvironmentFile(_ Context, envFile string, envDeps map[string]string) error {
-	data, err := shared.EnvFileContents(envDeps)
+// Checks if the string is a valid go identifier. This is equivalent to blueprint's definition
+// of an identifier, so it will match the same identifiers as those that can be used in bp files.
+func isGoIdentifier(ident string) bool {
+	for i, r := range ident {
+		valid := r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) && i > 0
+		if !valid {
+			return false
+		}
+	}
+	return len(ident) > 0
+}
+
+func writeEnvironmentFile(_ Context, envFile string, envDeps map[string]string, usedEnvVarFiles []string) error {
+	var allowed []string
+	for _, f := range usedEnvVarFiles {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			return err
+		}
+		for i, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if len(line) == 0 || strings.HasPrefix(line, "#") {
+				continue
+			}
+			if !isGoIdentifier(line) {
+				return fmt.Errorf("%s:%d: Environment variables must be valid go identifiers: %q", f, i+1, line)
+			}
+			if shared.DeniedEnv.MatchString(line) {
+				return fmt.Errorf("%s:%d: Environment variable %q is not allowed", f, i+1, line)
+			}
+			allowed = append(allowed, line)
+		}
+	}
+
+	slices.Sort(allowed)
+	allowed = slices.Compact(allowed)
+
+	filteredEnvDeps := make(map[string]string)
+	for k, v := range envDeps {
+		if slices.Contains(allowed, k) {
+			filteredEnvDeps[k] = v
+		}
+	}
+
+	contents := shared.EnvFileData{
+		Entries: filteredEnvDeps,
+		Allowed: allowed,
+	}
+
+	data, err := contents.JSON()
 	if err != nil {
 		return err
 	}
@@ -623,7 +673,7 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 		soongBuildEnv.Unset("SOONG_ENFORCE_NO_ENV_CHANGES")
 	}
 
-	err := writeEnvironmentFile(ctx, envFile, soongBuildEnv.AsMap())
+	err := writeEnvironmentFile(ctx, envFile, soongBuildEnv.AsMap(), config.usedEnvVarFiles)
 	if err != nil {
 		ctx.Fatalf("failed to write environment file %s: %s", envFile, err)
 	}

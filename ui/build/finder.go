@@ -16,7 +16,7 @@ package build
 
 import (
 	"bytes"
-	"io/ioutil"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -87,6 +87,10 @@ func NewSourceFinder(ctx Context, config Config) (f *finder.Finder) {
 			"release_config_map.textproto",
 			// Release config allowed duplicate flag declarations.
 			"duplicate_allowlist.txt",
+			// The soong.environment file needs to include only the minimally necessary env vars
+			// for a higher cache hit rate. Soong plugins can create these soong_used_env_vars.txt files
+			// to pre-declare their environment variables.
+			"soong_used_env_vars.txt",
 		},
 		IncludeSuffixes: []string{
 			// .mk files for product/board configuration.
@@ -99,7 +103,7 @@ func NewSourceFinder(ctx Context, config Config) (f *finder.Finder) {
 		},
 	}
 	dumpDir := config.FileListDir()
-	f, err = finder.New(cacheParams, filesystem, logger.New(ioutil.Discard),
+	f, err = finder.New(cacheParams, filesystem, logger.New(io.Discard),
 		filepath.Join(dumpDir, "files.db"))
 	if err != nil {
 		ctx.Fatalf("Could not create module-finder: %v", err)
@@ -228,6 +232,9 @@ func FindSources(ctx Context, config Config, f *finder.Finder) {
 		ctx.Fatalf("Could not find TEST_MAPPING: %v", err)
 	}
 
+	// Recursively look for all soong_used_env_vars.txt files.
+	config.usedEnvVarFiles = f.FindNamedAt(".", "soong_used_env_vars.txt")
+
 	// Recursively look for all otatools cert files.
 	otatools_cert_files := f.FindMatching("build/make/target/product/security", findOtaToolsCertFiles)
 	otatools_cert_files = append(otatools_cert_files, f.FindMatching("device", findOtaToolsCertFiles)...)
@@ -269,9 +276,9 @@ func FindSources(ctx Context, config Config, f *finder.Finder) {
 func dumpListToFile(ctx Context, config Config, list []string, filePath string) (err error) {
 	desiredText := strings.Join(list, "\n")
 	desiredBytes := []byte(desiredText)
-	actualBytes, readErr := ioutil.ReadFile(filePath)
+	actualBytes, readErr := os.ReadFile(filePath)
 	if readErr != nil || !bytes.Equal(desiredBytes, actualBytes) {
-		err = ioutil.WriteFile(filePath, desiredBytes, 0777)
+		err = os.WriteFile(filePath, desiredBytes, 0777)
 		if err != nil {
 			return err
 		}
