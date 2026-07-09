@@ -110,10 +110,27 @@ func (proto *protobufDecorator) GenerateSource(ctx ModuleContext, deps PathDeps)
 	// Add exported dependency include paths
 	for _, include := range deps.depIncludePaths {
 		protoFlags.Flags = append(protoFlags.Flags, "-I"+include.String())
+		// TODO(jihoonkang): remove this phony path reconstruction logic once native modules
+		// provide proto include paths via a provider.
+		if _, ok := include.(android.SourcePath); ok {
+			if phony := android.CreatePhonyForIncludeDir(ctx, include.String()); phony != nil {
+				protoFlags.Deps = append(protoFlags.Deps, phony)
+			}
+		}
 	}
+
+	// Add transitive proto dependencies from Rust libraries
+	for _, include := range deps.RustProtoIncludeDirs {
+		protoFlags.Flags = append(protoFlags.Flags, "-I"+include)
+	}
+	protoFlags.Deps = append(protoFlags.Deps, deps.RustProtoDeps...)
 
 	// Append raw proto_flags (can contain $OUT_DIR)
 	protoFlags.Flags = append(protoFlags.Flags, proto.Properties.Proto_flags...)
+
+	// Add all local proto files as dependencies to ensure they are mounted in the sandbox
+	protoFlags.Deps = append(protoFlags.Deps, protoFiles...)
+	protoFlags.Deps = append(protoFlags.Deps, grpcFiles...)
 
 	grpcProtoFlags := protoFlags.Clone()
 
@@ -140,7 +157,7 @@ func (proto *protobufDecorator) GenerateSource(ctx ModuleContext, deps PathDeps)
 	var outputs android.WritablePaths
 
 	for i, shard := range android.ShardPaths(protoFiles, 50) {
-		rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		rule := android.NewRuleBuilder(pctx, ctx)
 
 		for _, protoFile := range shard {
 			// Since we're iterating over the protoFiles already, make sure they're not redeclared in grpcFiles
@@ -173,7 +190,7 @@ func (proto *protobufDecorator) GenerateSource(ctx ModuleContext, deps PathDeps)
 	}
 
 	for i, shard := range android.ShardPaths(grpcFiles, 50) {
-		rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		rule := android.NewRuleBuilder(pctx, ctx)
 
 		for _, grpcFile := range shard {
 			grpcName := strings.TrimSuffix(grpcFile.Base(), ".proto")
@@ -214,6 +231,25 @@ func (proto *protobufDecorator) GenerateSource(ctx ModuleContext, deps PathDeps)
 
 	android.SetProvider(ctx, cc.FlagExporterInfoProvider, cc.FlagExporterInfo{
 		IncludeDirs: android.PathsForModuleSrc(ctx, proto.Properties.Exported_include_dirs),
+	})
+
+	var protoIncludeDirs []string
+	for _, d := range android.PathsForModuleSrc(ctx, proto.Properties.Exported_include_dirs) {
+		protoIncludeDirs = append(protoIncludeDirs, d.String())
+	}
+
+	for _, protoFile := range append(protoFiles, grpcFiles...) {
+		rel := protoFile.Rel()
+		protoBase := strings.TrimSuffix(protoFile.String(), rel)
+		if protoBase != "" {
+			protoIncludeDirs = append(protoIncludeDirs, protoBase)
+		}
+	}
+	protoIncludeDirs = android.FirstUniqueStrings(protoIncludeDirs)
+
+	android.SetProvider(ctx, RustProtoInfoProvider, rustProtoInfo{
+		protoFiles:  append(protoFiles, grpcFiles...),
+		includeDirs: protoIncludeDirs,
 	})
 
 	// mod_stem.rs is the entry-point for our library modules, so this is what we return.
@@ -265,6 +301,8 @@ func (proto *protobufDecorator) SourceProviderDeps(ctx DepsContext, deps Deps) D
 		deps.Rustlibs = append(deps.Rustlibs, "libgrpcio", "libfutures")
 		deps.HeaderLibs = append(deps.HeaderLibs, "libprotobuf-cpp-full")
 	}
+
+	ctx.AddHostToolDependencies("aprotoc", "dep_fixer")
 
 	return deps
 }

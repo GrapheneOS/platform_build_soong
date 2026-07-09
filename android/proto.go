@@ -75,36 +75,39 @@ func ProtoDeps(ctx BottomUpMutatorContext, p *ProtoProperties) {
 	}
 }
 
+// Create a phony only once for each include dir to save on ninja file size.
+// (saves ~145 MB at time of writing)
+func CreatePhonyForIncludeDir(ctx ModuleContext, dir string) Path {
+	if dir == "." {
+		return nil
+	}
+	phonyName := fmt.Sprintf("protoIncDir_%s", strings.ReplaceAll(dir, "/", "__"))
+	return ctx.CreateNinjaPhonyOnce(CNPOArgs{
+		Name:  phonyName,
+		Globs: []string{dir + "/**/*.proto"},
+	})
+}
+
 func GetProtoFlags(ctx ModuleContext, p *ProtoProperties) ProtoFlags {
 	var flags []string
 	var deps Paths
-
-	// Create a phony only once for each include dir to save on ninja file size.
-	// (saves ~145 MB at time of writing)
-	createPhonyForIncludeDir := func(deps *Paths, includeDir string) {
-		if includeDir == "." {
-			return
-		}
-		phonyName := fmt.Sprintf("protoIncDir_%s", strings.ReplaceAll(includeDir, "/", "__"))
-		phony := ctx.CreateNinjaPhonyOnce(CNPOArgs{
-			Name:  phonyName,
-			Globs: []string{includeDir + "/**/*.proto"},
-		})
-		*deps = append(*deps, phony)
-	}
 
 	if len(p.Proto.Local_include_dirs) > 0 {
 		localProtoIncludeDirs := PathsForModuleSrc(ctx, p.Proto.Local_include_dirs).Strings()
 		flags = append(flags, JoinWithPrefix(localProtoIncludeDirs, "-I"))
 		for _, includeDir := range localProtoIncludeDirs {
-			createPhonyForIncludeDir(&deps, includeDir)
+			if phony := CreatePhonyForIncludeDir(ctx, includeDir); phony != nil {
+				deps = append(deps, phony)
+			}
 		}
 	}
 	if len(p.Proto.Include_dirs) > 0 {
 		rootProtoIncludeDirs := PathsForSource(ctx, p.Proto.Include_dirs).Strings()
 		flags = append(flags, JoinWithPrefix(rootProtoIncludeDirs, "-I"))
 		for _, includeDir := range rootProtoIncludeDirs {
-			createPhonyForIncludeDir(&deps, includeDir)
+			if phony := CreatePhonyForIncludeDir(ctx, includeDir); phony != nil {
+				deps = append(deps, phony)
+			}
 		}
 	}
 
