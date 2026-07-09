@@ -65,6 +65,7 @@ type config struct {
 	IsPrebuilt            bool
 	Bootconfig            string
 	BootconfigFile        string
+	DefaultCompilerFilter string
 }
 
 func parseConfig() config {
@@ -87,6 +88,7 @@ func parseConfig() config {
 	flag.BoolVar(&cfg.IsPrebuilt, "is-prebuilt", false, "Whether it's a prebuilt build.")
 	flag.StringVar(&cfg.Bootconfig, "bootconfig", "", "Space-separated bootconfig parameters.")
 	flag.StringVar(&cfg.BootconfigFile, "bootconfig-file", "", "Path to bootconfig file.")
+	flag.StringVar(&cfg.DefaultCompilerFilter, "default-compiler-filter", "verify", "Default compiler filter.")
 	flag.Parse()
 	return cfg
 }
@@ -112,18 +114,17 @@ type dexpreoptConfig struct {
 }
 
 type bucketProcessor struct {
-	tempDir       string
-	outDir        string
-	partitionName string
-	isPrebuilt    bool
-	ctx           *dexopt_tools_lib.Context
-	bcpJars       []dexopt_tools_lib.DevicePath
-	bootImages    []string
-	defaultIsa    string
-	supportedIsas map[string]bool
-	speedApps     map[string]bool
-	bid           string
-	apks          []appInfo
+	tempDir               string
+	outDir                string
+	partitionName         string
+	isPrebuilt            bool
+	ctx                   *dexopt_tools_lib.Context
+	bcpJars               []dexopt_tools_lib.DevicePath
+	bootImages            []string
+	defaultIsa            string
+	supportedIsas         map[string]bool
+	speedApps             map[string]bool
+	defaultCompilerFilter string
 }
 
 func getIsasForApk(hostApkPath string, defaultIsa string, supportedIsas map[string]bool) []string {
@@ -387,16 +388,17 @@ func run(fs dexopt_tools_lib.Filesystem, cfg config, tempDir string) error {
 	}
 
 	processor := &bucketProcessor{
-		tempDir:       tempDir,
-		outDir:        cfg.OutDir,
-		partitionName: cfg.Partition,
-		isPrebuilt:    cfg.IsPrebuilt,
-		ctx:           ctx,
-		bcpJars:       bcpJars,
-		bootImages:    bootImages,
-		defaultIsa:    defaultIsa,
-		supportedIsas: supportedIsas,
-		speedApps:     speedApps,
+		tempDir:               tempDir,
+		outDir:                cfg.OutDir,
+		partitionName:         cfg.Partition,
+		isPrebuilt:            cfg.IsPrebuilt,
+		ctx:                   ctx,
+		bcpJars:               bcpJars,
+		bootImages:            bootImages,
+		defaultIsa:            defaultIsa,
+		supportedIsas:         supportedIsas,
+		speedApps:             speedApps,
+		defaultCompilerFilter: cfg.DefaultCompilerFilter,
 	}
 
 	var wg sync.WaitGroup
@@ -451,7 +453,10 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 			p.ctx.Fs.PullFiles([]dexopt_tools_lib.DevicePath{profilePath})
 		}
 
-		compilerFilter := "verify"
+		compilerFilter := p.defaultCompilerFilter
+		if compilerFilter == "" {
+			compilerFilter = "verify"
+		}
 		if p.speedApps[relPath] {
 			compilerFilter = "speed"
 		} else if hasProfile {

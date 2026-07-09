@@ -79,6 +79,12 @@ func (afdo *afdo) flags(ctx ModuleContext, flags Flags) Flags {
 		return flags
 	}
 
+	if c, ok := ctx.Module().(*Module); ok {
+		if c.bundleStatic() {
+			return flags
+		}
+	}
+
 	if afdo.Properties.Afdo || afdo.Properties.AfdoDep {
 		// Emit additional debug info for AutoFDO
 		flags.Local.CFlags = append([]string{"-fdebug-info-for-profiling"}, flags.Local.CFlags...)
@@ -198,6 +204,10 @@ func (a *afdoTransitionMutator) OutgoingTransition(ctx android.OutgoingTransitio
 		// TODO(b/324141705): this is designed to prevent propagating AFDO from static libraries that have afdo: true set, but
 		//  it should be m.staticLibrary() so that static binaries use AFDO variants of dependencies.
 		if m.static() {
+			return ""
+		}
+
+		if m.bundleStatic() {
 			return ""
 		}
 

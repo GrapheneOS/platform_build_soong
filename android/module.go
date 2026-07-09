@@ -2230,11 +2230,16 @@ type CommonModuleInfo struct {
 	RuntimeHostToolOrderOnlys      Paths
 }
 
-// NinjaPhoniesGlobsInfo is only necessary because the gob code doesn't support serializing
-// a map[string]UniqueList[string] directly.
+// The information used to run the globs for this ninja phony.
+// This struct must be comparable.
 // @auto-generate: gob
 type NinjaPhoniesGlobsInfo struct {
-	Globs uniquelist.UniqueList[string]
+	Globs                  uniquelist.UniqueList[string]
+	FilterDanglingSymlinks bool
+}
+
+func (n *NinjaPhoniesGlobsInfo) String() string {
+	return fmt.Sprintf("(Globs: %v, FilterDanglingSymlinks: %t)", n.Globs.ToSlice(), n.FilterDanglingSymlinks)
 }
 
 // @auto-generate: gob
@@ -3741,6 +3746,11 @@ func (c *buildTargetSingleton) GenerateBuildActions(ctx SingletonContext) {
 	if !ctx.Config().UnbundledBuildImage() {
 		checkbuildDeps = append(checkbuildDeps, PathForPhony(ctx, "blueprint_tests"))
 	}
+
+	// checkbuild should run checkapi on all java_sdk_library and droidstubs modules
+	// defined in the tree, regardless of whether they are transitive dependencies of
+	// droid.
+	checkbuildDeps = append(checkbuildDeps, PathForPhony(ctx, "checkapi"))
 
 	suffix := ""
 	if ctx.Config().KatiEnabled() {

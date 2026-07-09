@@ -5200,98 +5200,6 @@ func (r lfiInfo) GetTypeId() int16 {
 
 // end of lfi.go
 
-// begin of library.go
-func init() {
-	TargetBundleInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(TargetBundleInfo) })
-}
-
-func (r TargetBundleInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
-	var err error
-
-	if err = gobtools.EncodeString(buf, r.BundleName); err != nil {
-		return err
-	}
-
-	if r.BundledLibs == nil {
-		if err = gobtools.EncodeInt(buf, -1); err != nil {
-			return err
-		}
-	} else {
-		if err = gobtools.EncodeInt(buf, len(r.BundledLibs)); err != nil {
-			return err
-		}
-		for val1 := 0; val1 < len(r.BundledLibs); val1++ {
-			if err = gobtools.EncodeString(buf, r.BundledLibs[val1]); err != nil {
-				return err
-			}
-		}
-	}
-
-	if err = gobtools.EncodeBool(buf, r.RedirectToBundle); err != nil {
-		return err
-	}
-	return err
-}
-
-func (r TargetBundleInfo) CustomHash(hasher *proptools.Hasher) error {
-	hasher.WriteString(":cc.TargetBundleInfo")
-	hasher.WriteInt(3)
-	hasher.WriteString(":.string")
-	hasher.WriteString(r.BundleName)
-	hasher.WriteString(":.[]string")
-	hasher.WriteInt(len(r.BundledLibs))
-	for val1 := 0; val1 < len(r.BundledLibs); val1++ {
-		hasher.WriteString(":.string")
-		hasher.WriteString(r.BundledLibs[val1])
-	}
-	hasher.WriteString(":.bool")
-	if r.RedirectToBundle {
-		hasher.WriteByte(1)
-	} else {
-		hasher.WriteByte(0)
-	}
-	return nil
-}
-
-func (r *TargetBundleInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
-	var err error
-
-	err = gobtools.DecodeString(buf, &r.BundleName)
-	if err != nil {
-		return err
-	}
-
-	var val3 int
-	err = gobtools.DecodeInt(buf, &val3)
-	if err != nil {
-		return err
-	}
-	if val3 != -1 {
-		r.BundledLibs = make([]string, val3)
-		for val4 := 0; val4 < int(val3); val4++ {
-			err = gobtools.DecodeString(buf, &r.BundledLibs[val4])
-			if err != nil {
-				return err
-			}
-		}
-	}
-
-	err = gobtools.DecodeBool(buf, &r.RedirectToBundle)
-	if err != nil {
-		return err
-	}
-
-	return err
-}
-
-var TargetBundleInfoGobRegId int16
-
-func (r TargetBundleInfo) GetTypeId() int16 {
-	return TargetBundleInfoGobRegId
-}
-
-// end of library.go
-
 // begin of library_sdk_member.go
 func init() {
 	librarySdkMemberTypeGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(librarySdkMemberType) })
@@ -5397,6 +5305,21 @@ func (r SharedLibraryInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) er
 		return err
 	}
 
+	if r.DepsSharedLibs == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.DepsSharedLibs)); err != nil {
+			return err
+		}
+		for val1 := 0; val1 < len(r.DepsSharedLibs); val1++ {
+			if err = gobtools.EncodeInterface(ctx, buf, r.DepsSharedLibs[val1]); err != nil {
+				return err
+			}
+		}
+	}
+
 	if err = gobtools.EncodeBool(buf, r.ImplFromApex); err != nil {
 		return err
 	}
@@ -5405,7 +5328,7 @@ func (r SharedLibraryInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) er
 
 func (r SharedLibraryInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":cc.SharedLibraryInfo")
-	hasher.WriteInt(7)
+	hasher.WriteInt(8)
 	hasher.WriteString(":cc.android.Path")
 	val1 := r.SharedLibrary == nil
 	if val1 {
@@ -5478,6 +5401,36 @@ func (r SharedLibraryInfo) CustomHash(hasher *proptools.Hasher) error {
 	if err := r.TransitiveStaticLibrariesForOrdering.Hash(hasher, "android.Path", val10); err != nil {
 		return err
 	}
+	hasher.WriteString(":cc.android.Paths")
+	hasher.WriteString(":.[]Path")
+	hasher.WriteInt(len(r.DepsSharedLibs))
+	for val11 := 0; val11 < len(r.DepsSharedLibs); val11++ {
+		hasher.WriteString("android/soong/android:android.Path")
+		val12 := r.DepsSharedLibs[val11] == nil
+		if val12 {
+			hasher.WriteByte(0)
+		} else {
+			if v := reflect.ValueOf(r.DepsSharedLibs[val11]); v.Kind() == reflect.Ptr {
+				if v.IsNil() {
+					panic(fmt.Errorf("nil pointer is not supported in interface"))
+				} else {
+					val13 := r.DepsSharedLibs[val11] == nil
+					if val13 {
+						hasher.WriteByte(0)
+					} else {
+						val14 := func(hasher *proptools.Hasher) error {
+							return r.DepsSharedLibs[val11].(proptools.CustomHash).CustomHash(hasher)
+						}
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val14); err != nil {
+							return err
+						}
+					}
+				}
+			} else {
+				r.DepsSharedLibs[val11].(proptools.CustomHash).CustomHash(hasher)
+			}
+		}
+	}
 	hasher.WriteString(":.bool")
 	if r.ImplFromApex {
 		hasher.WriteByte(1)
@@ -5517,6 +5470,24 @@ func (r *SharedLibraryInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) e
 
 	if err = r.TransitiveStaticLibrariesForOrdering.DecodeInterface(ctx, buf); err != nil {
 		return err
+	}
+
+	var val10 int
+	err = gobtools.DecodeInt(buf, &val10)
+	if err != nil {
+		return err
+	}
+	if val10 != -1 {
+		r.DepsSharedLibs = make([]android.Path, val10)
+		for val11 := 0; val11 < int(val10); val11++ {
+			if val13, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+				return err
+			} else if val13 == nil {
+				r.DepsSharedLibs[val11] = nil
+			} else {
+				r.DepsSharedLibs[val11] = val13.(android.Path)
+			}
+		}
 	}
 
 	err = gobtools.DecodeBool(buf, &r.ImplFromApex)

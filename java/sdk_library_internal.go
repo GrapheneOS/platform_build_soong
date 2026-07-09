@@ -241,6 +241,7 @@ func (module *SdkLibrary) createDroidstubs(mctx android.DefaultableHookContext, 
 		Enabled                          proptools.Configurable[bool]
 		Visibility                       []string
 		Srcs                             proptools.Configurable[[]string]
+		Exclude_srcs                     proptools.Configurable[[]string]
 		Installable                      *bool
 		Sdk_version                      *string
 		Api_surface                      *string
@@ -285,6 +286,7 @@ func (module *SdkLibrary) createDroidstubs(mctx android.DefaultableHookContext, 
 	props.Visibility = childModuleVisibility(module.sdkLibraryProperties.Stubs_source_visibility)
 	props.Srcs = module.properties.Srcs.Clone()
 	props.Srcs.AppendSimpleValue(module.sdkLibraryProperties.Api_srcs)
+	props.Exclude_srcs = module.properties.Exclude_srcs.Clone()
 	props.Sdk_version = module.deviceProperties.Sdk_version
 	props.Api_surface = module.getApiSurfaceForScope(apiScope)
 	props.System_modules = module.deviceProperties.System_modules

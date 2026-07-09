@@ -33,7 +33,7 @@ type prebuiltFilesystem struct {
 
 func (p *prebuiltFilesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	input := android.PathForModuleSrc(ctx, proptools.String(p.prebuiltProperties.Src))
-	rootDir := android.PathForModuleOut(ctx, p.rootDirString()).OutputPath
+	rootDir := android.PathForModuleOutDir(ctx, p.rootDirString())
 	output := android.PathForModuleOut(ctx, p.installFileName())
 	p.output = output
 	rebasedDir := rootDir
@@ -43,30 +43,31 @@ func (p *prebuiltFilesystem) GenerateAndroidBuildActions(ctx android.ModuleConte
 
 	// TODO: implement FilesystemInfo correctly to replace entire android_filesystem.
 
-	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	builder := android.NewRuleBuilder(pctx, ctx)
 	rootdirTimestamp := android.PathForModuleOut(ctx, p.rootDirString()+".timestamp")
 
 	switch p.fsType(ctx) {
 	case erofsType:
-		builder.Command().Textf("rm -rf %s && ", rootDir.String()).BuiltTool("fsck.erofs").Textf("--extract=%s", rootDir.String()).Input(input)
+		builder.Command().BuiltTool("rm").Flag("-rf").Text(rootDir.String())
+		builder.Command().BuiltTool("fsck.erofs").Textf("--extract=%s", rootDir.String()).Input(input).ImplicitDirectoryOutput(rootDir)
 	case ext4Type:
-		builder.Command().Textf("rm -rf %s && ", rootDir.String()).
-			Textf("mkdir -p %s && ", rootDir.String()).
-			BuiltTool("debugfs").
+		builder.Command().BuiltTool("rm").Flag("-rf").Text(rootDir.String())
+		builder.Command().BuiltTool("mkdir").Flag("-p").Text(rootDir.String())
+		builder.Command().BuiltTool("debugfs").
 			Flag("-R").
 			Textf("'rdump / %s'", rootDir.String()).
-			Input(input)
+			Input(input).ImplicitDirectoryOutput(rootDir)
 	default:
 		ctx.ModuleErrorf("prebuilt filesystem only supports erofs and ext4 but was %q", p.fsType(ctx).String())
 		return
 	}
 
-	builder.Command().Text("touch").Output(rootdirTimestamp)
+	builder.Command().BuiltTool("touch").Output(rootdirTimestamp)
 
 	apexKeys := android.PathForModuleOut(ctx, "apexkeys.txt")
 	builder.Command().
-		Text("for f in $(find").Text(rootDir.String()).Text("-name \"*.apex\" -o -name \"*.capex\" | sort ); do").
-		Text("name=$(basename $f); case \"$name\" in *.capex) name=\"${name%.capex}.apex\" ;; esac;").
+		Text("for f in $(").BuiltTool("find").Text(rootDir.String()).Text("-name \"*.apex\" -o -name \"*.capex\" |").BuiltTool("sort").Text("); do").
+		Text("name=$(").BuiltTool("basename").Text("$f); case \"$name\" in *.capex) name=\"${name%.capex}.apex\" ;; esac;").
 		Text("echo \"name=\\\"$name\\\" public_key=\\\"PRESIGNED\\\" private_key=\\\"PRESIGNED\\\" container_certificate=\\\"PRESIGNED\\\" container_private_key=\\\"PRESIGNED\\\" partition=\\\"" + p.partitionName() + "\\\"\"").
 		Text("; done >").Output(apexKeys)
 
@@ -78,9 +79,9 @@ func (p *prebuiltFilesystem) GenerateAndroidBuildActions(ctx android.ModuleConte
 		dexoptSourceZip = android.PathForModuleOut(ctx, "dexopt_source_zip")
 		fileList := android.PathForModuleOut(ctx, "dexopt_files.list")
 
-		zipBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		zipBuilder := android.NewRuleBuilder(pctx, ctx)
 		zipBuilder.Command().
-			Text("find -L").
+			BuiltTool("find").Text("-L").
 			Text(rebasedDir.String()).
 			Text("-type f \\(").
 			Text("  -path '*/app/*.apk' -o -path '*/priv-app/*.apk'").
@@ -89,15 +90,17 @@ func (p *prebuiltFilesystem) GenerateAndroidBuildActions(ctx android.ModuleConte
 			Text("-o -path '*/apex/*.apex' -o -path '*/apex/*.capex'").
 			Text("-o -path '*/etc/permissions/*.xml' -o -path '*/etc/classpaths/*.pb'").
 			Text("-o -path '*/etc/dexpreopt_config.json' -o -name '*.prop'").
-			Text("\\) 2>/dev/null | sort >").
+			Text("\\) 2>/dev/null |").BuiltTool("sort").Text(">").
 			Output(fileList).
-			Implicit(rootdirTimestamp)
+			Implicit(rootdirTimestamp).
+			ImplicitDirectory(rebasedDir)
 		zipBuilder.Command().
 			BuiltTool("soong_zip").
 			FlagWithArg("-symlinks=", "false").
 			FlagWithOutput("-o ", dexoptSourceZip).
 			FlagWithArg("-C ", rebasedDir.String()).
-			FlagWithInput("-l ", fileList)
+			FlagWithInput("-l ", fileList).
+			ImplicitDirectory(rebasedDir)
 		zipBuilder.Build("dexopt_source_zip", "Create dexopt source zip")
 	}
 
@@ -125,6 +128,11 @@ func (p *prebuiltFilesystem) GenerateAndroidBuildActions(ctx android.ModuleConte
 		Input:       input,
 		Implicit:    rootdirTimestamp,
 	})
+}
+
+func (p *prebuiltFilesystem) DepsMutator(ctx android.BottomUpMutatorContext) {
+	p.filesystem.DepsMutator(ctx)
+	ctx.AddHostToolDependencies("fsck.erofs", "debugfs", "soong_zip")
 }
 
 func PrebuiltFilesystemFactory() android.Module {

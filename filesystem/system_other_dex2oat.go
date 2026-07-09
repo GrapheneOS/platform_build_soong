@@ -127,6 +127,7 @@ func (m *systemOtherDex2oatImage) DepsMutator(ctx android.BottomUpMutatorContext
 }
 
 func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.ModuleContext) {
+	global := dexpreopt.GetGlobalConfig(ctx)
 	dex2oatModuleName := dexpreopt.Dex2oatModuleName(ctx.Config())
 	var systemImg, systemExtImg, productImg, vendorImg, odmImg android.Path
 	var systemPrebuilt, systemExtPrebuilt, productPrebuilt, vendorPrebuilt, odmPrebuilt bool
@@ -275,6 +276,9 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 		bucketCmd.Flag("--aprotoc-path ").BuiltTool("aprotoc")
 		bucketCmd.Flag("--derive-classpath-path ").BuiltTool("derive_classpath")
 		bucketCmd.FlagWithInput("--apex-manifest-proto-path ", android.PathForModuleSrc(ctx, proptools.String(m.properties.Apex_manifest_proto)))
+		if global.DefaultCompilerFilter != "" {
+			bucketCmd.FlagWithArg("--default-compiler-filter ", global.DefaultCompilerFilter)
+		}
 
 		bucketBuilder.Restat()
 		bucketBuilder.Build("dexopt_generate_buckets_"+p.name, "generate buckets for "+p.name)
@@ -309,9 +313,8 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 		}
 	}
 
-	mergeDir := android.PathForModuleOut(ctx, "merge")
-	stagingDir := mergeDir.Join(ctx, "system_other")
-	stagingDirTimestamp := mergeDir.Join(ctx, "staging_dir.timestamp")
+	stagingDir := android.PathForModuleOutDir(ctx, "merge", "system_other")
+	stagingDirTimestamp := android.PathForModuleOut(ctx, "merge", "staging_dir.timestamp")
 
 	mergeBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
 
@@ -388,7 +391,7 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 	}
 }
 
-func (s *systemOtherDex2oatImage) generateFilesystemConfig(ctx android.ModuleContext, stagingDir, stagingDirTimestamp android.Path) android.Path {
+func (s *systemOtherDex2oatImage) generateFilesystemConfig(ctx android.ModuleContext, stagingDir android.WritableDirectoryPath, stagingDirTimestamp android.Path) android.Path {
 	out := android.PathForModuleOut(ctx, "filesystem_config.txt")
 	ctx.Build(pctx, android.BuildParams{
 		Rule:   fsConfigRule,

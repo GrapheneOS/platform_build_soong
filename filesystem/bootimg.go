@@ -342,7 +342,7 @@ type ramdiskFragmentInfo struct {
 	Ramdisk_type string
 
 	// The root staging directory of the filesystem.
-	RootDir android.Path
+	RootDir android.WritableDirectoryPath
 }
 
 // @auto-generate: gob

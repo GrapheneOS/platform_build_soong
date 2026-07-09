@@ -34,9 +34,12 @@ type CreateNinjaPhonyOnceContext interface {
 	CreateNinjaPhonyOnce(args CNPOArgs) Path
 }
 
+// CNPOArgs is the set of arguments that can be passed to CreateNinjaPhonyOnce().
+// Name and Globs are required, the rest of the fields are optional.
 type CNPOArgs struct {
-	Name  string
-	Globs []string
+	Name                   string
+	Globs                  []string
+	FilterDanglingSymlinks bool
 }
 
 // CreateNinjaPhonyOnce creates a ninja phony with the given name and the dependencies
@@ -68,16 +71,20 @@ func (m *moduleContext) CreateNinjaPhonyOnce(args CNPOArgs) Path {
 	}
 
 	depsUnique := uniquelist.Make(globs)
+	info := NinjaPhoniesGlobsInfo{
+		Globs:                  depsUnique,
+		FilterDanglingSymlinks: args.FilterDanglingSymlinks,
+	}
 	if m.ninjaPhonies == nil {
 		m.ninjaPhonies = make(map[string]NinjaPhoniesGlobsInfo)
-	} else if oldDeps, ok := m.ninjaPhonies[name]; ok {
-		if oldDeps.Globs != depsUnique {
-			m.ModuleErrorf("CreateNinjaPhonyOnce called twice with a different list of deps for phony %q:\n  %s\nand:\n  %s\n",
-				name, oldDeps.Globs.ToSlice(), globs)
+	} else if oldInfo, ok := m.ninjaPhonies[name]; ok {
+		if oldInfo != info {
+			m.ModuleErrorf("CreateNinjaPhonyOnce called twice with different parameters for phony %q:\n  %s\nand:\n  %s\n",
+				name, oldInfo, info)
 		}
 		return PathForPhony(m, name)
 	}
-	m.ninjaPhonies[name] = NinjaPhoniesGlobsInfo{depsUnique}
+	m.ninjaPhonies[name] = info
 	return PathForPhony(m, name)
 }
 
@@ -94,9 +101,9 @@ type ninjaPhonyManager struct{}
 // directly in CreateNinjaPhonyOnce().
 func (n *ninjaPhonyManager) GenerateBuildActions(ctx SingletonContext) {
 	type phonyInfo struct {
-		name  string
-		globs uniquelist.UniqueList[string]
-		deps  []Path
+		name string
+		args NinjaPhoniesGlobsInfo
+		deps []Path
 	}
 
 	// Start these datastructures with 2048 capacity to skip some of the early reallocations.
@@ -111,11 +118,14 @@ func (n *ninjaPhonyManager) GenerateBuildActions(ctx SingletonContext) {
 	for i := 0; i < runtime.NumCPU(); i++ {
 		wg.Go(func() {
 			for phonyInfo := range phoniesChan {
-				globs := phonyInfo.globs
+				globs := phonyInfo.args.Globs
 				globResults := make([][]string, 0, globs.Len())
 				globResultCount := 0
 				for glob := range globs.Iter() {
-					globResult, err := ctx.Glob(pathtools.GlobArgs{Pattern: glob})
+					globResult, err := ctx.Glob(pathtools.GlobArgs{
+						Pattern:                glob,
+						FilterDanglingSymlinks: phonyInfo.args.FilterDanglingSymlinks,
+					})
 					if err != nil {
 						ctx.Errorf("%s", err)
 						continue
@@ -155,17 +165,17 @@ func (n *ninjaPhonyManager) GenerateBuildActions(ctx SingletonContext) {
 		if !ok {
 			return
 		}
-		for name, deps := range commoninfo.NinjaPhonies {
-			if oldDeps, ok := seenPhonies[name]; ok {
-				if oldDeps.globs != deps.Globs {
-					ctx.Errorf("CreateNinjaPhonyOnce called twice with a different list of deps for phony %q:\n  %s\nand:\n  %s\n",
-						name, oldDeps.globs.ToSlice(), deps.Globs.ToSlice())
+		for name, info := range commoninfo.NinjaPhonies {
+			if oldInfo, ok := seenPhonies[name]; ok {
+				if oldInfo.args != info {
+					ctx.Errorf("CreateNinjaPhonyOnce called twice with different parameters for phony %q:\n  %s\nand:\n  %s\n",
+						name, oldInfo.args, info)
 				}
 				continue
 			}
 			phony := &phonyInfo{
-				name:  name,
-				globs: deps.Globs,
+				name: name,
+				args: info,
 			}
 			seenPhonies[name] = phony
 			phoniesChan <- phony
@@ -173,11 +183,11 @@ func (n *ninjaPhonyManager) GenerateBuildActions(ctx SingletonContext) {
 	})
 	close(phoniesChan)
 
+	phonyNames := SortedKeys(seenPhonies)
+
 	wg.Wait()
 
-	// TODO: Should not need to sort, but it seems like VisitAllModuleProxies visits modules
-	// in a nondeterministic order in incremental soong?
-	for _, phonyName := range SortedKeys(seenPhonies) {
+	for _, phonyName := range phonyNames {
 		phony := seenPhonies[phonyName]
 		ctx.Build(pctx, BuildParams{
 			Rule:   blueprint.Phony,

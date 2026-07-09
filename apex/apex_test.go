@@ -11717,6 +11717,150 @@ func TestInstallationRulesForMultipleApexPrebuiltsWithoutSource(t *testing.T) {
 	}
 }
 
+func TestPrebuiltApexAndApexSetWithMissingDependencies(t *testing.T) {
+	t.Parallel()
+
+	prepareForApexTestCommon := android.GroupFixturePreparers(
+		android.PrepareForTestWithAndroidBuildComponents,
+		cc.PrepareForTestWithCcBuildComponents,
+		java.PrepareForTestWithDexpreopt,
+		PrepareForTestWithApexBuildComponents,
+		android.FixtureMergeMockFs(map[string][]byte{
+			"apex_manifest.json":                                       nil,
+			"com.android.test_apex.avbpubkey":                          nil,
+			"com.android.test_apex.pem":                                nil,
+			"system/sepolicy/apex/com.android.test_apex-file_contexts": nil,
+		}),
+	)
+
+	bpSourceApex := `
+		apex_key {
+			name: "com.android.test_apex.key",
+			public_key: "com.android.test_apex.avbpubkey",
+			private_key: "com.android.test_apex.pem",
+		}
+		apex {
+			name: "com.android.test_apex",
+			key: "com.android.test_apex.key",
+			updatable: false,
+		}
+		apex_contributions {
+			name: "test_apex.source.contributions",
+			api_domain: "com.android.test_apex",
+			contents: ["com.android.test_apex"],
+		}
+	`
+
+	bpPrebuiltContributions := `
+		apex_contributions {
+			name: "test_apex.prebuilt.contributions",
+			api_domain: "com.android.test_apex",
+			contents: ["prebuilt_com.google.android.test_apex"],
+		}
+	`
+
+	testCases := []struct {
+		moduleType string
+		fileProp   string
+	}{
+		{
+			moduleType: "apex_set",
+			fileProp:   "set",
+		},
+		{
+			moduleType: "prebuilt_apex",
+			fileProp:   "src",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.moduleType, func(t *testing.T) {
+			t.Run("build from source ignores missing prebuilts", func(t *testing.T) {
+				bpPrebuiltApex := fmt.Sprintf(`
+					%s {
+						name: "com.google.android.test_apex",
+						apex_name: "com.android.test_apex",
+						%s: "missing-file",
+						exported_bootclasspath_fragments: ["missing-fragment"],
+					}
+				`, tc.moduleType, tc.fileProp)
+
+				android.GroupFixturePreparers(
+					prepareForApexTestCommon,
+					android.PrepareForTestWithBuildFlag("RELEASE_APEX_CONTRIBUTIONS_TEST", "test_apex.source.contributions"),
+					android.PrepareForTestDisallowNonExistentPaths,
+					android.FixtureWithRootAndroidBp(bpSourceApex+bpPrebuiltApex+bpPrebuiltContributions),
+				).RunTest(t)
+			})
+
+			t.Run("build from prebuilts fails on missing file", func(t *testing.T) {
+				bpPrebuiltApex := fmt.Sprintf(`
+					%s {
+						name: "com.google.android.test_apex",
+						apex_name: "com.android.test_apex",
+						%s: "missing-file",
+					}
+				`, tc.moduleType, tc.fileProp)
+
+				android.GroupFixturePreparers(
+					prepareForApexTestCommon,
+					android.PrepareForTestWithBuildFlag("RELEASE_APEX_CONTRIBUTIONS_TEST", "test_apex.prebuilt.contributions"),
+					android.PrepareForTestDisallowNonExistentPaths,
+					android.FixtureWithRootAndroidBp(bpSourceApex+bpPrebuiltApex+bpPrebuiltContributions),
+				).
+					ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(`module source path .*\"missing-file\" does not exist`)).
+					RunTest(t)
+			})
+
+			t.Run("build from prebuilts fails on missing SDK module dependency", func(t *testing.T) {
+				bpPrebuiltApex := fmt.Sprintf(`
+					%s {
+						name: "com.google.android.test_apex",
+						apex_name: "com.android.test_apex",
+						%s: "existing-file",
+						exported_bootclasspath_fragments: ["missing-fragment"],
+					}
+				`, tc.moduleType, tc.fileProp)
+
+				android.GroupFixturePreparers(
+					prepareForApexTestCommon,
+					android.FixtureMergeMockFs(map[string][]byte{
+						"existing-file": nil,
+					}),
+					android.PrepareForTestWithBuildFlag("RELEASE_APEX_CONTRIBUTIONS_TEST", "test_apex.prebuilt.contributions"),
+					android.FixtureWithRootAndroidBp(bpSourceApex+bpPrebuiltApex+bpPrebuiltContributions),
+				).
+					ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(`Missing dependency \"missing-fragment\" of \"prebuilt_com.google.android.test_apex\".*`)).
+					RunTest(t)
+			})
+
+			t.Run("build from prebuilts allows missing SDK module dependency if AllowMissingDependencies is true", func(t *testing.T) {
+				bpPrebuiltApex := fmt.Sprintf(`
+					%s {
+						name: "com.google.android.test_apex",
+						apex_name: "com.android.test_apex",
+						%s: "existing-file",
+						exported_bootclasspath_fragments: ["missing-fragment"],
+					}
+				`, tc.moduleType, tc.fileProp)
+
+				result := android.GroupFixturePreparers(
+					prepareForApexTestCommon,
+					android.FixtureMergeMockFs(map[string][]byte{
+						"existing-file": nil,
+					}),
+					android.PrepareForTestWithAllowMissingDependencies,
+					android.PrepareForTestWithBuildFlag("RELEASE_APEX_CONTRIBUTIONS_TEST", "test_apex.prebuilt.contributions"),
+					android.FixtureWithRootAndroidBp(bpSourceApex+bpPrebuiltApex+bpPrebuiltContributions),
+				).RunTest(t)
+
+				missingDeps := result.ModuleForTests(t, "com.google.android.test_apex", "android_common_prebuilt_com.android.test_apex").MissingDeps()
+				android.AssertDeepEquals(t, "missing deps", []string{"prebuilt_missing-fragment"}, missingDeps)
+			})
+		})
+	}
+}
+
 func TestAconfifDeclarationsValidation(t *testing.T) {
 	t.Parallel()
 	aconfigDeclarationLibraryString := func(moduleNames []string) (ret string) {

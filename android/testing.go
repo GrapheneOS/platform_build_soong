@@ -1147,6 +1147,11 @@ func (m TestingModule) Module() Module {
 	return m.module
 }
 
+// MissingDeps returns the missing dependencies of the Module.
+func (m TestingModule) MissingDeps() []string {
+	return m.module.base().commonProperties.MissingDeps
+}
+
 // ModuleProxy returns the ModuleProxy wrapped by the TestingModule.
 func (m TestingModule) ModuleProxy() ModuleProxy {
 	return m.proxy

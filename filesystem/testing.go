@@ -52,6 +52,7 @@ var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 		"treble_labeling_tests",
 		"aapt2",
 		"generate-self-extracting-archive",
+		"zipsync",
 	),
 	android.SetBuildDateFileEnvVarForTests(),
 	android.PrepareForTestWithHostTools(
