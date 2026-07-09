@@ -1872,3 +1872,28 @@ func TestJavaSdkLibrary_Proguard(t *testing.T) {
 	android.AssertStringDoesContain(t, "Proguard dict should come from impl library",
 		proguardInfos[0].ProguardDictionary.String(), "foo.impl")
 }
+
+func TestJavaSdkLibrary_MissingTrackingFiles(t *testing.T) {
+	t.Parallel()
+	android.GroupFixturePreparers(
+		prepareForJavaTest,
+		PrepareForTestWithJavaSdkLibraryFiles,
+	).
+		ExtendWithErrorHandler(android.FixtureExpectsAllErrorsToMatchAPattern([]string{
+			`sdklib is missing tracking files for previously released library versions.`,
+			`The following filegroup modules are missing:`,
+			`  sdklib\.api\.combined\.public\.latest`,
+			`  sdklib-removed\.api\.combined\.public\.latest`,
+			`  sdklib-incompatibilities\.api\.public\.latest`,
+			`To resolve this, please check if:`,
+			`- A 'prebuilt_apis' module type is defined in the corresponding finalized API directory\.`,
+			`- The 'api_dirs' property of that 'prebuilt_apis' module includes the finalized API version \(e\.g\. "30"\)\.`,
+			`- The API signature files \(\.txt\) exist under <path to api prebuilts>/<version>/<scope>/api/\.`,
+		})).
+		RunTestWithBp(t, `
+			java_sdk_library {
+				name: "sdklib",
+				srcs: ["a.java"],
+			}
+		`)
+}

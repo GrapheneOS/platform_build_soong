@@ -1489,11 +1489,15 @@ func (module *SdkLibrary) ComponentDepsMutator(ctx android.BottomUpMutatorContex
 
 		// Add dependencies on the latest finalized version of the API .txt file.
 		latestApiModuleName := module.latestApiModuleName(apiScope)
-		ctx.AddDependency(module, apiScope.latestApiModuleTag, latestApiModuleName)
+		if ctx.OtherModuleExists(latestApiModuleName) {
+			ctx.AddDependency(module, apiScope.latestApiModuleTag, latestApiModuleName)
+		}
 
 		// Add dependencies on the latest finalized version of the remove API .txt file.
 		latestRemovedApiModuleName := module.latestRemovedApiModuleName(apiScope)
-		ctx.AddDependency(module, apiScope.latestRemovedApiModuleTag, latestRemovedApiModuleName)
+		if ctx.OtherModuleExists(latestRemovedApiModuleName) {
+			ctx.AddDependency(module, apiScope.latestRemovedApiModuleTag, latestRemovedApiModuleName)
+		}
 	}
 
 	if module.requiresRuntimeImplementationLibrary() {
@@ -1533,11 +1537,14 @@ func (module *SdkLibrary) DepsMutator(ctx android.BottomUpMutatorContext) {
 		m += "You need to do one of the following:\n"
 		m += "- Add `unsafe_ignore_missing_latest_api: true` to your blueprint (to disable compat tracking)\n"
 		m += "- Add a set of prebuilt txt files representing the last released version of this library for compat checking.\n"
-		m += "  (the current set of API files can be used as a seed for this compatibility tracking\n"
-		m += "\n"
+		m += "  (the current set of API files can be used as a seed for this compatibility tracking)\n\n"
 		m += "The following filegroup modules are missing:\n  "
-		m += strings.Join(missingApiModules, "\n  ") + "\n"
-		m += "Please see the documentation of the prebuilt_apis module type (and a usage example in prebuilts/sdk) for a convenient way to generate these."
+		m += strings.Join(missingApiModules, "\n  ") + "\n\n"
+
+		m += "To resolve this, please check if:\n"
+		m += "- A 'prebuilt_apis' module type is defined in the corresponding finalized API directory.\n"
+		m += "- The 'api_dirs' property of that 'prebuilt_apis' module includes the finalized API version (e.g. \"30\").\n"
+		m += "- The API signature files (.txt) exist under <path to api prebuilts>/<version>/<scope>/api/."
 		ctx.ModuleErrorf(m)
 	}
 
