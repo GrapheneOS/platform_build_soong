@@ -1559,7 +1559,7 @@ func (d *Droidstubs) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 			diffFlag, removedApiFile, d.removedApiFile,
 			msg)
 
-		validations := android.Paths{apiFile, d.apiFile, removedApiFile, d.removedApiFile}
+		validations := android.Paths{d.apiFile, d.removedApiFile}
 		if d.apiLintTimestamp != nil {
 			validations = append(validations, d.apiLintTimestamp)
 		}
