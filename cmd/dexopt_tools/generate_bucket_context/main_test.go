@@ -200,6 +200,9 @@ ro.bionic.arch=arm64-v8a
 				if !strings.Contains(argsStr, "--instruction-set=arm64") {
 					t.Errorf("missing expected --instruction-set argument in manifest: %s", argsStr)
 				}
+				if !strings.Contains(argsStr, "--compiler-filter=verify") {
+					t.Errorf("missing expected --compiler-filter=verify in manifest: %s", argsStr)
+				}
 			}
 		}
 		r.Close()
@@ -315,5 +318,93 @@ import /product/etc/build_${ro.boot.hardware}.prop
 	outFiles := must2(os.ReadDir(cfg.OutDir))
 	if len(outFiles) != 2 { // 1 bucket + 1 dexopt bucket
 		t.Errorf("expected 2 outputs but was %d", len(outFiles))
+	}
+}
+
+func TestRun_WithDefaultCompilerFilter(t *testing.T) {
+	tempDir := must2(os.MkdirTemp("", "generate_bucket_test_filter"))
+	defer os.RemoveAll(tempDir)
+
+	hostRoot := filepath.Join(tempDir, "host_root")
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/app/MyApp"), 0755))
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/etc/classpaths"), 0755))
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/framework/arm64"), 0755))
+
+	buildProp := `ro.product.cpu.abilist=arm64-v8a
+ro.product.cpu.abilist64=arm64-v8a
+ro.build.version.sdk=34
+ro.build.version.codename=REL
+ro.build.version.known_codenames=REL
+ro.bionic.arch=arm64-v8a
+`
+	must(os.WriteFile(filepath.Join(hostRoot, "system/build.prop"), []byte(buildProp), 0644))
+	must(os.WriteFile(filepath.Join(hostRoot, "system/etc/classpaths/bootclasspath.pb"), []byte("pb content"), 0644))
+	must(os.WriteFile(filepath.Join(hostRoot, "system/framework/arm64/boot.art"), []byte("art content"), 0644))
+	must(createApkWithDex(filepath.Join(hostRoot, "system/app/MyApp/MyApp.apk")))
+
+	derivePath := filepath.Join(tempDir, "derive_classpath")
+	must(os.WriteFile(derivePath, []byte("#!/bin/bash\necho \"export DEX2OATBOOTCLASSPATH /system/framework/core-oj.jar\"\necho \"export BOOTCLASSPATH /system/framework/core-oj.jar\"\n"), 0755))
+
+	aapt2Path := filepath.Join(tempDir, "aapt2")
+	must(os.WriteFile(aapt2Path, []byte("#!/bin/bash\necho \"targetSdkVersion:'34'\"\n"), 0755))
+
+	cfg := config{
+		Partition:             "system",
+		NumBuckets:            1,
+		OutDir:                filepath.Join(tempDir, "out"),
+		Threads:               1,
+		DeriveClasspathPath:   derivePath,
+		Aapt2Path:             aapt2Path,
+		DefaultCompilerFilter: "speed",
+	}
+
+	fs := &mockFs{hostRoot: hostRoot}
+
+	if err := run(fs, cfg, tempDir); err != nil {
+		t.Fatalf("run failed: %v", err)
+	}
+
+	outFiles := must2(os.ReadDir(cfg.OutDir))
+	var foundManifest bool
+	for _, f := range outFiles {
+		if !strings.HasSuffix(f.Name(), ".zip") {
+			continue
+		}
+
+		zipPath := filepath.Join(cfg.OutDir, f.Name())
+		r, err := zip.OpenReader(zipPath)
+		if err != nil {
+			t.Fatalf("failed to open generated zip %s: %v", f.Name(), err)
+		}
+
+		for _, zf := range r.File {
+			if zf.Name == "commands.json" {
+				foundManifest = true
+				rc := must2(zf.Open())
+				data := must2(io.ReadAll(rc))
+				rc.Close()
+
+				var manifest manifest
+				if err := json.Unmarshal(data, &manifest); err != nil {
+					t.Fatalf("failed to parse commands.json: %v", err)
+				}
+
+				if len(manifest.Commands) == 0 {
+					continue
+				}
+
+				cmd := manifest.Commands[0]
+				argsStr := strings.Join(cmd.Args, " ")
+
+				if !strings.Contains(argsStr, "--compiler-filter=speed") {
+					t.Errorf("missing expected --compiler-filter=speed in manifest: %s", argsStr)
+				}
+			}
+		}
+		r.Close()
+	}
+
+	if !foundManifest {
+		t.Errorf("failed to find any commands.json in generated buckets")
 	}
 }
