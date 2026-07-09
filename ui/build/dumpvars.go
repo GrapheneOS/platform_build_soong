@@ -16,9 +16,10 @@ package build
 
 import (
 	"bytes"
+	"crypto/md5"
 	"fmt"
-	"io/ioutil"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -77,8 +78,12 @@ func DumpMakeVars(ctx Context, config Config, goals, vars []string) (map[string]
 	var ret map[string]string
 	if len(makeVars) > 0 {
 		// It's not safe to use the same TMPDIR as the build, as that can be removed.
-		tmpDir, err := ioutil.TempDir("", "dumpvars")
-		if err != nil {
+		// Use a stable temporary directory so that ckati caching works if Makefiles access TMPDIR.
+		// Our TMPDIR needs to be unique to the TARGET_PRODUCT, so that product config can be run
+		// in parallel.
+		targetProduct := config.Environment().GetWithDefault("TARGET_PRODUCT", "unset")
+		tmpDir := absPath(ctx, filepath.Join(config.OutDir(), "dumpvars-temp", targetProduct))
+		if err := os.MkdirAll(tmpDir, 0777); err != nil {
 			return nil, err
 		}
 		defer os.RemoveAll(tmpDir)
@@ -87,6 +92,7 @@ func DumpMakeVars(ctx Context, config Config, goals, vars []string) (map[string]
 		CollectEarlyReleaseConfig(ctx, config, QueryEarlyReleaseConfig(ctx, config))
 		ConfigJavaEnvironment(ctx, config.configImpl)
 
+		var err error
 		ret, err = dumpMakeVars(ctx, config, goals, makeVars, tmpDir, DUMPVARS_USER)
 		if err != nil {
 			return ret, err
@@ -115,48 +121,148 @@ func dumpMakeVars(ctx Context, config Config, goals, vars []string, tmpDir strin
 	}
 	defer tool.Finish()
 
-	cmd := Command(ctx, config, e, "dumpvars",
+	cacheConfig := config.Environment().IsEnvTrue("SOONG_CACHE_DUMPVARS")
+	// 1. Run ckati to generate/update the small Ninja file for dumpvars
+	katiCmd := Command(ctx, config, e, "dumpvars-kati",
 		config.KatiBin(),
 		"-f", "build/make/core/config.mk",
 		"--color_warnings",
 		"--kati_stats",
 		"dump-many-vars",
 		"MAKECMDGOALS="+strings.Join(goals, " "))
-	if targetRelease, ok := cmd.Environment.Get("TARGET_RELEASE"); ok {
-		cmd.Args = append(cmd.Args, fmt.Sprintf("TARGET_RELEASE=%s", targetRelease))
-		cmd.Environment.Unset("TARGET_RELEASE")
+	if cacheConfig {
+		katiCmd.Args = append(katiCmd.Args,
+			"--ninja",
+			"--ninja_dir="+config.SoongOutDir(),
+			"--regen")
+	}
+
+	// Suffix needs to include TARGET_PRODUCT.
+	targetProduct := config.Environment().GetWithDefault("TARGET_PRODUCT", "unset")
+	var suffix string
+	var rc_suffix string
+	switch which {
+	case DUMPVARS_PRE_CONFIG:
+		rc_suffix = ".preconfig"
+		suffix = rc_suffix + "." + targetProduct
+	case DUMPVARS_PRODUCT_CONFIG:
+		// Put the files where the rest of our code expects to find them.
+		// The individual files already have TARGET_PRODUCT in the name.
+		rc_suffix = ""
+		suffix = ".productconfig." + targetProduct
+	case DUMPVARS_USER:
+		hasher := md5.New()
+		hasher.Write([]byte(strings.Join(goals, ",")))
+		hasher.Write([]byte("|"))
+		hasher.Write([]byte(strings.Join(vars, ",")))
+		rc_suffix = fmt.Sprintf(".user_%x", hasher.Sum(nil))
+		suffix = rc_suffix + "." + targetProduct
+	default:
+		rc_suffix = ".unknown"
+		suffix = rc_suffix + "." + targetProduct
+	}
+	katiCmd.Args = append(katiCmd.Args,
+		"--ninja_suffix="+suffix,
+		"DUMPVARS_CONFIG_SUFFIX="+rc_suffix)
+
+	// Pass TARGET_RELEASE as a command argument.
+	if targetRelease, ok := katiCmd.Environment.Get("TARGET_RELEASE"); ok {
+		katiCmd.Args = append(katiCmd.Args, fmt.Sprintf("TARGET_RELEASE=%s", targetRelease))
+		katiCmd.Environment.Unset("TARGET_RELEASE")
 	}
 	switch which {
 	case DUMPVARS_PRE_CONFIG:
-		cmd.Environment.Set("CALLED_PRE_PRODUCT_CONFIG", "true")
+		katiCmd.Environment.Set("CALLED_PRE_PRODUCT_CONFIG", "true")
 	case DUMPVARS_PRODUCT_CONFIG:
-		cmd.Environment.Set("WRITE_SOONG_VARIABLES", "true")
+		katiCmd.Environment.Set("WRITE_SOONG_VARIABLES", "true")
 	default:
 	}
-	cmd.Environment.Set("CALLED_FROM_SETUP", "true")
-	cmd.Environment.Set("DUMP_MANY_VARS", strings.Join(vars, " "))
+	katiCmd.Environment.Set("CALLED_FROM_SETUP", "true")
+	katiCmd.Environment.Set("DUMP_MANY_VARS", strings.Join(vars, " "))
 	if tmpDir != "" {
-		cmd.Environment.Set("TMPDIR", tmpDir)
+		katiCmd.Environment.Set("TMPDIR", tmpDir)
 	}
-	cmd.Sandbox = dumpvarsSandbox
 	output := bytes.Buffer{}
-	cmd.Stdout = &output
-	pipe, err := cmd.StderrPipe()
+	katiCmd.Sandbox = dumpvarsSandbox
+	if !cacheConfig {
+		katiCmd.Stdout = &output
+	}
+
+	katiPipe, err := katiCmd.StderrPipe()
 	if err != nil {
 		return nil, fmt.Errorf("Error getting output pipe for kati: %s", err)
 	}
-	if err := cmd.Start(); err != nil {
+	// Run kati and wait for it to complete.
+	if err = func() error {
+		ek := ctx.BeginTrace(metrics.RunKati, "kati"+suffix)
+		defer ek.End()
+		if err = katiCmd.Start(); err != nil {
+			return err
+		}
+		status.KatiReader(tool, katiPipe)
+		if err = katiCmd.Wait(); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
 		return nil, err
 	}
-	// TODO: error out when Stderr contains any content
-	status.KatiReader(tool, pipe)
-	if err := cmd.Wait(); err != nil {
-		return nil, err
+
+	if cacheConfig {
+		en := ctx.BeginTrace(metrics.RunKati, "ninja"+suffix)
+		defer en.End()
+		// 2. Run the prebuilt ninja binary on the generated ninja file to print values
+		ninjaFile := filepath.Join(config.SoongOutDir(), "build"+suffix+".ninja")
+		var ninjaArgs []string
+		var ninjaBin string
+		switch config.ninjaCommand {
+		case NINJA_SISO:
+			sisoLogDir := filepath.Join(config.LogsDir(), "siso"+suffix)
+			// create log dir, otherwise glog will use /tmp instead.
+			err := os.MkdirAll(sisoLogDir, 0777)
+			if err != nil {
+				ctx.Fatalf("Failed to create siso log dir: %v\n", err)
+			}
+			ninjaBin = config.SisoBin()
+			ninjaArgs = []string{
+				"--log_dir", sisoLogDir, // for glog, e.g. siso.*INFO*
+				"ninja",
+			}
+		default:
+			ninjaBin = config.NinjaBin()
+		}
+		ninjaArgs = append(ninjaArgs, "-f", ninjaFile, "--quiet", "dump-many-vars")
+		ninjaCmd := Command(ctx, config, e, "dumpvars-ninja", ninjaBin, ninjaArgs...)
+		if tmpDir != "" {
+			ninjaCmd.Environment.Set("TMPDIR", tmpDir)
+		}
+		if config.ninjaCommand == NINJA_SISO {
+			ninjaCmd.Environment.Set("SISO_EXPERIMENTS", "ignore-missing-outputs")
+		}
+		ninjaCmd.Sandbox = dumpvarsSandbox
+
+		ninjaCmd.Stdout = &output
+		ninjaPipe, err := ninjaCmd.StderrPipe()
+		if err != nil {
+			return nil, fmt.Errorf("Error getting output pipe for ninja: %s", err)
+		}
+		if err := ninjaCmd.Start(); err != nil {
+			return nil, err
+		}
+		status.KatiReader(tool, ninjaPipe)
+		if err := ninjaCmd.Wait(); err != nil {
+			return nil, err
+		}
 	}
 
 	ret := make(map[string]string, len(vars))
 	for _, line := range strings.Split(output.String(), "\n") {
 		if len(line) == 0 {
+			continue
+		}
+		// Skip ninja output lines (e.g. progress status or info messages).
+		// We pass --quiet to ninja to suppress progress, but keep this as a safety valve.
+		if strings.HasPrefix(line, "[") || strings.HasPrefix(line, "ninja:") {
 			continue
 		}
 
