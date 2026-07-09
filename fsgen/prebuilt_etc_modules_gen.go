@@ -599,7 +599,10 @@ func getstageDeviceFileProps(ctx android.LoadHookContext) []filesystem.StageDevi
 		}
 	}
 	slices.SortFunc(stageDeviceFileProps, func(a, b filesystem.StageDeviceFilePairProp) int {
-		return strings.Compare(*a.Src, *b.Src)
+		if cmp := strings.Compare(*a.Src, *b.Src); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(*a.Dst, *b.Dst)
 	})
 
 	return stageDeviceFileProps
