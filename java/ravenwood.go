@@ -123,6 +123,7 @@ func ravenwoodTestFactory() android.Module {
 
 	// Enable Ravenizer for ravenwood tests by default.
 	module.Module.properties.Ravenizer.Enabled = proptools.BoolPtr(true)
+	module.Module.properties.Ravenizer.Strip_mockito = proptools.BoolPtr(true)
 
 	InitJavaModule(module, android.DeviceSupported)
 	android.InitDefaultableModule(module)
@@ -247,9 +248,6 @@ func (r *ravenwoodTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 				r.extraClasspathJars = append(r.extraClasspathJars, dep.ImplementationAndResourcesJars...)
 				// Adding the jars in extraDepCombinedJars adds them to the final jar.
 				r.extraDepCombinedJars = append(r.extraDepCombinedJars, dep.ImplementationAndResourcesJars...)
-
-				// Strip mockito from the imported module by default.
-				r.Module.ravenizer.strip_mockito = true
 			}
 			if proptools.BoolDefault(imp.Include_resources, true) {
 				// Steal the resource APK from the imported module.
@@ -270,9 +268,6 @@ func (r *ravenwoodTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 			// Dependencies tagged with instrumentationForTag are already included in
 			// the build classpath, so they don't need to be added to r.extraClasspathJars.
 			r.extraDepCombinedJars = append(r.extraDepCombinedJars, dep.ImplementationAndResourcesJars...)
-
-			// Strip mockito from the target app by default.
-			r.Module.ravenizer.strip_mockito = true
 
 			// Install the resource APK from the target app.
 			targetResourceApk = dep.AndroidLibraryDependencyInfo.ExportPackage
