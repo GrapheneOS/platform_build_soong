@@ -50,6 +50,7 @@ var (
 func init() {
 	android.RegisterParallelSingletonType("testsuites", testSuiteFilesFactory).AddToolDeps(
 		"cts-api-map",
+		"cts_chunker",
 		"file_metadata_generation",
 		"generate_gts_shared_report",
 		"merge_zips",
@@ -296,7 +297,11 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 	}
 
 	for _, suite := range allCompatibilitySuitePackages {
-		buildCompatibilitySuitePackage(ctx, suite, slices.Clone(allTestSuiteInstalls[suite.Name]), testSuiteModules[suite.Name], slices.Clone(testInstalledSharedLibs[suite.Name]))
+		sourceSuite := suite.Name
+		if suite.SourceSuite != "" {
+			sourceSuite = suite.SourceSuite
+		}
+		buildCompatibilitySuitePackage(ctx, suite, slices.Clone(allTestSuiteInstalls[sourceSuite]), testSuiteModules[sourceSuite], slices.Clone(testInstalledSharedLibs[sourceSuite]), sourceSuite, compatSubdirs[sourceSuite])
 		if suite.Name == "cts" {
 			generateCtsCoverageReports(ctx, allTestSuiteSrcs)
 		}
@@ -843,6 +848,8 @@ func buildCompatibilitySuitePackage(
 	testSuiteFiles android.Paths,
 	testSuiteModules []android.ModuleProxy,
 	testSuiteLibs android.Paths,
+	sourceSuiteName string,
+	sourceSubdir string,
 ) {
 	testSuiteName := suite.Name
 	subdir := fmt.Sprintf("android-%s", testSuiteName)
@@ -851,15 +858,37 @@ func buildCompatibilitySuitePackage(
 	}
 
 	hostOutSuite := android.PathForHostInstall(ctx, testSuiteName)
-	hostOutTestCases := hostOutSuite.Join(ctx, subdir, "testcases")
+	testcaseDirName := "testcases"
+	if suite.ChunkTestcases {
+		testcaseDirName = "chunked-testcases"
+	}
+	hostOutTestCases := hostOutSuite.Join(ctx, subdir, testcaseDirName)
 	hostOutTools := hostOutSuite.Join(ctx, subdir, "tools")
+	sourceHostOutSuite := android.PathForHostInstall(ctx, sourceSuiteName)
+	sourceHostOutTestCases := sourceHostOutSuite.Join(ctx, sourceSubdir, "testcases")
 	testSuiteFiles = slices.DeleteFunc(testSuiteFiles, func(f android.Path) bool {
-		return !strings.HasPrefix(f.String(), hostOutTestCases.String()+"/")
+		return !strings.HasPrefix(f.String(), sourceHostOutTestCases.String()+"/")
 	})
 
 	// Some make rules still rely on the zip being at this location
 	out := hostOutSuite.Join(ctx, fmt.Sprintf("android-%s.zip", testSuiteName))
 	builder := android.NewRuleBuilder(pctx, ctx)
+
+	if suite.ChunkTestcases {
+		chunkerCmd := builder.Command().BuiltTool("cts_chunker").
+			FlagWithArg("--source-dir-path ", sourceHostOutTestCases.String()).
+			FlagWithArg("--output-dir-path ", hostOutTestCases.String())
+
+		for _, f := range testSuiteFiles {
+			chunkerCmd.Implicit(f)
+		}
+		for _, f := range testSuiteLibs {
+			chunkerCmd.Implicit(f)
+		}
+		if suite.DynamicConfig != nil {
+			chunkerCmd.Implicit(sourceHostOutTestCases.Join(ctx, sourceSuiteName+".dynamic"))
+		}
+	}
 	cmd := builder.Command().BuiltTool("soong_zip").
 		FlagWithOutput("-o ", out).
 		FlagWithArg("-e ", subdir+"/tools/version.txt").
@@ -891,13 +920,6 @@ func buildCompatibilitySuitePackage(
 			FlagWithArg("-e ", subdir+"/tools/aliases").
 			FlagWithInput("-f ", suite.Aliases)
 		builder.Command().BuiltTool("cp").Input(suite.Aliases).Output(hostOutTools.Join(ctx, "aliases"))
-	}
-
-	if suite.DynamicConfig != nil {
-		cmd.
-			FlagWithArg("-e ", subdir+"/testcases/"+testSuiteName+".dynamic").
-			FlagWithInput("-f ", suite.DynamicConfig)
-		builder.Command().BuiltTool("cp").Input(suite.DynamicConfig).Output(hostOutTestCases.Join(ctx, testSuiteName+".dynamic"))
 	}
 
 	hostSharedLibs := suite.HostSharedLibs
@@ -934,16 +956,31 @@ func buildCompatibilitySuitePackage(
 			FlagWithInput("-f ", notice)
 	}
 
-	cmd.FlagWithArg("-C ", hostOutSuite.String())
-	for _, f := range testSuiteFiles {
-		cmd.FlagWithInput("-f ", f)
-	}
+	if suite.ChunkTestcases {
+		chunksDir := hostOutTestCases.Join(ctx, "_chunks")
+		indexFile := hostOutTestCases.Join(ctx, "_chunks_index.json")
+		cmd.FlagWithArg("-C ", hostOutSuite.String()).
+			FlagWithArg("-D ", chunksDir.String()).
+			FlagWithArg("-e ", subdir+"/"+testcaseDirName+"/_chunks_index.json").
+			FlagWithArg("-f ", indexFile.String())
+	} else {
+		if suite.DynamicConfig != nil {
+			cmd.
+				FlagWithArg("-e ", subdir+"/testcases/"+testSuiteName+".dynamic").
+				FlagWithInput("-f ", suite.DynamicConfig)
+			builder.Command().BuiltTool("cp").Input(suite.DynamicConfig).Output(hostOutTestCases.Join(ctx, testSuiteName+".dynamic"))
+		}
 
-	cmd.FlagWithArg("-C ", hostOutSuite.String())
-	for _, f := range testSuiteLibs {
-		cmd.FlagWithInput("-f ", f)
-	}
+		cmd.FlagWithArg("-C ", hostOutSuite.String())
+		for _, f := range testSuiteFiles {
+			cmd.FlagWithInput("-f ", f)
+		}
 
+		cmd.FlagWithArg("-C ", hostOutSuite.String())
+		for _, f := range testSuiteLibs {
+			cmd.FlagWithInput("-f ", f)
+		}
+	}
 	addJdkToZip(ctx, cmd, subdir)
 
 	builder.Build("compatibility_zip_"+testSuiteName, fmt.Sprintf("Compatibility test suite zip %q", testSuiteName))
@@ -1146,6 +1183,10 @@ type compatibilityTestSuitePackageProperties struct {
 	// Path to the config defining command aliases for the test suite console.
 	Aliases *string `android:"path"`
 	phony.PhonyProperties
+	// If set, the test suite will package modules from the specified source suite instead of its own name.
+	Source_suite *string
+	// If true, the testcases sub directory will be chunked using cts_chunker.
+	Chunk_testcases *bool
 }
 
 type compatibilityTestSuitePackage struct {
@@ -1167,6 +1208,8 @@ type compatibilitySuitePackageInfo struct {
 	NoDist            bool
 	TestSuiteSubdir   string
 	Aliases           android.Path
+	SourceSuite       string
+	ChunkTestcases    bool
 }
 
 var compatibilitySuitePackageProvider = blueprint.NewProvider[compatibilitySuitePackageInfo]()
@@ -1209,6 +1252,9 @@ func (m *compatibilityTestSuitePackage) DepsMutator(ctx android.BottomUpMutatorC
 	}
 	for _, host_shared_lib := range m.properties.Host_shared_libs {
 		ctx.AddVariationDependencies(variations, ctspHostSharedLibDeptag, host_shared_lib)
+	}
+	if proptools.Bool(m.properties.Chunk_testcases) {
+		ctx.AddVariationDependencies(variations, ctspHostToolDeptag, "cts_restorer")
 	}
 }
 
@@ -1295,6 +1341,8 @@ func (m *compatibilityTestSuitePackage) GenerateAndroidBuildActions(ctx android.
 		NoDist:            proptools.Bool(m.properties.No_dist),
 		TestSuiteSubdir:   proptools.String(m.properties.Test_suite_subdir),
 		Aliases:           aliases,
+		SourceSuite:       proptools.String(m.properties.Source_suite),
+		ChunkTestcases:    proptools.Bool(m.properties.Chunk_testcases),
 	})
 
 	// Make compatibility_test_suite_package a SourceFileProducer so that it can be used by other modules.
