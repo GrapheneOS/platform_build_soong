@@ -12750,7 +12750,6 @@ func TestApexDependencyToBundledLib(t *testing.T) {
 		cc_library {
 			name: "libbar",
 			srcs: ["bar.c"],
-			target_bundle: "libbundle",
 			stl: "none",
 			apex_available: ["//apex_available:platform", "myapex"],
 			min_sdk_version: "29",
@@ -12759,7 +12758,6 @@ func TestApexDependencyToBundledLib(t *testing.T) {
 		cc_library_bundle {
 			name: "libbundle",
 			bundled_libs: ["libbar"],
-			redirect_to_bundle: false,
 			stl: "none",
 		}
 	`)

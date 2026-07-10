@@ -124,10 +124,6 @@ type LibraryProperties struct {
 
 	// If this is a vendor public library, properties to describe the vendor public library stubs.
 	Vendor_public_library vendorPublicLibraryProperties
-
-	// Name of a cc_library_bundle module that bundles this. Clients will use the bundle library
-	// instead of this.
-	Target_bundle *string
 }
 
 type StubsProperties struct {
@@ -312,12 +308,7 @@ func LibraryHostSharedFactory() android.Module {
 
 type BundleProperties struct {
 	// Bundled_libs is a list of individual libraries that should be aggregated into this bundle.
-	// For core platform variants, dependencies on these libraries will be redirected to this bundle.
 	Bundled_libs []string
-
-	// If true, dependencies on bundled libraries will be redirected to this bundle.
-	// Defaults to false.
-	Redirect_to_bundle *bool
 }
 
 // bundleLibraryDecorator is a decorator for cc_library that supports bundling multiple libraries
@@ -326,13 +317,6 @@ type bundleLibraryDecorator struct {
 	*libraryDecorator
 	BundleProperties BundleProperties
 	bundledLibNames  []string
-}
-
-func (bundle *bundleLibraryDecorator) linkerInit(ctx BaseModuleContext) {
-	bundle.libraryDecorator.linkerInit(ctx)
-	if !proptools.Bool(bundle.BundleProperties.Redirect_to_bundle) {
-		bundle.baseInstaller.Properties.Relative_install_path = proptools.StringPtr("bundles")
-	}
 }
 
 // linkerDeps for bundleLibraryDecorator ensures that bundled libraries are linked with
@@ -467,15 +451,11 @@ func (bundle *bundleLibraryDecorator) link(ctx ModuleContext,
 }
 
 // Installs the bundle along with the symlinks to the bundled libraries.
-// They are installed in subdir("bundles") when redirect_to_bundle:false.
 func (bundle *bundleLibraryDecorator) install(ctx ModuleContext, file android.Path) {
+	// They are installed in subdir("bundles").
+	bundle.baseInstaller.subDir = "bundles"
 	for _, symlink := range bundle.bundledLibNames {
-		// To avoid duplicate rules between symlinks and original libs, add PackagingSpec if redirect_to_bundle:true.
-		if proptools.Bool(bundle.BundleProperties.Redirect_to_bundle) {
-			ctx.PackageAbsoluteSymlink(bundle.baseInstaller.installDir(ctx), symlink, file.Base())
-		} else {
-			ctx.InstallAbsoluteSymlink(bundle.baseInstaller.installDir(ctx), symlink, file.Base())
-		}
+		ctx.InstallAbsoluteSymlink(bundle.baseInstaller.installDir(ctx), symlink, file.Base())
 	}
 
 	bundle.baseInstaller.install(ctx, file)
@@ -495,17 +475,6 @@ func bundleLibraryFactory() android.Module {
 	module.linker = bundle
 	module.installer = bundle
 	module.AddProperties(&bundle.BundleProperties)
-
-	android.AddLoadHook(module, func(ctx android.LoadHookContext) {
-		// When redirecting to bundles, then the bundle overrides the bundled libraries
-		if proptools.Bool(bundle.BundleProperties.Redirect_to_bundle) {
-			ctx.AppendProperties(&struct {
-				Overrides []string
-			}{
-				Overrides: bundle.BundleProperties.Bundled_libs,
-			})
-		}
-	})
 
 	return module.Init()
 }
@@ -1131,8 +1100,6 @@ type libraryInterface interface {
 	setVersionScriptPath(path android.OptionalPath)
 
 	installable() *bool
-
-	targetBundle() string
 }
 
 func (library *libraryDecorator) symbolsFile() *string {
@@ -1145,10 +1112,6 @@ func (library *libraryDecorator) setSymbolFilePath(path android.Path) {
 
 func (library *libraryDecorator) setVersionScriptPath(path android.OptionalPath) {
 	library.versionScriptPath = path
-}
-
-func (library *libraryDecorator) targetBundle() string {
-	return String(library.Properties.Target_bundle)
 }
 
 // A minimal interface of BaseModuleContext, for use in IncomingTransition.

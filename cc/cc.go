@@ -4766,13 +4766,6 @@ func (c *Module) Xom() *bool {
 	return nil
 }
 
-func (c *Module) TargetBundle() string {
-	if library, ok := c.linker.(libraryInterface); ok {
-		return library.targetBundle()
-	}
-	return ""
-}
-
 func (c *Module) Object() bool {
 	if o, ok := c.linker.(interface {
 		object() bool
