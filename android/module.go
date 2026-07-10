@@ -284,6 +284,7 @@ func SortedUniqueNamedPaths(l NamedPaths) NamedPaths {
 	return l[:k+1]
 }
 
+// @auto-generate: copyfrom
 type nameProperties struct {
 	// The name of the module.  Must be unique across all modules.
 	Name *string
@@ -291,6 +292,7 @@ type nameProperties struct {
 
 // Properties common to all modules inheriting from ModuleBase. These properties are automatically
 // inherited by sub-modules created with ctx.CreateModule()
+// @auto-generate: copyfrom
 type commonProperties struct {
 	// emit build rules for this module
 	//
@@ -571,6 +573,7 @@ type commonProperties struct {
 
 // Properties common to all modules inheriting from ModuleBase. Unlike commonProperties, these
 // properties are NOT automatically inherited by sub-modules created with ctx.CreateModule()
+// @auto-generate: copyfrom
 type baseProperties struct {
 	// names of other modules to install if this module is installed
 	Required proptools.Configurable[[]string] `android:"arch_variant"`
@@ -698,6 +701,7 @@ func (t TaggedDistFiles) merge(other TaggedDistFiles) TaggedDistFiles {
 	return t
 }
 
+// @auto-generate: copyfrom
 type hostAndDeviceProperties struct {
 	// If set to true, build a variant of the module for the host.  Defaults to false.
 	Host_supported *bool
@@ -706,6 +710,7 @@ type hostAndDeviceProperties struct {
 	Device_supported *bool
 }
 
+// @auto-generate: copyfrom
 type hostCrossProperties struct {
 	// If set to true, build a variant of the module for the host cross.  Defaults to true.
 	Host_cross_supported *bool

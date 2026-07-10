@@ -9,6 +9,7 @@ import (
 	"github.com/google/blueprint/proptools"
 	"github.com/google/blueprint/uniquelist"
 	"reflect"
+	"slices"
 	"unsafe"
 )
 
@@ -3865,6 +3866,22 @@ func (r RequiredFilesFromPrebuiltApexInfo) GetTypeId() int16 {
 
 // end of deapexer.go
 
+// begin of defaults.go
+func init() {
+}
+
+func (c *defaultsProperties) CopyFrom(src interface{}) bool {
+	s, ok := src.(*defaultsProperties)
+	if !ok {
+		return false
+	}
+	*c = *s
+	c.Defaults = slices.Clone(s.Defaults)
+	return true
+}
+
+// end of defaults.go
+
 // begin of dirgroup.go
 func init() {
 	DirInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(DirInfo) })
@@ -5689,6 +5706,210 @@ var NamedPathsGobRegId int16
 
 func (r NamedPaths) GetTypeId() int16 {
 	return NamedPathsGobRegId
+}
+
+func (c *nameProperties) CopyFrom(src interface{}) bool {
+	s, ok := src.(*nameProperties)
+	if !ok {
+		return false
+	}
+	*c = *s
+	if s.Name != nil {
+		val := *s.Name
+		c.Name = &val
+	}
+	return true
+}
+
+func (c *commonProperties) CopyFrom(src interface{}) bool {
+	s, ok := src.(*commonProperties)
+	if !ok {
+		return false
+	}
+	*c = *s
+	c.Enabled = s.Enabled.Clone()
+	c.Visibility = slices.Clone(s.Visibility)
+	c.Licenses = slices.Clone(s.Licenses)
+	if s.Effective_package_name != nil {
+		val := *s.Effective_package_name
+		c.Effective_package_name = &val
+	}
+	c.Effective_license_text = slices.Clone(s.Effective_license_text)
+	c.Effective_license_kinds = slices.Clone(s.Effective_license_kinds)
+	c.Effective_license_conditions = slices.Clone(s.Effective_license_conditions)
+	c.Compile_multilib = s.Compile_multilib.Clone()
+	c.Target.Host.Compile_multilib = s.Target.Host.Compile_multilib.Clone()
+	c.Target.Android.Compile_multilib = s.Target.Android.Compile_multilib.Clone()
+	if s.Target.Android.Enabled != nil {
+		val := *s.Target.Android.Enabled
+		c.Target.Android.Enabled = &val
+	}
+	if s.Proprietary != nil {
+		val := *s.Proprietary
+		c.Proprietary = &val
+	}
+	if s.Owner != nil {
+		val := *s.Owner
+		c.Owner = &val
+	}
+	if s.Vendor != nil {
+		val := *s.Vendor
+		c.Vendor = &val
+	}
+	if s.Soc_specific != nil {
+		val := *s.Soc_specific
+		c.Soc_specific = &val
+	}
+	if s.Device_specific != nil {
+		val := *s.Device_specific
+		c.Device_specific = &val
+	}
+	if s.Product_specific != nil {
+		val := *s.Product_specific
+		c.Product_specific = &val
+	}
+	if s.System_ext_specific != nil {
+		val := *s.System_ext_specific
+		c.System_ext_specific = &val
+	}
+	if s.Recovery != nil {
+		val := *s.Recovery
+		c.Recovery = &val
+	}
+	if s.Ramdisk != nil {
+		val := *s.Ramdisk
+		c.Ramdisk = &val
+	}
+	if s.Vendor_ramdisk != nil {
+		val := *s.Vendor_ramdisk
+		c.Vendor_ramdisk = &val
+	}
+	if s.Ota_recovery_ramdisk != nil {
+		val := *s.Ota_recovery_ramdisk
+		c.Ota_recovery_ramdisk = &val
+	}
+	if s.Install_path_skip_first_stage_ramdisk_dir != nil {
+		val := *s.Install_path_skip_first_stage_ramdisk_dir
+		c.Install_path_skip_first_stage_ramdisk_dir = &val
+	}
+	if s.Vendor_kernel_ramdisk != nil {
+		val := *s.Vendor_kernel_ramdisk
+		c.Vendor_kernel_ramdisk = &val
+	}
+	if s.Debug_ramdisk != nil {
+		val := *s.Debug_ramdisk
+		c.Debug_ramdisk = &val
+	}
+	if s.Test_harness_ramdisk != nil {
+		val := *s.Test_harness_ramdisk
+		c.Test_harness_ramdisk = &val
+	}
+	if s.System_dlkm_specific != nil {
+		val := *s.System_dlkm_specific
+		c.System_dlkm_specific = &val
+	}
+	if s.Ota_recovery_dlkm_specific != nil {
+		val := *s.Ota_recovery_dlkm_specific
+		c.Ota_recovery_dlkm_specific = &val
+	}
+	if s.Vendor_dlkm_specific != nil {
+		val := *s.Vendor_dlkm_specific
+		c.Vendor_dlkm_specific = &val
+	}
+	if s.Odm_dlkm_specific != nil {
+		val := *s.Odm_dlkm_specific
+		c.Odm_dlkm_specific = &val
+	}
+	if s.Native_bridge_supported != nil {
+		val := *s.Native_bridge_supported
+		c.Native_bridge_supported = &val
+	}
+	if s.Lfi_supported != nil {
+		val := *s.Lfi_supported
+		c.Lfi_supported = &val
+	}
+	if s.CreateAllSupportedOsVariants != nil {
+		val := *s.CreateAllSupportedOsVariants
+		c.CreateAllSupportedOsVariants = &val
+	}
+	c.CompileTarget.Arch.Abi = slices.Clone(s.CompileTarget.Arch.Abi)
+	c.CompileTarget.Arch.ArchFeatures = slices.Clone(s.CompileTarget.Arch.ArchFeatures)
+	c.CompileMultiTargets = slices.Clone(s.CompileMultiTargets)
+	if s.No_full_install != nil {
+		val := *s.No_full_install
+		c.No_full_install = &val
+	}
+	c.MissingDeps = slices.Clone(s.MissingDeps)
+	c.DebugMutators = slices.Clone(s.DebugMutators)
+	c.DebugVariations = slices.Clone(s.DebugVariations)
+	if s.Team != nil {
+		val := *s.Team
+		c.Team = &val
+	}
+	if s.Use_generic_config != nil {
+		val := *s.Use_generic_config
+		c.Use_generic_config = &val
+	}
+	if s.Unchecked_module != nil {
+		val := *s.Unchecked_module
+		c.Unchecked_module = &val
+	}
+	if s.Split_all_variants != nil {
+		val := *s.Split_all_variants
+		c.Split_all_variants = &val
+	}
+	return true
+}
+
+func (c *baseProperties) CopyFrom(src interface{}) bool {
+	s, ok := src.(*baseProperties)
+	if !ok {
+		return false
+	}
+	*c = *s
+	c.Required = s.Required.Clone()
+	c.Host_required = slices.Clone(s.Host_required)
+	c.Target_required = slices.Clone(s.Target_required)
+	if s.Soong_config_base_module_type != nil {
+		val := *s.Soong_config_base_module_type
+		c.Soong_config_base_module_type = &val
+	}
+	c.Init_rc = s.Init_rc.Clone()
+	c.Vintf_fragments = s.Vintf_fragments.Clone()
+	c.Vintf_fragment_modules = s.Vintf_fragment_modules.Clone()
+	c.Overrides = slices.Clone(s.Overrides)
+	c.Runtime_host_tool_deps = slices.Clone(s.Runtime_host_tool_deps)
+	return true
+}
+
+func (c *hostAndDeviceProperties) CopyFrom(src interface{}) bool {
+	s, ok := src.(*hostAndDeviceProperties)
+	if !ok {
+		return false
+	}
+	*c = *s
+	if s.Host_supported != nil {
+		val := *s.Host_supported
+		c.Host_supported = &val
+	}
+	if s.Device_supported != nil {
+		val := *s.Device_supported
+		c.Device_supported = &val
+	}
+	return true
+}
+
+func (c *hostCrossProperties) CopyFrom(src interface{}) bool {
+	s, ok := src.(*hostCrossProperties)
+	if !ok {
+		return false
+	}
+	*c = *s
+	if s.Host_cross_supported != nil {
+		val := *s.Host_cross_supported
+		c.Host_cross_supported = &val
+	}
+	return true
 }
 
 func (r InstallFilesInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
