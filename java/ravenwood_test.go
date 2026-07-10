@@ -390,3 +390,24 @@ func checkInt64Ptr(t *testing.T, msg string, a *int64, b int64) {
 		t.Errorf("%s = %v, want %v", msg, *a, b)
 	}
 }
+
+func TestRavenwoodTestAllowMissingDependencies(t *testing.T) {
+	ctx := android.GroupFixturePreparers(
+		PrepareForIntegrationTestWithJava,
+		etc.PrepareForTestWithPrebuiltEtc,
+		aconfig.PrepareForTestWithAconfigBuildComponents,
+		prepareRavenwoodRuntime,
+		android.PrepareForTestWithAllowMissingDependencies,
+	).RunTestWithBp(t, `
+		android_ravenwood_test {
+			name: "ravenwood-test-missing-import",
+			import: {
+				name: "missing-module",
+			},
+			instrumentation_for: "missing-inst-for",
+		}
+	`)
+
+	CheckModuleHasDependency(t, ctx.TestContext, "ravenwood-test-missing-import", "android_common", "missing-module")
+	CheckModuleHasDependency(t, ctx.TestContext, "ravenwood-test-missing-import", "android_common", "missing-inst-for")
+}

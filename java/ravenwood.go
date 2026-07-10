@@ -240,7 +240,9 @@ func (r *ravenwoodTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	if imp := r.ravenwoodTestProperties.Import; imp != nil {
 		importModule := ctx.GetDirectDepProxyWithTag(imp.Name, ravenwoodImportTag)
 
-		if dep, ok := android.OtherModuleProvider(ctx, importModule, JavaInfoProvider); ok {
+		if importModule.IsNil() {
+			reportMissing(ctx, imp.Name)
+		} else if dep, ok := android.OtherModuleProvider(ctx, importModule, JavaInfoProvider); ok {
 			if proptools.BoolDefault(imp.Include_classes, true) {
 				// Steal the jars from the imported module.
 				// Adding the jars in extraClasspathJars adds them to the classpath for compilation.
@@ -279,6 +281,8 @@ func (r *ravenwoodTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		} else {
 			reportMissing(ctx, targetApp[0].Name())
 		}
+	} else if targetAppName := proptools.String(r.ravenwoodTestProperties.Instrumentation_for); targetAppName != "" {
+		reportMissing(ctx, targetAppName)
 	}
 
 	// When setting the manifest property, we only want to set it for aaptProperties.
@@ -702,11 +706,7 @@ func (r *ravenwoodLibgroup) GenerateAndroidBuildActions(ctx android.ModuleContex
 			}
 		}
 		if !allAconfigFound {
-			if ctx.Config().AllowMissingDependencies() {
-				ctx.AddMissingDependencies([]string{aconfig.AllAconfigModule})
-			} else {
-				ctx.ModuleErrorf("missing dependency %q", aconfig.AllAconfigModule)
-			}
+			reportMissing(ctx, aconfig.AllAconfigModule)
 		}
 	}
 
