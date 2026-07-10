@@ -308,7 +308,7 @@ func LibraryHostSharedFactory() android.Module {
 
 type BundleProperties struct {
 	// Bundled_libs is a list of individual libraries that should be aggregated into this bundle.
-	Bundled_libs []string
+	Bundled_libs proptools.Configurable[[]string] `android:"arch_variant"`
 }
 
 // bundleLibraryDecorator is a decorator for cc_library that supports bundling multiple libraries
@@ -324,11 +324,12 @@ type bundleLibraryDecorator struct {
 func (bundle *bundleLibraryDecorator) linkerDeps(ctx DepsContext, deps Deps) Deps {
 	// AddDependency to `shared_libs` of bundled libraries to keep the install
 	var sharedLibs []string
+	bundledLibs := bundle.BundleProperties.Bundled_libs.GetOrDefault(ctx, nil)
 	ctx.VisitDirectDepsProxyWithTag(bundleDepTag, func(m android.ModuleProxy) {
 		if info, ok := android.OtherModuleProvider(ctx, m, DepsInfoProvider); ok {
 			for _, lib := range info.SharedLibs {
 				libName, _ := StubsLibNameAndVersion(lib)
-				if android.InList(libName, bundle.BundleProperties.Bundled_libs) {
+				if android.InList(libName, bundledLibs) {
 					continue
 				}
 				sharedLibs = append(sharedLibs, libName)
@@ -506,7 +507,7 @@ func bundleDepsMutator(ctx android.BottomUpMutatorContext) {
 	if c, ok := ctx.Module().(*Module); ok {
 		if b, ok := c.linker.(*bundleLibraryDecorator); ok {
 			// Bundle depends on bundled libraries for information and installation
-			ctx.AddDependency(ctx.Module(), bundleDepTag, b.BundleProperties.Bundled_libs...)
+			ctx.AddDependency(ctx.Module(), bundleDepTag, b.BundleProperties.Bundled_libs.GetOrDefault(ctx, nil)...)
 		}
 	}
 }
