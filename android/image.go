@@ -299,11 +299,9 @@ func (imageTransitionMutator) IncomingTransition(ctx IncomingTransitionContext, 
 		// other image variations, and for core modules to depend on vendor modules if they set vendor: true
 		// and so only have a single vendor variation.  These existing violations will be cleaned up incrementally,
 		// and the fallback conditions tightened to prevent backsliding.
-		if ctx.Config().GetBuildFlagBool("RELEASE_SOONG_FIX_IMAGE_VARIANT_FALLBACK") {
-			// Disable the fallback from vendor to the core variation.
-			if incomingVariation == "vendor" && variations[0] == CoreVariation {
-				return incomingVariation
-			}
+		// Disable the fallback from vendor variation.
+		if incomingVariation == "vendor" {
+			return incomingVariation
 		}
 		return variations[0]
 	}

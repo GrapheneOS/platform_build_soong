@@ -134,6 +134,8 @@ type filesystem struct {
 	avbKey    android.Path
 
 	microdroidVendorRootDigest android.Path
+
+	erofsCompressHints android.Path
 }
 
 type filesystemBuilder interface {
@@ -939,9 +941,8 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		partitionNameForInstalledFiles = f.partitionName()
 	}
 
-	var erofsCompressHints android.Path
 	if v := f.properties.Erofs.Compress_hints.Get(ctx); v.IsPresent() {
-		erofsCompressHints = android.PathForModuleSrc(ctx, v.Get())
+		f.erofsCompressHints = android.PathForModuleSrc(ctx, v.Get())
 	}
 
 	var erofsCompressor string
@@ -1064,7 +1065,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 			installedFilesStructList,
 			includeFilesInstalledFiles(ctx),
 		),
-		ErofsCompressHints: erofsCompressHints,
+		ErofsCompressHints: f.erofsCompressHints,
 		ErofsCompressor:    erofsCompressor,
 		SelinuxFc:          f.selinuxFc,
 		FilesystemConfig:   configFile,
@@ -2249,6 +2250,9 @@ func (f *filesystem) AndroidMkEntries() []android.AndroidMkEntries {
 				}
 				entries.SetString("LOCAL_FILESYSTEM_AVB_ALGORITHM", proptools.StringDefault(f.properties.Avb_algorithm, "SHA256_RSA4096"))
 				entries.SetBoolIfTrue(fmt.Sprintf("BOARD_%s_IMAGE_NO_FLASHALL", strings.ToUpper(f.Name())), proptools.Bool(f.properties.No_flashall))
+				if f.erofsCompressHints != nil {
+					entries.SetString("LOCAL_FILESYSTEM_EROFS_COMPRESS_HINTS", f.erofsCompressHints.String())
+				}
 			},
 		},
 	}}

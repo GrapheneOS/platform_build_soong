@@ -10762,8 +10762,8 @@ func TestAconfigFilesJavaDeps(t *testing.T) {
 	ensureListContainsMatch(t, copyCmds, "cp -f .*/flag.info.*/image.apex/etc/flag.info")
 
 	inputs := []string{
-		"my_aconfig_declarations_foo/aconfig-cache.pb",
-		"my_aconfig_declarations_bar/aconfig-cache.pb",
+		"my_aconfig_declarations_foo/my_aconfig_declarations_foo.aconfig.pb",
+		"my_aconfig_declarations_bar/my_aconfig_declarations_bar.aconfig.pb",
 	}
 	VerifyAconfigRule(t, &mod, "combine_aconfig_declarations", inputs, "android_common_myapex/aconfig_flags.pb", "", "")
 	VerifyAconfigRule(t, &mod, "create_aconfig_package_map_file", inputs, "android_common_myapex/package.map", "myapex", "package_map")
@@ -10901,9 +10901,9 @@ func TestAconfigFilesJavaAndCcDeps(t *testing.T) {
 	ensureListContainsMatch(t, copyCmds, "cp -f .*/flag.info .*/image.apex/etc/flag.info")
 
 	inputs := []string{
-		"my_aconfig_declarations_foo/aconfig-cache.pb",
+		"my_aconfig_declarations_foo/my_aconfig_declarations_foo.aconfig.pb",
 		"my_cc_library_bar/android_arm64_armv8-a_shared_apex10000/merged_aconfig_files/myapex/aconfig_merged.pb",
-		"my_aconfig_declarations_baz/aconfig-cache.pb",
+		"my_aconfig_declarations_baz/my_aconfig_declarations_baz.aconfig.pb",
 	}
 	VerifyAconfigRule(t, &mod, "combine_aconfig_declarations", inputs, "android_common_myapex/aconfig_flags.pb", "", "")
 	VerifyAconfigRule(t, &mod, "create_aconfig_package_map_file", inputs, "android_common_myapex/package.map", "myapex", "package_map")
@@ -11063,9 +11063,9 @@ func TestAconfigFilesRustDeps(t *testing.T) {
 	ensureListContainsMatch(t, copyCmds, "cp -f .*/flag.info .*/image.apex/etc/flag.info")
 
 	inputs := []string{
-		"my_aconfig_declarations_foo/aconfig-cache.pb",
-		"my_aconfig_declarations_bar/aconfig-cache.pb",
-		"my_aconfig_declarations_baz/aconfig-cache.pb",
+		"my_aconfig_declarations_foo/my_aconfig_declarations_foo.aconfig.pb",
+		"my_aconfig_declarations_bar/my_aconfig_declarations_bar.aconfig.pb",
+		"my_aconfig_declarations_baz/my_aconfig_declarations_baz.aconfig.pb",
 		"my_rust_binary/android_arm64_armv8-a_apex10000/merged_aconfig_files/myapex/aconfig_merged.pb",
 	}
 	VerifyAconfigRule(t, &mod, "combine_aconfig_declarations", inputs, "android_common_myapex/aconfig_flags.pb", "", "")
@@ -11172,13 +11172,13 @@ func TestAconfigFilesOnlyMatchCurrentApex(t *testing.T) {
 	if len(aconfigArgs) != 1 {
 		t.Fatalf("Expected 1 commands, got %d in:\n%s", len(aconfigArgs), s)
 	}
-	android.EnsureListContainsSuffix(t, aconfigArgs, "my_aconfig_declarations_foo/aconfig-cache.pb")
+	android.EnsureListContainsSuffix(t, aconfigArgs, "my_aconfig_declarations_foo/my_aconfig_declarations_foo.aconfig.pb")
 
 	buildParams := combineAconfigRule.BuildParams
 	if len(buildParams.Inputs) != 1 {
 		t.Fatalf("Expected 1 input, got %d", len(buildParams.Inputs))
 	}
-	android.EnsureListContainsSuffix(t, buildParams.Inputs.Strings(), "my_aconfig_declarations_foo/aconfig-cache.pb")
+	android.EnsureListContainsSuffix(t, buildParams.Inputs.Strings(), "my_aconfig_declarations_foo/my_aconfig_declarations_foo.aconfig.pb")
 	ensureContains(t, buildParams.Output.String(), "android_common_myapex/aconfig_flags.pb")
 }
 
@@ -11252,13 +11252,13 @@ func TestAconfigFilesRemoveDuplicates(t *testing.T) {
 	if len(aconfigArgs) != 1 {
 		t.Fatalf("Expected 1 commands, got %d in:\n%s", len(aconfigArgs), s)
 	}
-	android.EnsureListContainsSuffix(t, aconfigArgs, "my_aconfig_declarations_foo/aconfig-cache.pb")
+	android.EnsureListContainsSuffix(t, aconfigArgs, "my_aconfig_declarations_foo/my_aconfig_declarations_foo.aconfig.pb")
 
 	buildParams := combineAconfigRule.BuildParams
 	if len(buildParams.Inputs) != 1 {
 		t.Fatalf("Expected 1 input, got %d", len(buildParams.Inputs))
 	}
-	android.EnsureListContainsSuffix(t, buildParams.Inputs.Strings(), "my_aconfig_declarations_foo/aconfig-cache.pb")
+	android.EnsureListContainsSuffix(t, buildParams.Inputs.Strings(), "my_aconfig_declarations_foo/my_aconfig_declarations_foo.aconfig.pb")
 	ensureContains(t, buildParams.Output.String(), "android_common_myapex/aconfig_flags.pb")
 }
 
@@ -11955,27 +11955,27 @@ func TestAconfifDeclarationsValidation(t *testing.T) {
 	// to aconfig.
 	android.AssertStringDoesContain(t, "cache file of a java_aconfig_library static_lib "+
 		"passed as an input",
-		aconfigFlagArgs, fmt.Sprintf("%s/%s/aconfig-cache.pb", outDir, "bar"))
+		aconfigFlagArgs, fmt.Sprintf("%s/%s/%s.aconfig.pb", outDir, "bar", "bar"))
 
 	// "baz-java-lib", which statically depends on "baz-lib", is a lib of "foo" and is passed
 	// to metalava as classpath. Thus the cache file provided by the associated
 	// aconfig_declarations module "baz" should be passed to aconfig.
 	android.AssertStringDoesContain(t, "cache file of a lib that statically depends on "+
 		"java_aconfig_library passed as an input",
-		aconfigFlagArgs, fmt.Sprintf("%s/%s/aconfig-cache.pb", outDir, "baz"))
+		aconfigFlagArgs, fmt.Sprintf("%s/%s/%s.aconfig.pb", outDir, "baz", "baz"))
 
 	// "qux-lib" is passed to metalava as src via the filegroup, thus the cache file provided by
 	// the associated aconfig_declarations module "qux" should be passed to aconfig.
 	android.AssertStringDoesContain(t, "cache file of srcs java_aconfig_library passed as an "+
 		"input",
-		aconfigFlagArgs, fmt.Sprintf("%s/%s/aconfig-cache.pb", outDir, "qux"))
+		aconfigFlagArgs, fmt.Sprintf("%s/%s/%s.aconfig.pb", outDir, "qux", "qux"))
 
 	// "quux-java-lib" is a lib of "foo" and is passed to metalava as classpath, but does not
 	// statically depend on "quux-lib". Therefore, the cache file provided by the associated
 	// aconfig_declarations module "quux" should not be passed to aconfig.
 	android.AssertStringDoesNotContain(t, "cache file of a lib that does not statically "+
 		"depend on java_aconfig_library not passed as an input",
-		aconfigFlagArgs, fmt.Sprintf("%s/%s/aconfig-cache.pb", outDir, "quux"))
+		aconfigFlagArgs, fmt.Sprintf("%s/%s/%s.aconfig.pb", outDir, "quux", "quux"))
 }
 
 func TestMultiplePrebuiltsWithSameBase(t *testing.T) {
@@ -12750,7 +12750,6 @@ func TestApexDependencyToBundledLib(t *testing.T) {
 		cc_library {
 			name: "libbar",
 			srcs: ["bar.c"],
-			target_bundle: "libbundle",
 			stl: "none",
 			apex_available: ["//apex_available:platform", "myapex"],
 			min_sdk_version: "29",
@@ -12759,7 +12758,6 @@ func TestApexDependencyToBundledLib(t *testing.T) {
 		cc_library_bundle {
 			name: "libbundle",
 			bundled_libs: ["libbar"],
-			redirect_to_bundle: false,
 			stl: "none",
 		}
 	`)

@@ -1530,25 +1530,10 @@ func (d *Droidstubs) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 			ctx.PropertyErrorf("baseline_file", "current API check can't have a baseline file. (module %s)", ctx.ModuleName())
 		}
 
-		d.checkCurrentApiTimestamp = android.PathForModuleOut(ctx, Everything.String(), "check_current_api.timestamp")
-
-		rule := android.NewRuleBuilder(pctx, ctx)
-
 		// Diff command line.
 		// -F matches the closest "opening" line, such as "package android {"
 		// and "  public class Intent {".
 		diffFlag := `-u -F '{ *$'`
-
-		rule.Command().Text("( true")
-		rule.Command().
-			BuiltTool("diff").
-			Flag(diffFlag).
-			Input(apiFile).Input(d.apiFile)
-
-		rule.Command().
-			BuiltTool("diff").
-			Flag(diffFlag).
-			Input(removedApiFile).Input(d.removedApiFile)
 
 		msg := fmt.Sprintf(`\n******************************\n`+
 			`You have tried to change the API from what has been previously approved.\n\n`+
@@ -1567,24 +1552,27 @@ func (d *Droidstubs) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 			`Note that DISABLE_STUB_VALIDATION=true does not bypass checkapi.\n`+
 			`******************************\n`, ctx.ModuleName())
 
-		cmd := rule.Command().
-			BuiltTool("touch").Output(d.checkCurrentApiTimestamp).
-			Text(") || (").
-			BuiltTool("echo").Flag("-e").Flag(`"` + msg + `"`).
-			Text("; exit 38").
-			Text(")")
+		uniqueCmdName := strings.ReplaceAll(ctx.ModuleDir()+"_"+ctx.ModuleName()+"_"+ctx.ModuleSubDir(), "/", "_") + ".cmd"
+		checkApiCmdFile := android.PathForOutput(ctx, "check_api", uniqueCmdName)
+		checkCmd := fmt.Sprintf("( diff %s %s %s && diff %s %s %s ) || ( echo -e \"%s\"; exit 38 )",
+			diffFlag, apiFile, d.apiFile,
+			diffFlag, removedApiFile, d.removedApiFile,
+			msg)
 
+		validations := android.Paths{d.apiFile, d.removedApiFile}
 		if d.apiLintTimestamp != nil {
-			cmd.Validation(d.apiLintTimestamp)
+			validations = append(validations, d.apiLintTimestamp)
 		}
 		if d.checkLastReleasedApiTimestamp != nil {
-			cmd.Validation(d.checkLastReleasedApiTimestamp)
+			validations = append(validations, d.checkLastReleasedApiTimestamp)
 		}
 		if d.checkNullabilityWarningsTimestamp != nil {
-			cmd.Validation(d.checkNullabilityWarningsTimestamp)
+			validations = append(validations, d.checkNullabilityWarningsTimestamp)
 		}
-		rule.Build("metalavaCurrentApiCheck", "check current API")
 
+		android.WriteFileRuleVerbatim(ctx, checkApiCmdFile, checkCmd, validations...)
+
+		d.checkCurrentApiTimestamp = checkApiCmdFile
 		ctx.CheckbuildFile(d.checkCurrentApiTimestamp)
 
 		android.SetProvider(ctx, UpdateApiProvider, UpdateApiInfo{

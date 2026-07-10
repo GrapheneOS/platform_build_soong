@@ -350,7 +350,7 @@ func TestMkEntriesMatchedContainer(t *testing.T) {
 	module := result.ModuleForTests(t, "my_module", "android_common").Module()
 	info := android.AndroidMkInfoForTest(t, result.TestContext, module)
 	makeVar := info.PrimaryInfo.EntryMap["LOCAL_ACONFIG_FILES"]
-	android.EnsureListContainsSuffix(t, makeVar, "my_aconfig_declarations_foo/aconfig-cache.pb")
+	android.EnsureListContainsSuffix(t, makeVar, "my_aconfig_declarations_foo/my_aconfig_declarations_foo.aconfig.pb")
 }
 
 func TestCollectJavaAconfigLibraryPropertiesAddAconfigSrcs(t *testing.T) {
