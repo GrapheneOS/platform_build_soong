@@ -237,13 +237,20 @@ func (p *prebuiltCommon) dexpreoptSystemServerJars(ctx android.ModuleContext, di
 	dc := dexpreopt.GetGlobalConfig(ctx)
 	systemServerJarList := dc.AllApexSystemServerJars(ctx)
 
+	var allSymbols android.RuleBuilderInstalls
 	for i := 0; i < systemServerJarList.Len(); i++ {
 		sscpApex := systemServerJarList.Apex(i)
 		sscpJar := systemServerJarList.Jar(i)
 		if apexName != sscpApex {
 			continue
 		}
-		p.Dexpreopter.DexpreoptPrebuiltApexSystemServerJars(ctx, sscpJar, di)
+		symbols := p.Dexpreopter.DexpreoptPrebuiltApexSystemServerJars(ctx, sscpJar, di)
+		allSymbols = append(allSymbols, symbols...)
+	}
+	if len(allSymbols) > 0 {
+		android.SetProvider(ctx, java.LegacyDexoptSymbolsProvider, java.LegacyDexoptSymbolsInfo{
+			Installs: allSymbols,
+		})
 	}
 }
 

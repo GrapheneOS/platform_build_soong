@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/google/blueprint"
 	"github.com/google/blueprint/proptools"
 
 	"android/soong/android"
@@ -26,6 +27,13 @@ import (
 )
 
 //go:generate go run ../../blueprint/gobtools/codegen
+
+var LegacyDexoptSymbolsProvider = blueprint.NewProvider[LegacyDexoptSymbolsInfo]()
+
+// @auto-generate: gob
+type LegacyDexoptSymbolsInfo struct {
+	Installs android.RuleBuilderInstalls
+}
 
 type DexpreopterInterface interface {
 	// True if the java module is to be dexed and installed on devices.
@@ -90,6 +98,7 @@ type dexpreopter struct {
 
 	// See the `dexpreopt` function for details.
 	builtInstalled                    string
+	symbolsInstalls                   android.RuleBuilderInstalls
 	apexSystemServerDexpreoptInstalls []DexpreopterInstall
 	apexSystemServerDexJars           android.Paths
 
@@ -305,7 +314,7 @@ func (d *dexpreopter) getInstallPath(
 }
 
 // DexpreoptPrebuiltApexSystemServerJars generates the dexpreopt artifacts from a jar file that has been deapexed from a prebuilt apex
-func (d *Dexpreopter) DexpreoptPrebuiltApexSystemServerJars(ctx android.ModuleContext, libraryName string, di *android.DeapexerInfo) {
+func (d *Dexpreopter) DexpreoptPrebuiltApexSystemServerJars(ctx android.ModuleContext, libraryName string, di *android.DeapexerInfo) android.RuleBuilderInstalls {
 	// A single prebuilt apex can have multiple apex system jars
 	// initialize the output path for this dex jar
 	dc := dexpreopt.GetGlobalConfig(ctx)
@@ -327,7 +336,7 @@ Please make sure that the value of PRODUCT_APEX_(SYSTEM_SERVER|STANDALONE_SYSTEM
 		d.inputProfilePathOnHost = prof
 	}
 
-	d.dexpreopt(ctx, libraryName, dexJarFile)
+	return d.dexpreopt(ctx, libraryName, dexJarFile)
 }
 
 // needsDex2oatDep returns true if the module requires the dex2oat host tool dependency.
@@ -351,7 +360,7 @@ func (d *dexpreopter) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 }
 
-func (d *dexpreopter) dexpreopt(ctx android.ModuleContext, libName string, dexJarFile android.Path) {
+func (d *dexpreopter) dexpreopt(ctx android.ModuleContext, libName string, dexJarFile android.Path) android.RuleBuilderInstalls {
 	global := dexpreopt.GetGlobalConfig(ctx)
 
 	// TODO(b/148690468): The check on d.installPath is to bail out in cases where
@@ -359,7 +368,7 @@ func (d *dexpreopter) dexpreopt(ctx android.ModuleContext, libName string, dexJa
 	// e.g. in aar.go. This keeps the behaviour that dexpreopting is effectively
 	// disabled, even if installable is true.
 	if d.installPath.Base() == "." {
-		return
+		return nil
 	}
 
 	dexLocation := android.InstallPathToOnDevicePath(ctx, d.installPath)
@@ -375,7 +384,7 @@ func (d *dexpreopter) dexpreopt(ctx android.ModuleContext, libName string, dexJa
 	// If it is test, make config files regardless of its dexpreopt setting.
 	// The config files are required for apps defined in make which depend on the lib.
 	if d.isTest && d.dexpreoptDisabled(ctx, libName) {
-		return
+		return nil
 	}
 
 	isSystemServerJar := global.AllSystemServerJars(ctx).ContainsJar(libName)
@@ -495,7 +504,7 @@ func (d *dexpreopter) dexpreopt(ctx android.ModuleContext, libName string, dexJa
 	ctx.CheckbuildFile(d.configPath)
 
 	if d.dexpreoptDisabled(ctx, libName) {
-		return
+		return nil
 	}
 
 	globalSoong := dexpreopt.GetGlobalSoongConfig(ctx)
@@ -543,7 +552,7 @@ func (d *dexpreopter) dexpreopt(ctx android.ModuleContext, libName string, dexJa
 
 	if err != nil {
 		ctx.ModuleErrorf("error generating dexpreopt rule: %s", err.Error())
-		return
+		return nil
 	}
 
 	dexpreoptRule.Build("dexpreopt"+"."+dexJarStem, "dexpreopt")
@@ -611,15 +620,20 @@ func (d *dexpreopter) dexpreopt(ctx android.ModuleContext, libName string, dexJa
 		installPath := android.PathForModuleInPartitionInstall(ctx, "", installDir)
 
 		if !d.preventInstall {
-			ctx.InstallFileWithoutCheckbuild(installPath, installBase, install.From)
-			symbolicOutputs = append(symbolicOutputs, &android.SymbolicOutputInfo{
-				UnstrippedOutputFile: install.From,
-				SymbolicOutputPath:   installPath.Join(ctx, installBase),
-			})
+			if !ctx.Config().UseBuildTimeDexopt() {
+				ctx.InstallFileWithoutCheckbuild(installPath, installBase, install.From)
+				symbolicOutputs = append(symbolicOutputs, &android.SymbolicOutputInfo{
+					UnstrippedOutputFile: install.From,
+					SymbolicOutputPath:   installPath.Join(ctx, installBase),
+				})
+			}
 		}
 	}
 	if len(symbolicOutputs) > 0 {
 		ctx.AppendSymbolicOutputInfo(symbolicOutputs)
+	}
+	if len(symbolsInstalls) > 0 {
+		d.symbolsInstalls = append(d.symbolsInstalls, symbolsInstalls...)
 	}
 
 	if isApexSystemServerJar {
@@ -638,6 +652,7 @@ func (d *dexpreopter) dexpreopt(ctx android.ModuleContext, libName string, dexJa
 	if isSystemServerJar {
 		checkSystemServerOrder(ctx, libName)
 	}
+	return symbolsInstalls
 }
 
 func getModuleInstallPathInfo(ctx android.ModuleContext, fullInstallPath string) (android.InstallPath, string, string) {

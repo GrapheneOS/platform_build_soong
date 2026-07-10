@@ -99,8 +99,9 @@ type appInfo struct {
 }
 
 type command struct {
-	OutDir string   `json:"out_dir"`
-	Args   []string `json:"args"`
+	OutDir        string   `json:"out_dir"`
+	SymbolsOutDir string   `json:"symbols_out_dir,omitempty"`
+	Args          []string `json:"args"`
 }
 
 type manifest struct {
@@ -531,6 +532,7 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 		for _, isa := range targetIsas {
 			// Using standard string concatenation for paths since this must match the expected format string exactly
 			appOutDir := fmt.Sprintf("%s/%s/%s/oat/%s", p.partitionName, app.AppType, appId, isa)
+			appSymbolsOutDir := appOutDir
 			if bid == "dexopt" {
 				appOutDir = fmt.Sprintf("%s/%s/oat/%s", app.AppType, appId, isa)
 			}
@@ -617,7 +619,7 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 			if rscs := p.ctx.GetProperty("dalvik.vm.dex2oat-resolve-startup-strings"); rscs != "" {
 				dex2oatCmd = append(dex2oatCmd, "--resolve-startup-const-strings="+rscs)
 			}
-			dex2oatCmd = append(dex2oatCmd, "--oat-symbols="+appOutDir+"/"+appId+".symbols.odex")
+			dex2oatCmd = append(dex2oatCmd, "--oat-symbols="+appSymbolsOutDir+"/"+appId+".symbols.odex")
 			dex2oatCmd = append(dex2oatCmd, "--generate-debug-info")
 			dex2oatCmd = append(dex2oatCmd, "--strip")
 			if p.ctx.GetProperty("dalvik.vm.dex2oat-minidebuginfo") == "true" {
@@ -632,8 +634,9 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 			dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xhidden-api-policy:enabled")
 
 			commands = append(commands, command{
-				OutDir: appOutDir,
-				Args:   dex2oatCmd,
+				OutDir:        appOutDir,
+				SymbolsOutDir: appSymbolsOutDir,
+				Args:          dex2oatCmd,
 			})
 		}
 	}

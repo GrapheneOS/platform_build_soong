@@ -108,6 +108,13 @@ func (library *Library) prepareAndroidMKProviderInfo(config android.Config) *and
 			info.PrimaryInfo.SetPath("LOCAL_SOONG_DEXPREOPT_CONFIG", library.dexpreopter.configPath)
 		}
 		info.PrimaryInfo.SetBool("LOCAL_SOONG_DEXPREOPT_DISABLED", library.dexpreopter.isDexpreoptDisabled)
+		if len(library.dexpreopter.symbolsInstalls) > 0 {
+			var legacySymbols []string
+			for _, install := range library.dexpreopter.symbolsInstalls {
+				legacySymbols = append(legacySymbols, fmt.Sprintf("%s:%s", install.From.String(), install.To))
+			}
+			info.PrimaryInfo.AddStrings("LOCAL_SOONG_LEGACY_DEXOPT_SYMBOLS", legacySymbols...)
+		}
 		if library.apiXmlFile != nil {
 			info.PrimaryInfo.FooterStrings = append(info.PrimaryInfo.FooterStrings,
 				fmt.Sprintf("$(call declare-1p-target,%s,)\n", library.apiXmlFile.String()),
@@ -222,6 +229,13 @@ func (prebuilt *DexImport) PrepareAndroidMKProviderInfo(config android.Config) *
 	if len(prebuilt.dexpreopter.builtInstalled) > 0 {
 		info.PrimaryInfo.SetString("LOCAL_SOONG_BUILT_INSTALLED", prebuilt.dexpreopter.builtInstalled)
 	}
+	if len(prebuilt.dexpreopter.symbolsInstalls) > 0 {
+		var legacySymbols []string
+		for _, install := range prebuilt.dexpreopter.symbolsInstalls {
+			legacySymbols = append(legacySymbols, fmt.Sprintf("%s:%s", install.From.String(), install.To))
+		}
+		info.PrimaryInfo.AddStrings("LOCAL_SOONG_LEGACY_DEXOPT_SYMBOLS", legacySymbols...)
+	}
 	info.PrimaryInfo.SetString("LOCAL_MODULE_STEM", prebuilt.Stem())
 	// TODO(b/289117800): LOCAL_ACONFIG_FILES for prebuilts
 
@@ -268,6 +282,13 @@ func (binary *Binary) PrepareAndroidMKProviderInfo(config android.Config) *andro
 	}
 	if len(binary.dexpreopter.builtInstalled) > 0 {
 		info.PrimaryInfo.SetString("LOCAL_SOONG_BUILT_INSTALLED", binary.dexpreopter.builtInstalled)
+	}
+	if len(binary.dexpreopter.symbolsInstalls) > 0 {
+		var legacySymbols []string
+		for _, install := range binary.dexpreopter.symbolsInstalls {
+			legacySymbols = append(legacySymbols, fmt.Sprintf("%s:%s", install.From.String(), install.To))
+		}
+		info.PrimaryInfo.AddStrings("LOCAL_SOONG_LEGACY_DEXOPT_SYMBOLS", legacySymbols...)
 	}
 	info.PrimaryInfo.AddStrings("LOCAL_REQUIRED_MODULES", binary.androidMkNamesOfJniLibs...)
 

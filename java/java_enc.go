@@ -2739,7 +2739,68 @@ func (r ProguardInfos) GetTypeId() int16 {
 
 // begin of dexpreopt.go
 func init() {
+	LegacyDexoptSymbolsInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(LegacyDexoptSymbolsInfo) })
 	DexpreopterInstallGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(DexpreopterInstall) })
+}
+
+func (r LegacyDexoptSymbolsInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
+	var err error
+
+	if r.Installs == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.Installs)); err != nil {
+			return err
+		}
+		for val1 := 0; val1 < len(r.Installs); val1++ {
+			if err = r.Installs[val1].Encode(ctx, buf); err != nil {
+				return err
+			}
+		}
+	}
+	return err
+}
+
+func (r LegacyDexoptSymbolsInfo) CustomHash(hasher *proptools.Hasher) error {
+	hasher.WriteString(":java.LegacyDexoptSymbolsInfo")
+	hasher.WriteInt(1)
+	hasher.WriteString(":java.android.RuleBuilderInstalls")
+	hasher.WriteString(":.[]RuleBuilderInstall")
+	hasher.WriteInt(len(r.Installs))
+	for val1 := 0; val1 < len(r.Installs); val1++ {
+		if err := r.Installs[val1].CustomHash(hasher); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *LegacyDexoptSymbolsInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
+	var err error
+
+	var val3 int
+	err = gobtools.DecodeInt(buf, &val3)
+	if err != nil {
+		return err
+	}
+	if val3 != -1 {
+		r.Installs = make([]android.RuleBuilderInstall, val3)
+		for val4 := 0; val4 < int(val3); val4++ {
+			if err = r.Installs[val4].Decode(ctx, buf); err != nil {
+				return err
+			}
+		}
+	}
+
+	return err
+}
+
+var LegacyDexoptSymbolsInfoGobRegId int16
+
+func (r LegacyDexoptSymbolsInfo) GetTypeId() int16 {
+	return LegacyDexoptSymbolsInfoGobRegId
 }
 
 func (r DexpreopterInstall) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {

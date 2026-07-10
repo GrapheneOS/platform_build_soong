@@ -48,8 +48,9 @@ type Manifest struct {
 }
 
 type Command struct {
-	OutDir string   `json:"out_dir"`
-	Args   []string `json:"args"`
+	OutDir        string   `json:"out_dir"`
+	SymbolsOutDir string   `json:"symbols_out_dir,omitempty"`
+	Args          []string `json:"args"`
 }
 
 func must(err error) {
@@ -115,6 +116,12 @@ func compile(commonZipPath, bucketZipPath, outZipPath, symbolsZipPath, dex2oatPa
 		outDirPath := filepath.Join(stagingDir, cmd.OutDir)
 		if err := os.MkdirAll(outDirPath, 0755); err != nil {
 			return err
+		}
+		if cmd.SymbolsOutDir != "" {
+			symbolsOutDirPath := filepath.Join(stagingDir, cmd.SymbolsOutDir)
+			if err := os.MkdirAll(symbolsOutDirPath, 0755); err != nil {
+				return err
+			}
 		}
 
 		execCmd := exec.Command(absDex2oatPath, cmd.Args...)
