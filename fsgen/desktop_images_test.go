@@ -174,33 +174,37 @@ func TestDesktopImagesGenerationSpec(t *testing.T) {
 	assertSboxCommand(t, result, mainModuleName, "android_arm64_armv8-a", "desktop_image.sbox.textproto", "pack_image")
 
 	mainArchiveName := generatedModuleName(result.Config, "desktop_image_archive")
-	assertArchive(t, result, mainArchiveName, "gzip -c", []string{"dist_files"}, nil)
+	assertArchive(t, result, mainArchiveName, "gzip -c", []string{"dist_files", "pack-image-archive"}, nil)
 
 	// 2. Verify Migration Desktop Image Targets (Makefile lines 8485-8501)
 	migModuleName := generatedModuleName(result.Config, "desktop_migration_image")
 	assertSboxCommand(t, result, migModuleName, "android_arm64_armv8-a", "desktop_image.sbox.textproto", "pack_migration_image")
 
 	migArchiveName := generatedModuleName(result.Config, "desktop_migration_image_archive")
-	assertArchive(t, result, migArchiveName, "zstd", []string{"dist_files"}, nil)
+	assertArchive(t, result, migArchiveName, "zstd", []string{"dist_files", "pack-migration-image-archive"}, nil)
 
 	// 3. Verify Desktop Recovery Image Targets (Makefile lines 8404-8438)
 	recModuleName := generatedModuleName(result.Config, "desktop_recovery_image")
 	assertSboxCommand(t, result, recModuleName, "android_arm64_armv8-a", "recovery.sbox.textproto", "--recovery")
 
 	recArchiveName := generatedModuleName(result.Config, "desktop_recovery_image_archive")
-	assertArchive(t, result, recArchiveName, "zstd", []string{"dist_files"}, nil)
+	assertArchive(t, result, recArchiveName, "zstd", []string{"dist_files", "pack-recovery-image-archive"}, nil)
 
 	recZipName := generatedModuleName(result.Config, "desktop_recovery_image_archive_zip")
-	assertArchive(t, result, recZipName, "soong_zip", []string{"dist_files"}, proptools.StringPtr("recovery_util/recovery.zip"))
+	assertArchive(t, result, recZipName, "soong_zip", []string{"dist_files", "pack-recovery-image-archive-zip"}, proptools.StringPtr("recovery_util/recovery.zip"))
 
 	// 4. Verify Insecure Desktop Recovery Image Targets (Makefile lines 8443-8476)
 	insecModuleName := generatedModuleName(result.Config, "desktop_insecure_recovery_image")
 	assertSboxCommand(t, result, insecModuleName, "android_arm64_armv8-a", "insecure_recovery.sbox.textproto", "desktop_insecure_recovery_image_builder")
 
 	insecArchiveName := generatedModuleName(result.Config, "desktop_insecure_recovery_image_archive")
-	assertArchive(t, result, insecArchiveName, "zstd", []string{"dist_files"}, nil)
+	assertArchive(t, result, insecArchiveName, "zstd", []string{"dist_files", "pack-insecure-recovery-image-archive"}, nil)
 
-	// 5. Verify Phony Targets
+	// 5. Verify Desktop Firmware Image (Makefile lines 8485-8491)
+	firmwareName := generatedModuleName(result.Config, "desktop_firmware_image")
+	assertArchive(t, result, firmwareName, "cp ", []string{"dist_files", "desktop-firmware-image"}, nil)
+
+	// 6. Verify Phony Targets
 	deviceModuleName := generatedModuleName(result.Config, "device")
 	deviceMod := result.ModuleForTests(t, deviceModuleName, "android_arm64_armv8-a")
 	deviceInfo := android.OtherModuleProviderOrDefault(result, deviceMod.Module(), android.CommonModuleInfoProvider)
@@ -229,6 +233,7 @@ func TestDesktopImagesGenerationSpec(t *testing.T) {
 	assertPhonyTarget(t, "pack-recovery-image-archive-zip", "android-desktop_recovery_image.bin.zip")
 	assertPhonyTarget(t, "pack-insecure-recovery-image", "android-desktop_insecure_recovery_image.bin")
 	assertPhonyTarget(t, "pack-insecure-recovery-image-archive", "android-desktop_insecure_recovery_image.bin.zst")
+	assertPhonyTarget(t, "desktop-firmware-image", "test_device-firmware.img")
 }
 
 func getSboxProtoForTest(t *testing.T, result *android.TestResult, params android.TestingBuildParams) *sbox_proto.Manifest {

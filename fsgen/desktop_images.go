@@ -68,8 +68,12 @@ func createDesktopGenrule(ctx android.LoadHookContext, params desktopGenrulePara
 	props = append(props, bpCmdProps)
 
 	if len(params.distTargets) > 0 && !ctx.Config().KatiEnabled() {
+		targets := append([]string(nil), params.distTargets...)
+		if params.phony != "" {
+			targets = append(targets, params.phony)
+		}
 		distProps := &genruleDistProps{}
-		distProps.Dist.Targets = params.distTargets
+		distProps.Dist.Targets = targets
 		distProps.Dist.Dest = params.distDest
 		props = append(props, distProps)
 	}
@@ -153,14 +157,12 @@ func createDesktopImages(ctx android.LoadHookContext, partitions allGeneratedPar
 		phony:           "pack-image-archive",
 	}, &generatedModules)
 
-	if partitionVars.ProductBuildDesktopRecoveryImage {
-		var firmwareModule string
-		if partitionVars.DesktopFirmwareModule != "" {
-			firmwareModule = ":" + partitionVars.DesktopFirmwareModule
-		} else if partitionVars.DesktopFirmwareModuleRecoveryIntercept != "" {
-			firmwareModule = ":" + partitionVars.DesktopFirmwareModuleRecoveryIntercept
-		}
+	firmwareModule := partitionVars.DesktopFirmwareModule
+	if partitionVars.DesktopFirmwareModuleRecoveryIntercept != "" {
+		firmwareModule = partitionVars.DesktopFirmwareModuleRecoveryIntercept
+	}
 
+	if partitionVars.ProductBuildDesktopRecoveryImage {
 		if firmwareModule == "" {
 			ctx.ModuleErrorf("ProductBuildDesktopRecoveryImage is enabled but firmware partition module is missing")
 			return nil
@@ -172,7 +174,7 @@ func createDesktopImages(ctx android.LoadHookContext, partitions allGeneratedPar
 			filesystem.DesktopRecoveryImageFactory,
 			&struct{ Name *string }{Name: proptools.StringPtr(packRecoveryImageName)},
 			&filesystem.DesktopRecoveryImageProperties{
-				Firmware_module: proptools.StringPtr(firmwareModule),
+				Firmware_module: proptools.StringPtr(":" + firmwareModule),
 				Algorithm:       proptools.StringPtr("SHA256_RSA8192"),
 				Key:             proptools.StringPtr(":desktop-testkey-recovery-rsa8192"),
 				Partitions:      desktopPartitions,
@@ -275,6 +277,18 @@ func createDesktopImages(ctx android.LoadHookContext, partitions allGeneratedPar
 			cmd:             "$(location zstd) -T0 -19 -cfk $(in) > $(out)",
 			distTargets:     []string{"dist_files"},
 			phony:           "pack-migration-image-archive",
+		}, &generatedModules)
+	}
+
+	// 10. Firmware Image for dist_files. Used by the lab for provisioning.
+	if firmwareModule != "" {
+		createDesktopGenrule(ctx, desktopGenruleParams{
+			name:            generatedModuleName(ctx.Config(), "desktop_firmware_image"),
+			deviceFirstSrcs: []string{":" + firmwareModule},
+			out:             ctx.Config().DeviceName() + "-firmware.img",
+			cmd:             "cp $(in) $(out)",
+			distTargets:     []string{"dist_files"},
+			phony:           "desktop-firmware-image",
 		}, &generatedModules)
 	}
 
