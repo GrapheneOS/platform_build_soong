@@ -28,7 +28,7 @@ func (a *androidDevice) fontchainLint(ctx android.ModuleContext) {
 	}
 
 	fsInfoMap := a.getFsInfos(ctx)
-	systemPartitionStagingDir, partitionOutput, ok := partitionStagingPath(ctx, fsInfoMap, "system")
+	info, ok := partitionStagingInfo(ctx, fsInfoMap, "system")
 	if !ok {
 		return
 	}
@@ -37,7 +37,7 @@ func (a *androidDevice) fontchainLint(ctx android.ModuleContext) {
 
 	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
 	rule.Command().Text("rm -f").Output(outputFile)
-	rule.Command().BuiltTool("fontchain_linter").Text(systemPartitionStagingDir.String()).Text(checkEmoji).Input(android.PathForSource(ctx, "external/unicode")).Implicit(partitionOutput)
+	rule.Command().BuiltTool("fontchain_linter").Text(info.RebasedDir.String()).Text(checkEmoji).Input(android.PathForSource(ctx, "external/unicode")).Implicit(info.Output)
 	rule.Command().Text("touch").Output(outputFile)
 
 	rule.Build("running_fontchain_lint", "running fontchain lint")

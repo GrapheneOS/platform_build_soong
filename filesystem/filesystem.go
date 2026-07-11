@@ -865,7 +865,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	}
 
 	// Assemeble the staging dir and output a timestamp
-	builder.Command().Text("touch").Output(f.fileystemStagingDirTimestamp(ctx))
+	builder.Command().Text("touch").Output(f.fileystemStagingDirTimestamp(ctx)).ImplicitDirectoryOutput(rootDir)
 	builder.Build("assemble_filesystem_staging_dir", fmt.Sprintf("Assemble filesystem staging dir %s", f.BaseModuleName()))
 
 	// Create a new rule builder for build_image
@@ -2136,15 +2136,25 @@ func (f *filesystem) buildSysconfigFiles(
 	filename := "preinstalled-packages-merged-" + f.PartitionType() + ".xml"
 	outputPath := etcSysconfigPath.JoinFile(ctx, filename)
 
+	// To satisfy Siso's strict directory tree ownership rules (which forbid declaring file
+	// outputs inside a parent directory output like the staging directory) and to prevent
+	// Soong's static dependency check (dangling rules check) from failing:
+	// 1. We run merge_sysconfig to output to a private intermediateOutput file outside staging.
+	// 2. We copy intermediateOutput to the staging path (outputPath) as raw text/commands,
+	//    avoiding declaring outputPath as a Siso output.
+	// 3. We point downstream installation rules (fullInstallPaths) to read from intermediateOutput
+	//    so Siso has a valid declared target for the dependency chain.
+	intermediateOutput := android.PathForModuleOut(ctx, "sysconfig", filename)
 	builder.Command().
 		BuiltTool("merge_sysconfig").
-		Output(outputPath).
+		Output(intermediateOutput).
 		Inputs(sysconfigInputs)
+	builder.Command().Text("cp").Input(intermediateOutput).Text(outputPath.String())
 
 	installPath := android.PathForModuleInPartitionInstall(ctx, f.PartitionType(), "etc", "sysconfig", filename)
 	*fullInstallPaths = append(*fullInstallPaths, FullInstallPathInfo{
 		FullInstallPath: installPath,
-		SourcePath:      outputPath,
+		SourcePath:      intermediateOutput,
 	})
 
 	f.appendToEntry(ctx, outputPath)
@@ -2166,7 +2176,9 @@ func (f *filesystem) BuildLinkerConfigFile(
 	intermediateOutput := android.PathForModuleOut(ctx, "linker.config.pb")
 	linkerconfig.BuildLinkerConfig(ctx, android.PathsForModuleSrc(ctx, f.properties.Linker_config.Linker_config_srcs), provideModules, nil, intermediateOutput)
 	output := rebasedDir.JoinFile(ctx, "etc", "linker.config.pb")
-	builder.Command().Text("cp").Input(intermediateOutput).Output(output)
+	// Copy to staging directory without declaring output to prevent Siso directory ownership conflicts
+	// (see detailed explanation in buildSysconfigFiles above).
+	builder.Command().Text("cp").Input(intermediateOutput).Text(output.String())
 
 	installPath := android.PathForModuleInPartitionInstall(ctx, f.PartitionType(), "etc", "linker.config.pb")
 	*fullInstallPaths = append(*fullInstallPaths, FullInstallPathInfo{
@@ -2208,7 +2220,9 @@ func (f *filesystem) assembleVintfs(
 			Output: soongAssembledVintf,
 		})
 		soongAssembledVintfInStagingDir := vintfInStagingDir.JoinFile(ctx, vintf.Base())
-		builder.Command().Text("cp").Input(soongAssembledVintf).Output(soongAssembledVintfInStagingDir)
+		// Copy to staging directory without declaring output to prevent Siso directory ownership conflicts
+		// (see detailed explanation in buildSysconfigFiles above).
+		builder.Command().Text("cp").Input(soongAssembledVintf).Text(soongAssembledVintfInStagingDir.String())
 		f.appendToEntry(ctx, soongAssembledVintfInStagingDir)
 
 		installPath := android.PathForModuleInPartitionInstall(ctx, f.PartitionType(), pathPrefix, "etc", "vintf", "manifest", vintf.Base())
@@ -2608,4 +2622,51 @@ func odmSkusForCheckVintf(ctx android.ModuleContext) []string {
 		return []string{""}
 	}
 	return ctx.Config().OdmManifestSkus()
+}
+
+type PartitionStagingInfo struct {
+	RebasedDir android.WritableDirectoryPath
+	RootDir    android.WritableDirectoryPath
+	Output     android.Path
+}
+
+// partitionStagingInfo returns the staging info (rebased staging directory path, root directory path,
+// and output target path) for the given partition type. If the partition is optional
+// and not built, it returns the corresponding subdirectory in its parent partition
+// (e.g. system/product if product is not built).
+func partitionStagingInfo(ctx android.ModuleContext, partitions map[string]FilesystemInfo,
+	partitionType string) (PartitionStagingInfo, bool) {
+
+	fsInfo, ok := partitions[partitionType]
+
+	if ok {
+		return PartitionStagingInfo{
+			RebasedDir: fsInfo.RebasedDir,
+			RootDir:    fsInfo.RootDir,
+			Output:     fsInfo.Output,
+		}, true
+	}
+
+	switch partitionType {
+	case "odm":
+		if vendorFsInfo, ok := partitions["vendor"]; ok {
+			partitionStagingDir := vendorFsInfo.RebasedDir.Join(ctx, partitionType)
+			return PartitionStagingInfo{
+				RebasedDir: partitionStagingDir,
+				RootDir:    vendorFsInfo.RootDir,
+				Output:     vendorFsInfo.Output,
+			}, true
+		}
+	case "product", "system_ext":
+		if systemFsInfo, ok := partitions["system"]; ok {
+			partitionStagingDir := systemFsInfo.RebasedDir.Join(ctx, partitionType)
+			return PartitionStagingInfo{
+				RebasedDir: partitionStagingDir,
+				RootDir:    systemFsInfo.RootDir,
+				Output:     systemFsInfo.Output,
+			}, true
+		}
+	}
+
+	return PartitionStagingInfo{}, false
 }

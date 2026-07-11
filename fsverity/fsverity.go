@@ -79,13 +79,21 @@ type FsveritySrcDest struct {
 	Dest string
 }
 
+// BuildFsverityMetadataFiles generates .fsv_meta files for inputs.
+// It returns:
+//   - destFiles: The paths of the metadata files copied inside the staging directory (outDir).
+//     These are used for staging directory entry list tracking.
+//   - intermediateFiles: The paths of the original generated metadata files (outside outDir).
+//     These must be used as SourcePath for installation copy rules to prevent
+//     Siso directory ownership conflicts and dangling Ninja dependencies.
+//   - fileSpecs: Specs for the files.
 func BuildFsverityMetadataFiles(
 	ctx android.ModuleContext,
 	builder *android.RuleBuilder,
 	inputs []FsverityInput,
 	outDir android.WritableDirectoryPath,
 	props FsverityProperties,
-) (destFiles android.Paths, fileSpecs []FsveritySrcDest) {
+) (destFiles android.Paths, intermediateFiles android.Paths, fileSpecs []FsveritySrcDest) {
 	match := func(path string) bool {
 		inputs := props.Inputs.GetOrDefault(ctx, nil)
 		for _, pattern := range inputs {
@@ -119,11 +127,16 @@ func BuildFsverityMetadataFiles(
 			})
 			if builder != nil && destPath.String() != "" {
 				builder.Command().Text("mkdir -p").Text(filepath.Dir(destPath.String()))
-				builder.Command().Textf("cp").Input(outPath).Output(destPath)
+				// Copy to staging directory. We use Text(destPath.String()) instead of Output(destPath)
+				// to prevent declaring the staging path as a separate output in Siso. Declaring a file
+				// output inside a directory output (the staging directory tree) is forbidden by Siso's
+				// directory ownership rules.
+				builder.Command().Textf("cp").Input(outPath).Text(destPath.String())
 				destFiles = append(destFiles, destPath)
 			} else {
 				destFiles = append(destFiles, outPath)
 			}
+			intermediateFiles = append(intermediateFiles, outPath)
 			fileSpecs = append(fileSpecs, FsveritySrcDest{
 				Src:  input.SrcPath,
 				Dest: input.RelPathInPackage,
@@ -139,13 +152,15 @@ func BuildFsverityMetadataFiles(
 			})
 			if builder != nil && destPath.String() != "" {
 				builder.Command().Text("mkdir -p").Text(filepath.Dir(destPath.String()))
+				// Copy to staging directory without declaring destPath as a Siso output (see comment in the file branch above).
 				builder.Command().
 					Textf("cp").
 					Flag(ctx.Config().CpPreserveSymlinksFlags()).
 					Input(outPath).
-					Output(destPath)
+					Text(destPath.String())
 			}
 			destFiles = append(destFiles, destPath)
+			intermediateFiles = append(intermediateFiles, outPath)
 			// The fsverity manifest tool needs to actually look at the symlink. But symlink
 			// packagingSpecs are not actually created on disk, at least until the staging dir is
 			// built for the partition. Create a fake one now so the tool can see it.
@@ -165,5 +180,5 @@ func BuildFsverityMetadataFiles(
 			ctx.ModuleErrorf("Expected a file or symlink for fsverity input")
 		}
 	}
-	return destFiles, fileSpecs
+	return destFiles, intermediateFiles, fileSpecs
 }
