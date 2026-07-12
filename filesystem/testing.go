@@ -55,6 +55,7 @@ var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 		"generate-self-extracting-archive",
 		"zipsync",
 		"fontchain_linter",
+		"find_shareduid_violation",
 	),
 	android.SetBuildDateFileEnvVarForTests(),
 	android.PrepareForTestWithHostTools(
