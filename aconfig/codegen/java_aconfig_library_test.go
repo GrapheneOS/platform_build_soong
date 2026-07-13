@@ -194,6 +194,7 @@ func testCodegenMode(t *testing.T, bpMode string, ruleMode string) {
 	module := result.ModuleForTests(t, "my_java_aconfig_library", "android_common")
 	rule := module.Rule("java_aconfig_library")
 	android.AssertStringEquals(t, "rule must contain test mode", rule.Args["mode"], ruleMode)
+	android.AssertStringEquals(t, "rule must contain package", rule.Args["package"], "com.example.package")
 }
 
 func testCodegenModeWithError(t *testing.T, bpMode string, err string) {

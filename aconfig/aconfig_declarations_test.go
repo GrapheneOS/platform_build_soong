@@ -370,3 +370,31 @@ func TestAconfigDeclarationsOutputFileProducer(t *testing.T) {
 		ExtendWithErrorHandler(android.FixtureExpectsNoErrors).
 		RunTestWithBp(t, bp)
 }
+
+func TestExportedJavaAconfigLibrary(t *testing.T) {
+	bp := `
+		aconfig_declarations {
+			name: "module_name",
+			package: "com.example.package",
+			container: "com.android.foo",
+			srcs: [
+				"foo.aconfig",
+			],
+		}
+	`
+	result := runTest(t, android.FixtureExpectsNoErrors, bp)
+
+	singleton := result.SingletonForTests(t, "exported_java_aconfig_library")
+
+	var srcJarOutput android.TestingBuildParams
+	found := false
+	for _, out := range singleton.AllOutputs() {
+		if strings.HasSuffix(out, "module_name.aconfig.srcjar") {
+			srcJarOutput = singleton.Output(out)
+			found = true
+			break
+		}
+	}
+	android.AssertBoolEquals(t, "found srcjar output", true, found)
+	android.AssertStringEquals(t, "package arg", srcJarOutput.Args["package"], "com.example.package")
+}
