@@ -122,6 +122,10 @@ type Prebuilt struct {
 	srcsPropertyName string
 }
 
+func HasPrebuiltPrefix(name string) bool {
+	return strings.HasPrefix(name, "prebuilt_")
+}
+
 // RemoveOptionalPrebuiltPrefix returns the result of removing the "prebuilt_" prefix from the
 // supplied name if it has one, or returns the name unmodified if it does not.
 func RemoveOptionalPrebuiltPrefix(name string) string {
@@ -394,16 +398,19 @@ func IsModulePreferredProxy(ctx OtherModuleProviderContext, module ModuleOrProxy
 	return true
 }
 
+// Provider that only lets us detect if a module is a prebuilt. It is set in an
+// early mutator, much sooner than PrebuiltInfoProvider, and is necessary to
+// make IsModulePrebuilt work in the deps stage.
+var isPrebuiltProvider = blueprint.NewMutatorProvider[bool]("prebuilt_rename")
+
 // IsModulePrebuilt returns true if the module implements PrebuiltInterface and
 // has been initialized as a prebuilt and so returns a non-nil value from the
 // PrebuiltInterface.Prebuilt() method.
 func IsModulePrebuilt(ctx BaseModuleContext, module ModuleOrProxy) bool {
 	if EqualModules(ctx.Module(), module) {
 		return GetEmbeddedPrebuilt(ctx.Module()) != nil
-	} else {
-		info := OtherModuleProviderOrDefault(ctx, module, PrebuiltInfoProvider)
-		return info.IsPrebuilt
 	}
+	return OtherModuleProviderOrDefault(ctx, module, isPrebuiltProvider)
 }
 
 // GetEmbeddedPrebuilt returns a pointer to the embedded Prebuilt structure or
@@ -448,6 +455,7 @@ func PrebuiltRenameMutator(ctx BottomUpMutatorContext) {
 			ctx.Rename(name)
 			p.properties.PrebuiltRenamedToSource = true
 		}
+		SetProvider(ctx, isPrebuiltProvider, true)
 	}
 }
 

@@ -24,46 +24,7 @@ import (
 	"android/soong/java"
 )
 
-func testDexpreoptBoot(t *testing.T, ruleFile string, expectedInputs, expectedOutputs []string, preferPrebuilt bool) {
-	bp := `
-		// Platform.
-
-		java_sdk_library {
-			name: "foo",
-			srcs: ["a.java"],
-			api_packages: ["foo"],
-		}
-
-		java_library {
-			name: "bar",
-			srcs: ["b.java"],
-			installable: true,
-			system_ext_specific: true,
-		}
-
-		dex_import {
-			name: "baz",
-			jars: ["a.jar"],
-		}
-
-		platform_bootclasspath {
-			name: "platform-bootclasspath",
-			fragments: [
-				{
-					apex: "com.android.art",
-					module: "art-bootclasspath-fragment",
-				},
-				{
-					apex: "com.android.os.statsd",
-					module: "com.android.os.statsd-bootclasspath-fragment",
-				},
-				{
-					apex: "com.android.connectivity",
-					module: "com.android.connectivity-bootclasspath-fragment",
-				},
-			],
-		}
-
+var sourceArtBp = `
 		// Source ART APEX.
 
 		java_library {
@@ -103,6 +64,15 @@ func testDexpreoptBoot(t *testing.T, ruleFile string, expectedInputs, expectedOu
 			updatable: false,
 		}
 
+		apex_contributions {
+			name: "source_art_contributions",
+			contents: ["com.android.art"],
+			api_domain: "com.android.art",
+		}
+	`
+
+// Sprintf format arg with one bool argument for prebuilt `prefer` flags.
+var prebuiltArtBpFmt = `
 		// Prebuilt ART APEX.
 
 		java_import {
@@ -143,6 +113,47 @@ func testDexpreoptBoot(t *testing.T, ruleFile string, expectedInputs, expectedOu
 			name: "prebuilt_art_contributions",
 			contents: ["prebuilt_com.android.art"],
 			api_domain: "com.android.art",
+		}
+	`
+
+// Sprintf format arg with one bool argument for prebuilt `prefer` flags.
+var dexpreoptBootBpFmt = `
+		// Platform.
+
+		java_sdk_library {
+			name: "foo",
+			srcs: ["a.java"],
+			api_packages: ["foo"],
+		}
+
+		java_library {
+			name: "bar",
+			srcs: ["b.java"],
+			installable: true,
+			system_ext_specific: true,
+		}
+
+		dex_import {
+			name: "baz",
+			jars: ["a.jar"],
+		}
+
+		platform_bootclasspath {
+			name: "platform-bootclasspath",
+			fragments: [
+				{
+					apex: "com.android.art",
+					module: "art-bootclasspath-fragment",
+				},
+				{
+					apex: "com.android.os.statsd",
+					module: "com.android.os.statsd-bootclasspath-fragment",
+				},
+				{
+					apex: "com.android.connectivity",
+					module: "com.android.connectivity-bootclasspath-fragment",
+				},
+			],
 		}
 
 		// Source BCP Mainline APEXs
@@ -331,16 +342,19 @@ func testDexpreoptBoot(t *testing.T, ruleFile string, expectedInputs, expectedOu
 		}
 	`
 
-	fixture := android.GroupFixturePreparers(
-		java.PrepareForTestWithDexpreopt,
-		java.PrepareForTestWithJavaSdkLibraryFiles,
-		java.FixtureWithLastReleaseApis("foo"),
-		java.FixtureConfigureBootJars("com.android.art:core-oj", "platform:foo", "system_ext:bar", "platform:baz"),
-		java.FixtureConfigureApexBootJars("com.android.connectivity:framework-connectivity", "com.android.os.statsd:framework-statsd"),
-		PrepareForTestWithApexBuildComponents,
-		prepareForTestWithArtApex,
-		prepareForTestWithMainlineApex,
-	)
+var dexpreoptBootPreparer = android.GroupFixturePreparers(
+	java.PrepareForTestWithDexpreopt,
+	java.PrepareForTestWithJavaSdkLibraryFiles,
+	java.FixtureWithLastReleaseApis("foo"),
+	java.FixtureConfigureBootJars("com.android.art:core-oj", "platform:foo", "system_ext:bar", "platform:baz"),
+	java.FixtureConfigureApexBootJars("com.android.connectivity:framework-connectivity", "com.android.os.statsd:framework-statsd"),
+	PrepareForTestWithApexBuildComponents,
+	prepareForTestWithArtApex,
+	prepareForTestWithMainlineApex,
+)
+
+func testDexpreoptBoot(t *testing.T, ruleFile string, expectedInputs, expectedOutputs []string, preferPrebuilt bool) {
+	fixture := dexpreoptBootPreparer
 	if preferPrebuilt {
 		fixture = android.GroupFixturePreparers(
 			fixture,
@@ -349,7 +363,7 @@ func testDexpreoptBoot(t *testing.T, ruleFile string, expectedInputs, expectedOu
 			android.PrepareForTestWithBuildFlag("RELEASE_APEX_CONTRIBUTIONS_CONNECTIVITY", "prebuilt_connectivity_contributions"),
 		)
 	}
-	result := fixture.RunTestWithBp(t, fmt.Sprintf(bp, preferPrebuilt))
+	result := fixture.RunTestWithBp(t, sourceArtBp+fmt.Sprintf(prebuiltArtBpFmt+dexpreoptBootBpFmt, preferPrebuilt))
 
 	dexBootJars := result.ModuleForTests(t, "dex_bootjars", "android_common")
 	rule := dexBootJars.Output(ruleFile)
@@ -865,4 +879,38 @@ func TestDexpreoptWithMainlinePrebuiltNoSource(t *testing.T) {
 	if !java.CheckModuleHasDependency(t, res.TestContext, "dex_bootjars", "android_common", "prebuilt_com.google.android.art") {
 		t.Errorf("Expected dexpreopt to use prebuilt apex")
 	}
+}
+
+func TestDexpreoptBootjarsApexContributionsReferences(t *testing.T) {
+	// Case 1: Depending on source "com.android.art" with "com.android.art" should work.
+	resSource := android.GroupFixturePreparers(
+		dexpreoptBootPreparer,
+		android.PrepareForTestWithBuildFlag("RELEASE_APEX_CONTRIBUTIONS_ART", "source_art_contributions"),
+	).RunTestWithBp(t, sourceArtBp+fmt.Sprintf(prebuiltArtBpFmt+dexpreoptBootBpFmt, false))
+	if !java.CheckModuleHasDependency(t, resSource.TestContext, "dex_bootjars", "android_common", "com.android.art") {
+		t.Errorf("Expected dexpreopt to use source apex com.android.art")
+	}
+
+	// Case 2: Depending on renamed prebuilt "com.android.art" with "prebuilt_com.android.art" should work.
+	resPrebuilt := android.GroupFixturePreparers(
+		dexpreoptBootPreparer,
+		android.PrepareForTestWithBuildFlag("RELEASE_APEX_CONTRIBUTIONS_ART", "prebuilt_art_contributions"),
+	).RunTestWithBp(t, fmt.Sprintf(prebuiltArtBpFmt+dexpreoptBootBpFmt, false))
+	if !java.CheckModuleHasDependency(t, resPrebuilt.TestContext, "dex_bootjars", "android_common", "prebuilt_com.android.art") {
+		t.Errorf("Expected dexpreopt to use prebuilt apex")
+	}
+
+	// Case 3: Depending on prebuilt_com.android.art when only source com.android.art exists should fail.
+	android.GroupFixturePreparers(
+		dexpreoptBootPreparer,
+		android.PrepareForTestWithBuildFlag("RELEASE_APEX_CONTRIBUTIONS_ART", "prebuilt_art_contributions"),
+	).ExtendWithErrorHandler(android.FixtureExpectsAtLeastOneErrorMatchingPattern(
+		`prebuilt_com.android.art listed in apex_contributions prebuilt_art_contributions does not exist`,
+	)).RunTestWithBp(t, sourceArtBp+fmt.Sprintf(dexpreoptBootBpFmt, false)+`
+		apex_contributions {
+			name: "prebuilt_art_contributions",
+			contents: ["prebuilt_com.android.art"],
+			api_domain: "com.android.art",
+		}
+	`)
 }
