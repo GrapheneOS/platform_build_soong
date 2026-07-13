@@ -598,6 +598,23 @@ func getstageDeviceFileProps(ctx android.LoadHookContext) []filesystem.StageDevi
 			}
 		}
 	}
+	for _, entry := range ctx.Config().ProductVariables().PartitionVarsForSoongMigrationOnlyDoNotUse.ProductStageDeviceFiles {
+		idx := strings.LastIndex(entry, ":")
+		if idx <= 0 || idx == len(entry)-1 {
+			ctx.ModuleErrorf("PRODUCT_STAGE_DEVICE_FILES must follow the format \"src:dest\", got: %s", entry)
+			continue
+		}
+		src := entry[:idx]
+		dst := entry[idx+1:]
+		if filepath.Base(dst) != dst {
+			ctx.ModuleErrorf("PRODUCT_STAGE_DEVICE_FILES dest %q must be a filename, not a path with directories", dst)
+			continue
+		}
+		stageDeviceFileProps = append(stageDeviceFileProps, filesystem.StageDeviceFilePairProp{
+			Src: proptools.StringPtr(src),
+			Dst: proptools.StringPtr(dst),
+		})
+	}
 	slices.SortFunc(stageDeviceFileProps, func(a, b filesystem.StageDeviceFilePairProp) int {
 		if cmp := strings.Compare(*a.Src, *b.Src); cmp != 0 {
 			return cmp
