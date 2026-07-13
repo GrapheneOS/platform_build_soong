@@ -165,10 +165,6 @@ var desktopImagesTestBp = `
 		host_supported: true,
 	}
 	phony {
-		name: "lz4",
-		host_supported: true,
-	}
-	phony {
 		name: "mkfs.erofs",
 		host_supported: true,
 	}
@@ -182,10 +178,6 @@ var desktopImagesTestBp = `
 	}
 	phony {
 		name: "mkuserimg_mke2fs",
-		host_supported: true,
-	}
-	phony {
-		name: "mkbootfs",
 		host_supported: true,
 	}
 	blueprint_go_binary {

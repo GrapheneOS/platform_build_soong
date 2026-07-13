@@ -26,6 +26,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -58,10 +59,12 @@ var (
 	para      = flag.Int("para", defaultPara(), "Number of goroutines")
 	zips      stringList
 	zipPrefix = flag.String("zip-prefix", "", "Prefix to prepend to zip entry paths")
+	excludeDirs stringList
 )
 
 func init() {
 	flag.Var(&zips, "zips", "Zip files to read (can be repeated)")
+	flag.Var(&excludeDirs, "exclude-dir", "Directory to exclude (can be repeated)")
 }
 
 // Represents each file.
@@ -133,6 +136,9 @@ func (n *Node) scan() bool {
 
 func main() {
 	flag.Parse()
+	for i, dir := range excludeDirs {
+		excludeDirs[i] = filepath.Clean(dir)
+	}
 
 	allOutput := make([]Node, 0, 1024) // Store all outputs.
 	mutex := &sync.Mutex{}             // Guard allOutput
@@ -186,6 +192,13 @@ func main() {
 				panic(err)
 			}
 			if stat.IsDir() {
+				relPath, err := filepath.Rel(dir, path)
+				if err != nil {
+					panic(err)
+				}
+				if slices.Contains(excludeDirs, relPath) {
+					return filepath.SkipDir
+				}
 				return nil
 			}
 			absPath, err := filepath.Abs(path)

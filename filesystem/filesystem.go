@@ -498,7 +498,7 @@ func (f *filesystem) DepsMutator(ctx android.BottomUpMutatorContext) {
 		ctx.AddHostToolDependencies("aconfig")
 	}
 
-	ctx.AddHostToolDependencies("conv_linker_config", "soong_zip", "sbox", "sefcontext_compile", "fileslist", "apexd_host", "checkvintf")
+	ctx.AddHostToolDependencies("conv_linker_config", "soong_zip", "sbox", "sefcontext_compile", "fileslist", "apexd_host", "checkvintf", "merge_sysconfig", "zipsync", "build_image", "host_init_verifier", "mkbootfs", "lz4", "avbtool", "fec")
 	if f.properties.Fsverity.Inputs.GetOrDefault(ctx, nil) != nil {
 		ctx.AddHostToolDependencies("aapt2", "apksigner")
 	}
@@ -733,8 +733,8 @@ func (f *filesystem) ModifyPackagingSpec(ps *android.PackagingSpec) {
 	}
 }
 
-// buildInstalledFiles generates both the JSON and TXT format lists of all files installed in the partition staging directory.
-func buildInstalledFiles(ctx android.ModuleContext, partition string, rootDir android.WritableDirectoryPath, rebasedDir android.WritableDirectoryPath) InstalledFilesStruct {
+// buildInstalledFiles generates both the JSON and TXT format lists of all files installed in the partition staging directory, optionally excluding specified subdirectories.
+func buildInstalledFiles(ctx android.ModuleContext, partition string, rootDir android.WritableDirectoryPath, rebasedDir android.WritableDirectoryPath, excludeDirs ...string) InstalledFilesStruct {
 	fileName := "installed-files"
 	if len(partition) > 0 {
 		fileName += fmt.Sprintf("-%s", partition)
@@ -745,6 +745,7 @@ func buildInstalledFiles(ctx android.ModuleContext, partition string, rootDir an
 	jsonBuilder := android.NewRuleBuilder(pctx, ctx)
 	jsonBuilder.Command().
 		BuiltTool("fileslist").
+		FlagForEachArg("-exclude-dir ", excludeDirs).
 		Text(rebasedDir.String()).
 		ImplicitDirectory(rootDir).
 		Text(">").
@@ -800,10 +801,11 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	if f.properties.Base_dir != nil {
 		rebasedDir = stagingDir.Join(ctx, *f.properties.Base_dir)
 	}
-	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	builder := android.NewRuleBuilder(pctx, ctx)
 
 	// Wipe the root dir to get rid of leftover files from prior builds
-	builder.Command().Textf("rm -rf %s && mkdir -p %s", stagingDir, stagingDir)
+	builder.Command().BuiltTool("rm").Flag("-rf").Text(stagingDir.String())
+	builder.Command().BuiltTool("mkdir").Flag("-p").Text(stagingDir.String())
 	specs := f.gatherFilteredPackagingSpecs(ctx)
 
 	var sysconfigInputs android.Paths
@@ -863,7 +865,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	}
 
 	// Assemeble the staging dir and output a timestamp
-	builder.Command().Text("touch").Output(f.fileystemStagingDirTimestamp(ctx)).ImplicitDirectoryOutput(stagingDir)
+	builder.Command().BuiltTool("touch").Output(f.fileystemStagingDirTimestamp(ctx)).ImplicitDirectoryOutput(stagingDir)
 	builder.Build("assemble_filesystem_staging_dir", fmt.Sprintf("Assemble filesystem staging dir %s", f.BaseModuleName()))
 
 	// Create a new rule builder for build_image
@@ -885,7 +887,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		}
 	})
 
-	builder = android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	builder = android.NewRuleBuilder(pctx, ctx)
 	var buildImagePropFile android.Path
 	var buildImagePropFileDeps android.Paths
 	var extraRootDirs android.WritableDirectoryPaths
@@ -961,26 +963,8 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	if !usePrebuilt {
 		installedFilesStructList = []InstalledFilesStruct{buildInstalledFiles(ctx, partitionNameForInstalledFiles, stagingDir, rebasedDir)}
 		if f.partitionName() == "system" {
-			rootDirForInstalledFiles := android.PathForModuleOutDir(ctx, "root_for_installed_files", "root")
-			copyToRootTimestamp := android.PathForModuleOut(ctx, "root_copy_timestamp")
-
-			builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
-			builder.Command().Text("touch").Text(copyToRootTimestamp.String())
-			builder.Command().Text("rm -rf").Text(rootDirForInstalledFiles.String())
-			builder.Command().Text("mkdir -p").Text(rootDirForInstalledFiles.String())
-			builder.Command().
-				Text("rsync").
-				Flag("-a").
-				Flag("--checksum").
-				Flag("--exclude='system/'").
-				Text(rootDir.String() + "/").
-				Text(rootDirForInstalledFiles.String()).
-				Implicit(f.output).
-				ImplicitOutput(copyToRootTimestamp).
-				ImplicitDirectoryOutput(rootDirForInstalledFiles)
-			builder.Build("system_root_dir", "Construct system partition root dir")
-
-			installedFilesStructList = append(installedFilesStructList, buildInstalledFiles(ctx, "root", rootDirForInstalledFiles, rootDirForInstalledFiles))
+			// For system partition, also list files in root directory (excluding the system/ subdirectory which is already listed separately).
+			installedFilesStructList = append(installedFilesStructList, buildInstalledFiles(ctx, "root", stagingDir, stagingDir, "system"))
 		}
 	} else {
 		rootDir = prebuiltInfo.RootDir
@@ -1475,8 +1459,8 @@ func (f *filesystem) buildNonDepsFiles(
 		// OutputPath.Join verifies name. don't need to verify target.
 		dst := rootDir.JoinFile(ctx, name)
 		builder.Command().Textf("(! [ -e %s -o -L %s ] || (echo \"%s already exists from an earlier stage of the build\" && exit 1))", dst, dst, dst)
-		builder.Command().Text("mkdir -p").Text(filepath.Dir(dst.String()))
-		builder.Command().Text("ln -sf").Text(proptools.ShellEscape(target)).Text(dst.String())
+		builder.Command().BuiltTool("mkdir").Flag("-p").Text(filepath.Dir(dst.String()))
+		builder.Command().BuiltTool("ln").Flag("-sf").Text(proptools.ShellEscape(target)).Text(dst.String())
 		f.appendToEntry(ctx, dst)
 		// Add the fullInstallPath logic for files in the rebased dir, and for non-rebased files in "system" partition
 		// the fullInstallPath is changed to "root" which aligns to the behavior in Make.
@@ -1642,22 +1626,24 @@ func (f *filesystem) buildImageUsingBuildImage(
 			FlagWithArg("--out_system=", params.rootDir.String())
 	}
 
-	// Most of the time, if build_image were to call a host tool, it accepts the path to the
-	// host tool in a field in the prop file. However, it doesn't have that option for fec, which
-	// it expects to just be on the PATH. Add fec to the PATH.
-	fec := ctx.Config().HostToolPath(ctx, "fec")
-	pathToolDirs := []string{filepath.Dir(fec.String())}
-
-	builder.Command().
-		Textf("PATH=%s:$PATH", strings.Join(pathToolDirs, ":")).
+	hostToolDir := ctx.Config().HostToolDir()
+	cmd := builder.Command().
+		Textf("PATH=%s:$PATH", hostToolDir).
 		BuiltTool("build_image").
 		Text(params.rootDir.String()). // input directory
 		Input(params.propFile).
 		Implicits(params.toolDeps).
-		Implicit(fec).
 		Implicit(f.fileystemStagingDirTimestamp(ctx)). // assemble the staging directory
+		ImplicitDirectory(android.PathForModuleOutDir(ctx, f.rootDirString())).
+		ImplicitBuiltTool("du").
+		ImplicitBuiltTool("fec").
+		ImplicitBuiltTool("find").
 		Output(params.output).
 		Text(params.rootDir.String()) // directory where to find fs_config_files|dirs
+
+	if proptools.Bool(f.properties.Use_avb) {
+		cmd.ImplicitBuiltTool("openssl")
+	}
 
 	if f.properties.Partition_size != nil {
 		assertMaxImageSize(builder, params.output, *f.properties.Partition_size, false)
@@ -2073,6 +2059,7 @@ func (f *filesystem) buildCpioImage(
 		BuiltTool("mkbootfs").
 		FlagWithInput("-f ", configFile).
 		Implicit(f.fileystemStagingDirTimestamp(ctx)).
+		ImplicitDirectory(android.PathForModuleOutDir(ctx, f.rootDirString())).
 		Text(rootDir.String()) // input directory
 
 	for i := range len(rootDirs) {
