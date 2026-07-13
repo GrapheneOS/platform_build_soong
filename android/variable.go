@@ -870,6 +870,7 @@ type PartitionVariables struct {
 
 	PackDesktopFilesystemImages      bool   `json:",omitempty"`
 	ProductBuildDesktopRecoveryImage bool   `json:",omitempty"`
+	ProductBuildRecoveryMedia        bool   `json:",omitempty"`
 	AndroidDesktopMigrationImage     bool   `json:",omitempty"`
 	BoardAvbDebugKeyPath             string `json:",omitempty"`
 
