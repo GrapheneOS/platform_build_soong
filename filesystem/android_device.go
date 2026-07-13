@@ -1569,22 +1569,17 @@ func (a *androidDevice) createFastbootInfo(ctx android.ModuleContext) android.Pa
 	fastbootInfoString.WriteString("update-super\n")
 
 	var partitionsInSuper map[string]FilesystemInfo
+	var partitionList []string
 	if a.partitionProps.Super_partition_name != nil {
 		superPartition := ctx.GetDirectDepProxyWithTag(*a.partitionProps.Super_partition_name, superPartitionDepTag)
 		if info, ok := android.OtherModuleProvider(ctx, superPartition, SuperImageProvider); ok {
 			partitionsInSuper = info.SubImageInfo
+			partitionList = info.Partitions
 		} else {
 			ctx.ModuleErrorf("Super partition %s does not set SuperImageProvider\n", superPartition.Name())
 		}
 	}
-	for _, partition := range []string{
-		"system",
-		"vendor",
-		"product",
-		"system_ext",
-		"system_dlkm",
-		"vendor_dlkm",
-	} {
+	for _, partition := range partitionList {
 		if _, exists := partitionsInSuper[partition]; exists {
 			fastbootInfoString.WriteString(fmt.Sprintf("flash %s\n", partition))
 		}

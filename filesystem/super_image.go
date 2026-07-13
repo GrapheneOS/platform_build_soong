@@ -41,6 +41,9 @@ type superImage struct {
 	partitionProps SuperImagePartitionNameProperties
 
 	installDir android.InstallPath
+
+	// ordered list used for generating fastboot-info.txt
+	partitionList []string
 }
 
 type BlockDeviceSize struct {
@@ -148,6 +151,8 @@ type SuperImageInfo struct {
 
 	// Paths to the generated auxiliary super images for each block device
 	SubSuperImages map[string]android.Path
+
+	Partitions []string
 }
 
 var SuperImageProvider = blueprint.NewProvider[SuperImageInfo]()
@@ -263,6 +268,7 @@ func (s *superImage) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		SuperImageInUpdatePackage: proptools.Bool(s.properties.Super_image_in_update_package),
 		BlockDevices:              blockDevices,
 		SubSuperImages:            subSuperImages,
+		Partitions:                s.partitionList,
 	})
 	ctx.SetOutputFiles([]android.Path{output}, "")
 	ctx.CheckbuildFile(output)
@@ -301,7 +307,7 @@ func (s *superImage) UseGenericConfig() bool {
 
 func (s *superImage) buildMiscInfo(ctx android.ModuleContext, superEmpty bool) (android.Path, android.Paths, map[string]FilesystemInfo) {
 	var miscInfoString strings.Builder
-	partitionList := s.dumpDynamicPartitionInfo(ctx, &miscInfoString)
+	s.partitionList = s.dumpDynamicPartitionInfo(ctx, &miscInfoString)
 	addStr := func(name string, value string) {
 		miscInfoString.WriteString(name)
 		miscInfoString.WriteRune('=')
@@ -344,7 +350,7 @@ func (s *superImage) buildMiscInfo(ctx android.ModuleContext, superEmpty bool) (
 
 	// Build partitionToImagePath, because system partition may need system_other
 	// partition image path
-	for _, p := range partitionList {
+	for _, p := range s.partitionList {
 		switch p {
 		case "system":
 			handleSubPartition("system", s.partitionProps.System_partition)
@@ -368,7 +374,7 @@ func (s *superImage) buildMiscInfo(ctx android.ModuleContext, superEmpty bool) (
 	}
 
 	if s.properties.System_other_partition != nil {
-		if !slices.Contains(partitionList, "system") {
+		if !slices.Contains(s.partitionList, "system") {
 			ctx.PropertyErrorf("system_other_partition", "Must have a system partition to use a system_other partition")
 		}
 		systemOther := ctx.GetDirectDepProxyWithTag(*s.properties.System_other_partition, systemOtherDepTag)
