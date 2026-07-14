@@ -602,4 +602,21 @@ func runDistActions(ctx Context, config Config) {
 		distFlagsFile := filepath.Join(buildFlagsDir, filepath.Base(flagsFile))
 		os.WriteFile(distFlagsFile, flagsData, 0666)
 	}
+
+	// dist soong_build_metrics.pb to the logs directory. This is done as part of soong_ui because the
+	// path to the logs directory changes every CI build, so soong_build shouldn't know about it.
+	srcMetricsFile, err := filepath.Abs(filepath.Join(config.OutDir(), "soong_build_metrics.pb"))
+	if err != nil {
+		ctx.Fatalf("Failed to get absolute path for source soong_build_metrics.pb: %v", err)
+	}
+	destMetricsFile, err := filepath.Abs(filepath.Join(config.LogsDir(), "soong_build_metrics.pb"))
+	if err != nil {
+		ctx.Fatalf("Failed to get absolute path for destination soong_build_metrics.pb: %v", err)
+	}
+	// They are the same on builds that don't set DIST_DIR
+	if srcMetricsFile != destMetricsFile {
+		if _, err := copyFile(srcMetricsFile, destMetricsFile); err != nil {
+			ctx.Printf("failed to dist soong_build_metrics.pb: %v", err)
+		}
+	}
 }
