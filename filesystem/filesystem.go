@@ -70,6 +70,7 @@ func registerBuildComponents(ctx android.RegistrationContext) {
 	ctx.RegisterModuleType("desktop_image", DesktopImageFactory)
 	ctx.RegisterModuleType("desktop_recovery_image", DesktopRecoveryImageFactory)
 	ctx.RegisterModuleType("desktop_insecure_recovery_image", DesktopInsecureRecoveryImageFactory)
+	ctx.RegisterModuleType("desktop_provision_image", DesktopProvisionImageFactory)
 }
 
 func registerMutators(ctx android.RegistrationContext) {

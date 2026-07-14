@@ -248,6 +248,90 @@ func createDesktopImages(ctx android.LoadHookContext, partitions allGeneratedPar
 		}
 	}
 
+	// Provision Image
+	if partitionVars.BoardUsesProvisionImage {
+		// 11. Pack Provision Image
+		packProvisionImageName := generatedModuleName(ctx.Config(), "desktop_provision_image")
+
+		vendorRamdiskMod := generatedModuleNameForPartition(ctx.Config(), "vendor_ramdisk")
+		var fragments []string
+		for _, frag := range partitionVars.BoardVendorRamdiskFragments {
+			fragments = append(fragments, ":"+generatedModuleNameForPartition(ctx.Config(), "vendor_ramdisk_fragment_"+frag))
+		}
+
+		var boardMkbootimgArgs string
+		if partitionVars.BoardMkbootimgArgs != "" {
+			boardMkbootimgArgs = partitionVars.BoardMkbootimgArgs
+		}
+		if partitionVars.BoardBootHeaderVersion != "" {
+			if boardMkbootimgArgs != "" {
+				boardMkbootimgArgs += " "
+			}
+			boardMkbootimgArgs += "--header_version " + partitionVars.BoardBootHeaderVersion
+		}
+
+		futilityModule := "futility"
+		if ctx.Config().VendorConfig("desktop_futility_wrapper").Bool("enabled") {
+			futilityModule = "futility-wrapper"
+		}
+
+		ctx.CreateModule(
+			filesystem.DesktopProvisionImageFactory,
+			&struct{ Name *string }{Name: proptools.StringPtr(packProvisionImageName)},
+			&filesystem.DesktopProvisionImageProperties{
+				Firmware_module:    proptools.StringPtr(":" + firmwareModule),
+				Vendor_ramdisk_src: proptools.StringPtr(":" + vendorRamdiskMod),
+				Fragments:          fragments,
+				Out:                proptools.StringPtr("provision.bin"),
+
+				Console_port:                     proptools.StringPtr(partitionVars.ProvisionConsolePort),
+				Console_baud:                     proptools.StringPtr(partitionVars.ProvisionConsoleBaud),
+				Board_mkbootimg_args:             proptools.StringPtr(boardMkbootimgArgs),
+				Board_vendor_boot_partition_size: proptools.StringPtr(partitionVars.BoardVendorBootimagePartitionSize),
+				Avb_enable:                       proptools.BoolPtr(partitionVars.BoardAvbEnable),
+				Avb_key:                          proptools.StringPtr(partitionVars.BoardAvbProvisionKeyPath),
+				Avb_algorithm:                    proptools.StringPtr(partitionVars.BoardAvbProvisionAlgorithm),
+				Avb_add_hash_footer_args:         proptools.StringPtr(partitionVars.BoardAvbVendorBootAddHashFooterArgs),
+				Provision_properties:             partitionVars.ProductProvisionProperties,
+
+				Partitions:      desktopPartitions,
+				Partition_image: proptools.StringPtr(":gen-partition-image"),
+
+				Vendor_dev_tools: []string{
+					"cgpt",
+					futilityModule,
+					"partition-common-device",
+					"partition-script-device",
+					"partition-common-cgpt-device",
+				},
+				System_dev_tools: []string{
+					"curl",
+				},
+				Daemon:     proptools.StringPtr("provision_daemon"),
+				Daemon_rc:  proptools.StringPtr("provision_daemon_init_rc_config"),
+				Ui:         proptools.StringPtr("provision_ui"),
+				Al_install: proptools.StringPtr("al-install"),
+			},
+			visibilityProps,
+		)
+		generatedModules = append(generatedModules, filesystem.DesktopImageProperties{
+			Module: proptools.StringPtr(packProvisionImageName),
+			Phony:  proptools.StringPtr("pack-provision-image"),
+			Dest:   proptools.StringPtr("provision.bin"),
+		})
+
+		// 12. Pack Provision Image Archive (zstd)
+		createDesktopGenrule(ctx, desktopGenruleParams{
+			name:            generatedModuleName(ctx.Config(), "desktop_provision_image_archive"),
+			deviceFirstSrcs: []string{":" + packProvisionImageName},
+			tools:           []string{"zstd"},
+			out:             "provision.bin.zst",
+			cmd:             "$(location zstd) -T0 -19 -cfk $(in) > $(out)",
+			distTargets:     []string{"dist_files"},
+			phony:           "pack-provision-image-archive",
+		}, &generatedModules)
+	}
+
 	// Desktop Migration Image Generation
 	if partitionVars.AndroidDesktopMigrationImage {
 		// 8. Pack Migration Image

@@ -37,6 +37,7 @@ bootstrap_go_package {
         "desktop_image.go",
         "desktop_insecure_recovery_image.go",
         "desktop_recovery_image.go",
+        "desktop_provision_image.go",
         "boot_otas_16k.go",
         "check_partition_sizes.go",
         "dtboimg.go",
