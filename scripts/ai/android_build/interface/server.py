@@ -182,13 +182,13 @@ class MCPServer:
 
         tool_def = TOOLS[tool_name]
 
+        output_text = ""
+        error_text = ""
+        ctx: Optional[BuildContext] = None
+
         try:
             # Hydrate arguments
             tool_args_obj = tool_def.args_model.from_dict(arguments)
-
-            # Capture Output
-            output_text = ""
-            error_text = ""
 
             # Hydrate Context
             product = getattr(tool_args_obj, 'product', None)
