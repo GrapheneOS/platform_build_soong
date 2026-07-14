@@ -152,6 +152,11 @@ type SoongApiModuleRecord struct {
 
 	// Test ownership properties
 	TestOwnership *TestOwnershipInfoRecord `json:"test_ownership,omitempty"`
+
+	////////// Aconfig Properties //////////
+	AconfigDeclarationPackage   string `json:"aconfig_declaration_package,omitempty"`
+	AconfigDeclarationContainer string `json:"aconfig_declaration_container,omitempty"`
+	AconfigDeclarations         string `json:"aconfig_declarations,omitempty"`
 }
 
 // ClassOwnerRecord represents a class-level test owner routing.
@@ -211,6 +216,7 @@ func (c *soongApiSingleton) GenerateBuildActions(ctx android.SingletonContext) {
 		c.fillGenruleMetadata(ctx, m, &record)
 		c.fillPrebuiltMetadata(ctx, m, &record)
 		c.fillTestOwnershipMetadata(ctx, m, &record)
+		c.fillAconfigMetadata(ctx, m, &record)
 
 		// Final data deduplication and cleanup
 		c.cleanupRecord(&record)
@@ -519,6 +525,21 @@ func (c *soongApiSingleton) fillTestOwnershipMetadata(ctx android.SingletonConte
 			ComponentId: compId,
 			Team:        team,
 			ClassOwners: classOwners,
+		}
+	}
+}
+
+// fillAconfigMetadata extracts package, container and declarations for aconfig modules.
+func (c *soongApiSingleton) fillAconfigMetadata(ctx android.SingletonContext, m android.ModuleProxy, record *SoongApiModuleRecord) {
+	if decl, ok := android.OtherModuleProvider(ctx, m, android.AconfigDeclarationsProviderKey); ok {
+		record.AconfigDeclarationPackage = decl.Package
+		record.AconfigDeclarationContainer = decl.Container
+		record.SrcFiles = pathsToStrings(decl.Srcs)
+	}
+
+	if codegenInfo, ok := android.OtherModuleProvider(ctx, m, android.CodegenInfoProvider); ok {
+		if len(codegenInfo.AconfigDeclarations) > 0 {
+			record.AconfigDeclarations = codegenInfo.AconfigDeclarations[0]
 		}
 	}
 }
