@@ -122,5 +122,22 @@ class TestInterface(unittest.TestCase):
         self.assertIn("interface/cli.py", output)
         self.assertIn("-e PYTHONPATH=", output)
 
+    def test_missing_target_configuration_cli(self) -> None:
+        """Verify cli.main() handles missing target configuration without UnboundLocalError on ctx."""
+        from interface.cli import main
+        import io
+        from unittest.mock import patch
+        clean_env = {k: v for k, v in os.environ.items() if k not in ("TARGET_PRODUCT", "TARGET_RELEASE", "TARGET_BUILD_VARIANT")}
+        mock_stdout = io.StringIO()
+        with patch.dict('os.environ', clean_env, clear=True), patch('sys.argv', ["build_sdk", "build", '{"targets": ["nothing"]}']), patch('sys.stdout', mock_stdout), self.assertRaises(SystemExit) as cm:
+            main()
+
+        self.assertEqual(cm.exception.code, 1)
+        output = mock_stdout.getvalue().strip()
+        response = json.loads(output)
+        self.assertEqual(response.get("status"), "error")
+        self.assertIn("Target configuration missing", response.get("message", ""))
+        self.assertNotIn("configuration", response, "Configuration dict should not be included when ctx is None")
+
 if __name__ == "__main__":
     unittest.main()
