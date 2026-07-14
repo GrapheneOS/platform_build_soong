@@ -804,10 +804,51 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 				}
 				sisoExperiments := []string{
 					"ignore-missing-out-in-depfile",
-					"fallback-on-exec-error",
 				}
-				if config.EnableSisoRacing() {
-					sisoExperiments = append(sisoExperiments, "racing")
+				if config.Environment().IsEnvTrue("SOONG_SISO_NETWORK") {
+					ninjaArgs = append(ninjaArgs, "--block_action_network_access")
+				}
+				if config.UseRBE() {
+					ninjaArgs = append(ninjaArgs, "--write_reclient_metrics_logs")
+					if config.UseRBEproxy() {
+						ctx.Verbosef("with rbeproxy\n")
+					} else {
+						ctx.Verbosef("with reapi\n")
+					}
+
+					sisoExperiments = append(sisoExperiments, "fallback-on-exec-error")
+					if project := getRBEProject(ctx, config); project != "" {
+						ninjaArgs = append(ninjaArgs, "--project", project)
+					}
+					if instance, ok := config.environ.Get("RBE_instance"); ok {
+						ninjaArgs = append(ninjaArgs, "--reapi_instance", instance)
+					}
+					if config.UseRBEproxy() {
+						if _, ok := config.environ.Get("RBE_service"); ok {
+							if addr, ok := config.Environment().Get("RBE_PROXY_ADDR"); ok {
+								ninjaArgs = append(ninjaArgs, "--reapi_address", addr)
+							}
+						}
+						ninjaArgs = append(ninjaArgs, "--reapi_insecure")
+					} else {
+						if service, ok := config.environ.Get("RBE_service"); ok {
+							ninjaArgs = append(ninjaArgs, "--reapi_address", service)
+						}
+					}
+					if config.EnableSisoRacing() {
+						sisoExperiments = append(sisoExperiments, "racing")
+					}
+					if config.EnableTwoPhaseCaching() {
+						sisoExperiments = append(sisoExperiments, "two-phase-caching")
+					}
+					if config.EnableGenerateTwoPhaseCaching() {
+						ninjaArgs = append(ninjaArgs, "--re_cache_enable_write=true")
+						tap, _ := config.environ.Get("SISO_TAP_COMMAND")
+						ninjaEnv.Set("SISO_TAP_COMMAND", tap)
+					}
+					if salt := config.SisoActionSalt(); salt != "" {
+						ninjaArgs = append(ninjaArgs, "--action_salt", salt)
+					}
 				}
 				if exps, ok := config.Environment().Get("SISO_EXPERIMENTS"); ok {
 					sisoExperiments = append(sisoExperiments, exps)
