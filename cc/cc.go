@@ -916,6 +916,11 @@ type linker interface {
 	Xom() *bool
 }
 
+// bsslInjectable defines the interface for modules that support BoringSSL hash injection.
+type bsslInjectable interface {
+	bsslInjectEnabled(ctx android.BaseModuleContext) bool
+}
+
 // specifiedDeps is a tuple struct representing dependencies of a linked binary owned by the linker.
 type specifiedDeps struct {
 	sharedLibs []string
@@ -3762,6 +3767,10 @@ func (c *Module) DepsMutator(actx android.BottomUpMutatorContext) {
 	}
 
 	ctx.AddHostToolDependencies("sbox", "dep_fixer")
+
+	if injectable, ok := c.linker.(bsslInjectable); ok && injectable.bsslInjectEnabled(ctx) {
+		ctx.AddHostToolDependencies("bssl_inject_hash")
+	}
 
 	if !c.Header() && !c.IsPrebuilt() && !proptools.Bool(c.Properties.Has_no_aidl_srcs) {
 		// Some cc modules have .aidl in their srcs.

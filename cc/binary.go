@@ -631,3 +631,7 @@ func (binary *binaryDecorator) defaultDistFiles() []android.Path {
 	}
 	return []android.Path{binary.defaultDistFile}
 }
+
+func (binary *binaryDecorator) bsslInjectEnabled(ctx android.BaseModuleContext) bool {
+	return Bool(binary.Properties.Inject_bssl_hash)
+}
