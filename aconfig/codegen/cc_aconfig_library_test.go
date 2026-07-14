@@ -83,6 +83,7 @@ func testCCCodegenModeHelper(t *testing.T, bpMode string, ruleMode string) {
 	module := result.ModuleForTests(t, "my_cc_aconfig_library", "android_arm64_armv8-a_shared")
 	rule := module.Rule("cc_aconfig_library")
 	android.AssertStringEquals(t, "rule must contain test mode", rule.Args["mode"], ruleMode)
+	android.AssertStringEquals(t, "rule must contain package", rule.Args["package"], "com.example.package")
 }
 
 var incorrectCCCodegenModeTestData = []struct {

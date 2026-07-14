@@ -198,6 +198,9 @@ type configImpl struct {
 	// cached value to avoid process spawning
 	useABFSMu sync.Mutex
 	useABFS   *bool
+
+	// Paths to all the soong_used_env_vars.txt files in the tree
+	usedEnvVarFiles []string
 }
 
 type NinjaWeightListSource uint

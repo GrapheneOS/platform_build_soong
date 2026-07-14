@@ -157,8 +157,9 @@ func (this *CcAconfigLibraryCallbacks) GeneratorBuildActions(ctx cc.ModuleContex
 		},
 		Description: "cc_aconfig_library",
 		Args: map[string]string{
-			"gendir": this.generatedDir.String(),
-			"mode":   mode,
+			"gendir":  this.generatedDir.String(),
+			"mode":    mode,
+			"package": declarations.Package,
 		},
 	})
 

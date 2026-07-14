@@ -2247,12 +2247,27 @@ func (r SuperImageInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error
 			}
 		}
 	}
+
+	if r.Partitions == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.Partitions)); err != nil {
+			return err
+		}
+		for val6 := 0; val6 < len(r.Partitions); val6++ {
+			if err = gobtools.EncodeString(buf, r.Partitions[val6]); err != nil {
+				return err
+			}
+		}
+	}
 	return err
 }
 
 func (r SuperImageInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":filesystem.SuperImageInfo")
-	hasher.WriteInt(8)
+	hasher.WriteInt(9)
 	hasher.WriteString(":filesystem.android.Path")
 	val1 := r.SuperImage == nil
 	if val1 {
@@ -2394,6 +2409,12 @@ func (r SuperImageInfo) CustomHash(hasher *proptools.Hasher) error {
 			}
 		}
 	}
+	hasher.WriteString(":.[]string")
+	hasher.WriteInt(len(r.Partitions))
+	for val20 := 0; val20 < len(r.Partitions); val20++ {
+		hasher.WriteString(":.string")
+		hasher.WriteString(r.Partitions[val20])
+	}
 	return nil
 }
 
@@ -2492,6 +2513,21 @@ func (r *SuperImageInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) erro
 				val22 = val25.(android.Path)
 			}
 			r.SubSuperImages[val21] = val22
+		}
+	}
+
+	var val27 int
+	err = gobtools.DecodeInt(buf, &val27)
+	if err != nil {
+		return err
+	}
+	if val27 != -1 {
+		r.Partitions = make([]string, val27)
+		for val28 := 0; val28 < int(val27); val28++ {
+			err = gobtools.DecodeString(buf, &r.Partitions[val28])
+			if err != nil {
+				return err
+			}
 		}
 	}
 

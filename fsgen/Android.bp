@@ -19,6 +19,8 @@ bootstrap_go_package {
         "soong-java",
         "soong-phony",
         "soong-rust",
+        "sbox_proto", // for testing
+        "soong-golang", // for testing
     ],
     srcs: [
         "artifact_path_requirements.go",
@@ -34,6 +36,7 @@ bootstrap_go_package {
         "vbmeta_partitions.go",
     ],
     testSrcs: [
+        "desktop_images_test.go",
         "filesystem_creator_test.go",
         "fsgen_mutators_test.go",
     ],

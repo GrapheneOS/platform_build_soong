@@ -444,12 +444,21 @@ func (a *androidDevice) processStageDeviceFiles(ctx android.ModuleContext) []sta
 		if pair.Src == nil || pair.Dst == nil {
 			ctx.PropertyErrorf("stage_device_files", "src and dst are required for each entry")
 		} else {
-			if srcPath := android.ExistentPathForSource(ctx, *pair.Src); !srcPath.Valid() {
-				ctx.PropertyErrorf("stage_device_files", "src %q is not a valid path", *pair.Src)
-			} else if filepath.Base(*pair.Dst) != *pair.Dst { // If the destination path contains a directory, it's an error.
+			var srcPath android.Path
+			if android.SrcIsModule(*pair.Src) != "" {
+				srcPath = android.PathForModuleSrc(ctx, *pair.Src)
+			} else {
+				optionalPath := android.ExistentPathForSource(ctx, *pair.Src)
+				if !optionalPath.Valid() {
+					ctx.PropertyErrorf("stage_device_files", "Source file %q does not exist", *pair.Src)
+				}
+				srcPath = optionalPath.Path()
+			}
+
+			if filepath.Base(*pair.Dst) != *pair.Dst { // If the destination path contains a directory, it's an error.
 				ctx.PropertyErrorf("stage_device_files", "dst %q must be a filename, not a path with directories", *pair.Dst)
 			} else {
-				ret = append(ret, stageDeviceFilePair{srcPath.Path(), *pair.Dst})
+				ret = append(ret, stageDeviceFilePair{srcPath, *pair.Dst})
 			}
 		}
 	}
@@ -1569,22 +1578,17 @@ func (a *androidDevice) createFastbootInfo(ctx android.ModuleContext) android.Pa
 	fastbootInfoString.WriteString("update-super\n")
 
 	var partitionsInSuper map[string]FilesystemInfo
+	var partitionList []string
 	if a.partitionProps.Super_partition_name != nil {
 		superPartition := ctx.GetDirectDepProxyWithTag(*a.partitionProps.Super_partition_name, superPartitionDepTag)
 		if info, ok := android.OtherModuleProvider(ctx, superPartition, SuperImageProvider); ok {
 			partitionsInSuper = info.SubImageInfo
+			partitionList = info.Partitions
 		} else {
 			ctx.ModuleErrorf("Super partition %s does not set SuperImageProvider\n", superPartition.Name())
 		}
 	}
-	for _, partition := range []string{
-		"system",
-		"vendor",
-		"product",
-		"system_ext",
-		"system_dlkm",
-		"vendor_dlkm",
-	} {
+	for _, partition := range partitionList {
 		if _, exists := partitionsInSuper[partition]; exists {
 			fastbootInfoString.WriteString(fmt.Sprintf("flash %s\n", partition))
 		}

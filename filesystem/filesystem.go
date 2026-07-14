@@ -67,6 +67,9 @@ func registerBuildComponents(ctx android.RegistrationContext) {
 	ctx.RegisterModuleType("android_system_other_image", SystemOtherImageFactory)
 	ctx.RegisterModuleType("ramdisk_16k_image", Ramdisk16kImgFactory)
 	ctx.RegisterModuleType("prebuilt_tzsw", PrebuiltTzswFactory)
+	ctx.RegisterModuleType("desktop_image", DesktopImageFactory)
+	ctx.RegisterModuleType("desktop_recovery_image", DesktopRecoveryImageFactory)
+	ctx.RegisterModuleType("desktop_insecure_recovery_image", DesktopInsecureRecoveryImageFactory)
 }
 
 func registerMutators(ctx android.RegistrationContext) {

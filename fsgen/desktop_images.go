@@ -15,12 +15,12 @@
 package fsgen
 
 import (
-	"fmt"
 	"strings"
 
 	"android/soong/android"
 	"android/soong/filesystem"
 	"android/soong/genrule"
+
 	"github.com/google/blueprint/proptools"
 )
 
@@ -68,13 +68,17 @@ func createDesktopGenrule(ctx android.LoadHookContext, params desktopGenrulePara
 	props = append(props, bpCmdProps)
 
 	if len(params.distTargets) > 0 && !ctx.Config().KatiEnabled() {
+		targets := append([]string(nil), params.distTargets...)
+		if params.phony != "" {
+			targets = append(targets, params.phony)
+		}
 		distProps := &genruleDistProps{}
-		distProps.Dist.Targets = params.distTargets
+		distProps.Dist.Targets = targets
 		distProps.Dist.Dest = params.distDest
 		props = append(props, distProps)
 	}
 
-	ctx.CreateModule(genrule.GenRuleFactory, props...)
+	ctx.CreateModuleInDirectory(genrule.GenRuleFactory, ".", props...)
 
 	if params.phony != "" && generatedModules != nil {
 		*generatedModules = append(*generatedModules, filesystem.DesktopImageProperties{
@@ -89,230 +93,158 @@ func createDesktopImages(ctx android.LoadHookContext, partitions allGeneratedPar
 	if ctx.Config().KatiEnabled() {
 		return nil
 	}
-
 	partitionVars := ctx.Config().ProductVariables().PartitionVarsForSoongMigrationOnlyDoNotUse
 	if !partitionVars.PackDesktopFilesystemImages {
 		return nil
 	}
+	var desktopPartitions filesystem.DesktopPartitionsProperties
 
-	deviceName := ctx.Config().DeviceProduct()
-
-	var generatedModules []filesystem.DesktopImageProperties
-
-	// Common setup
-	layoutDir := "//vendor/google/desktop/layout"
-	commonTools := []string{
-		"pack_image",
-		"sgdisk",
-		"mkuserimg_mke2fs",
-		"mke2fs",
-		"e2fsdroid",
-		"dump.erofs",
-		"fsck.erofs",
-		layoutDir + ":partition-common-host",
-		layoutDir + ":partition-common-sgdisk-host",
-		layoutDir + ":partition-script-host",
-	}
-
-	// Construct partition flags and deps dynamically
-	var partitionFlags []string
-	var desktopPartitions []string
-
-	addPartition := func(partitionType string, flagName string, enabled bool) {
+	setPartition := func(partitionType string, enabled bool, dest **string) {
 		if !enabled {
 			return
 		}
-		moduleName := partitions.nameForType(partitionType)
-		if moduleName == "" {
-			moduleName = generatedModuleNameForPartition(ctx.Config(), partitionType)
+		modName := partitions.nameForType(partitionType)
+		if modName == "" {
+			modName = generatedModuleNameForPartition(ctx.Config(), partitionType)
 		}
-		partitionFlags = append(partitionFlags, fmt.Sprintf("%s $(location :%s)", flagName, moduleName))
-		desktopPartitions = append(desktopPartitions, ":"+moduleName)
+		*dest = proptools.StringPtr(":" + modName)
 	}
 
-	addPartition("super", "--super_image", buildingSuperImage(partitionVars))
-	addPartition("boot", "--boot_image", buildingBootImage(partitionVars))
-	addPartition("init_boot", "--init_boot_image", buildingInitBootImage(partitionVars))
-	addPartition("vendor_boot", "--vendor_boot_image", buildingVendorBootImage(partitionVars))
-	addPartition("vbmeta", "--vbmeta_image", partitionVars.BuildingVbmetaImage && partitionVars.BoardAvbEnable)
-	addPartition("dtbo", "--dtbo_image", getDtboModuleName(ctx) != "")
+	setPartition("super", buildingSuperImage(partitionVars) || partitionVars.ProductUseDynamicPartitions, &desktopPartitions.Super)
+	setPartition("boot", buildingBootImage(partitionVars) || partitions.nameForType("boot") != "", &desktopPartitions.Boot)
+	setPartition("init_boot", buildingInitBootImage(partitionVars), &desktopPartitions.Init_boot)
+	setPartition("vendor_boot", buildingVendorBootImage(partitionVars), &desktopPartitions.Vendor_boot)
+	setPartition("vbmeta", partitionVars.BuildingVbmetaImage && partitionVars.BoardAvbEnable, &desktopPartitions.Vbmeta)
+	setPartition("pvmfw", partitionVars.BoardUsesPvmfwImage, &desktopPartitions.Pvmfw)
+	setPartition("dtbo", android.InList("dtbo", partitionVars.AbOtaPartitions), &desktopPartitions.Dtbo)
 
-	if partitionVars.BoardUsesPvmfwImage {
-		pvmfwImage := "pvmfw_img"
-		if partitionVars.BoardPvmfwImagePrebuilt != "" {
-			pvmfwImage = partitionVars.BoardPvmfwImagePrebuilt
+	for _, pType := range partitions.types() {
+		if strings.HasPrefix(pType, "ota_recovery_") {
+			if modName := partitions.nameForType(pType); modName != "" {
+				desktopPartitions.Ota_recovery = proptools.StringPtr(":" + modName)
+			}
 		}
-		partitionFlags = append(partitionFlags, fmt.Sprintf("--pvmfw_image $(location :%s)", pvmfwImage))
-		desktopPartitions = append(desktopPartitions, ":"+pvmfwImage)
 	}
 
-	desktopPartitionFlagsStr := strings.Join(partitionFlags, " ") + " "
+	var generatedModules []filesystem.DesktopImageProperties
+	visibilityProps := &struct{ Visibility []string }{Visibility: []string{"//visibility:public"}}
 
 	// 1. Pack Image
 	packImageName := generatedModuleName(ctx.Config(), "desktop_image")
-	createDesktopGenrule(ctx, desktopGenruleParams{
-		name:            packImageName,
-		deviceFirstSrcs: desktopPartitions,
-		tools:           commonTools,
-		out:             "android-desktop_image.bin",
-		cmd:             "$(location pack_image) --noarchive " + desktopPartitionFlagsStr + " --out_dir $(genDir)",
-		phony:           "pack-image",
-	}, &generatedModules)
+	ctx.CreateModule(
+		filesystem.DesktopImageFactory,
+		&struct{ Name *string }{Name: proptools.StringPtr(packImageName)},
+		&filesystem.DesktopImageModuleProperties{
+			Type:       proptools.StringPtr("main"),
+			Partitions: desktopPartitions,
+			Out:        proptools.StringPtr("android-desktop_image.bin"),
+		},
+		visibilityProps,
+	)
+	generatedModules = append(generatedModules, filesystem.DesktopImageProperties{
+		Module: proptools.StringPtr(packImageName),
+		Phony:  proptools.StringPtr("pack-image"),
+		Dest:   proptools.StringPtr("android-desktop_image.bin"),
+	})
 
 	// 2. Pack Image Archive (depends on Pack Image)
 	createDesktopGenrule(ctx, desktopGenruleParams{
-		name:        generatedModuleName(ctx.Config(), "desktop_image_archive"),
-		srcs:        []string{":" + packImageName},
-		out:         "android-desktop_image.bin.gz",
-		cmd:         "gzip -c $(in) > $(out)",
-		distTargets: []string{"dist_files"},
-		phony:       "pack-image-archive",
+		name:            generatedModuleName(ctx.Config(), "desktop_image_archive"),
+		deviceFirstSrcs: []string{":" + packImageName},
+		out:             "android-desktop_image.bin.gz",
+		cmd:             "gzip -c $(in) > $(out)",
+		distTargets:     []string{"dist_files"},
+		phony:           "pack-image-archive",
 	}, &generatedModules)
 
-	// Desktop Recovery Image Generation
+	firmwareModule := partitionVars.DesktopFirmwareModule
+	if partitionVars.DesktopFirmwareModuleRecoveryIntercept != "" {
+		firmwareModule = partitionVars.DesktopFirmwareModuleRecoveryIntercept
+	}
+
 	if partitionVars.ProductBuildDesktopRecoveryImage {
-		firmwareModule := "desktop-firmware-squashfs"
-		if partitionVars.DesktopFirmwareModule != "" {
-			firmwareModule = partitionVars.DesktopFirmwareModule
+		if firmwareModule == "" {
+			ctx.ModuleErrorf("ProductBuildDesktopRecoveryImage is enabled but firmware partition module is missing")
+			return nil
 		}
-		if partitionVars.DesktopFirmwareModuleRecoveryIntercept != "" {
-			firmwareModule = partitionVars.DesktopFirmwareModuleRecoveryIntercept
-		}
-
-		recoveryKernelModule := deviceName + "-recovery-kernel"
-
-		recoveryPartitions := desktopPartitions
-
-		recoveryCmdPrefix := ""
-		recoveryCmdPrefix = "mkdir -p out && cp $(location :" + recoveryKernelModule + ") out/recovery-kernel && "
-
-		recoveryCmd := recoveryCmdPrefix +
-			"$(location pack_image) " +
-			"--recovery " +
-			"--experimental " +
-			"--noarchive " +
-			"--firmware $(location :" + firmwareModule + ") " +
-			"--partition-image $(location " + layoutDir + ":gen-partition-image) " +
-			desktopPartitionFlagsStr +
-			"--out_dir $(genDir)"
-
-		recoveryInputs := []string{
-			":" + firmwareModule,
-			":" + recoveryKernelModule,
-			layoutDir + ":gen-partition-image",
-		}
-
-		recoveryTools := append([]string{}, commonTools...)
-		recoveryTools = append(recoveryTools, layoutDir+":recovery-partition-script-host")
 
 		// 3. Pack Recovery Image
 		packRecoveryImageName := generatedModuleName(ctx.Config(), "desktop_recovery_image")
-		createDesktopGenrule(ctx, desktopGenruleParams{
-			name:            packRecoveryImageName,
-			srcs:            recoveryInputs,
-			deviceFirstSrcs: recoveryPartitions,
-			tools:           recoveryTools,
-			out:             "android-desktop_recovery_image.bin",
-			cmd:             recoveryCmd,
-			phony:           "pack-recovery-image",
-		}, &generatedModules)
+		ctx.CreateModule(
+			filesystem.DesktopRecoveryImageFactory,
+			&struct{ Name *string }{Name: proptools.StringPtr(packRecoveryImageName)},
+			&filesystem.DesktopRecoveryImageProperties{
+				Firmware_module: proptools.StringPtr(":" + firmwareModule),
+				Algorithm:       proptools.StringPtr("SHA256_RSA8192"),
+				Key:             proptools.StringPtr(":desktop-testkey-recovery-rsa8192"),
+				Partitions:      desktopPartitions,
+				Partition_image: proptools.StringPtr(":gen-partition-image"),
+				Out:             proptools.StringPtr("android-desktop_recovery_image.bin"),
+				Experimental:    proptools.BoolPtr(true),
+			},
+			visibilityProps,
+		)
+		generatedModules = append(generatedModules, filesystem.DesktopImageProperties{
+			Module: proptools.StringPtr(packRecoveryImageName),
+			Phony:  proptools.StringPtr("pack-recovery-image"),
+			Dest:   proptools.StringPtr("android-desktop_recovery_image.bin"),
+		})
 
 		// 4. Pack Recovery Image Archive (zstd)
 		createDesktopGenrule(ctx, desktopGenruleParams{
-			name:        generatedModuleName(ctx.Config(), "desktop_recovery_image_archive"),
-			srcs:        []string{":" + packRecoveryImageName},
-			tools:       []string{"zstd"},
-			out:         "android-desktop_recovery_image.bin.zst",
-			cmd:         "$(location zstd) -T0 -19 -fk $(in) -o $(out)",
-			distTargets: []string{"dist_files"},
-			phony:       "pack-recovery-image-archive",
+			name:            generatedModuleName(ctx.Config(), "desktop_recovery_image_archive"),
+			deviceFirstSrcs: []string{":" + packRecoveryImageName},
+			tools:           []string{"zstd"},
+			out:             "android-desktop_recovery_image.bin.zst",
+			cmd:             "$(location zstd) -T0 -19 -cfk $(in) > $(out)",
+			distTargets:     []string{"dist_files"},
+			phony:           "pack-recovery-image-archive",
 		}, &generatedModules)
 
 		// 5. Pack Recovery Image Archive Zip
 		createDesktopGenrule(ctx, desktopGenruleParams{
-			name:        generatedModuleName(ctx.Config(), "desktop_recovery_image_archive_zip"),
-			srcs:        []string{":" + packRecoveryImageName},
-			tools:       []string{"soong_zip"},
-			out:         "android-desktop_recovery_image.bin.zip",
-			cmd:         "$(location soong_zip) -o $(out) -f $(in)",
-			distTargets: []string{"dist_files"},
-			distDest:    proptools.StringPtr("recovery_util/recovery.zip"),
-			phony:       "pack-recovery-image-archive-zip",
+			name:            generatedModuleName(ctx.Config(), "desktop_recovery_image_archive_zip"),
+			deviceFirstSrcs: []string{":" + packRecoveryImageName},
+			tools:           []string{"soong_zip"},
+			out:             "android-desktop_recovery_image.bin.zip",
+			cmd:             "$(location soong_zip) -j -o $(out) -f $(in)",
+			distTargets:     []string{"dist_files"},
+			distDest:        proptools.StringPtr("recovery_util/recovery.zip"),
+			phony:           "pack-recovery-image-archive-zip",
 		}, &generatedModules)
 
 		// Insecure Recovery Image (depends on Recovery Image)
 		if partitionVars.BoardAvbDebugKeyPath != "" {
-			// vendor_boot-insecure
-			vendorBootInsecureName := generatedModuleName(ctx.Config(), "vendor_boot_insecure")
-			vendorBootModule := partitions.nameForType("vendor_boot")
-			if vendorBootModule != "" {
-				createDesktopGenrule(ctx, desktopGenruleParams{
-					name:            vendorBootInsecureName,
-					deviceFirstSrcs: []string{":" + vendorBootModule},
-					tools:           []string{"unpack_bootimg", "mkbootimg", "avbtool"},
-					out:             "vendor_boot-insecure.img",
-					cmd: "mkdir -p $(genDir)/unpack && " +
-						"$(location unpack_bootimg) --boot_img $(in) --out $(genDir)/unpack --format=mkbootimg -0 > $(genDir)/unpack/mkbootimg_args && " +
-						"sed -i -z '/^--vendor_cmdline$$/ { n; s/^/androidboot.insecure=1 / }' $(genDir)/unpack/mkbootimg_args && " +
-						"xargs -0 $(location mkbootimg) --vendor_boot $(out) < $(genDir)/unpack/mkbootimg_args && " +
-						"SIZE=$$(stat -c %s $(in)) && " +
-						"$(location avbtool) add_hash_footer --image $(out) --partition_name vendor_boot --partition_size $$SIZE",
-				}, &generatedModules)
+			// 6. Pack Insecure Recovery Image
+			packInsecureRecoveryImageName := generatedModuleName(ctx.Config(), "desktop_insecure_recovery_image")
+			ctx.CreateModule(
+				filesystem.DesktopInsecureRecoveryImageFactory,
+				&struct{ Name *string }{Name: proptools.StringPtr(packInsecureRecoveryImageName)},
+				&filesystem.DesktopInsecureRecoveryImageProperties{
+					Base_recovery_image: proptools.StringPtr(":" + packRecoveryImageName),
+					Partitions:          desktopPartitions,
+					Debug_key:           proptools.StringPtr(partitionVars.BoardAvbDebugKeyPath),
+					Algorithm:           proptools.StringPtr("SHA256_RSA4096"),
+					Out:                 proptools.StringPtr("android-desktop_insecure_recovery_image.bin"),
+				},
+				visibilityProps,
+			)
+			generatedModules = append(generatedModules, filesystem.DesktopImageProperties{
+				Module: proptools.StringPtr(packInsecureRecoveryImageName),
+				Phony:  proptools.StringPtr("pack-insecure-recovery-image"),
+				Dest:   proptools.StringPtr("android-desktop_insecure_recovery_image.bin"),
+			})
 
-				// vbmeta-insecure
-				vbmetaInsecureName := generatedModuleName(ctx.Config(), "vbmeta_insecure")
-				vbmetaModule := partitions.nameForType("vbmeta")
-				if vbmetaModule != "" {
-					fsGenState := ctx.Config().Get(fsGenStateOnceKey).(*FsGenState)
-					keyFilegroup := fsGenState.avbKeyFilegroups[partitionVars.BoardAvbDebugKeyPath]
-					keyDep := partitionVars.BoardAvbDebugKeyPath
-					if keyFilegroup != "" {
-						keyDep = ":" + keyFilegroup
-					}
-
-					createDesktopGenrule(ctx, desktopGenruleParams{
-						name:            vbmetaInsecureName,
-						srcs:            []string{keyDep, ":" + vendorBootInsecureName},
-						deviceFirstSrcs: []string{":" + vbmetaModule},
-						tools:           []string{"avbtool"},
-						out:             "vbmeta-insecure.img",
-						cmd: "$(location avbtool) update_partition_descriptor " +
-							"--image $(location :" + vbmetaModule + ") " +
-							"--partition_image $(location :" + vendorBootInsecureName + ") " +
-							"--output $(out) " +
-							"--key $(location " + keyDep + ") " +
-							" --algorithm SHA256_RSA4096",
-					}, &generatedModules)
-
-					// 6. Pack Insecure Recovery Image
-					packInsecureRecoveryImageName := generatedModuleName(ctx.Config(), "desktop_insecure_recovery_image")
-					createDesktopGenrule(ctx, desktopGenruleParams{
-						name: packInsecureRecoveryImageName,
-						srcs: []string{
-							":" + packRecoveryImageName,
-							":" + vendorBootInsecureName,
-							":" + vbmetaInsecureName,
-						},
-						tools: []string{"update-partition-host", "sgdisk"},
-						out:   "android-desktop_insecure_recovery_image.bin",
-						cmd: "cp $(location :" + packRecoveryImageName + ") $(out) && " +
-							"SGDISK=$(location sgdisk) $(location update-partition-host) vendor_boot_a $(out) $(location :" + vendorBootInsecureName + ") && " +
-							"SGDISK=$(location sgdisk) $(location update-partition-host) vbmeta_a $(out) $(location :" + vbmetaInsecureName + ")",
-						phony: "pack-insecure-recovery-image",
-					}, &generatedModules)
-
-					// 7. Pack Insecure Recovery Image Archive (zstd)
-					createDesktopGenrule(ctx, desktopGenruleParams{
-						name:        generatedModuleName(ctx.Config(), "desktop_insecure_recovery_image_archive"),
-						srcs:        []string{":" + packInsecureRecoveryImageName},
-						tools:       []string{"zstd"},
-						out:         "android-desktop_insecure_recovery_image.bin.zst",
-						cmd:         "$(location zstd) -T0 -19 -fk $(in) -o $(out)",
-						distTargets: []string{"dist_files"},
-						phony:       "pack-insecure-recovery-image-archive",
-					}, &generatedModules)
-				}
-			}
+			// 7. Pack Insecure Recovery Image Archive (zstd)
+			createDesktopGenrule(ctx, desktopGenruleParams{
+				name:            generatedModuleName(ctx.Config(), "desktop_insecure_recovery_image_archive"),
+				deviceFirstSrcs: []string{":" + packInsecureRecoveryImageName},
+				tools:           []string{"zstd"},
+				out:             "android-desktop_insecure_recovery_image.bin.zst",
+				cmd:             "$(location zstd) -T0 -cfk $(in) > $(out)",
+				distTargets:     []string{"dist_files"},
+				phony:           "pack-insecure-recovery-image-archive",
+			}, &generatedModules)
 		}
 	}
 
@@ -320,27 +252,43 @@ func createDesktopImages(ctx android.LoadHookContext, partitions allGeneratedPar
 	if partitionVars.AndroidDesktopMigrationImage {
 		// 8. Pack Migration Image
 		packMigrationImageName := generatedModuleName(ctx.Config(), "desktop_migration_image")
-		migrationTools := append([]string{}, commonTools...)
-		migrationTools[0] = "pack_migration_image"
-
-		createDesktopGenrule(ctx, desktopGenruleParams{
-			name:            packMigrationImageName,
-			deviceFirstSrcs: desktopPartitions,
-			tools:           migrationTools,
-			out:             "android-desktop_migration_image.bin",
-			cmd:             "$(location pack_migration_image) --noarchive " + desktopPartitionFlagsStr + " --out_dir $(genDir)",
-			phony:           "pack-migration-image",
-		}, &generatedModules)
+		ctx.CreateModule(
+			filesystem.DesktopImageFactory,
+			&struct{ Name *string }{Name: proptools.StringPtr(packMigrationImageName)},
+			&filesystem.DesktopImageModuleProperties{
+				Type:       proptools.StringPtr("migration"),
+				Partitions: desktopPartitions,
+				Out:        proptools.StringPtr("android-desktop_migration_image.bin"),
+			},
+			visibilityProps,
+		)
+		generatedModules = append(generatedModules, filesystem.DesktopImageProperties{
+			Module: proptools.StringPtr(packMigrationImageName),
+			Phony:  proptools.StringPtr("pack-migration-image"),
+			Dest:   proptools.StringPtr("android-desktop_migration_image.bin"),
+		})
 
 		// 9. Pack Migration Image Archive (zstd)
 		createDesktopGenrule(ctx, desktopGenruleParams{
-			name:        generatedModuleName(ctx.Config(), "desktop_migration_image_archive"),
-			srcs:        []string{":" + packMigrationImageName},
-			tools:       []string{"zstd"},
-			out:         "android-desktop_migration_image.bin.zst",
-			cmd:         "$(location zstd) -T0 -19 -fk $(in) -o $(out)",
-			distTargets: []string{"dist_files"},
-			phony:       "pack-migration-image-archive",
+			name:            generatedModuleName(ctx.Config(), "desktop_migration_image_archive"),
+			deviceFirstSrcs: []string{":" + packMigrationImageName},
+			tools:           []string{"zstd"},
+			out:             "android-desktop_migration_image.bin.zst",
+			cmd:             "$(location zstd) -T0 -19 -cfk $(in) > $(out)",
+			distTargets:     []string{"dist_files"},
+			phony:           "pack-migration-image-archive",
+		}, &generatedModules)
+	}
+
+	// 10. Firmware Image for dist_files. Used by the lab for provisioning.
+	if firmwareModule != "" {
+		createDesktopGenrule(ctx, desktopGenruleParams{
+			name:            generatedModuleName(ctx.Config(), "desktop_firmware_image"),
+			deviceFirstSrcs: []string{":" + firmwareModule},
+			out:             ctx.Config().DeviceName() + "-firmware.img",
+			cmd:             "cp $(in) $(out)",
+			distTargets:     []string{"dist_files"},
+			phony:           "desktop-firmware-image",
 		}, &generatedModules)
 	}
 

@@ -1260,7 +1260,7 @@ func SetKatiEnabledForTests(config Config) {
 
 func SetBuildDateFileEnvVarForTests() FixturePreparer {
 	return FixtureModifyConfig(func(config Config) {
-		config.env["BUILD_DATETIME_FILE"] = filepath.Join(config.outDir, "build_date.txt")
+		config.env.Entries["BUILD_DATETIME_FILE"] = filepath.Join(config.outDir, "build_date.txt")
 	})
 }
 
