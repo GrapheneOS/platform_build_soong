@@ -28,7 +28,7 @@ var findSharedUIDViolationPartitionsToCheck = []string{"system", "system_ext", "
 func (a *androidDevice) findSharedUIDViolation(ctx android.ModuleContext) {
 	fsInfoMap := a.getFsInfos(ctx)
 
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 	cmd := rule.Command().BuiltTool("find_shareduid_violation")
 	cmd.FlagWithInput("--aapt ", ctx.Config().HostToolPath(ctx, "aapt2"))
 	outputFile := android.PathForModuleOut(ctx, "shareduid_violation_modules.json")
@@ -43,7 +43,7 @@ func (a *androidDevice) findSharedUIDViolation(ctx android.ModuleContext) {
 		info, ok := partitionStagingInfo(ctx, fsInfoMap, typ)
 		if ok {
 			cmd.FlagWithArg("--copy_out_"+typ+" ", info.RebasedDir.String())
-			cmd.Implicit(info.Output)
+			cmd.ImplicitDirectory(info.RootDir)
 		}
 	}
 
