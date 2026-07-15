@@ -1492,11 +1492,8 @@ func (c *configImpl) HostToolDir() string {
 	return filepath.Join(c.OutDir(), "host", c.PrebuiltOS(), "bin")
 }
 
-func (c *configImpl) UsedEnvFile(tag string) string {
-	if v, ok := c.environ.Get("TARGET_PRODUCT"); ok {
-		return shared.JoinPath(c.SoongOutDir(), usedEnvFile+"."+v+c.CoverageSuffix()+"."+tag)
-	}
-	return shared.JoinPath(c.SoongOutDir(), usedEnvFile+"."+tag)
+func (c *configImpl) AvailableEnvFile() string {
+	return shared.JoinPath(c.SoongOutDir(), availableEnvFile)
 }
 
 func (c *configImpl) SoongDocsHtml() string {
