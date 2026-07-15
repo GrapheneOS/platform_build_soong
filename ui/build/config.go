@@ -57,19 +57,19 @@ func init() {
 }
 
 // Which builder are we using?
-type ninjaCommandType int
+type NinjaCommandType int
 
 const (
-	_ = iota
+	_ NinjaCommandType = iota
 	NINJA_NINJA
 	NINJA_N2
 	NINJA_SISO
 	NINJA_NINJAGO
 )
 
-var NINJA_DEFAULT ninjaCommandType = NINJA_SISO
+var NINJA_DEFAULT NinjaCommandType = NINJA_SISO
 
-func (n ninjaCommandType) String() string {
+func (n NinjaCommandType) String() string {
 	switch n {
 	case NINJA_NINJA:
 		return "ninja"
@@ -184,7 +184,7 @@ type configImpl struct {
 	earlyVars map[string]string
 
 	// Which builder are we using
-	ninjaCommand ninjaCommandType
+	ninjaCommand NinjaCommandType
 
 	// The directory where Siso config can be found.
 	sisoConfigDir string
@@ -698,6 +698,11 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 	c := Config{ret}
 	storeConfigMetrics(ctx, c)
 	return c
+}
+
+// Return the in-use ninja implementation.
+func (config *configImpl) NinjaCommand() NinjaCommandType {
+	return config.ninjaCommand
 }
 
 // Update or create the config variables for Siso.
