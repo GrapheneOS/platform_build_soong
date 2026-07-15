@@ -49,11 +49,12 @@ func (a *androidDevice) hostInitVerifierCheckDepsMutator(ctx android.BottomUpMut
 		ctx.AddVariationDependencies(firstVariations, passwdFileDepTag, passwdFileModuleName(typ))
 		ctx.AddVariationDependencies(firstVariations, propertyContextsDepTag, propertyContextsModuleName(typ))
 	}
+	ctx.AddHostToolDependencies("host_init_verifier")
 }
 func (a *androidDevice) hostInitVerifierCheck(ctx android.ModuleContext) {
 	fsInfoMap := a.getFsInfos(ctx)
 
-	rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	rule := android.NewRuleBuilder(pctx, ctx)
 	cmd := rule.Command().BuiltTool("host_init_verifier")
 
 	outputFile := android.PathForModuleOut(ctx, "host_init_verifier_output.txt")
@@ -62,7 +63,7 @@ func (a *androidDevice) hostInitVerifierCheck(ctx android.ModuleContext) {
 		info, ok := partitionStagingInfo(ctx, fsInfoMap, typ)
 		if ok {
 			cmd.FlagWithArg("--out_"+typ+" ", info.RebasedDir.String())
-			cmd.Implicit(info.Output)
+			cmd.ImplicitDirectory(info.RootDir)
 		}
 	}
 

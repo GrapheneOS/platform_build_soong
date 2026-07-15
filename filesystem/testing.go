@@ -35,6 +35,7 @@ var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 	cc.PrepareForTestWithCcDefaultModules,
 	etc.PrepareForTestWithPrebuiltEtc,
 	android.PrepareForTestWithHostTools(
+		"host_init_verifier",
 		"merge_zips",
 		"soong_zip",
 		"symbols_map",
