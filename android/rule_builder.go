@@ -58,7 +58,6 @@ type RuleBuilder struct {
 	sbox               bool
 	highmem            bool
 	midmem             bool
-	remoteable         RemoteRuleSupports
 	toolchainPaths     []string
 	rbeParams          *remoteexec.REParams
 	outDir             WritablePath
@@ -166,12 +165,6 @@ func (r *RuleBuilder) MidMem() *RuleBuilder {
 // IsHighMem returns true if the rule was marked as a high memory rule.
 func (r *RuleBuilder) IsHighMem() bool {
 	return r.highmem
-}
-
-// Remoteable marks the rule as supporting remote execution.
-func (r *RuleBuilder) Remoteable(supports RemoteRuleSupports) *RuleBuilder {
-	r.remoteable = supports
-	return r
 }
 
 // ToolchianPaths adds toolchain paths.
@@ -980,16 +973,10 @@ func (r *RuleBuilder) Build(name string, desc string) {
 	}
 
 	var pool blueprint.Pool
-	if r.ctx.Config().UseREWrapper() && r.remoteable.RBE {
-		// When USE_REWRAPPER=true is set and the rule is supported by RBE, use the
-		// remotePool.
-		pool = remotePool
-	} else if r.highmem {
+	if r.highmem {
 		pool = highmemPool
 	} else if r.midmem {
 		pool = midmemPool
-	} else if r.ctx.Config().REWrapperRemoteBuild() {
-		pool = localPool
 	}
 
 	// If the command length is getting close to linux's maximum, dump it to a file, which allows

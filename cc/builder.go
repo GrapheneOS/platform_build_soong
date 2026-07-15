@@ -30,7 +30,6 @@ import (
 
 	"android/soong/android"
 	"android/soong/cc/config"
-	"android/soong/remoteexec"
 )
 
 //go:generate go run ../../blueprint/gobtools/codegen
@@ -48,16 +47,14 @@ var (
 	symbolsMapTool = pctx.HostTool("symbols_map")
 
 	// Rule to invoke gcc with given command, flags, and dependencies. Outputs a .d depfile.
-	cc = pctx.AndroidRemoteStaticRule("cc", android.RemoteRuleSupports{RBE: true},
-		blueprint.RuleParams{
-			Depfile:         "${out}.d",
-			Deps:            blueprint.DepsGCC,
-			Command:         "$relPwd ${config.CcWrapper}$ccCmd -c $cFlags -MD -MF ${out}.d -o $out $in$postCmd",
-			CommandDeps:     []string{"$ccCmd"},
-			SandboxDisabled: true,
-			Remote:          blueprint.RemoteEnabled,
-		},
-		"ccCmd", "cFlags", "postCmd")
+	cc = pctx.AndroidStaticRule("cc", blueprint.RuleParams{
+		Depfile:         "${out}.d",
+		Deps:            blueprint.DepsGCC,
+		Command:         "$relPwd ${config.CcWrapper}$ccCmd -c $cFlags -MD -MF ${out}.d -o $out $in$postCmd",
+		CommandDeps:     []string{"$ccCmd"},
+		SandboxDisabled: true,
+		Remote:          blueprint.RemoteEnabled,
+	}, "ccCmd", "cFlags", "postCmd")
 
 	// Rule to invoke gcc with given command and flags, but no dependencies.
 	ccNoDeps = pctx.AndroidStaticRule("ccNoDeps",
@@ -70,9 +67,9 @@ var (
 
 	// Rules to invoke ld to link binaries. Uses a .rsp file to list dependencies, as there may
 	// be many.
-	ld, ldRE = pctx.RemoteStaticRules("ld",
+	ld = pctx.AndroidStaticRule("ld",
 		blueprint.RuleParams{
-			Command: "$reTemplate$ldCmd ${crtBegin} @${out}.rsp " +
+			Command: "$ldCmd ${crtBegin} @${out}.rsp " +
 				"${crtEnd} -o ${out} ${ldFlags} ${extraLibFlags}",
 			CommandDeps:    []string{"$ldCmd"},
 			Rspfile:        "${out}.rsp",
@@ -83,31 +80,17 @@ var (
 			RemotePlatform: blueprint.RemotePlatformJava16,
 			RemoteTimeout:  30,
 		},
-		&remoteexec.REParams{
-			Labels:          map[string]string{"type": "link", "tool": "clang"},
-			ExecStrategy:    "${config.RECXXLinksExecStrategy}",
-			Inputs:          []string{"${out}.rsp", "$implicitInputs"},
-			RSPFiles:        []string{"${out}.rsp"},
-			OutputFiles:     []string{"${out}", "$implicitOutputs"},
-			ToolchainInputs: []string{"$ldCmd"},
-			Platform:        map[string]string{remoteexec.PoolKey: "${config.RECXXLinksPool}"},
-		}, []string{"ldCmd", "crtBegin", "libFlags", "crtEnd", "ldFlags", "extraLibFlags"}, []string{"implicitInputs", "implicitOutputs"})
+		"ldCmd", "crtBegin", "libFlags", "crtEnd", "ldFlags", "extraLibFlags")
 
 	// Rules for .o files to combine to other .o files, using ld partial linking.
-	partialLd, partialLdRE = pctx.RemoteStaticRules("partialLd",
+	partialLd = pctx.AndroidStaticRule("partialLd",
 		blueprint.RuleParams{
 			// Without -no-pie, clang 7.0 adds -pie to link Android files,
 			// but -r and -pie cannot be used together.
-			Command:     "$reTemplate$ldCmd -fuse-ld=lld -nostdlib -no-pie -Wl,-r ${in} -o ${out} ${ldFlags}",
+			Command:     "$ldCmd -fuse-ld=lld -nostdlib -no-pie -Wl,-r ${in} -o ${out} ${ldFlags}",
 			CommandDeps: []string{"$ldCmd"},
-		}, &remoteexec.REParams{
-			Labels:          map[string]string{"type": "link", "tool": "clang"},
-			ExecStrategy:    "${config.RECXXLinksExecStrategy}",
-			Inputs:          []string{"$inCommaList", "$implicitInputs"},
-			OutputFiles:     []string{"${out}", "$implicitOutputs"},
-			ToolchainInputs: []string{"$ldCmd"},
-			Platform:        map[string]string{remoteexec.PoolKey: "${config.RECXXLinksPool}"},
-		}, []string{"ldCmd", "ldFlags"}, []string{"implicitInputs", "inCommaList", "implicitOutputs"})
+		},
+		"ldCmd", "ldFlags")
 
 	// Rule to invoke `ar` with given cmd and flags, but no static library depenencies.
 	ar = pctx.AndroidStaticRule("ar",
@@ -290,30 +273,16 @@ var (
 		"clangBin", "format")
 
 	// Rules for invoking clang-tidy (a clang-based linter).
-	clangTidy, clangTidyRE = pctx.RemoteStaticRules("clangTidy",
+	clangTidy = pctx.AndroidStaticRule("clangTidy",
 		blueprint.RuleParams{
 			Depfile: "${out}.d",
 			Deps:    blueprint.DepsGCC,
 			Command: "CLANG_CMD=$clangCmd TIDY_FILE=$out " +
-				"$tidyVars$reTemplate${config.ClangBin}/clang-tidy.sh $in $tidyFlags -- $cFlags",
+				"$tidyVars${config.ClangBin}/clang-tidy.sh $in $tidyFlags -- $cFlags",
 			CommandDeps:     []string{"${config.ClangBin}/clang-tidy.sh", "$ccCmd", "$tidyCmd"},
 			SandboxDisabled: true,
 		},
-		&remoteexec.REParams{
-			Labels:               map[string]string{"type": "lint", "tool": "clang-tidy", "lang": "cpp"},
-			ExecStrategy:         "${config.REClangTidyExecStrategy}",
-			Inputs:               []string{"$in"},
-			OutputFiles:          []string{"${out}", "${out}.d"},
-			ToolchainInputs:      []string{"$ccCmd", "$tidyCmd"},
-			EnvironmentVariables: []string{"CLANG_CMD", "TIDY_FILE", "TIDY_TIMEOUT"},
-			// Although clang-tidy has an option to "fix" source files, that feature is hardly useable
-			// under parallel compilation and RBE. So we assume no OutputFiles here.
-			// The clang-tidy fix option is best run locally in single thread.
-			// Copying source file back to local caused two problems:
-			// (1) New timestamps trigger clang and clang-tidy compilations again.
-			// (2) Changing source files caused concurrent clang or clang-tidy jobs to crash.
-			Platform: map[string]string{remoteexec.PoolKey: "${config.REClangTidyPool}"},
-		}, []string{"cFlags", "ccCmd", "clangCmd", "tidyCmd", "tidyFlags", "tidyVars"}, []string{})
+		"cFlags", "ccCmd", "clangCmd", "tidyCmd", "tidyFlags", "tidyVars")
 
 	_ = pctx.SourcePathVariable("yasmCmd", "prebuilts/build-tools/${config.HostPrebuiltTag}/bin/yasm")
 
@@ -331,41 +300,28 @@ var (
 	_ = pctx.SourcePathVariable("sAbiDumper", "prebuilts/clang-tools/${config.HostPrebuiltTag}/bin/header-abi-dumper")
 
 	// -w has been added since header-abi-dumper does not need to produce any sort of diagnostic information.
-	sAbiDump, sAbiDumpRE = pctx.RemoteStaticRules("sAbiDump",
+	sAbiDump = pctx.AndroidStaticRule("sAbiDump",
 		blueprint.RuleParams{
-			Command:         "rm -f $out && $reTemplate$sAbiDumper --root-dir . --root-dir $$OUT_DIR:out -o ${out} $in $exportDirs $dumpFlags -- $cFlags -w -isystem prebuilts/clang-tools/${config.HostPrebuiltTag}/clang-headers",
+			Command:         "rm -f $out && $sAbiDumper --root-dir . --root-dir $$OUT_DIR:out -o ${out} $in $exportDirs $dumpFlags -- $cFlags -w -isystem prebuilts/clang-tools/${config.HostPrebuiltTag}/clang-headers",
 			CommandDeps:     []string{"$sAbiDumper"},
 			SandboxDisabled: true,
-		}, &remoteexec.REParams{
-			Labels:       map[string]string{"type": "abi-dump", "tool": "header-abi-dumper"},
-			ExecStrategy: "${config.REAbiDumperExecStrategy}",
-			Inputs:       []string{"$sAbiLinkerLibs"},
-			Platform: map[string]string{
-				remoteexec.PoolKey: "${config.RECXXPool}",
-			},
-		}, []string{"cFlags", "exportDirs", "dumpFlags"}, nil)
+		},
+		"cFlags", "exportDirs", "dumpFlags")
 
 	_ = pctx.SourcePathVariable("sAbiLinker", "prebuilts/clang-tools/${config.HostPrebuiltTag}/bin/header-abi-linker")
 	_ = pctx.SourcePathVariable("sAbiLinkerLibs", "prebuilts/clang-tools/${config.HostPrebuiltTag}/lib64")
 
 	// Rule to combine .dump sAbi dump files from multiple source files into a single .ldump
 	// sAbi dump file.
-	sAbiLink, sAbiLinkRE = pctx.RemoteStaticRules("sAbiLink",
+	sAbiLink = pctx.AndroidStaticRule("sAbiLink",
 		blueprint.RuleParams{
-			Command:         "$reTemplate$sAbiLinker --root-dir . --root-dir $$OUT_DIR:out -o ${out} $symbolFilter -arch $arch $exportedHeaderFlags @${out}.rsp",
+			Command:         "$sAbiLinker --root-dir . --root-dir $$OUT_DIR:out -o ${out} $symbolFilter -arch $arch $exportedHeaderFlags @${out}.rsp",
 			CommandDeps:     []string{"$sAbiLinker"},
 			Rspfile:         "${out}.rsp",
 			RspfileContent:  "${in}",
 			SandboxDisabled: true,
-		}, &remoteexec.REParams{
-			Labels:          map[string]string{"type": "tool", "name": "abi-linker"},
-			ExecStrategy:    "${config.REAbiLinkerExecStrategy}",
-			Inputs:          []string{"$sAbiLinkerLibs", "${out}.rsp", "$implicitInputs"},
-			RSPFiles:        []string{"${out}.rsp"},
-			OutputFiles:     []string{"$out"},
-			ToolchainInputs: []string{"$sAbiLinker"},
-			Platform:        map[string]string{remoteexec.PoolKey: "${config.RECXXPool}"},
-		}, []string{"symbolFilter", "arch", "exportedHeaderFlags"}, []string{"implicitInputs"})
+		},
+		"symbolFilter", "arch", "exportedHeaderFlags")
 
 	sAbiDiffer = pctx.PrebuiltClangToolsBin("header-abi-diff",
 		[]string{
@@ -883,16 +839,11 @@ func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, no
 			tidyFiles = append(tidyFiles, tidyFile)
 			tidyCmd := "${config.ClangBin}/clang-tidy"
 
-			rule := clangTidy
-			if ctx.Config().UseREWrapper() && ctx.Config().IsEnvTrue("RBE_CLANG_TIDY") {
-				rule = clangTidyRE
-			}
-
 			srcRelPath := srcFile.Rel()
 
 			// Add the .tidy rule
 			ctx.Build(pctx, android.BuildParams{
-				Rule:        rule,
+				Rule:        clangTidy,
 				Description: "clang-tidy " + srcRelPath,
 				Output:      tidyFile,
 				Input:       srcFile,
@@ -947,18 +898,13 @@ func TransformSourceToAbiDump(ctx android.ModuleContext, srcFile android.Path,
 	// on generated header deps, it provides the headers directly as the srcFile.
 	implicits := android.Paths{}
 
-	dumpRule := sAbiDump
-	if ctx.Config().UseREWrapper() && ctx.Config().IsEnvTrue("RBE_ABI_DUMPER") {
-		dumpRule = sAbiDumpRE
-	}
-
 	implicits = append(implicits, cFlagsDeps...)
 	if implicitObj.Valid() {
 		implicits = append(implicits, implicitObj.Path())
 	}
 
 	ctx.Build(pctx, android.BuildParams{
-		Rule:        dumpRule,
+		Rule:        sAbiDump,
 		Description: "header-abi-dumper " + srcFile.Rel(),
 		Output:      sAbiDumpFile,
 		Input:       srcFile,
@@ -1138,7 +1084,6 @@ func transformObjToDynamicBinary(ctx android.ModuleContext,
 		implicitOutputs = append(slices.Clone(implicitOutputs), pdb)
 	}
 
-	rule := ld
 	args := map[string]string{
 		"ldCmd":         ldCmd,
 		"crtBegin":      strings.Join(crtBegin.Strings(), " "),
@@ -1148,14 +1093,8 @@ func transformObjToDynamicBinary(ctx android.ModuleContext,
 		"crtEnd":        strings.Join(crtEnd.Strings(), " "),
 	}
 
-	if ctx.Config().UseREWrapper() && ctx.Config().IsEnvTrue("RBE_CXX_LINKS") {
-		rule = ldRE
-		args["implicitOutputs"] = strings.Join(implicitOutputs.Strings(), ",")
-		args["implicitInputs"] = strings.Join(deps.Strings(), ",")
-	}
-
 	ctx.Build(pctx, android.BuildParams{
-		Rule:            rule,
+		Rule:            ld,
 		Description:     "link " + outputFile.Base(),
 		Output:          outputFile,
 		ImplicitOutputs: implicitOutputs,
@@ -1224,19 +1163,13 @@ func transformDumpToLinkedDump(ctx android.ModuleContext, sAbiDumps android.Path
 	symbolFilterStr += " --api-map " + apiLevelsJson.String()
 	symbolFilterStr += " --api " + api
 
-	rule := sAbiLink
 	args := map[string]string{
 		"symbolFilter":        symbolFilterStr,
 		"arch":                ctx.Arch().ArchType.Name,
 		"exportedHeaderFlags": strings.Join(exportedHeaderFlags.Flags, " "),
 	}
-	if ctx.Config().UseREWrapper() && ctx.Config().IsEnvTrue("RBE_ABI_LINKER") {
-		rule = sAbiLinkRE
-		rbeImplicits := append(implicits.Strings(), exportedIncludeDirs...)
-		args["implicitInputs"] = strings.Join(rbeImplicits, ",")
-	}
 	ctx.Build(pctx, android.BuildParams{
-		Rule:        rule,
+		Rule:        sAbiLink,
 		Description: "header-abi-linker " + outputFile.Base(),
 		Output:      outputFile,
 		Inputs:      sAbiDumps,
@@ -1309,18 +1242,12 @@ func transformObjsToObj(ctx android.ModuleContext, objFiles android.Paths,
 
 	ldFlags := flags.globalLdFlags.Append(flags.localLdFlags)
 
-	rule := partialLd
 	args := map[string]string{
 		"ldCmd":   ldCmd,
 		"ldFlags": strings.Join(ldFlags.Flags, " "),
 	}
-	if ctx.Config().UseREWrapper() && ctx.Config().IsEnvTrue("RBE_CXX_LINKS") {
-		rule = partialLdRE
-		args["inCommaList"] = strings.Join(objFiles.Strings(), ",")
-		args["implicitInputs"] = strings.Join(deps.Strings(), ",")
-	}
 	ctx.Build(pctx, android.BuildParams{
-		Rule:        rule,
+		Rule:        partialLd,
 		Description: "link " + outputFile.Base(),
 		Output:      outputFile,
 		Inputs:      objFiles,

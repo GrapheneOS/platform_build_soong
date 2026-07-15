@@ -27,7 +27,6 @@ import (
 
 	"android/soong/android"
 	"android/soong/java/config"
-	"android/soong/remoteexec"
 )
 
 //go:generate go run ../../blueprint/gobtools/codegen
@@ -859,10 +858,6 @@ func (d *Droidstubs) apiCompatibilityFlags(ctx android.ModuleContext, cmd *andro
 	}
 }
 
-func metalavaUseRewrapper(ctx android.ModuleContext) bool {
-	return ctx.Config().UseREWrapper() && ctx.Config().IsEnvTrue("RBE_METALAVA")
-}
-
 func metalavaCmd(ctx android.ModuleContext, rule *android.RuleBuilder, srcs android.Paths,
 	srcJarList android.Path, homeDir android.WritablePath, params stubsCommandConfigParams,
 	configFiles android.Paths, apiSurface *string, sourceModelProvider *string) *android.RuleBuilderCommand {
@@ -872,26 +867,6 @@ func metalavaCmd(ctx android.ModuleContext, rule *android.RuleBuilder, srcs andr
 	cmd := rule.Command()
 	cmd.FlagWithArg("ANDROID_PREFS_ROOT=", homeDir.String())
 	rule.ToolchainPaths(filepath.Dir(config.JavaCmd(ctx).String()))
-
-	if metalavaUseRewrapper(ctx) {
-		rule.Remoteable(android.RemoteRuleSupports{RBE: true})
-		execStrategy := ctx.Config().GetenvWithDefault("RBE_METALAVA_EXEC_STRATEGY", remoteexec.LocalExecStrategy)
-		compare := ctx.Config().IsEnvTrue("RBE_METALAVA_COMPARE")
-		remoteUpdateCache := !ctx.Config().IsEnvFalse("RBE_METALAVA_REMOTE_UPDATE_CACHE")
-		labels := map[string]string{"type": "tool", "name": "metalava"}
-		// TODO: metalava pool rejects these jobs
-		pool := ctx.Config().GetenvWithDefault("RBE_METALAVA_POOL", "java16")
-		rule.Rewrapper(&remoteexec.REParams{
-			Labels:              labels,
-			ExecStrategy:        execStrategy,
-			ToolchainInputs:     []string{config.JavaCmd(ctx).String()},
-			Platform:            map[string]string{remoteexec.PoolKey: pool},
-			Compare:             compare,
-			NumLocalRuns:        1,
-			NumRemoteRuns:       1,
-			NoRemoteUpdateCache: !remoteUpdateCache,
-		})
-	}
 
 	cmd.BuiltTool("metalava").ImplicitTool(ctx.Config().HostJavaToolPath(ctx, "metalava.jar")).
 		Flag(config.MetalavaVmFlags).
@@ -1171,10 +1146,7 @@ func (d *Droidstubs) everythingStubCmd(ctx android.ModuleContext, params stubsCo
 		rule.Command().BuiltTool("touch").Output(d.checkLastReleasedApiTimestamp)
 	}
 
-	// TODO(b/183630617): rewrapper doesn't support restat rules
-	if !metalavaUseRewrapper(ctx) {
-		rule.Restat()
-	}
+	rule.Restat()
 
 	zipSyncCleanupCmd(rule, srcJarDir)
 
@@ -1392,10 +1364,7 @@ func (d *Droidstubs) exportableOptionalStubCmd(ctx android.ModuleContext, params
 			FlagWithArg("-D ", params.metadataDir.String())
 	}
 
-	// TODO(b/183630617): rewrapper doesn't support restat rules
-	if !metalavaUseRewrapper(ctx) {
-		rule.Restat()
-	}
+	rule.Restat()
 
 	zipSyncCleanupCmd(rule, params.srcJarDir)
 

@@ -442,17 +442,6 @@ func (l *linter) lint(ctx android.ModuleContext) {
 			Platform: blueprint.RemotePlatformJava16,
 		})
 
-	if ctx.Config().UseREWrapper() && ctx.Config().IsEnvTrue("RBE_LINT") {
-		pool := ctx.Config().GetenvWithDefault("RBE_LINT_POOL", "java16")
-		rule.Remoteable(android.RemoteRuleSupports{RBE: true})
-		rule.Rewrapper(&remoteexec.REParams{
-			Labels:          map[string]string{"type": "tool", "name": "lint"},
-			ExecStrategy:    lintRBEExecStrategy(ctx),
-			ToolchainInputs: []string{config.JavaCmd(ctx).String()},
-			Platform:        map[string]string{remoteexec.PoolKey: pool},
-		})
-	}
-
 	if l.manifest == nil {
 		manifest := l.generateManifest(ctx, rule)
 		l.manifest = manifest
