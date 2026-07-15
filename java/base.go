@@ -674,10 +674,6 @@ type Module struct {
 	// List of soong module dependencies required to compile the current module.
 	// This information is printed out to `Dependencies` field in module_bp_java_deps.json
 	compileDepNames []string
-
-	ravenizer struct {
-		strip_mockito bool
-	}
 }
 
 var _ android.InstallableModule = (*Module)(nil)
@@ -2229,8 +2225,8 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 		ravenizerOutput := android.PathForModuleOut(ctx, "ravenizer", "", jarName)
 
 		ravenizerArgs := j.properties.Ravenizer.Flags
-		if proptools.BoolDefault(j.properties.Ravenizer.Strip_mockito, j.ravenizer.strip_mockito) {
-			ravenizerArgs = append(ravenizerArgs, "--strip-mockito")
+		if !proptools.BoolDefault(j.properties.Ravenizer.Strip_mockito, true) {
+			ravenizerArgs = append(ravenizerArgs, "--no-strip-mockito")
 		}
 
 		TransformRavenizer(ctx, ravenizerOutput, ravenizerInput, ravenizerArgs)
