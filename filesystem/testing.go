@@ -23,7 +23,7 @@ import (
 
 var PrepareForTestWithFilesystemBuildComponents = android.GroupFixturePreparers(
 	android.FixtureRegisterWithContext(registerBuildComponents),
-	android.PrepareForTestWithHostTools("conv_linker_config", "avbtool", "aapt2", "apksigner", "soong_zip", "sbox", "mkbootimg", "verity_utils", "avb_openssl", "unpack_bootimg", "sefcontext_compile"),
+	android.PrepareForTestWithHostTools("conv_linker_config", "avbtool", "aapt2", "apksigner", "soong_zip", "sbox", "mkbootimg", "verity_utils", "avb_openssl", "unpack_bootimg", "sefcontext_compile", "build_image", "fec"),
 )
 var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 	android.FixtureRegisterWithContext(func(ctx android.RegistrationContext) {
@@ -35,6 +35,7 @@ var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 	cc.PrepareForTestWithCcDefaultModules,
 	etc.PrepareForTestWithPrebuiltEtc,
 	android.PrepareForTestWithHostTools(
+		"host_init_verifier",
 		"merge_zips",
 		"soong_zip",
 		"symbols_map",
@@ -53,6 +54,8 @@ var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 		"aapt2",
 		"generate-self-extracting-archive",
 		"zipsync",
+		"fontchain_linter",
+		"find_shareduid_violation",
 	),
 	android.SetBuildDateFileEnvVarForTests(),
 	android.PrepareForTestWithHostTools(

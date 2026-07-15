@@ -42,6 +42,11 @@ func init() {
 	android.RegisterParallelSingletonType("soong_api_db", soongApiSingletonFactory)
 }
 
+// testCollectedRecords is a package-level variable used to capture the collected
+// module records during unit tests, allowing verification of the collection logic
+// in memory without performing slow file I/O on zip/db targets.
+var testCollectedRecords []SoongApiModuleRecord
+
 var soongApiPctx = android.NewPackageContext("android/soong/android/soong_api")
 
 // SoongApiModuleRecord represents a single entry in the Soong API database.
@@ -152,6 +157,11 @@ type SoongApiModuleRecord struct {
 
 	// Test ownership properties
 	TestOwnership *TestOwnershipInfoRecord `json:"test_ownership,omitempty"`
+
+	////////// Aconfig Properties //////////
+	AconfigDeclarationPackage   string `json:"aconfig_declaration_package,omitempty"`
+	AconfigDeclarationContainer string `json:"aconfig_declaration_container,omitempty"`
+	AconfigDeclarations         string `json:"aconfig_declarations,omitempty"`
 }
 
 // ClassOwnerRecord represents a class-level test owner routing.
@@ -211,12 +221,16 @@ func (c *soongApiSingleton) GenerateBuildActions(ctx android.SingletonContext) {
 		c.fillGenruleMetadata(ctx, m, &record)
 		c.fillPrebuiltMetadata(ctx, m, &record)
 		c.fillTestOwnershipMetadata(ctx, m, &record)
+		c.fillAconfigMetadata(ctx, m, &record)
 
 		// Final data deduplication and cleanup
 		c.cleanupRecord(&record)
 
 		records = append(records, record)
 	})
+
+	// Capture records for unit test assertions.
+	testCollectedRecords = records
 
 	// Export collected data to JSON, ZIP and DB
 	c.exportRecords(ctx, records)
@@ -376,17 +390,18 @@ func (c *soongApiSingleton) fillLanguageMetadata(ctx android.SingletonContext, m
 	ctx.VisitDirectDepsProxies(m, func(dep android.ModuleProxy) {
 		tag := ctx.OtherModuleDependencyTag(dep)
 		depName := ctx.ModuleName(dep)
+		depFQN := physicalFQN(ctx.ModuleDir(dep), depName)
 
 		if isJava {
 			if depJavaInfo, ok := android.OtherModuleProvider(ctx, dep, java.JavaInfoProvider); ok {
 				implJars := depJavaInfo.ImplementationJars.Strings()
 				resJars := depJavaInfo.ResourceJars.Strings()
 				if java.IsStaticLibDepTag(tag) {
-					record.StaticLibs = append(record.StaticLibs, depName)
+					record.StaticLibs = append(record.StaticLibs, depFQN)
 					record.StaticLibFiles = append(record.StaticLibFiles, implJars...)
 					record.StaticLibFiles = append(record.StaticLibFiles, resJars...)
 				} else if java.IsRuntimeDepTag(tag) {
-					record.Libs = append(record.Libs, depName)
+					record.Libs = append(record.Libs, depFQN)
 					record.LibFiles = append(record.LibFiles, implJars...)
 					record.LibFiles = append(record.LibFiles, resJars...)
 				}
@@ -403,28 +418,28 @@ func (c *soongApiSingleton) fillLanguageMetadata(ctx android.SingletonContext, m
 
 			if isCc {
 				if cc.IsWholeStaticDepTag(tag) {
-					record.WholeStaticLibs = append(record.WholeStaticLibs, depName)
+					record.WholeStaticLibs = append(record.WholeStaticLibs, depFQN)
 					record.WholeStaticLibFiles = append(record.WholeStaticLibFiles, depFiles...)
 				} else if cc.IsStaticDepTag(tag) {
-					record.StaticLibs = append(record.StaticLibs, depName)
+					record.StaticLibs = append(record.StaticLibs, depFQN)
 					record.StaticLibFiles = append(record.StaticLibFiles, depFiles...)
 				} else if cc.IsCrtDepTag(tag) {
-					record.CrtLibs = append(record.CrtLibs, depName)
+					record.CrtLibs = append(record.CrtLibs, depFQN)
 					record.CrtLibFiles = append(record.CrtLibFiles, depFiles...)
 				} else if cc.IsSharedDepTag(tag) {
-					record.Libs = append(record.Libs, depName)
+					record.Libs = append(record.Libs, depFQN)
 					record.LibFiles = append(record.LibFiles, depFiles...)
 				} else if cc.IsHeaderDepTag(tag) {
-					record.HeaderLibs = append(record.HeaderLibs, depName)
+					record.HeaderLibs = append(record.HeaderLibs, depFQN)
 				}
 			}
 
 			if isRust {
 				if cc.IsWholeStaticDepTag(tag) {
-					record.WholeStaticLibs = append(record.WholeStaticLibs, depName)
+					record.WholeStaticLibs = append(record.WholeStaticLibs, depFQN)
 					record.WholeStaticLibFiles = append(record.WholeStaticLibFiles, depFiles...)
 				} else if rust.IsRlibDepTag(tag) || cc.IsStaticDepTag(tag) {
-					record.StaticLibs = append(record.StaticLibs, depName)
+					record.StaticLibs = append(record.StaticLibs, depFQN)
 					record.StaticLibFiles = append(record.StaticLibFiles, depFiles...)
 				}
 			}
@@ -437,7 +452,7 @@ func (c *soongApiSingleton) fillSourceModuleDeps(ctx android.SingletonContext, m
 	ctx.VisitDirectDepsProxies(m, func(dep android.ModuleProxy) {
 		tag := ctx.OtherModuleDependencyTag(dep)
 		if android.IsSourceDepTag(tag) {
-			record.SrcModuleDeps = append(record.SrcModuleDeps, ctx.ModuleName(dep))
+			record.SrcModuleDeps = append(record.SrcModuleDeps, physicalFQN(ctx.ModuleDir(dep), ctx.ModuleName(dep)))
 		}
 	})
 }
@@ -519,6 +534,21 @@ func (c *soongApiSingleton) fillTestOwnershipMetadata(ctx android.SingletonConte
 			ComponentId: compId,
 			Team:        team,
 			ClassOwners: classOwners,
+		}
+	}
+}
+
+// fillAconfigMetadata extracts package, container and declarations for aconfig modules.
+func (c *soongApiSingleton) fillAconfigMetadata(ctx android.SingletonContext, m android.ModuleProxy, record *SoongApiModuleRecord) {
+	if decl, ok := android.OtherModuleProvider(ctx, m, android.AconfigDeclarationsProviderKey); ok {
+		record.AconfigDeclarationPackage = decl.Package
+		record.AconfigDeclarationContainer = decl.Container
+		record.SrcFiles = pathsToStrings(decl.Srcs)
+	}
+
+	if codegenInfo, ok := android.OtherModuleProvider(ctx, m, android.CodegenInfoProvider); ok {
+		if len(codegenInfo.AconfigDeclarations) > 0 {
+			record.AconfigDeclarations = codegenInfo.AconfigDeclarations[0]
 		}
 	}
 }
@@ -735,4 +765,11 @@ func absolutePath(path string) string {
 		return path
 	}
 	return filepath.Join(android.AbsSrcDirForExistingUseCases(), path)
+}
+
+func physicalFQN(dir, name string) string {
+	if dir == "" || dir == "." {
+		return name
+	}
+	return dir + ":" + name
 }

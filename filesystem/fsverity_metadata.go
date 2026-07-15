@@ -128,16 +128,22 @@ func (f *filesystem) buildFsverityMetadataFiles(
 	}
 
 	// STEP 1: generate .fsv_meta
-	destFiles, fsverityFileSpecs := fsverity.BuildFsverityMetadataFiles(ctx, builder, inputs, rebasedDir, f.properties.Fsverity)
+	destFiles, intermediateFiles, fsverityFileSpecs := fsverity.BuildFsverityMetadataFiles(ctx, builder, inputs, rebasedDir, f.properties.Fsverity)
 	if len(destFiles) == 0 {
 		return
 	}
-	for _, destPath := range destFiles {
+	for i, destPath := range destFiles {
 		f.appendToEntry(ctx, destPath)
 
 		rel, _ := filepath.Rel(rebasedDir.String(), destPath.String())
+		// Decoupled installation source path:
+		// We set SourcePath to intermediateFiles[i] (the original intermediate output file)
+		// rather than destPath (the staging file). This ensures that downstream installation copy rules
+		// depend on the intermediate files (which are valid explicit Ninja targets), bypassing the
+		// staging directory tree. This resolves the conflict between Siso's strict directory ownership
+		// rules and Soong's dangling Ninja dependency checks.
 		*fullInstallPaths = append(*fullInstallPaths, FullInstallPathInfo{
-			SourcePath:      destPath,
+			SourcePath:      intermediateFiles[i],
 			FullInstallPath: android.PathForModuleInPartitionInstall(ctx, f.PartitionType(), rel),
 		})
 	}

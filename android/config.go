@@ -348,14 +348,6 @@ type DeviceConfig struct {
 // VendorConfig represents the configuration for vendor-specific behavior.
 type VendorConfig soongconfig.SoongConfig
 
-// envDeps must be a singleton. non-generic and generic configurations share a single
-// instance of envDeps.
-type envDeps struct {
-	envLock   sync.RWMutex
-	envDeps   map[string]string
-	envFrozen bool
-}
-
 // Definition of general build configuration for soong_build. Some of these
 // product configuration values are read from Kati-generated soong.variables.
 type config struct {
@@ -397,8 +389,7 @@ type config struct {
 
 	runGoTests bool
 
-	env     shared.EnvFileData
-	envDeps *envDeps
+	env shared.EnvFileData
 
 	// Changes behavior based on whether Kati runs after soong_build, or if soong_build
 	// runs standalone.
@@ -755,7 +746,6 @@ func NullConfig(outDir, soongOutDir string) Config {
 			outDir:      outDir,
 			soongOutDir: soongOutDir,
 			fs:          pathtools.OsFs,
-			envDeps:     &envDeps{},
 		},
 	}
 }
@@ -776,7 +766,6 @@ func initConfig(cmdArgs CmdArgs, availableEnv shared.EnvFileData) (*config, erro
 		moduleListFile: cmdArgs.ModuleListFile,
 		fs:             pathtools.NewOsFs(absSrcDir),
 
-		envDeps: &envDeps{},
 		OncePer: &OncePer{},
 
 		buildFromSourceStub: cmdArgs.BuildFromSourceStub,
@@ -951,8 +940,7 @@ func overrideGenericConfig(config *config) {
 		}
 	}
 
-	// envDeps and OncePer must be singletons.
-	config.genericConfigField.envDeps = config.envDeps
+	// OncePer must be a singleton.
 	config.genericConfigField.OncePer = config.OncePer
 	// keep the device name to get the install path.
 	config.genericConfigField.deviceNameToInstall = config.deviceNameToInstall
@@ -1164,35 +1152,13 @@ func (c *config) CpPreserveSymlinksFlags() string {
 }
 
 func (c *config) Getenv(key string) string {
-	var val string
-	var exists bool
-	c.envDeps.envLock.RLock()
-	if c.envDeps.envDeps != nil {
-		val, exists = c.envDeps.envDeps[key]
-	}
-	c.envDeps.envLock.RUnlock()
-
-	if exists {
-		return val
+	// Tests don't run soong_ui, so they don't read the soong_used_env_vars.txt files, so allowed is empty.
+	// Skip the check for allowed variables in tests.
+	if !c.env.IsTest && !slices.Contains(c.env.Allowed, key) {
+		panic(fmt.Sprintf("Not a valid environment variable: %q. All environment variables must be predeclared in a soong_used_env_vars.txt file.", key))
 	}
 
-	c.envDeps.envLock.Lock()
-	defer c.envDeps.envLock.Unlock()
-	if c.envDeps.envDeps == nil {
-		c.envDeps.envDeps = make(map[string]string)
-	}
-	if val, exists = c.envDeps.envDeps[key]; !exists {
-		if c.envDeps.envFrozen {
-			panic("Cannot access new environment variables after envdeps are frozen")
-		}
-		// Tests don't run soong_ui, so they don't read the soong_used_env_vars.txt files, so allowed is empty.
-		// Skip the check for allowed variables in tests.
-		if !c.env.IsTest && !slices.Contains(c.env.Allowed, key) {
-			panic(fmt.Sprintf("Not a valid environment variable: %q. All environment variables must be predeclared in a soong_used_env_vars.txt file.", key))
-		}
-		val, _ = c.env.Entries[key]
-		c.envDeps.envDeps[key] = val
-	}
+	val, _ := c.env.Entries[key]
 	return val
 }
 
@@ -1216,15 +1182,6 @@ func (c *config) IsEnvFalse(key string) bool {
 
 func (c *config) BuildWithJdk25() bool {
 	return c.productVariables.GetBuildFlagBool("RELEASE_BUILD_WITH_JDK_25")
-}
-
-// EnvDeps returns the environment variables this build depends on. The first
-// call to this function blocks future reads from the environment.
-func (c *config) EnvDeps() map[string]string {
-	c.envDeps.envLock.Lock()
-	defer c.envDeps.envLock.Unlock()
-	c.envDeps.envFrozen = true
-	return c.envDeps.envDeps
 }
 
 func (c *config) KatiEnabled() bool {

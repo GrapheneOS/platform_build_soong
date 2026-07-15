@@ -20,6 +20,7 @@ import (
 	"strings"
 	"testing"
 
+	"android/soong/aconfig/codegen"
 	"android/soong/android"
 	"android/soong/apex"
 	"android/soong/cc"
@@ -177,6 +178,101 @@ func TestSoongApiModuleRecordDirectSourcesAndModuleDepsSerialization(t *testing.
 			}
 		})
 	}
+}
+
+func TestSoongApiPhysicalFqnDependencyResolution(t *testing.T) {
+	// 1. Verify physicalFQN helper logic directly
+	t.Run("physicalFQN helper", func(t *testing.T) {
+		if got := physicalFQN("foo/bar", "baz"); got != "foo/bar:baz" {
+			t.Errorf("expected foo/bar:baz, got %q", got)
+		}
+		if got := physicalFQN("", "baz"); got != "baz" {
+			t.Errorf("expected baz, got %q", got)
+		}
+		if got := physicalFQN(".", "baz"); got != "baz" {
+			t.Errorf("expected baz, got %q", got)
+		}
+	})
+
+	// 2. Functional test verifying Java/CC/Rust dependencies resolve to physical FQNs
+	t.Run("dependency FQN resolution", func(t *testing.T) {
+		t.Cleanup(func() {
+			testCollectedRecords = nil
+		})
+
+		_ = android.GroupFixturePreparers(
+			android.PrepareForTestWithArchMutator,
+			cc.PrepareForTestWithCcDefaultModules,
+			java.PrepareForTestWithJavaDefaultModules,
+			android.FixtureRegisterWithContext(func(ctx android.RegistrationContext) {
+				ctx.RegisterParallelSingletonType("soong_api_db", soongApiSingletonFactory)
+			}),
+			android.FixtureMergeMockFs(android.MockFS{
+				"foo/bar/Android.bp": []byte(`
+					java_library {
+						name: "my_java_dep",
+						srcs: ["a.java"],
+					}
+					cc_library {
+						name: "my_cc_dep",
+						srcs: ["a.cc"],
+					}
+					filegroup {
+						name: "my_filegroup_dep",
+						srcs: ["a.cc"],
+					}
+				`),
+				"foo/bar/a.java": nil,
+				"foo/bar/a.cc":   nil,
+			}),
+		).RunTestWithBp(t, `
+			java_library {
+				name: "my_java_lib",
+				srcs: ["b.java"],
+				static_libs: ["my_java_dep"],
+			}
+
+			cc_library {
+				name: "my_cc_lib",
+				srcs: ["b.cc", ":my_filegroup_dep"],
+				static_libs: ["my_cc_dep"],
+			}
+		`)
+
+		// Find my_java_lib and my_cc_lib in testCollectedRecords
+		var javaLib, ccLib *SoongApiModuleRecord
+		for i := range testCollectedRecords {
+			if testCollectedRecords[i].Name == "my_java_lib" {
+				javaLib = &testCollectedRecords[i]
+			}
+			if testCollectedRecords[i].Name == "my_cc_lib" {
+				ccLib = &testCollectedRecords[i]
+			}
+		}
+
+		if javaLib == nil {
+			t.Fatalf("failed to find my_java_lib in collected records")
+		}
+		if ccLib == nil {
+			t.Fatalf("failed to find my_cc_lib in collected records")
+		}
+
+		// Verify my_java_lib dependencies use Physical FQNs
+		expectedJavaStaticLibs := []string{"foo/bar:my_java_dep"}
+		if !reflect.DeepEqual(expectedJavaStaticLibs, javaLib.StaticLibs) {
+			t.Errorf("java_library: expected static libs %v, got %v", expectedJavaStaticLibs, javaLib.StaticLibs)
+		}
+
+		// Verify my_cc_lib dependencies use Physical FQNs
+		if !android.InList("foo/bar:my_cc_dep", ccLib.StaticLibs) {
+			t.Errorf("cc_library: expected static libs to contain 'foo/bar:my_cc_dep', got %v", ccLib.StaticLibs)
+		}
+
+		// Verify my_cc_lib source module dependencies (filegroup) use Physical FQNs
+		if !android.InList("foo/bar:my_filegroup_dep", ccLib.SrcModuleDeps) {
+			t.Errorf("cc_library: expected source deps to contain 'foo/bar:my_filegroup_dep', got %v", ccLib.SrcModuleDeps)
+		}
+	})
 }
 
 func TestSoongApiModuleRecordOverrideFieldsSerialization(t *testing.T) {
@@ -678,5 +774,230 @@ func TestSoongApiModuleRecordTestOwnershipSerialization(t *testing.T) {
 
 	if !reflect.DeepEqual(record.TestOwnership, decoded.TestOwnership) {
 		t.Errorf("TestOwnership round-trip failed: expected %+v, got %+v", record.TestOwnership, decoded.TestOwnership)
+	}
+}
+
+func TestSoongApiAconfigMetadataCollection(t *testing.T) {
+	result := android.GroupFixturePreparers(
+		android.PrepareForTestWithArchMutator,
+		java.PrepareForTestWithJavaDefaultModules,
+		cc.PrepareForTestWithCcDefaultModules,
+		rust.PrepareForIntegrationTestWithRust,
+		codegen.PrepareForTestWithAconfigBuildComponents,
+		android.FixtureMergeMockFs(android.MockFS{
+			"foo.aconfig":                       nil,
+			"libaconfig_storage_read_api_cc.cc": nil,
+			"libbase.cc":                        nil,
+			"liblog.cc":                         nil,
+			"lib.rs":                            nil,
+		}),
+	).RunTestWithBp(t, `
+		aconfig_declarations {
+			name: "my_aconfig_declarations",
+			package: "com.example.package",
+			container: "system",
+			srcs: ["foo.aconfig"],
+		}
+
+		java_aconfig_library {
+			name: "my_java_aconfig_library",
+			aconfig_declarations: "my_aconfig_declarations",
+		}
+
+		cc_aconfig_library {
+			name: "my_cc_aconfig_library",
+			aconfig_declarations: "my_aconfig_declarations",
+		}
+
+		cc_library {
+			name: "libaconfig_storage_read_api_cc",
+			srcs: ["libaconfig_storage_read_api_cc.cc"],
+		}
+
+		cc_library {
+			name: "libbase",
+			srcs: ["libbase.cc"],
+		}
+
+		rust_aconfig_library {
+			name: "libmy_rust_aconfig_library",
+			crate_name: "my_rust_aconfig_library",
+			aconfig_declarations: "my_aconfig_declarations",
+		}
+
+		rust_library {
+			name: "libaconfig_storage_read_api",
+			crate_name: "aconfig_storage_read_api",
+			srcs: ["lib.rs"],
+		}
+		rust_library {
+			name: "liblazy_static",
+			crate_name: "lazy_static",
+			srcs: ["lib.rs"],
+		}
+		rust_library {
+			name: "liblogger",
+			crate_name: "logger",
+			srcs: ["lib.rs"],
+		}
+		rust_library {
+			name: "liblog_rust",
+			crate_name: "log_rust",
+			srcs: ["lib.rs"],
+		}
+	`)
+
+	// 1. Verify aconfig_declarations provider
+	declMod := result.ModuleForTests(t, "my_aconfig_declarations", "").Module()
+	declInfo, ok := android.OtherModuleProvider(result.TestContext, declMod, android.AconfigDeclarationsProviderKey)
+	if !ok {
+		t.Errorf("expected AconfigDeclarationsProviderKey to be set on my_aconfig_declarations")
+	} else {
+		if declInfo.Package != "com.example.package" {
+			t.Errorf("expected package 'com.example.package', got %q", declInfo.Package)
+		}
+		if declInfo.Container != "system" {
+			t.Errorf("expected container 'system', got %q", declInfo.Container)
+		}
+		expectedSrcs := []string{"foo.aconfig"}
+		var actualSrcs []string
+		for _, path := range declInfo.Srcs {
+			actualSrcs = append(actualSrcs, path.String())
+		}
+		if !reflect.DeepEqual(expectedSrcs, actualSrcs) {
+			t.Errorf("expected srcs %v, got %v", expectedSrcs, actualSrcs)
+		}
+	}
+
+	// 2. Verify java_aconfig_library codegen info provider
+	javaLibMod := result.ModuleForTests(t, "my_java_aconfig_library", "android_common").Module()
+	javaLibInfo, ok := android.OtherModuleProvider(result.TestContext, javaLibMod, android.CodegenInfoProvider)
+	if !ok {
+		t.Errorf("expected CodegenInfoProvider to be set on my_java_aconfig_library")
+	} else {
+		expected := []string{"my_aconfig_declarations"}
+		if !reflect.DeepEqual(expected, javaLibInfo.AconfigDeclarations) {
+			t.Errorf("java_library: expected declarations %v, got %v", expected, javaLibInfo.AconfigDeclarations)
+		}
+	}
+
+	// 3. Verify cc_aconfig_library codegen info provider
+	ccLibMod := result.ModuleForTests(t, "my_cc_aconfig_library", "android_arm64_armv8-a_static").Module()
+	ccLibInfo, ok := android.OtherModuleProvider(result.TestContext, ccLibMod, android.CodegenInfoProvider)
+	if !ok {
+		t.Errorf("expected CodegenInfoProvider to be set on my_cc_aconfig_library")
+	} else {
+		expected := []string{"my_aconfig_declarations"}
+		if !reflect.DeepEqual(expected, ccLibInfo.AconfigDeclarations) {
+			t.Errorf("cc_library: expected declarations %v, got %v", expected, ccLibInfo.AconfigDeclarations)
+		}
+	}
+
+	// 4. Verify rust_aconfig_library codegen info provider
+	rustLibMod := result.ModuleForTests(t, "libmy_rust_aconfig_library", "android_arm64_armv8-a_source").Module()
+	rustLibInfo, ok := android.OtherModuleProvider(result.TestContext, rustLibMod, android.CodegenInfoProvider)
+	if !ok {
+		t.Errorf("expected CodegenInfoProvider to be set on my_rust_aconfig_library")
+	} else {
+		expected := []string{"my_aconfig_declarations"}
+		if !reflect.DeepEqual(expected, rustLibInfo.AconfigDeclarations) {
+			t.Errorf("rust_library: expected declarations %v, got %v", expected, rustLibInfo.AconfigDeclarations)
+		}
+	}
+}
+
+func TestSoongApiModuleRecordAconfigFieldsSerialization(t *testing.T) {
+	tests := []struct {
+		name                                string
+		record                              SoongApiModuleRecord
+		expectedAconfigDeclarationPackage   string
+		expectedAconfigDeclarationContainer string
+		expectedDeclarations                string
+		expectedSrcFiles                    string
+		mustOmitFields                      bool
+	}{
+		{
+			name: "empty_fields_omitted",
+			record: SoongApiModuleRecord{
+				Name: "my-lib",
+				Type: "java_library",
+			},
+			mustOmitFields: true,
+		},
+		{
+			name: "declarations_record_serialized",
+			record: SoongApiModuleRecord{
+				Name:                        "my_decl",
+				Type:                        "aconfig_declarations",
+				AconfigDeclarationPackage:   "com.example.package",
+				AconfigDeclarationContainer: "system",
+				SrcFiles:                    []string{"foo.aconfig"},
+			},
+			expectedAconfigDeclarationPackage:   `"aconfig_declaration_package":"com.example.package"`,
+			expectedAconfigDeclarationContainer: `"aconfig_declaration_container":"system"`,
+			expectedSrcFiles:                    `"src_files":["foo.aconfig"]`,
+			mustOmitFields:                      false,
+		},
+		{
+			name: "codegen_library_record_serialized",
+			record: SoongApiModuleRecord{
+				Name:                "my_codegen_lib",
+				Type:                "java_aconfig_library",
+				AconfigDeclarations: "my_decl",
+			},
+			expectedDeclarations: `"aconfig_declarations":"my_decl"`,
+			mustOmitFields:       false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := json.Marshal(tc.record)
+			if err != nil {
+				t.Fatalf("failed to marshal record: %v", err)
+			}
+
+			jsonStr := string(data)
+
+			if tc.mustOmitFields {
+				if strings.Contains(jsonStr, "aconfig_declaration_package") ||
+					strings.Contains(jsonStr, "aconfig_declaration_container") ||
+					strings.Contains(jsonStr, "aconfig_declarations") {
+					t.Errorf("expected aconfig fields to be omitted, but got: %s", jsonStr)
+				}
+			} else {
+				if tc.expectedAconfigDeclarationPackage != "" && !strings.Contains(jsonStr, tc.expectedAconfigDeclarationPackage) {
+					t.Errorf("expected JSON to contain %q, but got: %s", tc.expectedAconfigDeclarationPackage, jsonStr)
+				}
+				if tc.expectedAconfigDeclarationContainer != "" && !strings.Contains(jsonStr, tc.expectedAconfigDeclarationContainer) {
+					t.Errorf("expected JSON to contain %q, but got: %s", tc.expectedAconfigDeclarationContainer, jsonStr)
+				}
+				if tc.expectedDeclarations != "" && !strings.Contains(jsonStr, tc.expectedDeclarations) {
+					t.Errorf("expected JSON to contain %q, but got: %s", tc.expectedDeclarations, jsonStr)
+				}
+				if tc.expectedSrcFiles != "" && !strings.Contains(jsonStr, tc.expectedSrcFiles) {
+					t.Errorf("expected JSON to contain %q, but got: %s", tc.expectedSrcFiles, jsonStr)
+				}
+			}
+
+			// Test deserialization round-trip
+			var decoded SoongApiModuleRecord
+			if err := json.Unmarshal(data, &decoded); err != nil {
+				t.Fatalf("failed to unmarshal record: %v", err)
+			}
+
+			if tc.record.AconfigDeclarationPackage != decoded.AconfigDeclarationPackage {
+				t.Errorf("AconfigDeclarationPackage round-trip failed: expected %q, got %q", tc.record.AconfigDeclarationPackage, decoded.AconfigDeclarationPackage)
+			}
+			if tc.record.AconfigDeclarationContainer != decoded.AconfigDeclarationContainer {
+				t.Errorf("AconfigDeclarationContainer round-trip failed: expected %q, got %q", tc.record.AconfigDeclarationContainer, decoded.AconfigDeclarationContainer)
+			}
+			if tc.record.AconfigDeclarations != decoded.AconfigDeclarations {
+				t.Errorf("AconfigDeclarations round-trip failed: expected %q, got %q", tc.record.AconfigDeclarations, decoded.AconfigDeclarations)
+			}
+			if !reflect.DeepEqual(tc.record.SrcFiles, decoded.SrcFiles) {
+				t.Errorf("SrcFiles round-trip failed: expected %v, got %v", tc.record.SrcFiles, decoded.SrcFiles)
+			}
+		})
 	}
 }

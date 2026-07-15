@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -45,7 +46,6 @@ import (
 
 const (
 	availableEnvFile = "soong.environment.available"
-	usedEnvFile      = "soong.environment.used"
 
 	soongBuildTag      = "build"
 	jsonModuleGraphTag = "modulegraph"
@@ -77,12 +77,82 @@ func isGoIdentifier(ident string) bool {
 	return len(ident) > 0
 }
 
-func writeEnvironmentFile(_ Context, envFile string, envDeps map[string]string, usedEnvVarFiles []string) error {
+// writeEnvironmentFile dumps the given environment variables into a json file used by soong_build.
+// The environment variables are first filtered to only the ones listed in the usedEnvVarFiles, so
+// that soong_build is only invalidated on changes to relevant environment variables.
+// It will also check the old version of the file and print a message to the user about any environment
+// variables that changed.
+func writeEnvironmentFile(ctx Context, config Config, envFile string, envVars map[string]string, usedEnvVarFiles []string) error {
+	contents, err := makeEnvFileData(envVars, usedEnvVarFiles)
+	if err != nil {
+		return err
+	}
+
+	data, err := contents.JSON()
+	if err != nil {
+		return err
+	}
+
+	oldContents, err := shared.EnvFromFile(envFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return os.WriteFile(envFile, data, 0644)
+	} else if err != nil {
+		return err
+	}
+
+	allEnvs := make([]string, 0, len(oldContents.Entries)+len(contents.Entries))
+	allEnvs = slices.AppendSeq(allEnvs, maps.Keys(oldContents.Entries))
+	allEnvs = slices.AppendSeq(allEnvs, maps.Keys(contents.Entries))
+	slices.Sort(allEnvs)
+	allEnvs = slices.Compact(allEnvs)
+
+	var changed []string
+	for _, env := range allEnvs {
+		v1, ok1 := oldContents.Entries[env]
+		v2, ok2 := contents.Entries[env]
+		if ok1 == ok2 && v1 == v2 {
+			continue
+		}
+		if ok1 && v1 == "" {
+			v1 = "(defined but empty)"
+		}
+		if ok2 && v2 == "" {
+			v2 = "(defined but empty)"
+		}
+		changed = append(changed, fmt.Sprintf("%s (%q -> %q)", env, v1, v2))
+		ctx.Metrics.AddChangedEnvironmentVariable(env)
+	}
+
+	if len(changed) > 0 {
+		fmt.Printf("environment variables changed value:\n")
+		for _, env := range changed {
+			fmt.Printf("   %s\n", env)
+		}
+
+		if config.EnforceNoEnvChanges() {
+			msg := fmt.Sprintf("Reanalysis will run due to environment change: %s", strings.Join(changed, ", "))
+			// Both Error and Fatalf are used because Fatalf cannot write the error message to
+			// error.log.
+			ctx.Status.Error(msg)
+			ctx.Fatalf(msg)
+		}
+	}
+
+	// We only checked for changes in defined environment variables here, but there may also
+	// be changes in the allowed environment variables list, so still use WriteFileIfChanged.
+	return pathtools.WriteFileIfChanged(envFile, data, 0644)
+}
+
+// makeEnvFileData creates an EnvFileData struct from the given environment variables and used
+// environment variable files. It filters the environment variables to only include those listed in
+// the used environment variable files and also checks for any malformed or denied environment
+// variables.
+func makeEnvFileData(envVars map[string]string, usedEnvVarFiles []string) (shared.EnvFileData, error) {
 	var allowed []string
 	for _, f := range usedEnvVarFiles {
 		data, err := os.ReadFile(f)
 		if err != nil {
-			return err
+			return shared.EnvFileData{}, err
 		}
 		for i, line := range strings.Split(string(data), "\n") {
 			line = strings.TrimSpace(line)
@@ -90,10 +160,10 @@ func writeEnvironmentFile(_ Context, envFile string, envDeps map[string]string, 
 				continue
 			}
 			if !isGoIdentifier(line) {
-				return fmt.Errorf("%s:%d: Environment variables must be valid go identifiers: %q", f, i+1, line)
+				return shared.EnvFileData{}, fmt.Errorf("%s:%d: Environment variables must be valid go identifiers: %q", f, i+1, line)
 			}
 			if shared.DeniedEnv.MatchString(line) {
-				return fmt.Errorf("%s:%d: Environment variable %q is not allowed", f, i+1, line)
+				return shared.EnvFileData{}, fmt.Errorf("%s:%d: Environment variable %q is not allowed", f, i+1, line)
 			}
 			allowed = append(allowed, line)
 		}
@@ -102,24 +172,19 @@ func writeEnvironmentFile(_ Context, envFile string, envDeps map[string]string, 
 	slices.Sort(allowed)
 	allowed = slices.Compact(allowed)
 
-	filteredEnvDeps := make(map[string]string)
-	for k, v := range envDeps {
+	filteredEnvVars := make(map[string]string)
+	for k, v := range envVars {
 		if slices.Contains(allowed, k) {
-			filteredEnvDeps[k] = v
+			filteredEnvVars[k] = v
 		}
 	}
 
 	contents := shared.EnvFileData{
-		Entries: filteredEnvDeps,
+		Entries: filteredEnvVars,
 		Allowed: allowed,
 	}
 
-	data, err := contents.JSON()
-	if err != nil {
-		return err
-	}
-
-	return os.WriteFile(envFile, data, 0644)
+	return contents, nil
 }
 
 // This uses Android.bp files and various tools to generate <builddir>/build.ninja.
@@ -189,13 +254,6 @@ func (c BlueprintConfig) IsBootstrap() bool {
 
 func (c BlueprintConfig) IsActionSandboxedBuild() bool {
 	return c.isActionSandboxedBuild
-}
-
-func environmentArgs(config Config, tag string) []string {
-	return []string{
-		"--available_env", shared.JoinPath(config.SoongOutDir(), availableEnvFile),
-		"--used_env", config.UsedEnvFile(tag),
-	}
 }
 
 func writeEmptyFile(ctx Context, path string) {
@@ -279,8 +337,9 @@ func (pb PrimaryBuilderFactory) primaryBuilderInvocation(config Config) bootstra
 	var allArgs []string
 	allArgs = append(allArgs, pb.specificArgs...)
 
+	availableEnvFile := pb.config.AvailableEnvFile()
 	allArgs = append(allArgs, commonArgs...)
-	allArgs = append(allArgs, environmentArgs(pb.config, pb.name)...)
+	allArgs = append(allArgs, "--available_env", availableEnvFile)
 	if profileCpu := os.Getenv("SOONG_PROFILE_CPU"); profileCpu != "" {
 		allArgs = append(allArgs, "--cpuprofile", profileCpu+"."+pb.name)
 	}
@@ -290,7 +349,10 @@ func (pb PrimaryBuilderFactory) primaryBuilderInvocation(config Config) bootstra
 	allArgs = append(allArgs, "Android.bp")
 
 	return bootstrap.PrimaryBuilderInvocation{
-		Implicits:   []string{pb.output + ".glob_results"},
+		Implicits: []string{
+			pb.output + ".glob_results",
+			availableEnvFile,
+		},
 		Outputs:     []string{pb.output},
 		Args:        allArgs,
 		Description: pb.description,
@@ -476,38 +538,6 @@ func bootstrapBlueprint(ctx Context, config Config) {
 	}
 }
 
-func checkEnvironmentFile(ctx Context, config Config, currentEnv *Environment, envFile string) {
-	getenv := func(k string) string {
-		v, _ := currentEnv.Get(k)
-		return v
-	}
-
-	// Log the changed environment variables to ChangedEnvironmentVariable field
-
-	if stale, changedEnvironmentVariableList, changedDetailedList, err := shared.StaleEnvFile(envFile, getenv); stale {
-		if config.EnforceNoEnvChanges() {
-			if exists, _ := fileExists(envFile); exists {
-				if err != nil {
-					msg := fmt.Sprintf("Reanalysis will run due to missing or invalid environment file: %s. Changed TARGET_PRODUCT?", err)
-					// Both Error and Fatalf are used because Fatalf cannot write the error message to
-					// error.log.
-					ctx.Status.Error(msg)
-					ctx.Fatalf(msg)
-				}
-				msg := fmt.Sprintf("Reanalysis will run due to environment change: %s", strings.Join(changedDetailedList, ""))
-				// Both Error and Fatalf are used because Fatalf cannot write the error message to
-				// error.log.
-				ctx.Status.Error(msg)
-				ctx.Fatalf(msg)
-			}
-		}
-		for _, changedEnvironmentVariable := range changedEnvironmentVariableList {
-			ctx.Metrics.AddChangedEnvironmentVariable(changedEnvironmentVariable)
-		}
-		os.Remove(envFile)
-	}
-}
-
 func updateSymlinks(ctx Context, dir, prevCWD, cwd string, updateSemaphore chan struct{}) error {
 	visit := func(path string, d fs.DirEntry, err error) error {
 		if d.IsDir() && path != dir {
@@ -642,54 +672,24 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 		ctx.Fatalf("failed to migrate output directory to current TOP dir: %v", err)
 	}
 
-	// We have two environment files: .available is the one with every variable,
-	// .used with the ones that were actually used. The latter is used to
-	// determine whether Soong needs to be re-run since why re-run it if only
-	// unused variables were changed?
-	envFile := filepath.Join(config.SoongOutDir(), availableEnvFile)
-
 	// This is done unconditionally, but does not take a measurable amount of time
 	bootstrapBlueprint(ctx, config)
 
 	soongBuildEnv := config.Environment().Copy()
-	soongBuildEnv.Set("TOP", os.Getenv("TOP"))
-	soongBuildEnv.Set("LOG_DIR", config.LogsDir())
 
 	// For Soong bootstrapping tests
 	if os.Getenv("ALLOW_MISSING_DEPENDENCIES") == "true" {
 		soongBuildEnv.Set("ALLOW_MISSING_DEPENDENCIES", "true")
 	}
 
-	// Only inject the SOONG_ENFORCE_NO_REANALYSIS variable if it's not a clean build.
-	// Clean build should not fail even if SOONG_ENFORCE_NO_REANALYSIS is set.
-	cleanBuild := false
-	if exists, _ := fileExists(config.UsedEnvFile(soongBuildTag)); !exists {
-		cleanBuild = true
-	}
-
-	if config.EnforceNoEnvChanges() && !cleanBuild {
-		soongBuildEnv.Set("SOONG_ENFORCE_NO_ENV_CHANGES", "true")
-	} else {
-		soongBuildEnv.Unset("SOONG_ENFORCE_NO_ENV_CHANGES")
-	}
-
-	err := writeEnvironmentFile(ctx, envFile, soongBuildEnv.AsMap(), config.usedEnvVarFiles)
-	if err != nil {
-		ctx.Fatalf("failed to write environment file %s: %s", envFile, err)
-	}
-
 	func() {
 		e := ctx.BeginTrace(metrics.RunSoong, "environment check")
 		defer e.End()
 
-		checkEnvironmentFile(ctx, config, soongBuildEnv, config.UsedEnvFile(soongBuildTag))
-
-		if config.JsonModuleGraph() {
-			checkEnvironmentFile(ctx, config, soongBuildEnv, config.UsedEnvFile(jsonModuleGraphTag))
-		}
-
-		if config.SoongDocs() {
-			checkEnvironmentFile(ctx, config, soongBuildEnv, config.UsedEnvFile(soongDocsTag))
+		envFile := config.AvailableEnvFile()
+		err := writeEnvironmentFile(ctx, config, envFile, soongBuildEnv.AsMap(), config.usedEnvVarFiles)
+		if err != nil {
+			ctx.Fatalf("failed to write environment file %s: %s", envFile, err)
 		}
 	}()
 

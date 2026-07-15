@@ -33,6 +33,7 @@ bootstrap_go_package {
         "soong-etc",
         "soong-apex",
         "soong-kernel",
+        "soong-aconfig-codegen",
     ],
     srcs: [
         "soong_api.go",

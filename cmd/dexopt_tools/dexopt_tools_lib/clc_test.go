@@ -3,6 +3,7 @@ package dexopt_tools_lib
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -113,5 +114,34 @@ func TestEncodeSharedLibraries_PullFailure(t *testing.T) {
 	_, _, err := EncodeSharedLibraries(ctx, []string{"libA"}, false)
 	if err == nil {
 		t.Errorf("expected error due to pull failure")
+	}
+}
+
+func TestEncodeClc_WithMissingDependencyFails(t *testing.T) {
+	hostRoot := t.TempDir()
+	ctx := &Context{
+		SharedLibraries: map[string]*SharedLibrary{
+			"libA": {
+				Name: "libA",
+				Path: DevicePath("/system/framework/libA.jar"),
+				Deps: []string{"libB"},
+			},
+		},
+		Fs: &mockFsForProps{
+			hostRoot: hostRoot,
+			files: map[string]string{
+				"/system/framework/libA.jar": "mock jar A content",
+			},
+		},
+	}
+
+	classpath := []DevicePath{DevicePath("/system/framework/foo.jar")}
+
+	_, _, err := EncodeClc(ctx, classpath, []string{"libA"}, false)
+	if err == nil {
+		t.Fatal("expected error for missing dependency, got nil")
+	}
+	if !strings.Contains(err.Error(), `shared library "libB" not found in context`) {
+		t.Errorf("expected error about missing library libB, got: %v", err)
 	}
 }

@@ -46,16 +46,19 @@ func (e *EnvFileData) JSON() ([]byte, error) {
 // Common environment variables that the build system must not use.
 var DeniedEnv = regexp.MustCompile(
 	"^(?:(?:" + strings.Join([]string{
+		"ANDROID_BUILD_TOP",
 		"BASH_FUNC_.*",
 		"DISPLAY",
 		"EDITOR",
 		"GIT_EDITOR",
 		"HOME",
 		"LANG",
+		"PATH",
 		"PWD",
 		"PYTHONDONTWRITEBYTECODE",
 		"PYTHONPATH",
 		"SHELL",
+		"TOP",
 		"USER",
 		"USERNAME",
 		"XDG_.*",

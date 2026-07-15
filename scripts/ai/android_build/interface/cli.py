@@ -250,6 +250,7 @@ def main() -> None:
     debug_mode = args.debug
 
     error_response: dict[str, Any] = {}
+    ctx: Optional[BuildContext] = None
 
     try:
         data = json.loads(args.args_json)
