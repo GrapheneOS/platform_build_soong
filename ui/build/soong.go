@@ -793,6 +793,13 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 					"--frontend_file", fifo,
 					"-f", filepath.Join(config.SoongOutDir(), "bootstrap.ninja"),
 				}
+
+				if config.IsActionSandboxedBuild() {
+					ninjaArgs = append(ninjaArgs, []string{
+						"-o", fmt.Sprintf("nsjail=%s", config.PrebuiltBuildTool("nsjail")),
+						"-o", fmt.Sprintf("nsjail_workdir=%s", filepath.Join(config.SoongOutDir(), "action_sandboxing_workdir")),
+					}...)
+				}
 			}
 
 			if extra, ok := config.Environment().Get("SOONG_UI_NINJA_ARGS"); ok {
