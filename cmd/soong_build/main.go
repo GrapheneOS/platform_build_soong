@@ -172,12 +172,12 @@ func writeNinjaHint(ctx *android.Context) error {
 	return nil
 }
 
-func writeMetrics(ctx *android.Context, configuration android.Config, eventHandler *metrics.EventHandler, metricsDir string) {
-	if metricsDir == "" {
-		fmt.Fprintf(os.Stderr, "\nMissing required env var for generating soong metrics: LOG_DIR\n")
-		os.Exit(1)
+// Writes metrics to out/soong_build_metrics.pb. soong_ui will copy this file to $DIST_DIR/logs on a dist build.
+func writeMetrics(ctx *android.Context, configuration android.Config, eventHandler *metrics.EventHandler) {
+	metricsFile := filepath.Join(ctx.Config().OutDir(), "soong_build_metrics.pb")
+	if !filepath.IsAbs(metricsFile) {
+		metricsFile = filepath.Join(topDir, metricsFile)
 	}
-	metricsFile := filepath.Join(metricsDir, "soong_build_metrics.pb")
 	err := android.WriteMetrics(ctx, configuration, eventHandler, metricsFile)
 	maybeQuit(err, "error writing soong_build metrics %s", metricsFile)
 }
@@ -336,10 +336,6 @@ func main() {
 		configuration.SetAllowMissingDependencies()
 	}
 
-	// Bypass configuration.Getenv, as LOG_DIR does not need to be dependency tracked. By definition, it will
-	// change between every CI build, so tracking it would require re-running Soong for every build.
-	metricsDir := availableEnv.Entries["LOG_DIR"]
-
 	ctx := newContext(configuration)
 	android.StartBackgroundMetrics(configuration)
 
@@ -391,7 +387,7 @@ func main() {
 		writeConfigCache(configCache, configFile)
 	}
 
-	writeMetrics(ctx, configuration, ctx.EventHandler, metricsDir)
+	writeMetrics(ctx, configuration, ctx.EventHandler)
 
 	writeUsedEnvironmentFile(configuration)
 
