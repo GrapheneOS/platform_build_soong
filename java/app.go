@@ -1339,6 +1339,8 @@ func (a *AndroidApp) generateAndroidBuildActions(ctx android.ModuleContext) {
 
 	if javaInfo != nil {
 		javaInfo.OutputFile = a.outputFile
+		// Export the local R.jar for dependencies (e.g. android_ravenwood_test) importing resources.
+		javaInfo.LocalRJars = android.PathsIfNonNil(a.aapt.rJar)
 		if a.pccOutputFile != nil {
 			javaInfo.TransitivePccApks = depset.New(depset.POSTORDER, android.Paths{a.pccOutputFile}, []depset.DepSet[android.Path]{javaInfo.TransitivePccApks})
 		}

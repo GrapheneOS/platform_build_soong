@@ -243,7 +243,10 @@ func (r *ravenwoodTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		if importModule.IsNil() {
 			reportMissing(ctx, imp.Name)
 		} else if dep, ok := android.OtherModuleProvider(ctx, importModule, JavaInfoProvider); ok {
-			if proptools.BoolDefault(imp.Include_classes, true) {
+			includeClasses := proptools.BoolDefault(imp.Include_classes, true)
+			includeResources := proptools.BoolDefault(imp.Include_resources, true)
+
+			if includeClasses {
 				// Steal the jars from the imported module.
 				// Adding the jars in extraClasspathJars adds them to the classpath for compilation.
 				r.extraClasspathJars = append(r.extraClasspathJars, dep.ImplementationAndResourcesJars...)
@@ -253,12 +256,19 @@ func (r *ravenwoodTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 				// Strip mockito from the imported module by default.
 				r.Module.ravenizer.strip_mockito = true
 			}
-			if proptools.BoolDefault(imp.Include_resources, true) {
+			if includeResources {
 				// Steal the resource APK from the imported module.
 				// This should the imported module's resource-only APK that contains resources from its
 				// dependencies too, which is "android-common/package-res.apk", *not*
 				// "android-common/aapt2/package-res.apk
 				resourceApk = dep.AndroidLibraryDependencyInfo.ExportPackage
+				if !includeClasses {
+					// If classes are not imported, ImplementationAndResourcesJars (which contains R.class)
+					// is omitted. Include LocalRJars in both compilation classpath and final combined test
+					// JAR so resource symbol references resolve without duplicating R.class when classes are imported.
+					r.extraClasspathJars = append(r.extraClasspathJars, dep.LocalRJars...)
+					r.extraDepCombinedJars = append(r.extraDepCombinedJars, dep.LocalRJars...)
+				}
 			}
 		} else {
 			reportMissing(ctx, imp.Name)
