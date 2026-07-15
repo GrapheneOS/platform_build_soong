@@ -2441,7 +2441,12 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 				if j.SdkLibraryName() != nil && strings.HasSuffix(ctx.ModuleName(), ".impl") {
 					libName = strings.TrimSuffix(libName, ".impl")
 				}
-				j.dexpreopt(ctx, libName, dexOutputFile)
+				symbols := j.dexpreopt(ctx, libName, dexOutputFile)
+				if len(symbols) > 0 {
+					android.SetProvider(ctx, LegacyDexoptSymbolsProvider, LegacyDexoptSymbolsInfo{
+						Installs: symbols,
+					})
+				}
 			}
 
 			outputFile = dexOutputFile

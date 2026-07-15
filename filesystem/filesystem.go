@@ -1005,7 +1005,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 				`(app|priv-app)/.*\.apk|` + // Apps
 				`.*\.(jar|prof|vdex|oat|art|prop)|` + // Binaries/Metadata
 				`apex/.*\.(apex|capex)|` + // Apex
-				`etc/(permissions/.*\.xml|classpaths/.*\.pb|dexpreopt_config\.json)` + // Etc
+				`etc/(permissions/.*\.xml|sysconfig/.*\.xml|classpaths/.*\.pb|dexpreopt_config\.json)` + // Etc
 				`)$`)
 			for _, info := range fullInstallPaths {
 				if info.IsDir {
@@ -1185,12 +1185,11 @@ func (f *filesystem) buildDexpreoptExcludeList(
 			if info.InstallFileName != "" {
 				for _, relPath := range packagedPathsByModule[key] {
 					if filepath.Base(relPath) == info.InstallFileName {
-						// e.g. "/priv-app/DocumentsUIGoogle/DocumentsUIGoogle.apk"
-						path := "/" + relPath
+						// e.g. "priv-app/DocumentsUIGoogle/DocumentsUIGoogle.apk"
 						if info.DexpreoptDisabled {
-							excluded = append(excluded, path)
+							excluded = append(excluded, relPath)
 						} else if !info.OdexOnSystemOther {
-							stayInPartition = append(stayInPartition, path)
+							stayInPartition = append(stayInPartition, relPath)
 						}
 					}
 				}
@@ -1206,10 +1205,10 @@ func (f *filesystem) buildDexpreoptExcludeList(
 		key := packagedModuleKey{name: app, isPrebuilt: false}
 		prebuiltKey := packagedModuleKey{name: app, isPrebuilt: true}
 		for _, relPath := range packagedPathsByModule[key] {
-			speedApps = append(speedApps, "/"+relPath)
+			speedApps = append(speedApps, relPath)
 		}
 		for _, relPath := range packagedPathsByModule[prebuiltKey] {
-			speedApps = append(speedApps, "/"+relPath)
+			speedApps = append(speedApps, relPath)
 		}
 	}
 
