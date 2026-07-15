@@ -710,6 +710,11 @@ func (configs *ReleaseConfigs) getReleaseConfig(name string, allow_missing bool,
 	}
 	if allow_missing {
 		if config, ok := configs.ReleaseConfigs["trunk_staging"]; ok {
+			if generate {
+				for _, confDir := range configs.configDirs {
+					config.RecordUsedFile(filepath.Join(confDir, "flag_values", name, "*.textproto"))
+				}
+			}
 			return config, nil
 		}
 	}

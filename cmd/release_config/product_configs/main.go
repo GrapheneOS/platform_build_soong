@@ -375,6 +375,9 @@ func GenerateProductConfigs(flags Flags, errCh chan error) (mapsInfo MapsInfo) {
 				"_SOONG_INTERNAL_NO_FINDER=true",
 				fmt.Sprintf("OUT_DIR=%s", flags.outDir),
 				fmt.Sprintf("SOONG_METRICS_SUFFIX=-%s", product),
+				// Ninja gets unhappy when you run several
+				// instances in the same build directory.
+				"SOONG_CACHE_DUMPVARS=false",
 			}
 			makeVarNames := []string{
 				"PRODUCT_RELEASE_CONFIG_MAPS",
