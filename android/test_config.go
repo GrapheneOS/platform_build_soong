@@ -66,7 +66,6 @@ func initTestConfig(buildDir string, env map[string]string) *config {
 			IsTest:  true,
 			Entries: envCopy,
 		},
-		envDeps: &envDeps{},
 		OncePer: &OncePer{},
 
 		// Set testAllowNonExistentPaths so that test contexts don't need to specify every path

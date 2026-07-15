@@ -35,14 +35,12 @@ import (
 	"github.com/google/blueprint/bootstrap"
 	"github.com/google/blueprint/deptools"
 	"github.com/google/blueprint/metrics"
-	"github.com/google/blueprint/pathtools"
 	"github.com/google/blueprint/proptools"
 )
 
 var (
 	topDir           string
 	availableEnvFile string
-	usedEnvFile      string
 
 	delveListen string
 	delvePath   string
@@ -53,7 +51,7 @@ var (
 const configCacheFile = "config.cache"
 
 type ConfigCache struct {
-	EnvDepsHash                  proptools.Hash
+	AvailableEnvHash             proptools.Hash
 	ProductVariableFileTimestamp int64
 	SoongBuildFileTimestamp      int64
 }
@@ -63,7 +61,6 @@ func init() {
 	flag.StringVar(&topDir, "top", "", "Top directory of the Android source tree")
 	flag.StringVar(&cmdlineArgs.SoongOutDir, "soong_out", "", "Soong output directory (usually $TOP/out/soong)")
 	flag.StringVar(&availableEnvFile, "available_env", "", "File containing available environment variables")
-	flag.StringVar(&usedEnvFile, "used_env", "", "File containing used environment variables")
 	flag.StringVar(&cmdlineArgs.OutDir, "out", "", "the ninja builddir directory")
 	flag.StringVar(&cmdlineArgs.ModuleListFile, "l", "", "file that lists filepaths to parse")
 	flag.StringVar(&cmdlineArgs.KatiSuffix, "kati_suffix", "", "the suffix for kati and ninja files, so that different configurations don't clobber each other")
@@ -191,27 +188,13 @@ func writeDepFile(outputFile string, eventHandler *metrics.EventHandler, ninjaDe
 }
 
 // Check if there are changes to the environment file, product variable file and
-// soong_build binary, in which case no incremental will be performed. For env
-// variables we check the used env file, which will be removed in soong ui if
-// there is any changes to the env variables used last time, in which case the
-// check below will fail and a full build will be attempted. If any new env
-// variables are added in the new run, soong ui won't be able to detect it, the
-// used env file check below will pass. But unless there is a soong build code
-// change, in which case the soong build binary check will fail, otherwise the
-// new env variables shouldn't have any affect.
+// soong_build binary, in which case no incremental will be performed.
 func incrementalValid(config android.Config, configCacheFile string) (*ConfigCache, bool) {
 	var newConfigCache ConfigCache
-	data, err := os.ReadFile(shared.JoinPath(topDir, usedEnvFile))
-	if err != nil {
-		// Clean build
-		if os.IsNotExist(err) {
-			data = []byte{}
-		} else {
-			maybeQuit(err, "")
-		}
-	}
+	data, err := os.ReadFile(shared.JoinPath(topDir, availableEnvFile))
+	maybeQuit(err, "")
 
-	newConfigCache.EnvDepsHash, err = proptools.CalculateHashReflection(data)
+	newConfigCache.AvailableEnvHash, err = proptools.CalculateHashReflection(data)
 	newConfigCache.ProductVariableFileTimestamp = getFileTimestamp(filepath.Join(topDir, cmdlineArgs.SoongVariables))
 	newConfigCache.SoongBuildFileTimestamp = getFileTimestamp(filepath.Join(topDir, config.HostToolDir(), "soong_build"))
 	//TODO(b/344917959): out/soong/dexpreopt.config might need to be checked as well.
@@ -294,16 +277,7 @@ func runSoongOnlyBuild(ctx *android.Context) (string, []string) {
 // soong_ui dumps the available environment variables to
 // soong.environment.available . Then soong_build itself is run with an empty
 // environment so that the only way environment variables can be accessed is
-// using Config, which tracks access to them.
-
-// At the end of the build, a file called soong.environment.used is written
-// containing the current value of all used environment variables. The next
-// time soong_ui is run, it checks whether any environment variables that was
-// used had changed and if so, it deletes soong.environment.used to cause a
-// rebuild.
-//
-// The dependency of build.ninja on soong.environment.used is declared in
-// build.ninja.d
+// though this file, and thus ninja can track the dependency on it.
 func parseAvailableEnv() shared.EnvFileData {
 	if availableEnvFile == "" {
 		fmt.Fprintf(os.Stderr, "--available_env not set\n")
@@ -372,7 +346,6 @@ func main() {
 	finalOutputFile, ninjaDeps := runSoongOnlyBuild(ctx)
 
 	ninjaDeps = append(ninjaDeps, configuration.ProductVariablesFileName)
-	ninjaDeps = append(ninjaDeps, usedEnvFile)
 	if shared.IsDebugging() {
 		// Add a non-existent file to the dependencies so that soong_build will rerun when the debugger is
 		// enabled even if it completed successfully.
@@ -382,14 +355,10 @@ func main() {
 	writeDepFile(finalOutputFile, ctx.EventHandler, ninjaDeps)
 
 	if ctx.GetIncrementalEnabled() {
-		configCache.EnvDepsHash, err = proptools.CalculateHashReflection(configuration.EnvDeps())
-		maybeQuit(err, "")
 		writeConfigCache(configCache, configFile)
 	}
 
 	writeMetrics(ctx, configuration, ctx.EventHandler)
-
-	writeUsedEnvironmentFile(configuration)
 
 	ctx.EventHandler.Begin("writeGlobFile")
 	err = ctx.WriteGlobFile(shared.JoinPath(topDir, finalOutputFile), soongStartTime)
@@ -401,23 +370,6 @@ func main() {
 	// are ninja inputs to the main output file, then ninja would superfluously
 	// rebuild this output file on the next build invocation.
 	touch(shared.JoinPath(topDir, finalOutputFile))
-}
-
-func writeUsedEnvironmentFile(configuration android.Config) {
-	if usedEnvFile == "" {
-		return
-	}
-
-	path := shared.JoinPath(topDir, usedEnvFile)
-	contents := shared.EnvFileData{
-		Entries: configuration.EnvDeps(),
-	}
-
-	data, err := contents.JSON()
-	maybeQuit(err, "error writing used environment file '%s'\n", usedEnvFile)
-
-	err = pathtools.WriteFileIfChanged(path, data, 0666)
-	maybeQuit(err, "error writing used environment file '%s'", usedEnvFile)
 }
 
 func touch(path string) {

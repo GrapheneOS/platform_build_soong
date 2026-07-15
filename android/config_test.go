@@ -279,7 +279,6 @@ func TestPartialCompile(t *testing.T) {
 					"SOONG_PARTIAL_COMPILE": value,
 				},
 			},
-			envDeps: &envDeps{},
 		}
 		return c
 	}
