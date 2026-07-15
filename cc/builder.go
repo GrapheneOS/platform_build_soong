@@ -256,17 +256,36 @@ var (
 		},
 		"objects")
 
-	_ = pctx.SourcePathVariable("tocPath", "build/soong/scripts/toc.sh")
+	tocScript = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.HostToolParams {
+		return blueprint.HostToolParams{
+			Name:  "toc",
+			Value: "build/soong/scripts/toc.sh",
+			Deps: []string{
+				"build/soong/scripts/toc.sh",
+				"${config.ClangBin}/llvm-readelf",
+				"${config.ClangBin}/llvm-readobj",
+				"${config.ClangBin}/llvm-objdump",
+				"${config.ClangBin}/llvm-nm",
+			},
+		}
+	})
 
 	// A rule for extracting a table of contents from a shared library (.so).
 	toc = pctx.AndroidStaticRule("toc",
 		blueprint.RuleParams{
-			Depfile:         "${out}.d",
-			Deps:            blueprint.DepsGCC,
-			Command:         "CLANG_BIN=$clangBin $tocPath $format -i ${in} -o ${out} -d ${out}.d",
-			CommandDeps:     []string{"$tocPath"},
-			Restat:          true,
-			SandboxDisabled: true,
+			Command2: blueprint.NewCommand(
+				"CLANG_BIN=$clangBin ", tocScript, " $format -i ${in} -o ${out}",
+			),
+			CommandDepsTools: []blueprint.HostTool{
+				android.Grep,
+				android.Awk,
+				android.Cat,
+				android.Cut,
+				android.Rm,
+				android.Cmp,
+				android.Mv,
+			},
+			Restat: true,
 		},
 		"clangBin", "format")
 
