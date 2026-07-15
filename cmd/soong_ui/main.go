@@ -148,6 +148,10 @@ func main() {
 	// the values required for ABFS.
 	maybeCoerceEnvForABFS()
 
+	// When using Two Phase Caching, it unconditionally overrides certain
+	// environment variables to the values to be deterministic.
+	maybeCoerceEnvForTwoPhaseCaching()
+
 	c, args, err := getCommand(os.Args)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error parsing `soong` args: %s.\n", err)
@@ -713,7 +717,7 @@ func checkEnvsetupIsFromCurrentTree() {
 // deterministic build behavior. However, SKIP_ABFS_COERCE
 // can serve as an opt out.
 func maybeCoerceEnvForABFS() {
-	if os.Getenv("SKIP_ABFS_COERCE") != "" {
+	if build.OsEnvironment().IsEnvTrue("SKIP_ABFS_COERCE") {
 		return
 	}
 
@@ -725,15 +729,32 @@ func maybeCoerceEnvForABFS() {
 		return
 	}
 
-	if os.Getenv("USE_RBE_ON_ABFS") != "" {
+	if build.OsEnvironment().IsEnvTrue("USE_RBE_ON_ABFS") {
 		os.Setenv("SOONG_NINJA", "siso")
 		os.Setenv("USE_RBE", "true")
 	} else {
 		os.Setenv("SOONG_NINJA", "ninjago") // Use ninjago for ABFS
 	}
-	os.Setenv("BUILD_HOSTNAME", "abfs-builder") // Static hostname for cache hit
-	os.Setenv("BUILD_DATETIME", "1")            // Static datetime for cache hit
-	os.Setenv("BUILD_USERNAME", "abfs-builder") // Static username for cache hit
+	coerceEnv("abfs-builder")
+}
+
+// When using Two Phase Caching, we default into
+// deterministic build behavior. However, SKIP_TWO_PHASE_CACHING_COERCE
+// can serve as an opt out.
+func maybeCoerceEnvForTwoPhaseCaching() {
+	if build.OsEnvironment().IsEnvTrue("SKIP_TWO_PHASE_CACHING_COERCE") {
+		return
+	}
+	if !build.OsEnvironment().IsEnvTrue("SOONG_TWO_PHASE_CACHING") {
+		return
+	}
+	coerceEnv("deterministic-builder")
+}
+
+func coerceEnv(name string) {
+	os.Setenv("BUILD_HOSTNAME", name) // Static hostname for cache hit
+	os.Setenv("BUILD_DATETIME", "1")  // Static datetime for cache hit
+	os.Setenv("BUILD_USERNAME", name) // Static username for cache hit
 
 	//TODO(b/516737232) Use non-default locale if user specifies it
 	defaultLocale := "en_US.UTF-8"
@@ -748,7 +769,7 @@ func maybeCoerceEnvForABFS() {
 	}
 
 	if userLang != defaultLocale {
-		fmt.Fprintf(os.Stderr, "Use default locale %s for ABFS cache\n", defaultLocale)
+		fmt.Fprintf(os.Stderr, "Use default locale %s for cache\n", defaultLocale)
 	}
 	os.Setenv("LC_MESSAGES", defaultLocale)
 }
