@@ -190,7 +190,7 @@ func TestLibraryReuse(t *testing.T) {
 		}
 
 		libfoo := ctx.ModuleForTests(t, "libfoo", "android_arm_armv7-a-neon_shared").Module().(*Module)
-		if !inList("-DGOOGLE_PROTOBUF_NO_RTTI", libfoo.flags.Local.CFlags) {
+		if !inList("-DGOOGLE_PROTOBUF_NO_RTTI", libfoo.flags.Local.CFlags.Flags) {
 			t.Errorf("missing protobuf cflags")
 		}
 	})
