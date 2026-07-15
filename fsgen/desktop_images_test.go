@@ -35,9 +35,20 @@ func TestDesktopImagesGenerationSpec(t *testing.T) {
 			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardAvbDebugKeyPath = "external/avb/testkey.pem"
 			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardAvbEnable = true
 			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardBootHeaderVersion = "4"
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardInitBootHeaderVersion = "4"
 			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductBuildVendorBootImage = "true"
 			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BuildingRamdiskImage = true
 			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BuildingVbmetaImage = true
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductBuildBootImage = true
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductBuildInitBootImage = true
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardPrebuiltBootImage = "boot.img"
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardUsesProvisionImage = true
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProvisionConsolePort = "ttyS0"
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProvisionConsoleBaud = "115200"
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardAvbProvisionKeyPath = "external/avb/testkey.pem"
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardAvbProvisionAlgorithm = "SHA256_RSA4096"
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductProvisionProperties = []string{"ro.provisionable=true"}
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardVendorRamdiskFragments = []string{"dlkm"}
 			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.PartitionQualifiedVariables = map[string]android.PartitionQualifiedVariablesType{
 				"vendor_boot":    {BuildingImage: true},
 				"vendor_ramdisk": {BuildingImage: true},
@@ -47,6 +58,7 @@ func TestDesktopImagesGenerationSpec(t *testing.T) {
 		android.FixtureAddTextFile("external/avb/testkey.pem", ""),
 		android.FixtureAddTextFile("external/avb/test/data/testkey_rsa4096.pem", ""),
 		android.FixtureAddTextFile("device/google/desktop/common/testkeys/testkey_recovery_rsa8192.pem", ""),
+		android.FixtureAddTextFile("boot.img", ""),
 		android.FixtureMergeMockFs(android.MockFS{
 			"ramdisk_node_list/ramdisk_node_list": nil,
 			"ramdisk_node_list/Android.bp": []byte(`
@@ -98,6 +110,38 @@ func TestDesktopImagesGenerationSpec(t *testing.T) {
 			"device/google/desktop/common/recovery_media/partition-common.sh":      nil,
 			"device/google/desktop/common/recovery_media/partition-script.sh":      nil,
 			"device/google/desktop/common/recovery_media/partition-common-cgpt.sh": nil,
+			"device/google/desktop/common/provision/Android.bp": []byte(`
+				filegroup {
+					name: "provision_daemon",
+					srcs: ["provision_daemon"],
+				}
+				filegroup {
+					name: "provision_daemon_init_rc_config",
+					srcs: ["provision_daemon.rc"],
+				}
+				filegroup {
+					name: "provision_ui",
+					srcs: ["provision_ui"],
+				}
+				filegroup {
+					name: "curl",
+					srcs: ["curl"],
+				}
+				filegroup {
+					name: "futility",
+					srcs: ["futility"],
+				}
+				filegroup {
+					name: "al-install",
+					srcs: ["al-install.sh"],
+				}
+			`),
+			"device/google/desktop/common/provision/provision_daemon":    nil,
+			"device/google/desktop/common/provision/provision_daemon.rc": nil,
+			"device/google/desktop/common/provision/provision_ui":        nil,
+			"device/google/desktop/common/provision/curl":                nil,
+			"device/google/desktop/common/provision/futility":            nil,
+			"device/google/desktop/common/provision/al-install.sh":       nil,
 		}),
 	).RunTestWithBp(t, `
 		phony {
@@ -159,6 +203,18 @@ func TestDesktopImagesGenerationSpec(t *testing.T) {
 		filegroup {
 			name: "gen-partition-image",
 			srcs: ["partition.img"],
+		}
+		phony {
+			name: "make_provision_ramdisk",
+			host_supported: true,
+		}
+		phony {
+			name: "make_vendor_boot_provision",
+			host_supported: true,
+		}
+		phony {
+			name: "make_provision_image",
+			host_supported: true,
 		}
 	`)
 
@@ -234,6 +290,16 @@ func TestDesktopImagesGenerationSpec(t *testing.T) {
 	assertPhonyTarget(t, "pack-insecure-recovery-image", "android-desktop_insecure_recovery_image.bin")
 	assertPhonyTarget(t, "pack-insecure-recovery-image-archive", "android-desktop_insecure_recovery_image.bin.zst")
 	assertPhonyTarget(t, "desktop-firmware-image", "test_device-firmware.img")
+
+	// 7. Verify Desktop Provision Image Targets
+	provModuleName := generatedModuleName(result.Config, "desktop_provision_image")
+	assertSboxCommand(t, result, provModuleName, "android_arm64_armv8-a", "provision.sbox.textproto", "pack_image")
+
+	provArchiveName := generatedModuleName(result.Config, "desktop_provision_image_archive")
+	assertArchive(t, result, provArchiveName, "zstd", []string{"dist_files", "pack-provision-image-archive"}, nil)
+
+	assertPhonyTarget(t, "pack-provision-image", "provision.bin")
+	assertPhonyTarget(t, "pack-provision-image-archive", "provision.bin.zst")
 }
 
 func getSboxProtoForTest(t *testing.T, result *android.TestResult, params android.TestingBuildParams) *sbox_proto.Manifest {

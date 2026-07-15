@@ -665,7 +665,7 @@ type PartitionVariables struct {
 	TargetUserimagesUseExt2     bool     `json:",omitempty"`
 	ProductStageDeviceFiles     []string `json:",omitempty"`
 	TargetUserimagesUseExt3     bool     `json:",omitempty"`
-	TargetUserimagesUseExt4     bool `json:",omitempty"`
+	TargetUserimagesUseExt4     bool     `json:",omitempty"`
 
 	TargetUserimagesSparseExtDisabled   bool `json:",omitempty"`
 	TargetUserimagesSparseErofsDisabled bool `json:",omitempty"`
@@ -876,6 +876,15 @@ type PartitionVariables struct {
 
 	DesktopFirmwareModule                  string `json:",omitempty"`
 	DesktopFirmwareModuleRecoveryIntercept string `json:",omitempty"`
+
+	BoardUsesProvisionImage             bool     `json:",omitempty"`
+	ProvisionConsolePort                string   `json:",omitempty"`
+	ProvisionConsoleBaud                string   `json:",omitempty"`
+	BoardAvbProvisionKeyPath            string   `json:",omitempty"`
+	BoardAvbProvisionAlgorithm          string   `json:",omitempty"`
+	ProductProvisionProperties          []string `json:",omitempty"`
+	BoardMkbootimgArgs                  string   `json:",omitempty"`
+	BoardAvbVendorBootAddHashFooterArgs string   `json:",omitempty"`
 }
 
 func boolPtr(v bool) *bool {
