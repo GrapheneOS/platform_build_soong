@@ -40,10 +40,10 @@ func (a *androidDevice) findSharedUIDViolation(ctx android.ModuleContext) {
 	cmd.Flag("--product_out=")
 
 	for _, typ := range findSharedUIDViolationPartitionsToCheck {
-		partitionStagingDir, partitionOutput, ok := partitionStagingPath(ctx, fsInfoMap, typ)
+		info, ok := partitionStagingInfo(ctx, fsInfoMap, typ)
 		if ok {
-			cmd.FlagWithArg("--copy_out_"+typ+" ", partitionStagingDir.String())
-			cmd.Implicit(partitionOutput)
+			cmd.FlagWithArg("--copy_out_"+typ+" ", info.RebasedDir.String())
+			cmd.Implicit(info.Output)
 		}
 	}
 

@@ -53,6 +53,7 @@ var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 		"aapt2",
 		"generate-self-extracting-archive",
 		"zipsync",
+		"fontchain_linter",
 	),
 	android.SetBuildDateFileEnvVarForTests(),
 	android.PrepareForTestWithHostTools(
