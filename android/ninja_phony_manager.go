@@ -55,15 +55,15 @@ func (m *moduleContext) CreateNinjaPhonyOnce(args CNPOArgs) Path {
 	name := args.Name
 	globs := args.Globs
 
-	for _, glob := range globs {
-		if strings.HasPrefix(glob, m.Config().soongOutDir) {
-			panic(fmt.Errorf("globs in output directory not allowed: %q", glob))
-		}
+	if len(globs) == 0 {
+		return nil
+	}
 
-		// Prevent whole-tree globs because they are very slow.
-		// Exempt unit tests because there are many existing unit tests that place modules at the
-		// root of the virtual filesystem, which leads to whole-tree globs.
-		if !m.bp.IsUnitTest() {
+	// Prevent whole-tree globs because they are very slow.
+	// Exempt unit tests because there are many existing unit tests that place modules at the root
+	// of the virtual filesystem, which leads to whole-tree globs.
+	if !m.bp.IsUnitTest() {
+		for _, glob := range globs {
 			if strings.HasPrefix(glob, "**") || strings.HasPrefix(glob, "./**") {
 				panic(fmt.Sprintf("%s: Whole tree globs are not allowed: %s", m.ModuleName(), glob))
 			}
@@ -80,7 +80,7 @@ func (m *moduleContext) CreateNinjaPhonyOnce(args CNPOArgs) Path {
 	} else if oldInfo, ok := m.ninjaPhonies[name]; ok {
 		if oldInfo != info {
 			m.ModuleErrorf("CreateNinjaPhonyOnce called twice with different parameters for phony %q:\n  %s\nand:\n  %s\n",
-				name, oldInfo.String(), info.String())
+				name, oldInfo, info)
 		}
 		return PathForPhony(m, name)
 	}
@@ -169,7 +169,7 @@ func (n *ninjaPhonyManager) GenerateBuildActions(ctx SingletonContext) {
 			if oldInfo, ok := seenPhonies[name]; ok {
 				if oldInfo.args != info {
 					ctx.Errorf("CreateNinjaPhonyOnce called twice with different parameters for phony %q:\n  %s\nand:\n  %s\n",
-						name, oldInfo.args.String(), info.String())
+						name, oldInfo.args, info)
 				}
 				continue
 			}

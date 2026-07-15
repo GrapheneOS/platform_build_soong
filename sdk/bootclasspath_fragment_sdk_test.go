@@ -82,11 +82,9 @@ func TestSnapshotWithBootclasspathFragment_ImageName(t *testing.T) {
 
 		// Some additional files needed for the art apex.
 		android.FixtureMergeMockFs(android.MockFS{
-			"com.android.art.avbpubkey":                            nil,
-			"com.android.art.pem":                                  nil,
-			"system/sepolicy/apex/com.android.art-file_contexts":   nil,
-			"external/compiler-rt/lib/cfi/cfi_blocklist.txt":       nil,
-			"build/soong/cc/config/integer_overflow_blocklist.txt": nil,
+			"com.android.art.avbpubkey":                          nil,
+			"com.android.art.pem":                                nil,
+			"system/sepolicy/apex/com.android.art-file_contexts": nil,
 		}),
 
 		// Add a platform_bootclasspath that depends on the fragment.
