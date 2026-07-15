@@ -180,6 +180,101 @@ func TestSoongApiModuleRecordDirectSourcesAndModuleDepsSerialization(t *testing.
 	}
 }
 
+func TestSoongApiPhysicalFqnDependencyResolution(t *testing.T) {
+	// 1. Verify physicalFQN helper logic directly
+	t.Run("physicalFQN helper", func(t *testing.T) {
+		if got := physicalFQN("foo/bar", "baz"); got != "foo/bar:baz" {
+			t.Errorf("expected foo/bar:baz, got %q", got)
+		}
+		if got := physicalFQN("", "baz"); got != "baz" {
+			t.Errorf("expected baz, got %q", got)
+		}
+		if got := physicalFQN(".", "baz"); got != "baz" {
+			t.Errorf("expected baz, got %q", got)
+		}
+	})
+
+	// 2. Functional test verifying Java/CC/Rust dependencies resolve to physical FQNs
+	t.Run("dependency FQN resolution", func(t *testing.T) {
+		t.Cleanup(func() {
+			testCollectedRecords = nil
+		})
+
+		_ = android.GroupFixturePreparers(
+			android.PrepareForTestWithArchMutator,
+			cc.PrepareForTestWithCcDefaultModules,
+			java.PrepareForTestWithJavaDefaultModules,
+			android.FixtureRegisterWithContext(func(ctx android.RegistrationContext) {
+				ctx.RegisterParallelSingletonType("soong_api_db", soongApiSingletonFactory)
+			}),
+			android.FixtureMergeMockFs(android.MockFS{
+				"foo/bar/Android.bp": []byte(`
+					java_library {
+						name: "my_java_dep",
+						srcs: ["a.java"],
+					}
+					cc_library {
+						name: "my_cc_dep",
+						srcs: ["a.cc"],
+					}
+					filegroup {
+						name: "my_filegroup_dep",
+						srcs: ["a.cc"],
+					}
+				`),
+				"foo/bar/a.java": nil,
+				"foo/bar/a.cc":   nil,
+			}),
+		).RunTestWithBp(t, `
+			java_library {
+				name: "my_java_lib",
+				srcs: ["b.java"],
+				static_libs: ["my_java_dep"],
+			}
+
+			cc_library {
+				name: "my_cc_lib",
+				srcs: ["b.cc", ":my_filegroup_dep"],
+				static_libs: ["my_cc_dep"],
+			}
+		`)
+
+		// Find my_java_lib and my_cc_lib in testCollectedRecords
+		var javaLib, ccLib *SoongApiModuleRecord
+		for i := range testCollectedRecords {
+			if testCollectedRecords[i].Name == "my_java_lib" {
+				javaLib = &testCollectedRecords[i]
+			}
+			if testCollectedRecords[i].Name == "my_cc_lib" {
+				ccLib = &testCollectedRecords[i]
+			}
+		}
+
+		if javaLib == nil {
+			t.Fatalf("failed to find my_java_lib in collected records")
+		}
+		if ccLib == nil {
+			t.Fatalf("failed to find my_cc_lib in collected records")
+		}
+
+		// Verify my_java_lib dependencies use Physical FQNs
+		expectedJavaStaticLibs := []string{"foo/bar:my_java_dep"}
+		if !reflect.DeepEqual(expectedJavaStaticLibs, javaLib.StaticLibs) {
+			t.Errorf("java_library: expected static libs %v, got %v", expectedJavaStaticLibs, javaLib.StaticLibs)
+		}
+
+		// Verify my_cc_lib dependencies use Physical FQNs
+		if !android.InList("foo/bar:my_cc_dep", ccLib.StaticLibs) {
+			t.Errorf("cc_library: expected static libs to contain 'foo/bar:my_cc_dep', got %v", ccLib.StaticLibs)
+		}
+
+		// Verify my_cc_lib source module dependencies (filegroup) use Physical FQNs
+		if !android.InList("foo/bar:my_filegroup_dep", ccLib.SrcModuleDeps) {
+			t.Errorf("cc_library: expected source deps to contain 'foo/bar:my_filegroup_dep', got %v", ccLib.SrcModuleDeps)
+		}
+	})
+}
+
 func TestSoongApiModuleRecordOverrideFieldsSerialization(t *testing.T) {
 	tests := []struct {
 		name                    string
