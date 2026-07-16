@@ -396,7 +396,7 @@ func (a *androidDevice) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	a.hostInitVerifierCheckDepsMutator(ctx)
-	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions", "apex-ls", "apex_sepolicy_tests", "extract_kernel", "lz4", "img_from_target_files", "build_super_image", "zip2zip", "lpmake", "treble_labeling_tests", "aapt2", "generate-self-extracting-archive", "zipsync", "fontchain_linter", "find_shareduid_violation")
+	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions", "apex-ls", "apex_sepolicy_tests", "extract_kernel", "lz4", "img_from_target_files", "build_super_image", "zip2zip", "lpmake", "treble_labeling_tests", "aapt2", "generate-self-extracting-archive", "zipsync", "fontchain_linter", "find_shareduid_violation", "apexd_host", "checkvintf")
 }
 
 func (a *androidDevice) addDepsForTargetFilesMetadata(ctx android.BottomUpMutatorContext) {
@@ -2308,7 +2308,7 @@ func (a *androidDevice) createMonolithicVintfCompatibleLog(ctx android.ModuleCon
 			// Some devices might not have all partitions, check existence.
 			if _, exists := fsInfos[partition]; exists {
 				cmd.FlagWithArg(fmt.Sprintf(" --%s_path ", partition), fsInfos[partition].RebasedDir.String()).
-					Implicit(fsInfos[partition].Output)
+					ImplicitDirectory(fsInfos[partition].RootDir)
 			}
 		}
 	}
@@ -2317,13 +2317,13 @@ func (a *androidDevice) createMonolithicVintfCompatibleLog(ctx android.ModuleCon
 			// Some devices might not have all partitions, check existence.
 			if _, exists := fsInfos[partition]; exists {
 				cmd.FlagWithArg("--dirmap ", fmt.Sprintf("/%s:%s", partition, fsInfos[partition].RebasedDir.String())).
-					Implicit(fsInfos[partition].Output)
+					ImplicitDirectory(fsInfos[partition].RootDir)
 			} else if vendor, vendorExists := fsInfos["vendor"]; vendorExists && partition == "odm" {
 				cmd.FlagWithArg("--dirmap ", fmt.Sprintf("/odm:%s/odm", vendor.RebasedDir.String())).
-					Implicit(vendor.Output)
+					ImplicitDirectory(vendor.RootDir)
 			} else if system, systemExists := fsInfos["system"]; systemExists && android.InList(partition, []string{"vendor", "product", "system_ext"}) {
 				cmd.FlagWithArg("--dirmap ", fmt.Sprintf("/%s:%s/%s", partition, system.RebasedDir.String(), partition)).
-					Implicit(system.Output)
+					ImplicitDirectory(system.RootDir)
 			}
 		}
 	}
@@ -2331,23 +2331,27 @@ func (a *androidDevice) createMonolithicVintfCompatibleLog(ctx android.ModuleCon
 	checkVintfLog := android.PathForModuleOut(ctx, "vintf", "check_vintf_compatible.log")
 	extractedApexDir := android.PathForModuleOut(ctx, "vintf", "apex_extracted")
 
-	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	builder := android.NewRuleBuilder(pctx, ctx)
 	// Use apexd_host to extract the apexes of the partitions to an intermediate location.
 	// This intermediate location will be subsequently used by checkvintf.
+	builder.Command().BuiltTool("rm").Flag("-rf").Text(checkVintfLog.String())
+	builder.Command().BuiltTool("rm").Flag("-rf").Text(extractedApexDir.String())
+	builder.Command().BuiltTool("mkdir").Flag("-p").Text(extractedApexDir.String())
 	cmd := builder.Command()
-	cmd.Textf("rm -rf %s", checkVintfLog)
-	cmd.Textf("rm -rf %s && mkdir -p %s && ", extractedApexDir.String(), extractedApexDir.String())
 	cmd.BuiltTool("apexd_host")
 	addPartitionsToApexdCmd(cmd)
 	cmd.FlagWithArg(" --apex_path ", extractedApexDir.String())
 
 	var additionalArgs string
+	// Track optional kernel files to mount them inside the sandbox if the --kernel flag is used.
+	var kernelPaths android.Paths
 	if a.kernelVersion != nil && a.kernelConfig != nil {
 		additionalArgs += fmt.Sprintf(
 			" --kernel %s:%s ",
 			a.kernelVersion.String(),
 			a.kernelConfig.String(),
 		)
+		kernelPaths = append(kernelPaths, a.kernelVersion, a.kernelConfig)
 	}
 	additionalArgs += fmt.Sprintf(
 		" --property ro.product.first_api_level=%s ",
@@ -2367,14 +2371,15 @@ func (a *androidDevice) createMonolithicVintfCompatibleLog(ctx android.ModuleCon
 			cmd.Textf("echo -n -e 'For ODM SKU = %s, vendor SKU = %s \\n ' >> %s && ", odmSku, vendorSku, checkVintfLog).
 				BuiltTool("checkvintf").
 				Flag("--check-compat").
-				Flag(additionalArgs)
+				Flag(additionalArgs).
+				Implicits(kernelPaths)
 			addPartitionsToCheckVintfCmd(cmd)
 			cmd.FlagWithArg("--dirmap ", fmt.Sprintf("/apex:%s", extractedApexDir.String())).
 				FlagWithArg("--property ", "ro.boot.product.hardware.sku="+odmSku).
 				FlagWithArg("--property ", "ro.boot.product.vendor.sku="+vendorSku).
 				FlagWithOutput(">> ", checkVintfLog).
 				Flag("2>&1 ").
-				Textf(" || ( cat %s && exit 1 ); ", checkVintfLog.String())
+				Text(" || ( ").BuiltTool("cat").Text(checkVintfLog.String()).Text(" && exit 1 ); ")
 		}
 	}
 

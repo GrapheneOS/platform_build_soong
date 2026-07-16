@@ -29,6 +29,21 @@ const (
 )
 
 var (
+	linuxCflags = []string{
+		"-Wa,--noexecstack",
+
+		"-fPIC",
+
+		"-fno-omit-frame-pointer",
+
+		"-U_FORTIFY_SOURCE",
+		"-D_FORTIFY_SOURCE=3",
+		"-fstack-protector",
+
+		"--gcc-toolchain=${LinuxGccRoot}",
+		"-fstack-protector-strong",
+	}
+
 	linuxGlibcCflags = []string{
 		"--sysroot ${LinuxGccRoot}/sysroot",
 	}
@@ -95,26 +110,6 @@ var (
 	MuslDefaultSharedLibraries = []string{"libc_musl"}
 )
 
-func LinuxCFlags(ctx ToolchainFlagsContext) FlagsWithDeps {
-	linuxGccRoot := LinuxGccRoot()
-	// TODO: Glob deps from linuxGccRoot
-	return FlagsWithDeps{
-		Flags: []string{
-			"-Wa,--noexecstack",
-
-			"-fPIC",
-			"-fno-omit-frame-pointer",
-
-			"-U_FORTIFY_SOURCE",
-			"-D_FORTIFY_SOURCE=3",
-			"-fstack-protector",
-
-			"--gcc-toolchain=" + linuxGccRoot,
-			"-fstack-protector-strong",
-		},
-	}
-}
-
 func LinuxX86Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	linuxGccRoot := LinuxGccRoot()
 	depsPhony := ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
@@ -166,6 +161,7 @@ func init() {
 
 	pctx.StaticVariable("LinuxGccTriple", linuxGccTriple)
 
+	pctx.StaticVariable("LinuxCflags", strings.Join(linuxCflags, " "))
 	pctx.StaticVariable("LinuxLdflags", strings.Join(linuxLdflags, " "))
 	pctx.StaticVariable("LinuxGlibcCflags", strings.Join(linuxGlibcCflags, " "))
 	pctx.StaticVariable("LinuxGlibcLdflags", strings.Join(linuxGlibcLdflags, " "))
@@ -202,28 +198,24 @@ func (t *toolchainLinuxX8664) Name() string {
 	return "x86_64"
 }
 
-func (t *toolchainLinux) IncludeFlags(ctx ToolchainFlagsContext) FlagsWithDeps {
-	return FlagsWithDeps{}
+func (t *toolchainLinux) IncludeFlags() string {
+	return ""
 }
 
-func (t *toolchainLinuxX86) Cflags(ctx ToolchainFlagsContext) FlagsWithDeps {
-	return LinuxCFlags(ctx).Append(FlagsWithDeps{
-		Flags: []string{"${config.LinuxX86Cflags}"},
-	})
+func (t *toolchainLinuxX86) Cflags() string {
+	return "${config.LinuxCflags} ${config.LinuxX86Cflags}"
 }
 
-func (t *toolchainLinuxX86) Cppflags(ctx ToolchainFlagsContext) FlagsWithDeps {
-	return FlagsWithDeps{}
+func (t *toolchainLinuxX86) Cppflags() string {
+	return ""
 }
 
-func (t *toolchainLinuxX8664) Cflags(ctx ToolchainFlagsContext) FlagsWithDeps {
-	return LinuxCFlags(ctx).Append(FlagsWithDeps{
-		Flags: []string{"${config.LinuxX8664Cflags}"},
-	})
+func (t *toolchainLinuxX8664) Cflags() string {
+	return "${config.LinuxCflags} ${config.LinuxX8664Cflags}"
 }
 
-func (t *toolchainLinuxX8664) Cppflags(ctx ToolchainFlagsContext) FlagsWithDeps {
-	return FlagsWithDeps{}
+func (t *toolchainLinuxX8664) Cppflags() string {
+	return ""
 }
 
 func (t *toolchainLinuxX86) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
@@ -275,10 +267,8 @@ type toolchainGlibc struct {
 
 func (toolchainGlibc) Glibc() bool { return true }
 
-func (toolchainGlibc) Cflags(ctx ToolchainFlagsContext) FlagsWithDeps {
-	return FlagsWithDeps{
-		Flags: []string{"${config.LinuxGlibcCflags}"},
-	}
+func (toolchainGlibc) Cflags() string {
+	return "${config.LinuxGlibcCflags}"
 }
 
 func (toolchainGlibc) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
@@ -301,8 +291,8 @@ func (t *toolchainLinuxGlibcX86) ClangTriple() string {
 	return "i686-linux-gnu"
 }
 
-func (t *toolchainLinuxGlibcX86) Cflags(ctx ToolchainFlagsContext) FlagsWithDeps {
-	return t.toolchainLinuxX86.Cflags(ctx).Append(t.toolchainGlibc.Cflags(ctx))
+func (t *toolchainLinuxGlibcX86) Cflags() string {
+	return t.toolchainLinuxX86.Cflags() + " " + t.toolchainGlibc.Cflags()
 }
 
 func (t *toolchainLinuxGlibcX86) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
@@ -313,8 +303,8 @@ func (t *toolchainLinuxGlibcX8664) ClangTriple() string {
 	return "x86_64-linux-gnu"
 }
 
-func (t *toolchainLinuxGlibcX8664) Cflags(ctx ToolchainFlagsContext) FlagsWithDeps {
-	return t.toolchainLinuxX8664.Cflags(ctx).Append(t.toolchainGlibc.Cflags(ctx))
+func (t *toolchainLinuxGlibcX8664) Cflags() string {
+	return t.toolchainLinuxX8664.Cflags() + " " + t.toolchainGlibc.Cflags()
 }
 
 func (t *toolchainLinuxGlibcX8664) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
@@ -349,10 +339,8 @@ func (toolchainMusl) CrtPadSegmentSharedLibrary() []string { return nil }
 
 func (toolchainMusl) DefaultSharedLibraries() []string { return MuslDefaultSharedLibraries }
 
-func (toolchainMusl) Cflags(ctx ToolchainFlagsContext) FlagsWithDeps {
-	return FlagsWithDeps{
-		Flags: []string{"${config.LinuxMuslCflags}"},
-	}
+func (toolchainMusl) Cflags() string {
+	return "${config.LinuxMuslCflags}"
 }
 
 func (toolchainMusl) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
@@ -375,8 +363,8 @@ func (t *toolchainLinuxMuslX86) ClangTriple() string {
 	return "i686-linux-musl"
 }
 
-func (t *toolchainLinuxMuslX86) Cflags(ctx ToolchainFlagsContext) FlagsWithDeps {
-	return t.toolchainLinuxX86.Cflags(ctx).Append(t.toolchainMusl.Cflags(ctx))
+func (t *toolchainLinuxMuslX86) Cflags() string {
+	return t.toolchainLinuxX86.Cflags() + " " + t.toolchainMusl.Cflags()
 }
 
 func (t *toolchainLinuxMuslX86) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
@@ -387,8 +375,8 @@ func (t *toolchainLinuxMuslX8664) ClangTriple() string {
 	return "x86_64-linux-musl"
 }
 
-func (t *toolchainLinuxMuslX8664) Cflags(ctx ToolchainFlagsContext) FlagsWithDeps {
-	return t.toolchainLinuxX8664.Cflags(ctx).Append(t.toolchainMusl.Cflags(ctx))
+func (t *toolchainLinuxMuslX8664) Cflags() string {
+	return t.toolchainLinuxX8664.Cflags() + " " + t.toolchainMusl.Cflags()
 }
 
 func (t *toolchainLinuxMuslX8664) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {

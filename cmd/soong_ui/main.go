@@ -240,6 +240,14 @@ func main() {
 		buildTraceFile,
 	}
 
+	if config.NinjaCommand() == build.NINJA_SISO {
+		// Siso does not yet get told about either logsPrefix or suffix.
+		metricsFiles = append(metricsFiles,
+			filepath.Join(logsDir, "siso_metrics.json"),
+			filepath.Join(logsDir, "siso_metadata.json"),
+		)
+	}
+
 	defer func() {
 		emet.Finish(build.ExecutionMetricsFinishAdaptor{buildCtx})
 		stat.Finish()

@@ -232,6 +232,19 @@ message SoongEnvVars {
 
   // SOONG_PARTIAL_ANALYSIS
   optional string soong_partial_analysis = 10;
+
+  // SOONG_ACTION_SANDBOXING
+  optional string soong_action_sandboxing = 11;
+
+  // SOONG_TWO_PHASE_CACHING
+  optional string soong_two_phase_caching = 12;
+  // SOOGN_GEN_TWO_PHASE_CACHING
+  optional string soong_gen_two_phase_caching = 13;
+  // SOONG_SISO_ACTION_SALT
+  optional string soong_siso_action_salt = 14;
+
+  // SISO_TAP_COMMAND
+  optional string siso_tap_command = 15;
 }
 
 message SystemResourceInfo {

@@ -76,7 +76,7 @@ var nonIncKotlinCmd = concat(android.Rm, ` -rf "$classesDir" "$headerClassesDir"
 
 var moveDeltaStateFile = concat(android.Mv, ` $newStateFile $priorStateFile && `, android.Rm, ` $sourceDeltaFile`)
 
-var kotlinc = pctx.AndroidRemoteStaticRule("kotlinc", android.RemoteRuleSupports{},
+var kotlinc = pctx.AndroidStaticRule("kotlinc",
 	blueprint.RuleParams{
 		Command2: blueprint.NewCommand(concat(inputDeltaCmd, ` && `, nonIncKotlinCmd, ` && `, moveDeltaStateFile)...),
 		CommandDeps: []string{
@@ -116,83 +116,80 @@ var kotlinc = pctx.AndroidRemoteStaticRule("kotlinc", android.RemoteRuleSupports
 
 var kotlinJarSnapshotTool = pctx.HostTool("kotlin-jar-snapshotter")
 
-var kotlinJarSnapshot = pctx.AndroidRemoteStaticRule("kotlin-jar-snapshot", android.RemoteRuleSupports{},
-	blueprint.RuleParams{
-		Command2: blueprint.NewCommand(
-			`PATH=${config.JavaToolchain}:$$PATH `,
-			kotlinJarSnapshotTool, ` -jar="$in"`,
-		),
-		Restat: true,
-	},
-)
+var kotlinJarSnapshot = pctx.AndroidStaticRule("kotlin-jar-snapshot", blueprint.RuleParams{
+	Command2: blueprint.NewCommand(
+		`PATH=${config.JavaToolchain}:$$PATH `,
+		kotlinJarSnapshotTool, ` -jar="$in"`,
+	),
+	Restat: true,
+})
 
-var kotlinIncremental = pctx.AndroidRemoteStaticRule("kotlin-incremental", android.RemoteRuleSupports{},
-	blueprint.RuleParams{
-		Command2: blueprint.NewCommand(concat( // Incremental
-			inputDeltaCmd+` && `+
-				`. ${config.UsePartialCompileFile} && `+
-				`if [ "$$SOONG_USE_PARTIAL_COMPILE" = "true" ]; then `+
-				`rm -rf "$srcJarDir" "$kotlinBuildFile" "$emptyDir" && `+
-				`mkdir -p "$headerClassesDir" "$emptyDir" && `,
-			kotlinZipSyncCmd, ` && `+
-				`${config.GenKotlinBuildFileCmd} --classpath "$classpath" $friendPathsArg --name "$name"`+
-				` --out_dir "$classesDir" --srcs "$out.rsp" --srcs "$srcJarDir/list"`+
-				` $commonSrcFilesArg --out "$kotlinBuildFile" && `+
-				`${config.KotlinIncrementalClientBinary} ${config.KotlincGlobalFlags} `+
-				` ${config.KotlincSuppressJDK9Warnings} ${config.KotlincHeapFlags} `+
-				` $kotlincFlags $composeEmbeddablePluginFlag $kotlincPluginFlags `+
-				` -jvm-target $kotlinJvmTarget -build-file=$kotlinBuildFile `+
-				` -source-delta-file=$sourceDeltaFile`+
-				` -kotlin-home=$emptyDir `+
-				` -root-dir=$incrementalRootDir`+
-				` -src-jars-dir=$srcJarDir`+
-				` -output-dir=$outputDir`+
-				` -build-dir=$buildDir `+
-				` -working-dir=$workDir `+
-				` -Xplugin=${config.KotlinAbiGenPluginJar} `+
-				` -P plugin:org.jetbrains.kotlin.jvm.abi:outputDir=$headerClassesDir && `+
-				// abi-gen doesn't delete headers for deleted source files.
-				// To compensate, we diff the classesDir with the headerClassesDir and delete any
-				// header files that should no longer be there.
-				` EXISTING_CLASSES=$$(mktemp -p $classesDir) && `+
-				` EXISTING_HEADER_CLASSES=$$(mktemp -p $headerClassesDir) && `+
-				` (cd "$classesDir" && find . -type f | sort) > $$EXISTING_CLASSES && `+
-				` (cd "$headerClassesDir" && find . -type f | sort) > $$EXISTING_HEADER_CLASSES && `+
-				` comm -13 "$$EXISTING_CLASSES" "$$EXISTING_HEADER_CLASSES" `+
-				`   | while read -r filename; do rm "$headerClassesDir/$$filename"; done && `+
-				` rm $$EXISTING_CLASSES && rm -f $$EXISTING_HEADER_CLASSES && `+
-				`${config.SoongZipCmd} -jar $jarArgs -o $out -C $classesDir -D $classesDir -write_if_changed && `+
-				`${config.SoongZipCmd} -jar $jarArgs -o $headerJar -C $headerClassesDir -D $headerClassesDir -write_if_changed && `+
-				`rm -rf "$srcJarDir" ; `+
+var kotlinIncremental = pctx.AndroidStaticRule("kotlin-incremental", blueprint.RuleParams{
+	Command2: blueprint.NewCommand(concat( // Incremental
+		inputDeltaCmd+` && `+
+			`. ${config.UsePartialCompileFile} && `+
+			`if [ "$$SOONG_USE_PARTIAL_COMPILE" = "true" ]; then `+
+			`rm -rf "$srcJarDir" "$kotlinBuildFile" "$emptyDir" && `+
+			`mkdir -p "$headerClassesDir" "$emptyDir" && `,
+		kotlinZipSyncCmd, ` && `+
+			`${config.GenKotlinBuildFileCmd} --classpath "$classpath" $friendPathsArg --name "$name"`+
+			` --out_dir "$classesDir" --srcs "$out.rsp" --srcs "$srcJarDir/list"`+
+			` $commonSrcFilesArg --out "$kotlinBuildFile" && `+
+			`${config.KotlinIncrementalClientBinary} ${config.KotlincGlobalFlags} `+
+			` ${config.KotlincSuppressJDK9Warnings} ${config.KotlincHeapFlags} `+
+			` $kotlincFlags $composeEmbeddablePluginFlag $kotlincPluginFlags `+
+			` -jvm-target $kotlinJvmTarget -build-file=$kotlinBuildFile `+
+			` -source-delta-file=$sourceDeltaFile`+
+			` -kotlin-home=$emptyDir `+
+			` -root-dir=$incrementalRootDir`+
+			` -src-jars-dir=$srcJarDir`+
+			` -output-dir=$outputDir`+
+			` -build-dir=$buildDir `+
+			` -working-dir=$workDir `+
+			` -Xplugin=${config.KotlinAbiGenPluginJar} `+
+			` -P plugin:org.jetbrains.kotlin.jvm.abi:outputDir=$headerClassesDir && `+
+			// abi-gen doesn't delete headers for deleted source files.
+			// To compensate, we diff the classesDir with the headerClassesDir and delete any
+			// header files that should no longer be there.
+			` EXISTING_CLASSES=$$(mktemp -p $classesDir) && `+
+			` EXISTING_HEADER_CLASSES=$$(mktemp -p $headerClassesDir) && `+
+			` (cd "$classesDir" && find . -type f | sort) > $$EXISTING_CLASSES && `+
+			` (cd "$headerClassesDir" && find . -type f | sort) > $$EXISTING_HEADER_CLASSES && `+
+			` comm -13 "$$EXISTING_CLASSES" "$$EXISTING_HEADER_CLASSES" `+
+			`   | while read -r filename; do rm "$headerClassesDir/$$filename"; done && `+
+			` rm $$EXISTING_CLASSES && rm -f $$EXISTING_HEADER_CLASSES && `+
+			`${config.SoongZipCmd} -jar $jarArgs -o $out -C $classesDir -D $classesDir -write_if_changed && `+
+			`${config.SoongZipCmd} -jar $jarArgs -o $headerJar -C $headerClassesDir -D $headerClassesDir -write_if_changed && `+
+			`rm -rf "$srcJarDir" ; `+
 
-				// Else non incremental
-				`else `,
-			nonIncKotlinCmd, ` ; `+
-				`fi && `,
-			moveDeltaStateFile,
-		)...),
-		CommandDeps: []string{
-			"${config.FindInputDeltaCmd}",
-			"${config.KotlincCmd}",
-			"${config.KotlinIncrementalClientBinary}",
-			"${config.KotlinCompilerJar}",
-			"${config.KotlinPreloaderJar}",
-			"${config.KotlinReflectJar}",
-			"${config.KotlinScriptRuntimeJar}",
-			"${config.KotlinStdlibJar}",
-			"${config.KotlinTrove4jJar}",
-			"${config.KotlinAnnotationJar}",
-			"${config.KotlinAbiGenPluginJar}",
-			"${config.GenKotlinBuildFileCmd}",
-			"${config.SoongZipCmd}",
-			"${config.UsePartialCompileFile}",
-			"${config.ZipSyncCmd}",
-		},
-		Rspfile:         "$out.rsp",
-		RspfileContent:  `$in`,
-		Restat:          true,
-		SandboxDisabled: true,
+			// Else non incremental
+			`else `,
+		nonIncKotlinCmd, ` ; `+
+			`fi && `,
+		moveDeltaStateFile,
+	)...),
+	CommandDeps: []string{
+		"${config.FindInputDeltaCmd}",
+		"${config.KotlincCmd}",
+		"${config.KotlinIncrementalClientBinary}",
+		"${config.KotlinCompilerJar}",
+		"${config.KotlinPreloaderJar}",
+		"${config.KotlinReflectJar}",
+		"${config.KotlinScriptRuntimeJar}",
+		"${config.KotlinStdlibJar}",
+		"${config.KotlinTrove4jJar}",
+		"${config.KotlinAnnotationJar}",
+		"${config.KotlinAbiGenPluginJar}",
+		"${config.GenKotlinBuildFileCmd}",
+		"${config.SoongZipCmd}",
+		"${config.UsePartialCompileFile}",
+		"${config.ZipSyncCmd}",
 	},
+	Rspfile:         "$out.rsp",
+	RspfileContent:  `$in`,
+	Restat:          true,
+	SandboxDisabled: true,
+},
 	"kotlincFlags", "composeEmbeddablePluginFlag", "composePluginFlag", "kotlincPluginFlags", "classpath", "srcJars", "commonSrcFilesArg", "srcJarDir", "incrementalRootDir",
 	"classesDir", "headerClassesDir", "headerJar", "kotlinJvmTarget", "kotlinBuildFile", "emptyDir",
 	"name", "outputDir", "buildDir", "workDir", "newStateFile", "priorStateFile", "sourceDeltaFile", "jarArgs", "friendPathsArg")
@@ -510,7 +507,7 @@ var kspIncrementalClean = pctx.AndroidStaticRule("ksp-partialcompileclean",
 	},
 	"kspDir")
 
-var kspProcessingRule = pctx.AndroidRemoteStaticRule("ksp", android.RemoteRuleSupports{},
+var kspProcessingRule = pctx.AndroidStaticRule("ksp",
 	blueprint.RuleParams{
 		Command2: blueprint.NewCommand(concat(`mkdir -p "$kspDir/out/java" "$kspDir/out/caches" "$kspDir/out/classes" "$kspDir/out/kotlin" "$kspDir/out/resources" && `,
 			kotlinZipSyncCmd, ` && `+
@@ -577,7 +574,7 @@ var kspProcessingRule = pctx.AndroidRemoteStaticRule("ksp", android.RemoteRuleSu
 	"kotlinBuildFile", "name", "friendPathsArg", "friendArg", "processorOptions",
 	"commonSrcRootArg", "kotlinSrcJarOutputFile", "resJarOutputFile", "classJarOutputFile")
 
-var kaptStubs = pctx.AndroidRemoteStaticRule("kaptStubs", android.RemoteRuleSupports{},
+var kaptStubs = pctx.AndroidStaticRule("kaptStubs",
 	blueprint.RuleParams{
 		Command2: blueprint.NewCommand(concat(
 			`rm -rf "$srcJarDir" "$kotlinBuildFile" "$kaptDir" && `+

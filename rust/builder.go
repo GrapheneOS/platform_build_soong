@@ -21,12 +21,10 @@ import (
 	"strings"
 
 	"github.com/google/blueprint"
-	"github.com/google/blueprint/depset"
 
 	"android/soong/android"
 	"android/soong/cc"
 	cc_config "android/soong/cc/config"
-	"android/soong/remoteexec"
 	"android/soong/rust/config"
 )
 
@@ -34,9 +32,9 @@ var (
 	_            = pctx.SourcePathVariable("rustcCmd", "${config.RustBin}/rustc")
 	rustcWrapper = pctx.HostTool("rustc_wrapper")
 
-	rustc, rustcRbe = pctx.RemoteStaticRules("rustc",
+	rustc = pctx.AndroidStaticRule("rustc",
 		blueprint.RuleParams{
-			Command: "$relPwd $reTemplate ${SoongEnvCmd} -i --allow PWD --allow TMPDIR $envVars ${RustcWrapper} ${rustcCmd} " +
+			Command: "$relPwd ${SoongEnvCmd} -i --allow PWD --allow TMPDIR $envVars ${RustcWrapper} ${rustcCmd} " +
 				"-C linker=${RustcLinkerCmd} -C link-args=\"--android-clang-bin=${config.ClangCmd} ${linkerScriptFlags}\" " +
 				"-C link-args=@${out}.clang.rsp " +
 				"--emit ${emitType} -o $out --emit dep-info=$out.d.raw $in ${libFlags} $rustcFlags" +
@@ -45,29 +43,8 @@ var (
 			Rspfile:        "${out}.clang.rsp",
 			RspfileContent: "${crtBegin} ${earlyLinkFlags} ${linkFlags} ${crtEnd}",
 			Remote:         blueprint.RemoteEnabled,
-		}, &remoteexec.REParams{
-			// Until there's a "rust" tool, use clang. This interprets "-L" flags
-			// to help identify potential build dependencies.
-			Labels:               map[string]string{"type": "link", "tool": "clang"},
-			Inputs:               []string{"${out}.clang.rsp"},
-			RSPFiles:             []string{"$rbeRspFile"},
-			OutputFiles:          []string{"${out}.d", "${out}.d.raw", "${out}"},
-			ExecStrategy:         "${config.RERustExecStrategy}",
-			EnvironmentVariables: []string{"PWD"},
-			ToolchainInputs: []string{
-				"${rustcCmd}",
-				"${RustcLinkerCmd}",
-				"${config.ClangCmd}",
-				"${config.LlvmDlltool}",
-				"${config.LlvmAr}",
-				"${DepfileVerifier}",
-				"${RustcWrapper}",
-				"${SoongEnvCmd}",
-			},
-			Platform: map[string]string{remoteexec.PoolKey: "${config.RERustPool}"},
 		},
-		[]string{"rustcFlags", "linkerScriptFlags", "earlyLinkFlags", "linkFlags", "libFlags", "crtBegin", "crtEnd", "emitType", "envVars", "soongSrcsFile"},
-		[]string{"rbeRspFile"})
+		"rustcFlags", "linkerScriptFlags", "earlyLinkFlags", "linkFlags", "libFlags", "crtBegin", "crtEnd", "emitType", "envVars", "soongSrcsFile")
 
 	_       = pctx.SourcePathVariable("rustdocCmd", "${config.RustBin}/rustdoc")
 	rustdoc = pctx.AndroidStaticRule("rustdoc",
@@ -191,21 +168,23 @@ func TransformSrctoRlib(ctx ModuleContext, mainSrc android.Path, deps PathDeps, 
 }
 
 func TransformHeaderToAbiDump(ctx android.ModuleContext,
-	srcFile android.Path, exportedHeaderFlags cc_config.FlagsWithDeps, ccFlags cc.Flags,
+	srcFile android.Path, exportedHeaderFlags string, ccFlags cc.Flags,
 	depGeneratedHeaders, orderOnly android.Paths, outputFile android.WritablePath) {
 
-	var cFlags cc_config.FlagsWithDeps
-	cFlags = cFlags.Append(ccFlags.Global.CommonFlags)
-	cFlags = cFlags.Append(ccFlags.Global.CFlags)
-	cFlags = cFlags.Append(ccFlags.Local.CommonFlags)
-	cFlags = cFlags.Append(ccFlags.Local.CFlags)
-	cFlags = cFlags.Append(ccFlags.SystemIncludeFlags)
-	cFlags = cFlags.AppendNoDeps(ccFlags.NoOverrideFlags...)
+	var cFlags []string
+	cFlags = append(cFlags, ccFlags.Global.CommonFlags...)
+	cFlags = append(cFlags, ccFlags.Global.CFlags...)
+	cFlags = append(cFlags, ccFlags.Local.CommonFlags...)
+	cFlags = append(cFlags, ccFlags.Local.CFlags...)
+	cFlags = append(cFlags, ccFlags.SystemIncludeFlags...)
+	cFlags = append(cFlags, ccFlags.NoOverrideFlags...)
+
+	cFlagsStr := strings.Join(cFlags, " ")
 
 	cc.TransformSourceToAbiDump(
 		ctx,
 		srcFile,
-		cFlags,
+		cFlagsStr,
 		exportedHeaderFlags,
 		"--dump-function-declarations",
 		depGeneratedHeaders,
@@ -600,39 +579,8 @@ func transformSrctoCrate(ctx android.ModuleContext, main android.Path, deps Path
 		}
 	}
 
-	rule := rustc
-	args := map[string]string{
-		"rustcFlags":        strings.Join(rustcFlags, " "),
-		"linkerScriptFlags": strings.Join(linkerScriptFlags, " "),
-		"earlyLinkFlags":    earlyLinkFlags,
-		"linkFlags":         strings.Join(linkFlags, " "),
-		"libFlags":          strings.Join(libFlags, " "),
-		"crtBegin":          strings.Join(deps.CrtBegin.Strings(), " "),
-		"crtEnd":            strings.Join(deps.CrtEnd.Strings(), " "),
-		"envVars":           rustStringifyEnvVars(envVars),
-		"emitType":          t.emitType,
-		"soongSrcsFile":     soongDepsFile.String(),
-	}
-
-	// If SrcFiles populating is ever tied to some other property being set
-	// (e.g. crate_root), a check against whether its populated should be added here.
-	if ctx.Config().UseREWrapper() && ctx.Config().IsEnvTrue("RBE_RUST") {
-		rule = rustcRbe
-		rbeInputs := android.Paths{}
-		rbeInputs = append(rbeInputs, implicits...)
-		rbeInputs = append(rbeInputs, depset.New(depset.PREORDER, deps.directApexImplementationDeps, deps.transitiveApexImplementationDeps).ToList()...)
-		rbeInputs = append(rbeInputs, depset.New(depset.PREORDER, deps.directNonApexImplementationDeps, deps.transitiveNonApexImplementationDeps).ToList()...)
-		rbeInputs = android.FirstUniquePaths(rbeInputs)
-		// Produce an rsp file for RBE as the inputs list can easily grow too large.
-		rbeRustRspFile := android.PathForModuleOut(ctx, "", outputFile.Base()+".rbe.rsp")
-		android.WriteFileRule(ctx, rbeRustRspFile, strings.Join(rbeInputs.Strings(), "\n"))
-		implicits = append(implicits, rbeRustRspFile)
-
-		args["rbeRspFile"] = rbeRustRspFile.String()
-	}
-
 	ctx.Build(pctx, android.BuildParams{
-		Rule:            rule,
+		Rule:            rustc,
 		Description:     "rustc " + main.Rel(),
 		Output:          outputFile,
 		Inputs:          inputs,
@@ -640,7 +588,18 @@ func transformSrctoCrate(ctx android.ModuleContext, main android.Path, deps Path
 		ImplicitOutputs: implicitOutputs,
 		OrderOnly:       orderOnly,
 		Validations:     validations,
-		Args:            args,
+		Args: map[string]string{
+			"rustcFlags":        strings.Join(rustcFlags, " "),
+			"linkerScriptFlags": strings.Join(linkerScriptFlags, " "),
+			"earlyLinkFlags":    earlyLinkFlags,
+			"linkFlags":         strings.Join(linkFlags, " "),
+			"libFlags":          strings.Join(libFlags, " "),
+			"crtBegin":          strings.Join(deps.CrtBegin.Strings(), " "),
+			"crtEnd":            strings.Join(deps.CrtEnd.Strings(), " "),
+			"envVars":           rustStringifyEnvVars(envVars),
+			"emitType":          t.emitType,
+			"soongSrcsFile":     soongDepsFile.String(),
+		},
 	})
 
 	return output

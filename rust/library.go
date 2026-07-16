@@ -749,10 +749,11 @@ func (library *libraryDecorator) createSourceAbiDump(ctx ModuleContext, deps Pat
 	exportedIncludeDirs := ctx.RustModule().ExportedIncludeDirsForAbiCheck(ctx)
 	exportedIncludeDirs = append(exportedIncludeDirs, deps.LlndkIncludeDirs.Strings()...)
 	exportedIncludeDirs = android.FirstUniqueStrings(exportedIncludeDirs)
-	exportedHeaderFlags := cc.IncludeDirsToFlags(ctx, exportedIncludeDirs, cc.IncludeDirTypeRegular)
+	exportedHeaderFlags := android.JoinWithPrefix(exportedIncludeDirs, "-I")
 
 	// Add system include flags as well
-	exportedHeaderFlags = exportedHeaderFlags.Append(cc.IncludeDirsToFlags(ctx, deps.LlndkSystemIncludeDirs.Strings(), cc.IncludeDirTypeSystem))
+	exportedHeaderFlags = strings.Join([]string{exportedHeaderFlags,
+		android.JoinWithPrefix(deps.LlndkSystemIncludeDirs.Strings(), "-isystem ")}, " ")
 
 	ccFlags := library.getApiStubsCcFlags(ctx)
 	sAbiDumpFiles := android.Paths{}

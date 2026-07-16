@@ -121,15 +121,6 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 			// set oom-score-adj=1000 on local action.
 			"oom-score-adj",
 		)
-		if config.FallbackOnExecError() {
-			sisoExperiments = append(sisoExperiments,
-				// allow local fallback by exec error.
-				"fallback-on-exec-error",
-			)
-		}
-		if config.EnableSisoRacing() {
-			sisoExperiments = append(sisoExperiments, "racing")
-		}
 		var sisoConfigs []string
 		switch {
 		case config.StartReproxy():
@@ -159,6 +150,26 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 				args = append(args, "--reapi_address", "unix://"+ctx.RBEProxyAddr.Name)
 			}
 			args = append(args, "--reapi_insecure")
+
+			if config.FallbackOnExecError() {
+				sisoExperiments = append(sisoExperiments,
+					// allow local fallback by exec error.
+					"fallback-on-exec-error",
+				)
+			}
+			if config.EnableSisoRacing() {
+				sisoExperiments = append(sisoExperiments, "racing")
+			}
+			if config.EnableTwoPhaseCaching() {
+				sisoExperiments = append(sisoExperiments, "two-phase-caching")
+			}
+			if config.EnableGenerateTwoPhaseCaching() {
+				args = append(args, "--re_cache_enable_write=true")
+			}
+			if salt := config.SisoActionSalt(); salt != "" {
+				args = append(args, "--action_salt", salt)
+			}
+
 		default:
 			ctx.Verbosef("local only\n")
 		}
@@ -352,6 +363,7 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 
 			// SISO experiments for bringup
 			"SISO_EXPERIMENTS",
+			"SISO_TAP_COMMAND",
 
 			// CIPD proxy
 			"CIPD_PROXY_URL",

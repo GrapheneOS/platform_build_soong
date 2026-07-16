@@ -57,19 +57,19 @@ func init() {
 }
 
 // Which builder are we using?
-type ninjaCommandType int
+type NinjaCommandType int
 
 const (
-	_ = iota
+	_ NinjaCommandType = iota
 	NINJA_NINJA
 	NINJA_N2
 	NINJA_SISO
 	NINJA_NINJAGO
 )
 
-var NINJA_DEFAULT ninjaCommandType = NINJA_SISO
+var NINJA_DEFAULT NinjaCommandType = NINJA_SISO
 
-func (n ninjaCommandType) String() string {
+func (n NinjaCommandType) String() string {
 	switch n {
 	case NINJA_NINJA:
 		return "ninja"
@@ -184,7 +184,7 @@ type configImpl struct {
 	earlyVars map[string]string
 
 	// Which builder are we using
-	ninjaCommand ninjaCommandType
+	ninjaCommand NinjaCommandType
 
 	// The directory where Siso config can be found.
 	sisoConfigDir string
@@ -700,6 +700,11 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 	return c
 }
 
+// Return the in-use ninja implementation.
+func (config *configImpl) NinjaCommand() NinjaCommandType {
+	return config.ninjaCommand
+}
+
 // Update or create the config variables for Siso.
 //
 // This is called in newConfig() to ensure that siso_config parses.
@@ -968,6 +973,22 @@ func buildConfig(config Config) *smpb.BuildConfig {
 		ensure().SisoExperiments = proto.String(value)
 	}
 	ensure().SoongNinja = proto.String(config.ninjaCommand.String())
+	if value, ok := config.environ.Get("SOONG_ACTION_SANDBOXING"); ok {
+		ensure().SoongActionSandboxing = proto.String(value)
+	}
+	if value, ok := config.environ.Get("SOONG_TWO_PHASE_CACHING"); ok {
+		ensure().SoongTwoPhaseCaching = proto.String(value)
+	}
+	if value, ok := config.environ.Get("SOONG_GEN_TWO_PHASE_CACHING"); ok {
+		ensure().SoongGenTwoPhaseCaching = proto.String(value)
+	}
+	if value, ok := config.environ.Get("SOONG_SISO_ACTION_SALT"); ok {
+		ensure().SoongSisoActionSalt = proto.String(value)
+	}
+	if value, ok := config.environ.Get("SISO_TAP_COMMAND"); ok {
+		ensure().SisoTapCommand = proto.String(value)
+	}
+
 	c := &smpb.BuildConfig{
 		UseRbe:                       proto.Bool(config.UseRBE()),
 		UseRewrapper:                 proto.Bool(config.UseRewrapper()),
@@ -1211,6 +1232,24 @@ func (c *configImpl) FallbackOnExecError() bool {
 
 func (c *configImpl) TraceSiso() bool {
 	return c.Environment().IsEnvTrue("SOONG_SISO_TRACE")
+}
+
+// Two phase caching
+
+func (c *configImpl) EnableTwoPhaseCaching() bool {
+	return c.Environment().IsEnvTrue("SOONG_TWO_PHASE_CACHING") && c.UseRBEproxy()
+}
+
+func (c *configImpl) EnableGenerateTwoPhaseCaching() bool {
+	return c.Environment().IsEnvTrue("SOONG_GEN_TWO_PHASE_CACHING") && c.EnableTwoPhaseCaching() && c.UseRBEproxy()
+}
+
+func (c *configImpl) SisoActionSalt() string {
+	if !c.UseRBEproxy() {
+		return ""
+	}
+	salt, _ := c.Environment().Get("SOONG_SISO_ACTION_SALT")
+	return salt
 }
 
 // These environmennt variables must be set in the environment, not as command line arguments.

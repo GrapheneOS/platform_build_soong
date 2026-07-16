@@ -346,7 +346,7 @@ func genSources(
 
 	for _, aidlLibraryInfo := range aidlLibraryInfos {
 		if aidlLibraryRule == nil {
-			aidlLibraryRule = android.NewRuleBuilder(pctx, ctx).SandboxDisabled().Sbox(
+			aidlLibraryRule = android.NewRuleBuilder(pctx, ctx).Sbox(
 				android.PathForModuleGen(ctx, "aidl_library"),
 				android.PathForModuleGen(ctx, "aidl_library.sbox.textproto"),
 			)

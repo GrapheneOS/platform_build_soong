@@ -26,8 +26,6 @@ import (
 	"sort"
 	"strings"
 
-	"android/soong/remoteexec"
-
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/depset"
 	"github.com/google/blueprint/pathtools"
@@ -2835,20 +2833,6 @@ func metalavaStubCmd(ctx android.ModuleContext, rule *android.RuleBuilder,
 	cmd := rule.Command()
 	cmd.FlagWithArg("ANDROID_PREFS_ROOT=", homeDir.String())
 	rule.ToolchainPaths(filepath.Dir(config.JavaCmd(ctx).String()))
-
-	if metalavaUseRewrapper(ctx) {
-		rule.Remoteable(android.RemoteRuleSupports{RBE: true})
-		execStrategy := ctx.Config().GetenvWithDefault("RBE_METALAVA_EXEC_STRATEGY", remoteexec.LocalExecStrategy)
-		labels := map[string]string{"type": "tool", "name": "metalava"}
-
-		pool := ctx.Config().GetenvWithDefault("RBE_METALAVA_POOL", "java16")
-		rule.Rewrapper(&remoteexec.REParams{
-			Labels:          labels,
-			ExecStrategy:    execStrategy,
-			ToolchainInputs: []string{config.JavaCmd(ctx).String()},
-			Platform:        map[string]string{remoteexec.PoolKey: pool},
-		})
-	}
 
 	cmd.BuiltTool("metalava").ImplicitTool(ctx.Config().HostJavaToolPath(ctx, "metalava.jar")).
 		Flag(config.MetalavaVmFlags).

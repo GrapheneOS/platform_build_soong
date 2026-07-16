@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -217,5 +218,76 @@ aconfig_value_set {
 	}
 	if rcc.AconfigValueSetName != "my_value_set" {
 		t.Errorf("AconfigValueSetName: got %q, want %q", rcc.AconfigValueSetName, "my_value_set")
+	}
+}
+
+func TestDepsFile(t *testing.T) {
+	tempDir := t.TempDir()
+	mapPath := filepath.Join(tempDir, "release_config_map.textproto")
+	if err := os.MkdirAll(filepath.Dir(mapPath), 0755); err != nil {
+		t.Fatal(err)
+	}
+	mapProto := &rc_proto.ReleaseConfigMap{
+		DefaultContainers: []string{"system"},
+	}
+	if err := WriteMessage(mapPath, mapProto); err != nil {
+		t.Fatal(err)
+	}
+
+	tempDir2 := t.TempDir()
+	mapPath2 := filepath.Join(tempDir2, "release_config_map.textproto")
+	if err := WriteMessage(mapPath2, mapProto); err != nil {
+		t.Fatal(err)
+	}
+
+	rcDir := filepath.Join(tempDir, "release_configs")
+	if err := os.MkdirAll(rcDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	myRelease := &rc_proto.ReleaseConfig{
+		Name: proto.String("my_release"),
+	}
+	rcPath := filepath.Join(rcDir, "my_release.textproto")
+	if err := WriteMessage(rcPath, myRelease); err != nil {
+		t.Fatal(err)
+	}
+
+	configs, err := ReadReleaseConfigMaps(StringList{mapPath, mapPath2}, "my_release", "variant", false, false, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := configs.GetReleaseConfig("my_release")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	depsFile := filepath.Join(tempDir, "deps_file.mk")
+	if err := config.WriteDepsFile(depsFile, configs); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(depsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expectedDeps := []string{
+		fmt.Sprintf("$(wildcard %s)", filepath.Join(tempDir, "flag_declarations", "*.textproto")),
+		fmt.Sprintf("$(wildcard %s)", filepath.Join(tempDir, "flag_values", "my_release", "*.textproto")),
+		mapPath,
+		rcPath,
+		fmt.Sprintf("$(wildcard %s)", filepath.Join(tempDir2, "flag_declarations", "*.textproto")),
+		fmt.Sprintf("$(wildcard %s)", filepath.Join(tempDir2, "flag_values", "my_release", "*.textproto")),
+		mapPath2,
+		fmt.Sprintf("$(wildcard %s)", filepath.Join(tempDir2, "release_configs", "my_release.textproto")),
+	}
+	slices.SortFunc(expectedDeps, func(a, b string) int {
+		cleanA := strings.TrimSuffix(strings.TrimPrefix(a, "$(wildcard "), ")")
+		cleanB := strings.TrimSuffix(strings.TrimPrefix(b, "$(wildcard "), ")")
+		return strings.Compare(cleanA, cleanB)
+	})
+	expectedStr := fmt.Sprintf("$(KATI_extra_file_deps \\\n  %s \\\n)\n", strings.Join(expectedDeps, " \\\n  "))
+	if string(data) != expectedStr {
+		t.Errorf("WriteDepsFile output:\ngot:\n%s\nwant:\n%s", string(data), expectedStr)
 	}
 }

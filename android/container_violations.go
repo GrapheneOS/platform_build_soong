@@ -828,6 +828,10 @@ var ContainerDependencyViolationAllowlist = map[string][]string{
 		"framework", // cts -> unstable
 	},
 
+	"CtsTelephonySatelliteTestCases-2": {
+		"framework", // cts -> unstable
+	},
+
 	"CtsTelephonyTestCases": {
 		"framework", // cts -> unstable
 	},

@@ -90,6 +90,15 @@ func (e *Environment) GetBool(key string) (value bool, ok bool) {
 	return false, false
 }
 
+// GetWithDefault returns the value associated with a key if it exists, and
+// fallback_value if it does not.
+func (e *Environment) GetWithDefault(key, fallback_value string) string {
+	if v, ok := e.Get(key); ok {
+		return v
+	}
+	return fallback_value
+}
+
 func (e *Environment) set(key, value string) {
 	e.unset(key)
 	e.environ = append(e.environ, key+"="+value)

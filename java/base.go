@@ -674,10 +674,6 @@ type Module struct {
 	// List of soong module dependencies required to compile the current module.
 	// This information is printed out to `Dependencies` field in module_bp_java_deps.json
 	compileDepNames []string
-
-	ravenizer struct {
-		strip_mockito bool
-	}
 }
 
 var _ android.InstallableModule = (*Module)(nil)
@@ -2129,19 +2125,13 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 			serviceFile := file.String()
 			zipargs = append(zipargs, "-C", filepath.Dir(serviceFile), "-f", serviceFile)
 		}
-		rule := zip
-		args := map[string]string{
-			"jarArgs": "-P META-INF/services/ " + strings.Join(proptools.NinjaAndShellEscapeList(zipargs), " "),
-		}
-		if ctx.Config().UseREWrapper() && ctx.Config().IsEnvTrue("RBE_ZIP") {
-			rule = zipRE
-			args["implicits"] = strings.Join(services.Strings(), ",")
-		}
 		ctx.Build(pctx, android.BuildParams{
-			Rule:      rule,
+			Rule:      zip,
 			Output:    servicesJar,
 			Implicits: services,
-			Args:      args,
+			Args: map[string]string{
+				"jarArgs": "-P META-INF/services/ " + strings.Join(proptools.NinjaAndShellEscapeList(zipargs), " "),
+			},
 		})
 		localResourceJars = append(localResourceJars, servicesJar)
 	}
@@ -2176,7 +2166,7 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 
 		// moduleStubLinkType determines if the module is the TopLevelStubLibrary generated
 		// from sdk_library. The TopLevelStubLibrary contains only one static lib,
-		// either with .from-source or .from-text suffix.
+		// either with [StubKindFromSource] or [StubKindFromText] suffix.
 		// outputFile should be agnostic to the build configuration,
 		// thus copy the single input static lib in order to prevent the static lib from being exposed
 		// to the copy rules.
@@ -2229,8 +2219,8 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 		ravenizerOutput := android.PathForModuleOut(ctx, "ravenizer", "", jarName)
 
 		ravenizerArgs := j.properties.Ravenizer.Flags
-		if proptools.BoolDefault(j.properties.Ravenizer.Strip_mockito, j.ravenizer.strip_mockito) {
-			ravenizerArgs = append(ravenizerArgs, "--strip-mockito")
+		if !proptools.BoolDefault(j.properties.Ravenizer.Strip_mockito, true) {
+			ravenizerArgs = append(ravenizerArgs, "--no-strip-mockito")
 		}
 
 		TransformRavenizer(ctx, ravenizerOutput, ravenizerInput, ravenizerArgs)

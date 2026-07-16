@@ -115,6 +115,121 @@ func TestBundleLibrary_InstallBundleAndSymlink(t *testing.T) {
 	assertHasSymlinkOutput(t, ctx, libbundle.Module(), "lib64/bundles/libfoo.so", "libbundle.so")
 }
 
+func TestBundleLibrary_CollectBundledLibs_FromBinary(t *testing.T) {
+	t.Parallel()
+	ctx := testCc(t, `
+	cc_library_bundle {
+		name: "libbundle",
+		root_modules: ["app_process"],
+	}
+
+	cc_binary {
+		name: "app_process",
+		compile_multilib: "both",
+		multilib: {
+			lib32: {suffix: "32"},
+			lib64: {suffix: "64"},
+		},
+		srcs: ["app_process.c"],
+		shared_libs: ["libfoo"],
+	}
+
+	cc_library {
+		name: "libfoo",
+		shared_libs: ["libbar"],
+	}
+
+	cc_library {
+		name: "libbar",
+	}
+	`)
+
+	libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+	assertLinked(t, libbundle, "libfoo.a")
+	assertLinked(t, libbundle, "libbar.a")
+}
+
+func TestBundleLibrary_CollectBundledLibs_FromLibrary(t *testing.T) {
+	t.Parallel()
+	ctx := testCc(t, `
+	cc_library_bundle {
+		name: "libbundle",
+		root_modules: ["libfoo"],
+	}
+
+	cc_library {
+		name: "libfoo",
+		shared_libs: ["libbar"],
+	}
+
+	cc_library {
+		name: "libbar",
+	}
+	`)
+
+	libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+	assertLinked(t, libbundle, "libfoo.a")
+	assertLinked(t, libbundle, "libbar.a")
+}
+
+func TestBundleLibrary_SkipApexLibs(t *testing.T) {
+	t.Parallel()
+	ctx := testCc(t, `
+	cc_library_bundle {
+		name: "libbundle",
+		root_modules: ["libfoo"],
+	}
+
+	cc_library {
+		name: "libfoo",
+		shared_libs: ["libbar"],
+	}
+
+	cc_library {
+		name: "libbar",
+		apex_available:[ "com.android.bar"],
+		stubs: {
+			symbol_file: "libbar.map.txt",
+		}
+	}
+	`)
+
+	libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+	assertLinked(t, libbundle, "libfoo.a")
+	assertNotLinked(t, libbundle, "libbar.a")
+	assertLinked(t, libbundle, "android_arm64_armv8-a_shared_current/libbar.so")
+}
+
+func TestBundleLibrary_ExcludeBundledLibs(t *testing.T) {
+	t.Parallel()
+	ctx := testCc(t, `
+	cc_library_bundle {
+		name: "libbundle",
+		root_modules: ["libfoo"],
+		exclude_bundled_libs: ["libbaz"],
+	}
+
+	cc_library {
+		name: "libfoo",
+		shared_libs: ["libbar", "libbaz"],
+	}
+
+	cc_library {
+		name: "libbar",
+	}
+
+	cc_library {
+		name: "libbaz",
+	}
+	`)
+
+	libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+	assertLinked(t, libbundle, "libfoo.a")
+	assertLinked(t, libbundle, "libbar.a")
+	assertNotLinked(t, libbundle, "libbaz.a")
+	assertLinked(t, libbundle, "libbaz.so")
+}
+
 func TestBundleLibrary_LinkBundledLibs(t *testing.T) {
 	t.Parallel()
 	ctx := testCc(t, `

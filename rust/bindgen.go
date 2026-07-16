@@ -195,17 +195,8 @@ func (b *bindgenDecorator) GenerateSource(ctx ModuleContext, deps PathDeps) andr
 
 	// Toolchain clang flags
 	cflags = append(cflags, "-target "+ccToolchain.ClangTriple())
-	ccCflags := ccToolchain.Cflags(ctx)
-	for _, flag := range ccCflags.Flags {
-		cflags = append(cflags, strings.ReplaceAll(flag, "${config.", "${cc_config."))
-	}
-	implicits = append(implicits, ccCflags.Deps...)
-
-	ccToolchainCflags := ccToolchain.ToolchainCflags()
-	for _, flag := range ccToolchainCflags.Flags {
-		cflags = append(cflags, strings.ReplaceAll(flag, "${config.", "${cc_config."))
-	}
-	implicits = append(implicits, ccToolchainCflags.Deps...)
+	cflags = append(cflags, strings.ReplaceAll(ccToolchain.Cflags(), "${config.", "${cc_config."))
+	cflags = append(cflags, strings.ReplaceAll(ccToolchain.ToolchainCflags(), "${config.", "${cc_config."))
 
 	if ctx.RustModule().InVendorOrProduct() {
 		cflags = append(cflags, "-D__ANDROID_VNDK__")

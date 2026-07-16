@@ -305,6 +305,7 @@ func hostBinToolVariableWithBuildToolsPrebuilt(name, tool string) {
 var javaRemoteToolchainInputs = []string{
 	"lib/libjli.so",
 	"lib/jrt-fs.jar",
+	"lib/jspawnhelper",
 	"lib/jvm.cfg",
 	"lib/server/libjvm.so",
 	"lib/libverify.so",
@@ -323,6 +324,12 @@ var javaRemoteToolchainInputs = []string{
 	"lib/libmanagement.so",
 	"lib/libmanagement_ext.so",
 	"conf/security/java.security",
+	"conf/security/policy/README.txt",
+	"conf/security/policy/limited/default_US_export.policy",
+	"conf/security/policy/limited/default_local.policy",
+	"conf/security/policy/limited/exempt_local.policy",
+	"conf/security/policy/unlimited/default_US_export.policy",
+	"conf/security/policy/unlimited/default_local.policy",
 }
 
 var javacRemoteToolchainInputs = []string{

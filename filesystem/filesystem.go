@@ -70,6 +70,7 @@ func registerBuildComponents(ctx android.RegistrationContext) {
 	ctx.RegisterModuleType("desktop_image", DesktopImageFactory)
 	ctx.RegisterModuleType("desktop_recovery_image", DesktopRecoveryImageFactory)
 	ctx.RegisterModuleType("desktop_insecure_recovery_image", DesktopInsecureRecoveryImageFactory)
+	ctx.RegisterModuleType("desktop_provision_image", DesktopProvisionImageFactory)
 }
 
 func registerMutators(ctx android.RegistrationContext) {
@@ -509,7 +510,7 @@ func (f *filesystem) DepsMutator(ctx android.BottomUpMutatorContext) {
 		ctx.AddHostToolDependencies("aconfig")
 	}
 
-	ctx.AddHostToolDependencies("conv_linker_config", "soong_zip", "sbox", "sefcontext_compile")
+	ctx.AddHostToolDependencies("conv_linker_config", "soong_zip", "sbox", "sefcontext_compile", "apexd_host", "checkvintf")
 	if f.properties.Fsverity.Inputs.GetOrDefault(ctx, nil) != nil {
 		ctx.AddHostToolDependencies("aapt2", "apksigner")
 	}
@@ -2559,31 +2560,33 @@ func (f *filesystem) checkVintf(ctx android.ModuleContext, rebasedDir android.Wr
 	checkVintfLog := android.PathForModuleOut(ctx, "vintf", "check_vintf_"+f.PartitionType()+".log")
 	extractedApexDir := android.PathForModuleOut(ctx, "vintf", "apex_extracted")
 
-	builder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
-	// Use apexd_host to extract the apexes of this partition to an intermediate location.
-	// This intermediate location will be subsequently used by checkvintf.
-	cmd := builder.Command()
-	cmd.Textf("rm -rf %s", checkVintfLog).
-		Textf("rm -rf %s && mkdir -p %s && ", extractedApexDir.String(), extractedApexDir.String()).
+	builder := android.NewRuleBuilder(pctx, ctx)
+	builder.Command().BuiltTool("rm").Flag("-rf").Text(checkVintfLog.String())
+	builder.Command().BuiltTool("rm").Flag("-rf").Text(extractedApexDir.String())
+	builder.Command().BuiltTool("mkdir").Flag("-p").Text(extractedApexDir.String())
+
+	rootDir := android.PathForModuleOutDir(ctx, f.PartitionType())
+	builder.Command().
 		BuiltTool("apexd_host").
 		FlagWithArg(fmt.Sprintf(" --%s_path ", f.PartitionType()), rebasedDir.String()).
-		FlagWithArg(" --apex_path ", extractedApexDir.String())
+		FlagWithArg(" --apex_path ", extractedApexDir.String()).
+		ImplicitDirectory(rootDir)
 
 	if f.PartitionType() == "system" {
-		cmd.Textf(" && ").
-			BuiltTool("checkvintf").
+		cmd := builder.Command()
+		cmd.BuiltTool("checkvintf").
 			Flag("--check-one").
 			Implicit(f.fileystemStagingDirTimestamp(ctx)).
 			FlagWithArg("--dirmap ", fmt.Sprintf("/system:%s", rebasedDir.String())).
 			FlagWithArg("--dirmap ", fmt.Sprintf("/apex:%s", extractedApexDir.String())).
 			FlagWithOutput(">> ", checkVintfLog).
 			Flag("2>&1 ").
-			Textf(" || ( cat %s && exit 1 ); ", checkVintfLog.String())
+			Text(" || ( ").BuiltTool("cat").Text(checkVintfLog.String()).Text(" && exit 1 ); ")
 	} else {
 		// checkvintf against each device sku
 		for _, vendorSku := range deviceSkusForCheckVintf(ctx) {
-			cmd.Textf(" && ").
-				BuiltTool("checkvintf").
+			cmd := builder.Command()
+			cmd.BuiltTool("checkvintf").
 				Flag("--check-one").
 				Implicit(f.fileystemStagingDirTimestamp(ctx)).
 				FlagWithArg("--dirmap ", fmt.Sprintf("/vendor:%s", rebasedDir.String())).
@@ -2591,7 +2594,7 @@ func (f *filesystem) checkVintf(ctx android.ModuleContext, rebasedDir android.Wr
 				FlagWithArg("--property ", "ro.boot.product.vendor.sku="+vendorSku).
 				FlagWithOutput(">> ", checkVintfLog).
 				Flag("2>&1 ").
-				Textf(" || ( cat %s && exit 1 ); ", checkVintfLog.String())
+				Text(" || ( ").BuiltTool("cat").Text(checkVintfLog.String()).Text(" && exit 1 ); ")
 		}
 	}
 

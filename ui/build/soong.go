@@ -97,7 +97,8 @@ func writeEnvironmentFile(ctx Context, config Config, envFile string, envVars ma
 	if errors.Is(err, os.ErrNotExist) {
 		return os.WriteFile(envFile, data, 0644)
 	} else if err != nil {
-		return err
+		fmt.Printf("%s appears out of date or corrupted, regenerating...\n", envFile)
+		return os.WriteFile(envFile, data, 0644)
 	}
 
 	allEnvs := make([]string, 0, len(oldContents.Entries)+len(contents.Entries))
@@ -792,6 +793,13 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 					"-j", strconv.Itoa(config.Parallel()),
 					"--frontend_file", fifo,
 					"-f", filepath.Join(config.SoongOutDir(), "bootstrap.ninja"),
+				}
+
+				if config.IsActionSandboxedBuild() {
+					ninjaArgs = append(ninjaArgs, []string{
+						"-o", fmt.Sprintf("nsjail=%s", config.PrebuiltBuildTool("nsjail")),
+						"-o", fmt.Sprintf("nsjail_workdir=%s", filepath.Join(config.SoongOutDir(), "action_sandboxing_workdir")),
+					}...)
 				}
 			}
 
