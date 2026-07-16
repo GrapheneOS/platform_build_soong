@@ -313,6 +313,34 @@ func (compiler *baseCompiler) includeBuildDirectory() bool {
 	return includeBuildDirectory(compiler.Properties.Include_build_directory)
 }
 
+// hasProto returns true if the module contains or may expand to .proto sources with proto properties configured.
+func (compiler *baseCompiler) hasProto(ctx BaseModuleContext) bool {
+	// Direct .proto file in srcs.
+	if compiler.hasSrcExt(ctx, ".proto") {
+		return true
+	}
+	// Check for generated_sources, filegroups (:), or globs (*?[) that could introduce proto files.
+	hasPotentialProtoSrc := len(compiler.Properties.Generated_sources) > 0
+	if !hasPotentialProtoSrc {
+		for _, src := range compiler.Properties.Srcs.GetOrDefault(ctx, nil) {
+			if strings.HasPrefix(src, ":") || strings.ContainsAny(src, "*?[") {
+				hasPotentialProtoSrc = true
+				break
+			}
+		}
+	}
+	if !hasPotentialProtoSrc {
+		return false
+	}
+	// If unexpanded sources exist alongside explicit proto properties, treat as a proto module.
+	p := compiler.Proto.Proto
+	return proptools.String(p.Type) != "" ||
+		proptools.String(p.Plugin) != "" ||
+		len(p.Include_dirs) > 0 ||
+		len(p.Local_include_dirs) > 0 ||
+		p.Canonical_path_from_root != nil
+}
+
 func (compiler *baseCompiler) compilerDeps(ctx DepsContext, deps Deps) Deps {
 	deps.GeneratedSources = append(deps.GeneratedSources, compiler.Properties.Generated_sources...)
 	deps.GeneratedSources = removeListFromList(deps.GeneratedSources, compiler.Properties.Exclude_generated_sources)
@@ -321,6 +349,9 @@ func (compiler *baseCompiler) compilerDeps(ctx DepsContext, deps Deps) Deps {
 	deps.AidlLibs = append(deps.AidlLibs, compiler.Properties.Aidl.Libs...)
 
 	android.ProtoDeps(ctx, &compiler.Proto)
+	if compiler.hasProto(ctx) {
+		ctx.AddHostToolDependencies("aprotoc")
+	}
 	if compiler.hasSrcExt(ctx, ".proto") {
 		deps = protoDeps(ctx, deps, &compiler.Proto, Bool(compiler.Properties.Proto.Static))
 	}
