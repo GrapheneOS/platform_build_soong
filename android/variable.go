@@ -717,6 +717,7 @@ type PartitionVariables struct {
 	Board16kOtaUseIncremental         bool     `json:",omitempty"`
 	Board16kOtaMoveVendor             bool     `json:",omitempty"`
 	BoardPrebuiltDtbDir               string   `json:",omitempty"`
+	BoardPrebuiltDtbZip               string   `json:",omitempty"`
 	BoardKernelModules16K             []string `json:",omitempty"`
 	BoardKernelModulesLoad16K         []string `json:",omitempty"`
 	BuildingDebugBootImage            bool     `json:",omitempty"`
