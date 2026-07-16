@@ -809,7 +809,12 @@ func javadocSystemModulesCmd(ctx android.ModuleContext, rule *android.RuleBuilde
 	flag, deps := systemModules.FormJavaSystemModulesPath(ctx.Device())
 	cmd.Flag(flag).Implicits(deps)
 
-	cmd.FlagWithArg("--patch-module ", "java.base=.")
+	// Only add --patch-module when systemModules is nil (system_modules: "none").
+	// When systemModules is provided, omitting --patch-module allows Javadoc to resolve
+	// dependency packages from the classpath.
+	if systemModules == nil {
+		cmd.FlagWithArg("--patch-module ", "java.base=.")
+	}
 
 	if len(classpath) > 0 {
 		cmd.FlagWithInputList("-classpath ", classpath.Paths(), ":")
