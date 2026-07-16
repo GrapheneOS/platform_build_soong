@@ -27,7 +27,7 @@ func DesktopInsecureRecoveryImageFactory() android.Module {
 }
 
 func (p *desktopInsecureRecoveryImage) DepsMutator(ctx android.BottomUpMutatorContext) {
-	ctx.AddHostToolDependencies("desktop_insecure_recovery_image_builder")
+	ctx.AddHostToolDependencies("desktop_insecure_recovery_image_builder", "sbox")
 }
 
 func (p *desktopInsecureRecoveryImage) GenerateAndroidBuildActions(ctx android.ModuleContext) {

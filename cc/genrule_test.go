@@ -21,11 +21,14 @@ import (
 	"testing"
 
 	"android/soong/android"
+	"android/soong/genrule"
 )
 
 func testGenruleContext(config android.Config) *android.TestContext {
 	ctx := android.NewTestArchContext(config)
+	genrule.RegisterGenruleBuildComponents(ctx)
 	ctx.RegisterModuleType("cc_genrule", GenRuleFactory)
+	ctx.RegisterModuleType("host_mock_module", android.NewHostMockModule)
 	ctx.Register()
 
 	return ctx
@@ -33,9 +36,12 @@ func testGenruleContext(config android.Config) *android.TestContext {
 
 func TestArchGenruleCmd(t *testing.T) {
 	fs := map[string][]byte{
-		"tool": nil,
-		"foo":  nil,
-		"bar":  nil,
+		"tool":                                 nil,
+		"foo":                                  nil,
+		"bar":                                  nil,
+		"host_tools/sbox/Android.bp":           []byte(`host_mock_module { name: "sbox" }`),
+		"host_tools/dir_to_depfile/Android.bp": []byte(`host_mock_module { name: "dir_to_depfile" }`),
+		"host_tools/dep_fixer/Android.bp":      []byte(`host_mock_module { name: "dep_fixer" }`),
 	}
 	bp := `
 				cc_genrule {
@@ -57,7 +63,7 @@ func TestArchGenruleCmd(t *testing.T) {
 
 	ctx := testGenruleContext(config)
 
-	_, errs := ctx.ParseFileList(".", []string{"Android.bp"})
+	_, errs := ctx.ParseFileList(".", []string{"Android.bp", "host_tools/sbox/Android.bp", "host_tools/dir_to_depfile/Android.bp", "host_tools/dep_fixer/Android.bp"})
 	if errs == nil {
 		_, errs = ctx.PrepareBuildActions(config)
 	}

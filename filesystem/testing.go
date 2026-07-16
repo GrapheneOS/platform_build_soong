@@ -26,6 +26,7 @@ var PrepareForTestWithFilesystemBuildComponents = android.GroupFixturePreparers(
 	android.PrepareForTestWithHostTools(
 		"conv_linker_config", "avbtool", "aapt2", "apksigner", "soong_zip", "sbox", "mkbootimg", "verity_utils", "avb_openssl", "unpack_bootimg", "sefcontext_compile",
 		"build_image", "fec", "apexd_host", "checkvintf", "zipsync", "dexopt_generate_common_context", "dexopt_generate_bucket_context", "dexopt_compile_bucket", "profman", "derive_classpath", "aprotoc", "openssl", "fileslist", "merge_sysconfig", "host_init_verifier", "mkbootfs", "lz4",
+		"aconfig", "dep_fixer", "file_list_diff", "zopflipng",
 	),
 )
 var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
@@ -66,6 +67,13 @@ var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 		"delta_generator",
 		"simg2img",
 		"signapk",
+		"sbox",
+		"dep_fixer",
+		"mkbootfs",
+		"merge_sysconfig",
+		"aconfig",
+		"acp",
+		"add_img_to_target_files",
 	),
 	android.SetBuildDateFileEnvVarForTests(),
 	android.PrepareForTestWithHostTools(

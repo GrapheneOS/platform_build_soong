@@ -157,6 +157,14 @@ func (m *genNoticeModule) DepsMutator(ctx BottomUpMutatorContext) {
 			ctx.PropertyErrorf("for", "modules \"%s\" do not exist", strings.Join(missing, "\", \""))
 		}
 	}
+
+	if proptools.Bool(m.properties.Html) {
+		ctx.AddHostToolDependencies("htmlnotice")
+	} else if proptools.Bool(m.properties.Xml) {
+		ctx.AddHostToolDependencies("xmlnotice")
+	} else {
+		ctx.AddHostToolDependencies("textnotice")
+	}
 }
 
 func (m *genNoticeModule) getStem() string {
