@@ -500,7 +500,7 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 		}
 
 		targetIsas := getIsasForApk(hostApk, p.defaultIsa, p.supportedIsas)
-		relApk := fmt.Sprintf("apps/%s/base.apk", appId)
+		relApk := path.Join("apps", relPath)
 		zipMap[hostApk] = relApk
 
 		for _, isa := range targetIsas {
