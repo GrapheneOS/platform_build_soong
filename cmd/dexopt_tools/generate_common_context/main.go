@@ -54,7 +54,7 @@ func main() {
 
 	if *systemImg == "" || *outZip == "" || *fsckErofsPath == "" ||
 		*dex2oatPath == "" || *deriveClasspathPath == "" || *aprotocPath == "" ||
-		*profmanPath == "" || *apexManifestProtoPath == "" || *debugfsPath == "" {
+		*profmanPath == "" || *debugfsPath == "" {
 		flag.Usage()
 		log.Fatal("missing required arguments")
 	}

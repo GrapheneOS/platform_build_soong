@@ -119,10 +119,12 @@ func (m *systemOtherDex2oatImage) DepsMutator(ctx android.BottomUpMutatorContext
 		"dexopt_generate_bucket_context",
 		"dexopt_generate_common_context",
 		"merge_zips",
+		"openssl",
 		"profman",
 		"sbox",
 		"soong_zip",
 		"zipsync",
+		"fec",
 	)
 }
 
@@ -194,7 +196,9 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 	commonCmd.Flag("--derive-classpath-path ").BuiltTool("derive_classpath")
 	commonCmd.Flag("--aprotoc-path ").BuiltTool("aprotoc")
 	commonCmd.Flag("--profman-path ").BuiltTool("profman")
-	commonCmd.FlagWithInput("--apex-manifest-proto-path ", android.PathForModuleSrc(ctx, proptools.String(m.properties.Apex_manifest_proto)))
+	if m.properties.Apex_manifest_proto != nil {
+		commonCmd.FlagWithInput("--apex-manifest-proto-path ", android.PathForModuleSrc(ctx, proptools.String(m.properties.Apex_manifest_proto)))
+	}
 
 	commonBuilder.Restat()
 	commonBuilder.Build("dexopt_generate_common_context", "generate common ART context")
@@ -275,7 +279,9 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 		bucketCmd.Flag("--aapt2-path ").BuiltTool("aapt2")
 		bucketCmd.Flag("--aprotoc-path ").BuiltTool("aprotoc")
 		bucketCmd.Flag("--derive-classpath-path ").BuiltTool("derive_classpath")
-		bucketCmd.FlagWithInput("--apex-manifest-proto-path ", android.PathForModuleSrc(ctx, proptools.String(m.properties.Apex_manifest_proto)))
+		if m.properties.Apex_manifest_proto != nil {
+			bucketCmd.FlagWithInput("--apex-manifest-proto-path ", android.PathForModuleSrc(ctx, proptools.String(m.properties.Apex_manifest_proto)))
+		}
 		if global.DefaultCompilerFilter != "" {
 			bucketCmd.FlagWithArg("--default-compiler-filter ", global.DefaultCompilerFilter)
 		}
@@ -316,21 +322,21 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 	stagingDir := android.PathForModuleOutDir(ctx, "merge", "system_other")
 	stagingDirTimestamp := android.PathForModuleOut(ctx, "merge", "staging_dir.timestamp")
 
-	mergeBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	mergeBuilder := android.NewRuleBuilder(pctx, ctx)
 
 	mergeBuilder.Command().
 		BuiltTool("zipsync").
 		FlagWithArg("-d ", stagingDir.String()).
-		Inputs(systemOtherZips)
+		Inputs(systemOtherZips).
+		ImplicitDirectoryOutput(stagingDir)
 
-	mergeBuilder.Command().Textf("touch").Output(stagingDirTimestamp)
+	mergeBuilder.Command().BuiltTool("touch").Output(stagingDirTimestamp)
 
-	mergeBuilder.Command().Textf("touch %s/system-other-odex-marker ", stagingDir)
+	mergeBuilder.Command().BuiltTool("touch").Text(filepath.Join(stagingDir.String(), "system-other-odex-marker"))
 
 	mergeBuilder.Build("create_system_other_staging", "merge results to staging dir")
 
 	fec := ctx.Config().HostToolPath(ctx, "fec")
-	pathToolDirs := []string{filepath.Dir(fec.String())}
 
 	systemImage := ctx.GetDirectDepProxyWithTag(*m.properties.System_image, systemImageDex2oatTag)
 	systemInfo, ok := android.OtherModuleProvider(ctx, systemImage, FilesystemProvider)
@@ -347,15 +353,18 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 	})
 
 	output := android.PathForModuleOut(ctx, "system_other.img")
-	buildImageBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled() // for build_image
+	buildImageBuilder := android.NewRuleBuilder(pctx, ctx) // for build_image
 	buildImageBuilder.Command().
-		Textf("PATH=%s:$PATH", strings.Join(pathToolDirs, ":")).
+		Textf("PATH=%s:$PATH", filepath.Dir(fec.String())).
 		BuiltTool("build_image").
 		Text(stagingDir.String()).
 		Input(propFile).
 		Implicits(systemInfo.BuildImagePropFileDeps).
-		Implicit(fec).
+		ImplicitBuiltTool("fec").
+		ImplicitBuiltTool("openssl").
 		Implicit(stagingDirTimestamp).
+		ImplicitDirectory(stagingDir).
+		ImplicitBuiltTool("du").
 		Output(output).
 		Text(stagingDir.String())
 
