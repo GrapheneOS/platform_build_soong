@@ -124,7 +124,7 @@ func (n *ndkTranslationPackage) DepsMutator(ctx android.BottomUpMutatorContext) 
 			ctx.AddFarVariationDependencies(t.Variations(), ndkTranslationPackageFirstTo32SrcsTag, n.properties.Device_first_to_32_deps...)
 		}
 	}
-	ctx.AddHostToolDependencies("soong_zip")
+	ctx.AddHostToolDependencies("soong_zip", "sbox")
 }
 
 func (n *ndkTranslationPackage) GenerateAndroidBuildActions(ctx android.ModuleContext) {

@@ -82,7 +82,7 @@ func (p *desktopProvisionImage) DepsMutator(ctx android.BottomUpMutatorContext) 
 	ctx.AddHostToolDependencies("make_provision_ramdisk")
 	ctx.AddHostToolDependencies("make_vendor_boot_provision")
 	ctx.AddHostToolDependencies("make_provision_image")
-	ctx.AddHostToolDependencies("pack_image")
+	ctx.AddHostToolDependencies("pack_image", "sbox")
 
 	hostVariations := ctx.Config().BuildOSTarget.Variations()
 	if p.properties.Al_install != nil {

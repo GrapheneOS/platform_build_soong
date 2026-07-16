@@ -121,6 +121,7 @@ func runPackagingTest(t *testing.T, config testConfig, bp string, expected []str
 	result := GroupFixturePreparers(
 		PrepareForTestWithDefaults,
 		PrepareForTestWithArchMutator,
+		PrepareForTestWithHostTools("soong_zip", "zipsync"),
 		FixtureRegisterWithContext(func(ctx RegistrationContext) {
 			ctx.RegisterModuleType("component", componentTestModuleFactory)
 			ctx.RegisterModuleType("package_module", moduleFactory)
