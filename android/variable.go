@@ -665,7 +665,7 @@ type PartitionVariables struct {
 	TargetUserimagesUseExt2     bool     `json:",omitempty"`
 	ProductStageDeviceFiles     []string `json:",omitempty"`
 	TargetUserimagesUseExt3     bool     `json:",omitempty"`
-	TargetUserimagesUseExt4     bool `json:",omitempty"`
+	TargetUserimagesUseExt4     bool     `json:",omitempty"`
 
 	TargetUserimagesSparseExtDisabled   bool `json:",omitempty"`
 	TargetUserimagesSparseErofsDisabled bool `json:",omitempty"`
