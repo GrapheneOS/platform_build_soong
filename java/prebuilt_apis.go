@@ -397,35 +397,16 @@ func prebuiltApiFiles(mctx android.LoadHookContext, p *prebuiltApis) {
 		createApiModule(mctx, name, info.path)
 	}
 
-	// Create incompatibilities tracking files for all modules, if we have a "next" api.
+	// Create incompatibilities tracking files for all modules.
 	incompatibilities := make(map[string]bool)
-	var nextApiDir string
-	codename := mctx.Config().PlatformSdkCodename()
-	if codename == "REL" {
-		versionFull := mctx.Config().PlatformSdkVersionFull()
-		if versionFull == "" {
-			versionFull = mctx.Config().PlatformSdkVersion().String()
-		}
-		apiLevel, err := android.ApiLevelFromUserWithConfig(mctx.Config(), versionFull)
-		if err != nil {
-			mctx.ModuleErrorf("Failed to parse PlatformSdkVersionFull %q: %v", versionFull, err)
-			return
-		}
-		nextApiDir = apiLevel.GetSdkVersion()
-	} else {
-		nextApiDir = "dev"
-	}
+	files := globScopeDir(mctx, "dev", "api/*incompatibilities.txt")
+	for _, f := range files {
+		filename, _, scope := parsePrebuiltPath(mctx, f)
+		referencedModule := strings.TrimSuffix(filename, "-incompatibilities")
 
-	if nextApiDir != "" {
-		files := globScopeDir(mctx, nextApiDir, "api/*incompatibilities.txt")
-		for _, f := range files {
-			filename, _, scope := parsePrebuiltPath(mctx, f)
-			referencedModule := strings.TrimSuffix(filename, "-incompatibilities")
+		createApiModule(mctx, PrebuiltApiModuleName(referencedModule+"-incompatibilities", scope, "latest"), f)
 
-			createApiModule(mctx, PrebuiltApiModuleName(referencedModule+"-incompatibilities", scope, "latest"), f)
-
-			incompatibilities[referencedModule+"."+scope] = true
-		}
+		incompatibilities[referencedModule+"."+scope] = true
 	}
 	// Create empty incompatibilities files for remaining modules
 	// If the incompatibility module has been created, create a corresponding combined module
