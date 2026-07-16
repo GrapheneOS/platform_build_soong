@@ -18,7 +18,6 @@ import (
 	"fmt"
 
 	"android/soong/android"
-	"android/soong/java"
 	"path/filepath"
 
 	"github.com/google/blueprint"
@@ -125,44 +124,6 @@ func (a *androidDevice) copyFilesToProductOutForSoongOnly(ctx android.ModuleCont
 	}
 
 	a.createComplianceMetadataTimestamp(ctx, depsNoImg)
-
-	var legacySymbols android.RuleBuilderInstalls
-	if ctx.Config().UseBuildTimeDexopt() {
-		for _, m := range a.allInstalledModules(ctx, false) {
-			if info, ok := android.OtherModuleProvider(ctx, m, java.LegacyDexoptSymbolsProvider); ok {
-				legacySymbols = append(legacySymbols, info.Installs...)
-			}
-		}
-	}
-
-	if ctx.Config().UseBuildTimeDexopt() && proptools.String(a.deviceProps.Dexopt_symbols_zip) != "" && !ctx.Config().KatiEnabled() {
-		dexoptSymbolsZip := android.PathForModuleSrc(ctx, *a.deviceProps.Dexopt_symbols_zip)
-		symbolsDir := android.PathForModuleInPartitionInstallDir(ctx, "", "symbols", "dexopt")
-		unzipStamp := android.PathForModuleOut(ctx, "dexopt_symbols_unzip.timestamp")
-		rule := android.NewRuleBuilder(pctx, ctx)
-		rule.Command().
-			BuiltTool("zipsync").
-			FlagWithArg("-d ", symbolsDir.String()).
-			Input(dexoptSymbolsZip).
-			ImplicitDirectoryOutput(symbolsDir)
-
-		for _, install := range legacySymbols {
-			relPath, err := filepath.Rel("/symbols/dexopt", install.To)
-			if err != nil {
-				ctx.ModuleErrorf("unexpected legacy symbol install path: %s", install.To)
-				continue
-			}
-			dest := android.PathForModuleInPartitionInstall(ctx, "", filepath.Join("symbols", "dexopt", relPath))
-			rule.Command().
-				Text("mkdir").Flag("-p").Text(filepath.Dir(dest.String())).
-				Text("&&").
-				Text("cp").Input(install.From).Text(dest.String())
-		}
-
-		rule.Command().BuiltTool("touch").Output(unzipStamp)
-		rule.Build("unzip_dexopt_symbols", "unzip dexopt symbols to PRODUCT_OUT")
-		deps = append(deps, unzipStamp)
-	}
 
 	// List all individual files to be copied to PRODUCT_OUT here
 	bootloaderDepTags := []blueprint.DependencyTag{bootloaderDepTag, tzswDepTag}
