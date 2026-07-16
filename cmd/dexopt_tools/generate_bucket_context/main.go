@@ -192,7 +192,7 @@ func main() {
 
 	if cfg.SystemImg == "" || cfg.Partition == "" || cfg.OutDir == "" || cfg.FsckErofsPath == "" ||
 		cfg.Aapt2Path == "" || cfg.AprotocPath == "" ||
-		cfg.DeriveClasspathPath == "" || cfg.ApexManifestProtoPath == "" || cfg.DebugfsPath == "" {
+		cfg.DeriveClasspathPath == "" || cfg.DebugfsPath == "" {
 		flag.Usage()
 		log.Fatal("missing required arguments")
 	}
