@@ -485,7 +485,7 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 			targetSdkVersion = badging.targetSdkVersion
 			sharedLibraryDeps, err = resolveSharedLibraryDeps(p.ctx, badging)
 			if err != nil {
-				return err
+				return fmt.Errorf("failed to resolve shared library deps for %s: %w", app.DevicePath, err)
 			}
 
 			// Recursively track and bundle all shared libraries in the CLC dependency tree

@@ -1065,3 +1065,61 @@ echo "uses-library:'libApexNotIgnored'"
 		t.Errorf("failed to find any commands.json in generated buckets")
 	}
 }
+
+func TestRun_MissingSharedLibrary(t *testing.T) {
+	tempDir := must2(os.MkdirTemp("", "generate_bucket_test"))
+	defer os.RemoveAll(tempDir)
+
+	hostRoot := filepath.Join(tempDir, "host_root")
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/app/MyApp"), 0755))
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/etc/classpaths"), 0755))
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/framework/arm64"), 0755))
+
+	// Mock build.prop
+	buildProp := `ro.product.cpu.abilist=arm64-v8a
+ro.product.cpu.abilist64=arm64-v8a
+ro.build.version.sdk=34
+ro.build.version.codename=REL
+ro.build.version.known_codenames=REL
+ro.bionic.arch=arm64-v8a
+`
+	must(os.WriteFile(filepath.Join(hostRoot, "system/build.prop"), []byte(buildProp), 0644))
+
+	// Mock bootclasspath.pb
+	must(os.WriteFile(filepath.Join(hostRoot, "system/etc/classpaths/bootclasspath.pb"), []byte("pb content"), 0644))
+
+	// Mock boot.art
+	must(os.WriteFile(filepath.Join(hostRoot, "system/framework/arm64/boot.art"), []byte("art content"), 0644))
+
+	// Mock APK
+	must(createApkWithDex(filepath.Join(hostRoot, "system/app/MyApp/MyApp.apk")))
+
+	// Mock tools
+	derivePath := filepath.Join(tempDir, "derive_classpath")
+	must(os.WriteFile(derivePath, []byte("#!/bin/bash\necho \"export DEX2OATBOOTCLASSPATH /system/framework/core-oj.jar\"\necho \"export BOOTCLASSPATH /system/framework/core-oj.jar\"\n"), 0755))
+
+	aapt2Path := filepath.Join(tempDir, "aapt2")
+	// Mock aapt2 to return a required library "missing-lib"
+	must(os.WriteFile(aapt2Path, []byte("#!/bin/bash\necho \"targetSdkVersion:'34'\"\necho \"uses-library:'missing-lib'\"\n"), 0755))
+
+	cfg := config{
+		Partition:           "system",
+		NumBuckets:          4,
+		OutDir:              filepath.Join(tempDir, "out"),
+		Threads:             1,
+		DeriveClasspathPath: derivePath,
+		Aapt2Path:           aapt2Path,
+	}
+
+	fs := &mockFs{hostRoot: hostRoot}
+
+	err := run(fs, cfg, tempDir)
+	if err == nil {
+		t.Fatalf("expected run to fail due to missing shared library, but it succeeded")
+	}
+
+	expectedErrSubstr := `failed to resolve shared library deps for /system/app/MyApp/MyApp.apk: required shared library "missing-lib" not found in context`
+	if !strings.Contains(err.Error(), expectedErrSubstr) {
+		t.Errorf("expected error to contain %q, but got: %v", expectedErrSubstr, err)
+	}
+}
