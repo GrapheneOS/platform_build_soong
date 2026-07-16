@@ -215,13 +215,6 @@ type CcInfo struct {
 var CcInfoProvider = blueprint.NewProvider[*CcInfo]()
 
 // @auto-generate: gob
-type DepsInfo struct {
-	SharedLibs []string
-}
-
-var DepsInfoProvider = blueprint.NewMutatorProvider[DepsInfo]("deps")
-
-// @auto-generate: gob
 type LinkableInfo struct {
 	// StaticExecutable returns true if this is a binary module with "static_executable: true".
 	StaticExecutable     bool
@@ -324,11 +317,11 @@ func RegisterCCBuildComponents(ctx android.RegistrationContext) {
 		ctx.Transition("link", &linkageTransitionMutator{})
 		ctx.Transition("version", &versionTransitionMutator{})
 		ctx.BottomUp("begin", BeginMutator)
-		ctx.BottomUp("bundle_deps", bundleDepsMutator)
-		ctx.Transition("bundle", &bundleTransitionMutator{})
 	})
 
 	ctx.PostDepsMutators(func(ctx android.RegisterMutatorsContext) {
+		ctx.BottomUp("bundle_deps", bundleDepsMutator)
+		ctx.Transition("bundle", &bundleTransitionMutator{})
 		ctx.BottomUp("sanitize_markapexes", markSanitizableApexesMutator)
 
 		for _, san := range Sanitizers {
@@ -3372,10 +3365,6 @@ func (c *Module) deps(ctx DepsContext) Deps {
 			ctx.PropertyErrorf("export_generated_headers", "Generated header module not in generated_headers: '%s'", gen)
 		}
 	}
-
-	android.SetProvider(ctx, DepsInfoProvider, DepsInfo{
-		SharedLibs: deps.SharedLibs,
-	})
 
 	return deps
 }
