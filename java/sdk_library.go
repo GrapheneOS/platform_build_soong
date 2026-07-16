@@ -35,26 +35,19 @@ import (
 
 //go:generate go run ../../blueprint/gobtools/codegen
 
-// The kind of a stub, either from-source, from-text, or default. The default is
-// the stub that depends on either from-source or from-text depending on the
+// The kind of a stub, either [StubKindFromSource], [StubKindFromText], or default. The default is
+// the stub that depends on either [StubKindFromSource] or [StubKindFromText] depending on the
 // build configuration.
-type StubKind int
+type StubKind string
 
 const (
-	StubKindDefault StubKind = iota
-	StubKindFromSource
-	StubKindFromText
+	StubKindDefault    StubKind = ""
+	StubKindFromSource StubKind = ".from-source"
+	StubKindFromText   StubKind = ".from-text"
 )
 
 func (k StubKind) AddModuleNameSuffix(module string) string {
-	switch k {
-	case StubKindFromSource:
-		return module + ".from-source"
-	case StubKindFromText:
-		return module + ".from-text"
-	default:
-		return module
-	}
+	return module + string(k)
 }
 
 type ForceStubKindContext interface {

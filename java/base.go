@@ -2166,7 +2166,7 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 
 		// moduleStubLinkType determines if the module is the TopLevelStubLibrary generated
 		// from sdk_library. The TopLevelStubLibrary contains only one static lib,
-		// either with .from-source or .from-text suffix.
+		// either with [StubKindFromSource] or [StubKindFromText] suffix.
 		// outputFile should be agnostic to the build configuration,
 		// thus copy the single input static lib in order to prevent the static lib from being exposed
 		// to the copy rules.

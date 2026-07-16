@@ -195,7 +195,7 @@ func (module *SdkLibrary) getApiSurfaceForScope(apiScope *apiScope) *string {
 }
 
 // sdkLibraryFromSourceRedirectPostProcessor explicitly rewrites modules in the given array to their
-// `.from-source` stub variants, to bypass the redirection done in the default stubs.
+// [StubKindFromSource] stub variants, to bypass the redirection done in the default stubs.
 type sdkLibraryFromSourceRedirectPostProcessor struct {
 	javaSdkLibraries *[]string
 }
