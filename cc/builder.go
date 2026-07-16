@@ -447,34 +447,35 @@ func init() {
 type builderFlags struct {
 	// Global flags (which build system or toolchain is responsible for). These are separate from
 	// local flags because they should appear first (so that they may be overridden by local flags).
-	globalCommonFlags     config.FlagsWithDeps
-	globalAsFlags         config.FlagsWithDeps
-	globalYasmFlags       config.FlagsWithDeps
-	globalCFlags          config.FlagsWithDeps
-	globalToolingCFlags   config.FlagsWithDeps // A separate set of cFlags for clang LibTooling tools
-	globalToolingCppFlags config.FlagsWithDeps // A separate set of cppFlags for clang LibTooling tools
-	globalConlyFlags      config.FlagsWithDeps
-	globalCppFlags        config.FlagsWithDeps
-	globalLdFlags         config.FlagsWithDeps
+	globalCommonFlags     string
+	globalAsFlags         string
+	globalYasmFlags       string
+	globalCFlags          string
+	globalToolingCFlags   string // A separate set of cFlags for clang LibTooling tools
+	globalToolingCppFlags string // A separate set of cppFlags for clang LibTooling tools
+	globalConlyFlags      string
+	globalCppFlags        string
+	globalLdFlags         string
 
 	// Local flags (which individual modules are responsible for). These may override global flags.
-	localCommonFlags     config.FlagsWithDeps
-	localAsFlags         config.FlagsWithDeps
-	localYasmFlags       config.FlagsWithDeps
-	localCFlags          config.FlagsWithDeps
-	localToolingCFlags   config.FlagsWithDeps // A separate set of cFlags for clang LibTooling tools
-	localToolingCppFlags config.FlagsWithDeps // A separate set of cppFlags for clang LibTooling tools
-	localConlyFlags      config.FlagsWithDeps
-	localCppFlags        config.FlagsWithDeps
-	localLdFlags         config.FlagsWithDeps
+	localCommonFlags     string
+	localAsFlags         string
+	localYasmFlags       string
+	localCFlags          string
+	localToolingCFlags   string // A separate set of cFlags for clang LibTooling tools
+	localToolingCppFlags string // A separate set of cppFlags for clang LibTooling tools
+	localConlyFlags      string
+	localCppFlags        string
+	localLdFlags         string
 
-	noOverrideFlags string               // Flags appended at the end so they are not overridden.
-	extraLibFlags   string               // Flags to add to the linker last.
-	tidyFlags       string               // Flags that apply to clang-tidy
-	sAbiFlags       config.FlagsWithDeps // Flags that apply to header-abi-dumps
-	aidlFlags       string               // Flags that apply to aidl source files
-	aidlFlagsDeps   android.Paths        // Implicit deps of the flags in aidlFlags
-	rsFlags         string               // Flags that apply to renderscript source files
+	noOverrideFlags string        // Flags appended at the end so they are not overridden.
+	libFlags        string        // Flags to add to the linker directly after specifying libraries to link.
+	extraLibFlags   string        // Flags to add to the linker last.
+	tidyFlags       string        // Flags that apply to clang-tidy
+	sAbiFlags       string        // Flags that apply to header-abi-dumps
+	aidlFlags       string        // Flags that apply to aidl source files
+	aidlFlagsDeps   android.Paths // Implicit deps of the flags in aidlFlags
+	rsFlags         string        // Flags that apply to renderscript source files
 	toolchain       config.Toolchain
 
 	// True if these extra features are enabled.
@@ -487,7 +488,7 @@ type builderFlags struct {
 
 	assemblerWithCpp bool // True if .s files should be processed with the c preprocessor.
 
-	systemIncludeFlags config.FlagsWithDeps
+	systemIncludeFlags string
 
 	proto            android.ProtoFlags
 	protoC           bool // If true, compile protos as `.c` files. Otherwise, output as `.cc`.
@@ -583,7 +584,7 @@ func (a Objects) dedupKytheFiles(kf KytheFilePairs) KytheFilePairs {
 
 // Generate rules for compiling multiple .c, .cpp, or .S files to individual .o files
 func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, noTidySrcs, timeoutTidySrcs android.Paths,
-	flags builderFlags, pathDeps android.Paths, sharedFlags *SharedFlags) Objects {
+	flags builderFlags, pathDeps android.Paths, cFlagsDeps android.Paths, sharedFlags *SharedFlags) Objects {
 
 	// Not all source files produce a .o; a Rust source provider
 	// may provide both a .c and a .rs file (e.g. rust_bindgen).
@@ -625,56 +626,56 @@ func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, no
 	// flags.localCommonFlags includes all of the include directories, which can too long and push the command
 	// line length over MAX_ARG_STRLEN (128 kB).  Move them to an rsp file when they are over 64 kB.
 	localCommonFlags := flags.localCommonFlags
-	if localCommonFlags.FlagsLen() > 64*1024 {
+	if len(localCommonFlags) > 64*1024 {
 		localCommonFlagsFile := android.PathForModuleOut(ctx, subdir, "flags.txt")
-		android.WriteFileRule(ctx, localCommonFlagsFile, strings.Join(localCommonFlags.Flags, " "))
-		localCommonFlags.Flags = []string{"@" + localCommonFlagsFile.String()}
-		localCommonFlags.Deps = append(localCommonFlags.Deps, localCommonFlagsFile)
+		android.WriteFileRule(ctx, localCommonFlagsFile, localCommonFlags)
+		localCommonFlags = "@" + localCommonFlagsFile.String()
+		cFlagsDeps = append(cFlagsDeps, localCommonFlagsFile)
 	}
 
 	// Produce fully expanded flags for use by C tools, C compiles, C++ tools, C++ compiles, and asm compiles
 	// respectively.
-	toolingCflags := config.ConcatFlagsWithDeps(flags.globalCommonFlags,
-		flags.globalToolingCFlags,
-		flags.globalConlyFlags,
-		localCommonFlags,
-		flags.localToolingCFlags,
-		flags.localConlyFlags,
-		flags.systemIncludeFlags).AppendNoDeps(
-		flags.noOverrideFlags)
+	toolingCflags := flags.globalCommonFlags + " " +
+		flags.globalToolingCFlags + " " +
+		flags.globalConlyFlags + " " +
+		localCommonFlags + " " +
+		flags.localToolingCFlags + " " +
+		flags.localConlyFlags + " " +
+		flags.systemIncludeFlags + " " +
+		flags.noOverrideFlags
 
-	cflags := config.ConcatFlagsWithDeps(flags.globalCommonFlags,
-		flags.globalCFlags,
-		flags.globalConlyFlags,
-		localCommonFlags,
-		flags.localCFlags,
-		flags.localConlyFlags,
-		flags.systemIncludeFlags).AppendNoDeps(
-		flags.noOverrideFlags)
+	cflags := flags.globalCommonFlags + " " +
+		flags.globalCFlags + " " +
+		flags.globalConlyFlags + " " +
+		localCommonFlags + " " +
+		flags.localCFlags + " " +
+		flags.localConlyFlags + " " +
+		flags.systemIncludeFlags + " " +
+		flags.noOverrideFlags
 
-	toolingCppflags := config.ConcatFlagsWithDeps(flags.globalCommonFlags,
-		flags.globalToolingCFlags,
-		flags.globalToolingCppFlags,
-		localCommonFlags,
-		flags.localToolingCFlags,
-		flags.localToolingCppFlags,
-		flags.systemIncludeFlags).AppendNoDeps(
-		flags.noOverrideFlags)
+	toolingCppflags := flags.globalCommonFlags + " " +
+		flags.globalToolingCFlags + " " +
+		flags.globalToolingCppFlags + " " +
+		localCommonFlags + " " +
+		flags.localToolingCFlags + " " +
+		flags.localToolingCppFlags + " " +
+		flags.systemIncludeFlags + " " +
+		flags.noOverrideFlags
 
-	cppflags := config.ConcatFlagsWithDeps(flags.globalCommonFlags,
-		flags.globalCFlags,
-		flags.globalCppFlags,
-		localCommonFlags,
-		flags.localCFlags,
-		flags.localCppFlags,
-		flags.systemIncludeFlags).AppendNoDeps(
-		flags.noOverrideFlags)
+	cppflags := flags.globalCommonFlags + " " +
+		flags.globalCFlags + " " +
+		flags.globalCppFlags + " " +
+		localCommonFlags + " " +
+		flags.localCFlags + " " +
+		flags.localCppFlags + " " +
+		flags.systemIncludeFlags + " " +
+		flags.noOverrideFlags
 
-	asflags := config.ConcatFlagsWithDeps(flags.globalCommonFlags,
-		flags.globalAsFlags,
-		localCommonFlags,
-		flags.localAsFlags,
-		flags.systemIncludeFlags)
+	asflags := flags.globalCommonFlags + " " +
+		flags.globalAsFlags + " " +
+		localCommonFlags + " " +
+		flags.localAsFlags + " " +
+		flags.systemIncludeFlags
 
 	var sAbiDumpFiles android.Paths
 	if flags.sAbiDump {
@@ -712,25 +713,15 @@ func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, no
 		// Register compilation build statements. The actual rule used depends on the source file type.
 		switch srcFile.Ext() {
 		case ".asm":
-			implicits := slices.Concat(
-				flags.globalYasmFlags.Deps,
-				flags.localYasmFlags.Deps,
-			)
-			orderOnlys := slices.Concat(
-				pathDeps,
-				flags.globalYasmFlags.OrderOnlys,
-				flags.localYasmFlags.OrderOnlys,
-			)
-			asFlags := strings.Join(flags.globalYasmFlags.Flags, " ") + " " + strings.Join(flags.localYasmFlags.Flags, " ")
 			ctx.Build(pctx, android.BuildParams{
 				Rule:        yasm,
 				Description: "yasm " + srcFile.Rel(),
 				Output:      objFile,
 				Input:       srcFile,
-				Implicits:   implicits,
-				OrderOnly:   orderOnlys,
+				Implicits:   cFlagsDeps,
+				OrderOnly:   pathDeps,
 				Args: map[string]string{
-					"asFlags": shareFlags("asFlags", asFlags),
+					"asFlags": shareFlags("asFlags", flags.globalYasmFlags+" "+flags.localYasmFlags),
 				},
 			})
 			continue
@@ -739,8 +730,8 @@ func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, no
 			continue
 		}
 
-		var moduleFlags config.FlagsWithDeps
-		var moduleToolingFlags config.FlagsWithDeps
+		var moduleFlags string
+		var moduleToolingFlags string
 
 		var ccCmd string
 		var postCmd string
@@ -799,18 +790,16 @@ func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, no
 			coverageFiles = append(coverageFiles, gcnoFile)
 		}
 
-		sharedModuleFlags := shareFlags("cFlags", strings.Join(moduleFlags.Flags, " "))
-
 		ctx.Build(pctx, android.BuildParams{
 			Rule:            rule,
 			Description:     ccDesc + " " + srcFile.Rel(),
 			Output:          objFile,
 			ImplicitOutputs: implicitOutputs,
 			Input:           srcFile,
-			Implicits:       moduleFlags.Deps,
-			OrderOnly:       slices.Concat(pathDeps, moduleFlags.OrderOnlys),
+			Implicits:       cFlagsDeps,
+			OrderOnly:       pathDeps,
 			Args: map[string]string{
-				"cFlags":  sharedModuleFlags,
+				"cFlags":  shareFlags("cFlags", moduleFlags),
 				"ccCmd":   ccCmd, // short and not shared
 				"postCmd": postCmd,
 			},
@@ -824,10 +813,10 @@ func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, no
 				Description: "Xref C++ extractor " + srcFile.Rel(),
 				Output:      kytheFile,
 				Input:       srcFile,
-				Implicits:   moduleFlags.Deps,
-				OrderOnly:   slices.Concat(pathDeps, moduleFlags.OrderOnlys),
+				Implicits:   cFlagsDeps,
+				OrderOnly:   pathDeps,
 				Args: map[string]string{
-					"cFlags": sharedModuleFlags,
+					"cFlags": shareFlags("cFlags", moduleFlags),
 				},
 			})
 			kytheFiles = append(kytheFiles, KytheFilePair{SrcFile: srcFile, KzipFile: kytheFile})
@@ -839,6 +828,7 @@ func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, no
 			tidyFiles = append(tidyFiles, tidyFile)
 			tidyCmd := "${config.ClangBin}/clang-tidy"
 
+			sharedCFlags := shareFlags("cFlags", moduleFlags)
 			srcRelPath := srcFile.Rel()
 
 			// Add the .tidy rule
@@ -847,10 +837,10 @@ func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, no
 				Description: "clang-tidy " + srcRelPath,
 				Output:      tidyFile,
 				Input:       srcFile,
-				Implicits:   moduleFlags.Deps,
-				OrderOnly:   slices.Concat(pathDeps, moduleFlags.OrderOnlys),
+				Implicits:   cFlagsDeps,
+				OrderOnly:   pathDeps,
 				Args: map[string]string{
-					"cFlags":    sharedModuleFlags,
+					"cFlags":    sharedCFlags,
 					"ccCmd":     ccCmd,
 					"clangCmd":  ccDesc,
 					"tidyCmd":   tidyCmd,
@@ -865,10 +855,10 @@ func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, no
 			sAbiDumpFiles = append(sAbiDumpFiles, sAbiDumpFile)
 
 			TransformSourceToAbiDump(ctx, srcFile,
-				moduleToolingFlags,
-				flags.sAbiFlags,
+				shareFlags("cFlags", moduleToolingFlags),
+				shareFlags("exportDirs", flags.sAbiFlags),
 				"",
-				nil,
+				cFlagsDeps,
 				pathDeps,
 				sAbiDumpFile,
 				android.OptionalPathForPath(objFile))
@@ -890,7 +880,7 @@ func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, no
 }
 
 func TransformSourceToAbiDump(ctx android.ModuleContext, srcFile android.Path,
-	cFlags config.FlagsWithDeps, exportDirs config.FlagsWithDeps, dumpFlags string, cFlagsDeps, pathDeps android.Paths,
+	cFlags, exportDirs, dumpFlags string, cFlagsDeps, pathDeps android.Paths,
 	sAbiDumpFile android.WritablePath, implicitObj android.OptionalPath) {
 	// implicitObj is optional since Rust does not provide an obj file. The obj
 	// file is primarily for build ordering, to ensure generated header deps
@@ -908,11 +898,11 @@ func TransformSourceToAbiDump(ctx android.ModuleContext, srcFile android.Path,
 		Description: "header-abi-dumper " + srcFile.Rel(),
 		Output:      sAbiDumpFile,
 		Input:       srcFile,
-		Implicits:   slices.Concat(implicits, cFlags.Deps, exportDirs.Deps),
-		OrderOnly:   slices.Concat(pathDeps, cFlags.OrderOnlys, exportDirs.OrderOnlys),
+		Implicits:   implicits,
+		OrderOnly:   pathDeps,
 		Args: map[string]string{
-			"cFlags":     strings.Join(cFlags.Flags, " "),
-			"exportDirs": strings.Join(exportDirs.Flags, " "),
+			"cFlags":     cFlags,
+			"exportDirs": exportDirs,
 			"dumpFlags":  dumpFlags,
 		},
 	})
@@ -1035,6 +1025,10 @@ func transformObjToDynamicBinary(ctx android.ModuleContext,
 
 	var libFlagsList []string
 
+	if len(flags.libFlags) > 0 {
+		libFlagsList = append(libFlagsList, flags.libFlags)
+	}
+
 	if len(wholeStaticLibs) > 0 {
 		if ctx.Host() && ctx.Darwin() {
 			libFlagsList = append(libFlagsList, android.JoinWithPrefix(wholeStaticLibs.Strings(), "-force_load "))
@@ -1073,24 +1067,22 @@ func transformObjToDynamicBinary(ctx android.ModuleContext,
 
 	deps = append(deps, clangToolchainDepsPhonyForLdRules(ctx))
 
-	ldFlags := flags.globalLdFlags.Append(flags.localLdFlags)
+	args := map[string]string{
+		"ldCmd":         ldCmd,
+		"crtBegin":      strings.Join(crtBegin.Strings(), " "),
+		"libFlags":      strings.Join(libFlagsList, " "),
+		"extraLibFlags": flags.extraLibFlags,
+		"ldFlags":       flags.globalLdFlags + " " + flags.localLdFlags,
+		"crtEnd":        strings.Join(crtEnd.Strings(), " "),
+	}
 
 	// On Windows, we always generate a PDB file
 	// --strip-debug is needed to also keep COFF symbols which are needed when
 	// we patch binaries with symbol_inject.
 	if ctx.Windows() {
 		pdb := outputFile.ReplaceExtension(ctx, "pdb")
-		ldFlags = ldFlags.AppendNoDeps(" -Wl,--strip-debug -Wl,--pdb=" + pdb.String() + " ")
+		args["ldFlags"] = args["ldFlags"] + " -Wl,--strip-debug -Wl,--pdb=" + pdb.String() + " "
 		implicitOutputs = append(slices.Clone(implicitOutputs), pdb)
-	}
-
-	args := map[string]string{
-		"ldCmd":         ldCmd,
-		"crtBegin":      strings.Join(crtBegin.Strings(), " "),
-		"libFlags":      strings.Join(libFlagsList, " "),
-		"extraLibFlags": flags.extraLibFlags,
-		"ldFlags":       strings.Join(ldFlags.Flags, " "),
-		"crtEnd":        strings.Join(crtEnd.Strings(), " "),
 	}
 
 	ctx.Build(pctx, android.BuildParams{
@@ -1099,8 +1091,8 @@ func transformObjToDynamicBinary(ctx android.ModuleContext,
 		Output:          outputFile,
 		ImplicitOutputs: implicitOutputs,
 		Inputs:          objFiles,
-		Implicits:       slices.Concat(deps, ldFlags.Deps),
-		OrderOnly:       slices.Concat(orderOnlyDeps, ldFlags.OrderOnlys),
+		Implicits:       deps,
+		OrderOnly:       orderOnlyDeps,
 		Validations:     validations,
 		Args:            args,
 	})
@@ -1129,20 +1121,11 @@ func transformDumpToLinkedDump(ctx android.ModuleContext, sAbiDumps android.Path
 
 	implicits := android.Paths{soFile}
 	symbolFilterStr := "-so " + soFile.String()
-
-	// TODO(b/475013705): Should track these dependencies, but some of the include dirs are
-	// generated, so we can't just use IncludeDirsToFlags.
-	exportedIncludeDirFlags := make([]string, 0, len(exportedIncludeDirs))
-	for _, incDir := range exportedIncludeDirs {
-		exportedIncludeDirFlags = append(exportedIncludeDirFlags, "-I"+incDir)
-	}
-	exportedHeaderFlags := config.FlagsWithDeps{
-		Flags: exportedIncludeDirFlags,
-	}
+	exportedHeaderFlags := android.JoinWithPrefix(exportedIncludeDirs, "-I")
 	// If this library does not export any include directory, do not append the flags
 	// so that the ABI tool dumps everything without filtering by the include directories.
 	if commonGlobalIncludes && len(exportedIncludeDirs) > 0 {
-		exportedHeaderFlags = exportedHeaderFlags.Append(config.CommonGlobalIncludes(ctx))
+		exportedHeaderFlags += " ${config.CommonGlobalIncludes}"
 	}
 
 	if symbolFile.Valid() {
@@ -1166,15 +1149,14 @@ func transformDumpToLinkedDump(ctx android.ModuleContext, sAbiDumps android.Path
 	args := map[string]string{
 		"symbolFilter":        symbolFilterStr,
 		"arch":                ctx.Arch().ArchType.Name,
-		"exportedHeaderFlags": strings.Join(exportedHeaderFlags.Flags, " "),
+		"exportedHeaderFlags": exportedHeaderFlags,
 	}
 	ctx.Build(pctx, android.BuildParams{
 		Rule:        sAbiLink,
 		Description: "header-abi-linker " + outputFile.Base(),
 		Output:      outputFile,
 		Inputs:      sAbiDumps,
-		Implicits:   slices.Concat(implicits, exportedHeaderFlags.Deps),
-		OrderOnly:   exportedHeaderFlags.OrderOnlys,
+		Implicits:   implicits,
 		Args:        args,
 	})
 	return outputFile
@@ -1240,19 +1222,16 @@ func transformObjsToObj(ctx android.ModuleContext, objFiles android.Paths,
 
 	deps = append(deps, clangToolchainDepsPhonyForLdRules(ctx))
 
-	ldFlags := flags.globalLdFlags.Append(flags.localLdFlags)
-
 	args := map[string]string{
 		"ldCmd":   ldCmd,
-		"ldFlags": strings.Join(ldFlags.Flags, " "),
+		"ldFlags": flags.globalLdFlags + " " + flags.localLdFlags,
 	}
 	ctx.Build(pctx, android.BuildParams{
 		Rule:        partialLd,
 		Description: "link " + outputFile.Base(),
 		Output:      outputFile,
 		Inputs:      objFiles,
-		Implicits:   slices.Concat(deps, ldFlags.Deps),
-		OrderOnly:   ldFlags.OrderOnlys,
+		Implicits:   deps,
 		Args:        args,
 	})
 }
