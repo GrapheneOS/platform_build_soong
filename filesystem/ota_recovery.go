@@ -25,6 +25,7 @@ import (
 func init() {
 	android.RegisterModuleType("ota_recovery_ramdisk_image", OtaRecoveryRamdiskFactory)
 	android.RegisterModuleType("ota_recovery_dlkm_image", OtaRecoveryDlkmFactory)
+	android.RegisterModuleType("ota_recovery_kernel_firmware_ramdisk_image", OtaRecoveryKernelFirmwareRamdiskFactory)
 	android.RegisterModuleType("ota_recovery_bootimg", OtaRecoveryBootimgFactory)
 	android.RegisterModuleType("ota_recovery_vbmeta", OtaRecoveryVbmetaFactory)
 	android.RegisterModuleType("ota_recovery_bootconfig", OtaBootconfigFactory)
@@ -44,6 +45,16 @@ func OtaRecoveryRamdiskFactory() android.Module {
 	initFilesystemModule(m, &m.filesystem)
 	android.AddLoadHook(m, func(ctx android.LoadHookContext) {
 		setupOtaFilesystemProps(ctx, m, "ota_recovery_ramdisk")
+	})
+	return m
+}
+
+func OtaRecoveryKernelFirmwareRamdiskFactory() android.Module {
+	m := &otaRecoveryFilesystem{isDlkm: false}
+	m.filesystemBuilder = m
+	initFilesystemModule(m, &m.filesystem)
+	android.AddLoadHook(m, func(ctx android.LoadHookContext) {
+		setupOtaFilesystemProps(ctx, m, "ota_recovery_kernel_firmware_ramdisk")
 	})
 	return m
 }
@@ -78,9 +89,14 @@ func setupOtaFilesystemProps(ctx android.LoadHookContext, m *otaRecoveryFilesyst
 		No_full_install *bool
 		Deps            []string
 	}
+	partitionType := "ota_recovery_ramdisk"
+	if m.isDlkm {
+		partitionType = "ota_recovery_dlkm"
+	}
+
 	p := &props{
 		Partition_name:  proptools.StringPtr(partitionName),
-		Partition_type:  proptools.StringPtr(partitionName),
+		Partition_type:  proptools.StringPtr(partitionType),
 		No_full_install: proptools.BoolPtr(!isMainImage),
 	}
 
@@ -111,11 +127,10 @@ func (f *otaRecoveryFilesystem) FilterPackagingSpec(ps android.PackagingSpec) bo
 	// bypassing SkipInstall() filtering entirely. This completely decouples the recovery packaging graph
 	// from global Make/Soong mixed build export properties.
 	if strings.HasPrefix(partition, "ota_recovery") {
-		if f.isDlkm {
-			return strings.HasPrefix(partition, "ota_recovery_dlkm")
-		} else {
-			return strings.HasPrefix(partition, "ota_recovery_ramdisk")
+		if f.partitionName() == "ota_recovery_ramdisk" && strings.HasPrefix(partition, "ota_recovery_kernel_firmware_ramdisk") {
+			return true
 		}
+		return strings.HasPrefix(partition, f.partitionName())
 	}
 
 	isFirmware := strings.HasPrefix(relPath, "vendor/firmware") || strings.HasPrefix(relPath, "etc/firmware")
@@ -184,13 +199,6 @@ func (f *otaRecoveryFilesystem) PartitionTag(config android.DeviceConfig) string
 		return "ota_recovery_dlkm"
 	}
 	return "ota_recovery_ramdisk"
-}
-
-func (f *otaRecoveryFilesystem) PartitionNameForInstalledFiles(ctx android.ModuleContext) string {
-	if f.isDlkm {
-		return "ota-recovery-dlkm"
-	}
-	return "ota-recovery-ramdisk"
 }
 
 // =========================================================================
@@ -540,14 +548,16 @@ func (m *otaContainer) AndroidMkEntries() []android.AndroidMkEntries {
 }
 
 func CreateOtaRecoveryFragments(ctx android.LoadHookContext, deps []string) {
-	ctx.CreateModule(OtaRecoveryRamdiskFactory, &struct {
+	ctx.CreateModule(OtaRecoveryKernelFirmwareRamdiskFactory, &struct {
 		Name            *string
 		Deps            []string
+		Type            *string
 		No_full_install *bool
 		Visibility      []string
 	}{
 		Name:            proptools.StringPtr("ota_recovery_generated_firmware_fragment"),
 		Deps:            deps,
+		Type:            proptools.StringPtr("cpio"),
 		No_full_install: proptools.BoolPtr(true),
 		Visibility:      []string{"//visibility:public"},
 	})
