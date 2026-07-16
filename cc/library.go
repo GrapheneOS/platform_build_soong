@@ -3141,7 +3141,7 @@ func maybeInjectBoringSSLHash(ctx android.ModuleContext, outputFile android.Modu
 		hashedOutputfile := outputFile
 		outputFile = android.PathForModuleOut(ctx, "unhashed", fileName)
 
-		rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+		rule := android.NewRuleBuilder(pctx, ctx)
 		rule.Command().
 			BuiltTool("bssl_inject_hash").
 			FlagWithInput("-in-object ", outputFile).
@@ -3150,4 +3150,8 @@ func maybeInjectBoringSSLHash(ctx android.ModuleContext, outputFile android.Modu
 	}
 
 	return outputFile
+}
+
+func (library *libraryDecorator) bsslInjectEnabled(ctx android.BaseModuleContext) bool {
+	return Bool(library.Properties.Inject_bssl_hash) && library.shared()
 }
