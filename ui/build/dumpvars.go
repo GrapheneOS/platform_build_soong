@@ -355,6 +355,15 @@ func Banner(config Config, make_vars map[string]string) string {
 		fmt.Fprintf(b, "SOONG_PARTIAL_ANALYSIS=%s\n", config.partialAnalysisTargets)
 	}
 
+	if config.EnableTwoPhaseCaching() {
+		fmt.Fprintf(b, "SOONG_TWO_PHASE_CACHING=%t\n", true)
+	}
+	if config.EnableGenerateTwoPhaseCaching() {
+		fmt.Fprintf(b, "SOONG_GEN_TWO_PHASE_CACHING=%t\n", true)
+	}
+	if salt := config.SisoActionSalt(); salt != "" {
+		fmt.Fprintf(b, "SOONG_SISO_ACTION_SALT=%s\n", salt)
+	}
 	fmt.Fprint(b, "============================================")
 
 	return b.String()
