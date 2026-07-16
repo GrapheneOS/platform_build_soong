@@ -509,15 +509,10 @@ func (bundleSharedDependencyTag) ExcludeFromVisibilityEnforcement() {}
 // and stub libraries collected during bottom-up dependency graph traversal.
 // @auto-generate: gob
 type TransitiveSharedLibsInfo struct {
-	// SharedLibs is the list of all transitive C++ shared library names aggregated from dependency trees.
-	SharedLibs []string
-	// StubLibs is the list of NDK, LLNDK, and APEX stub library names that must not be merged into the bundle binary.
-	StubLibs []string
-}
-
-func (info *TransitiveSharedLibsInfo) Append(other TransitiveSharedLibsInfo) {
-	info.SharedLibs = append(info.SharedLibs, other.SharedLibs...)
-	info.StubLibs = append(info.StubLibs, other.StubLibs...)
+	// SharedLibs is the set of all transitive C++ shared library names aggregated from dependency trees.
+	SharedLibs depset.DepSet[string]
+	// StubLibs is the set of NDK, LLNDK, and APEX stub library names that must not be merged into the bundle binary.
+	StubLibs depset.DepSet[string]
 }
 
 var TransitiveSharedLibsInfoProvider = blueprint.NewMutatorProvider[TransitiveSharedLibsInfo]("bundle_deps")
@@ -534,56 +529,60 @@ func bundleDepsMutator(ctx android.BottomUpMutatorContext) {
 	if c, ok := ctx.Module().(*Module); ok && c.ImageVariation().Variation == android.CoreVariation {
 		if b, ok := c.linker.(*bundleLibraryDecorator); ok {
 			// Calculate final bundle dependencies:
-			//   + Transitive shared_libs aggregated from root_modules
 			//   + Explicitly added bundled_libs
+			//   + Transitive shared_libs aggregated from root_modules
 			//   - Explicitly excluded libraries (exclude_bundled_libs)
 			//   - Dynamically discovered NDK/LLNDK/APEX stub libraries
-			var info TransitiveSharedLibsInfo
+			includeLibsBuilder := depset.NewBuilder[string](depset.POSTORDER)
+			includeLibsBuilder.DirectSlice(b.BundleProperties.Bundled_libs.GetOrDefault(ctx, nil))
+			excludeLibsBuilder := depset.NewBuilder[string](depset.POSTORDER)
+			excludeLibsBuilder.DirectSlice(b.BundleProperties.Exclude_bundled_libs.GetOrDefault(ctx, nil))
 			ctx.VisitDirectDepsProxyWithTag(bundleRootDepTag, func(proxy android.ModuleProxy) {
-				depInfo := android.OtherModuleProviderOrDefault(ctx, proxy, TransitiveSharedLibsInfoProvider)
-				info.Append(depInfo)
+				info := android.OtherModuleProviderOrDefault(ctx, proxy, TransitiveSharedLibsInfoProvider)
+				includeLibsBuilder.Transitive(info.SharedLibs)
+				excludeLibsBuilder.Transitive(info.StubLibs)
 			})
-			bundledLibs := info.SharedLibs
-			bundledLibs = append(bundledLibs, b.BundleProperties.Bundled_libs.GetOrDefault(ctx, nil)...)
-			bundledLibs = android.RemoveListFromList(bundledLibs, b.BundleProperties.Exclude_bundled_libs.GetOrDefault(ctx, nil))
-			bundledLibs = android.RemoveListFromList(bundledLibs, info.StubLibs)
-			bundledLibs = android.FirstUniqueStrings(bundledLibs)
+
+			includeLibs := includeLibsBuilder.Build()
+			excludeLibs := excludeLibsBuilder.Build()
+			bundledLibs := includeLibs.SetMinus(excludeLibs)
+
 			// Add final collected bundle dependencies with bundleDepTag
-			ctx.AddDependency(ctx.Module(), bundleDepTag, bundledLibs...)
+			ctx.AddDependency(ctx.Module(), bundleDepTag, bundledLibs.ToList()...)
 
 			// Calculate external shared libraries that are not bundled but must be installed on device
-			//   externalInstalledLibs = (all transitive shared_libs) - (bundled libraries)
-			externalInstalledLibs := android.RemoveListFromList(info.SharedLibs, bundledLibs)
-			externalInstalledLibs = android.FirstUniqueStrings(externalInstalledLibs)
+			externalLibs := includeLibs.SetMinus(bundledLibs)
 			// Add install-needed dependencies for unbundled external shared libraries
-			ctx.AddDependency(ctx.Module(), bundleSharedDepTag, externalInstalledLibs...)
+			ctx.AddDependency(ctx.Module(), bundleSharedDepTag, externalLibs.ToList()...)
 		} else {
 			// Filter out APEX variants to ensure we only aggregate platform-native dependencies
 			if c.NotInPlatform() {
 				return
 			}
 
-			var info TransitiveSharedLibsInfo
+			sharedLibsBuilder := depset.NewBuilder[string](depset.POSTORDER)
+			stubLibsBuilder := depset.NewBuilder[string](depset.POSTORDER)
 			if c.CcLibraryInterface() {
-				info.SharedLibs = append(info.SharedLibs, ctx.ModuleName())
+				sharedLibsBuilder.Direct(ctx.ModuleName())
 			}
 			// Automatically register NDK, LLNDK, and Stubs variants as non-bundleable stub libraries
 			if c.HasStubsVariants() || c.HasLlndkStubs() {
-				info.StubLibs = append(info.StubLibs, ctx.ModuleName())
+				stubLibsBuilder.Direct(ctx.ModuleName())
 			}
 
 			// Recursively gather transitive shared dependencies and stub info from direct shared deps
 			ctx.VisitDirectDepsProxy(func(proxy android.ModuleProxy) {
 				dep := ctx.OtherModuleDependencyTag(proxy)
 				if IsSharedDepTag(dep) {
-					depInfo := android.OtherModuleProviderOrDefault(ctx, proxy, TransitiveSharedLibsInfoProvider)
-					info.Append(depInfo)
+					info := android.OtherModuleProviderOrDefault(ctx, proxy, TransitiveSharedLibsInfoProvider)
+					sharedLibsBuilder.Transitive(info.SharedLibs)
+					stubLibsBuilder.Transitive(info.StubLibs)
 				}
 			})
-
-			info.SharedLibs = android.FirstUniqueStrings(info.SharedLibs)
-			info.StubLibs = android.FirstUniqueStrings(info.StubLibs)
-			android.SetProvider(ctx, TransitiveSharedLibsInfoProvider, info)
+			android.SetProvider(ctx, TransitiveSharedLibsInfoProvider, TransitiveSharedLibsInfo{
+				SharedLibs: sharedLibsBuilder.Build(),
+				StubLibs:   stubLibsBuilder.Build(),
+			})
 		}
 	}
 }

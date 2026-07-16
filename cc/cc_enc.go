@@ -5148,34 +5148,12 @@ func init() {
 func (r TransitiveSharedLibsInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 	var err error
 
-	if r.SharedLibs == nil {
-		if err = gobtools.EncodeInt(buf, -1); err != nil {
-			return err
-		}
-	} else {
-		if err = gobtools.EncodeInt(buf, len(r.SharedLibs)); err != nil {
-			return err
-		}
-		for val1 := 0; val1 < len(r.SharedLibs); val1++ {
-			if err = gobtools.EncodeString(buf, r.SharedLibs[val1]); err != nil {
-				return err
-			}
-		}
+	if err = r.SharedLibs.EncodeString(ctx, buf); err != nil {
+		return err
 	}
 
-	if r.StubLibs == nil {
-		if err = gobtools.EncodeInt(buf, -1); err != nil {
-			return err
-		}
-	} else {
-		if err = gobtools.EncodeInt(buf, len(r.StubLibs)); err != nil {
-			return err
-		}
-		for val2 := 0; val2 < len(r.StubLibs); val2++ {
-			if err = gobtools.EncodeString(buf, r.StubLibs[val2]); err != nil {
-				return err
-			}
-		}
+	if err = r.StubLibs.EncodeString(ctx, buf); err != nil {
+		return err
 	}
 	return err
 }
@@ -5183,17 +5161,21 @@ func (r TransitiveSharedLibsInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buf
 func (r TransitiveSharedLibsInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":cc.TransitiveSharedLibsInfo")
 	hasher.WriteInt(2)
-	hasher.WriteString(":.[]string")
-	hasher.WriteInt(len(r.SharedLibs))
-	for val1 := 0; val1 < len(r.SharedLibs); val1++ {
+	val2 := func(hasher *proptools.Hasher, val1 string) error {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.SharedLibs[val1])
+		hasher.WriteString(val1)
+		return nil
 	}
-	hasher.WriteString(":.[]string")
-	hasher.WriteInt(len(r.StubLibs))
-	for val2 := 0; val2 < len(r.StubLibs); val2++ {
+	if err := r.SharedLibs.Hash(hasher, "string", val2); err != nil {
+		return err
+	}
+	val4 := func(hasher *proptools.Hasher, val3 string) error {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.StubLibs[val2])
+		hasher.WriteString(val3)
+		return nil
+	}
+	if err := r.StubLibs.Hash(hasher, "string", val4); err != nil {
+		return err
 	}
 	return nil
 }
@@ -5201,34 +5183,12 @@ func (r TransitiveSharedLibsInfo) CustomHash(hasher *proptools.Hasher) error {
 func (r *TransitiveSharedLibsInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 	var err error
 
-	var val2 int
-	err = gobtools.DecodeInt(buf, &val2)
-	if err != nil {
+	if err = r.SharedLibs.DecodeString(ctx, buf); err != nil {
 		return err
-	}
-	if val2 != -1 {
-		r.SharedLibs = make([]string, val2)
-		for val3 := 0; val3 < int(val2); val3++ {
-			err = gobtools.DecodeString(buf, &r.SharedLibs[val3])
-			if err != nil {
-				return err
-			}
-		}
 	}
 
-	var val6 int
-	err = gobtools.DecodeInt(buf, &val6)
-	if err != nil {
+	if err = r.StubLibs.DecodeString(ctx, buf); err != nil {
 		return err
-	}
-	if val6 != -1 {
-		r.StubLibs = make([]string, val6)
-		for val7 := 0; val7 < int(val6); val7++ {
-			err = gobtools.DecodeString(buf, &r.StubLibs[val7])
-			if err != nil {
-				return err
-			}
-		}
 	}
 
 	return err
