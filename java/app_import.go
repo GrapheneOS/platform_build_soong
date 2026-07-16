@@ -402,7 +402,7 @@ func (a *AndroidAppImport) GenerateAndroidBuildActions(ctx android.ModuleContext
 	android.SetProvider(ctx, AppInfoProvider, appInfo)
 	android.SetProvider(ctx, ApkCertInfoProvider, ApkCertInfo{
 		Certificate: appInfo.Certificate,
-		Name:        strings.TrimSuffix(a.outputFile.Base(), ".gz"),
+		Name:        appInfo.InstallApkName + ".apk",
 	})
 }
 
@@ -877,7 +877,7 @@ func (a *AndroidTestImport) GenerateAndroidBuildActions(ctx android.ModuleContex
 
 	android.SetProvider(ctx, ApkCertInfoProvider, ApkCertInfo{
 		Certificate: a.Certificate(),
-		Name:        strings.TrimSuffix(a.outputFile.Base(), ".gz"),
+		Name:        a.InstallApkName() + ".apk",
 		Test:        true,
 	})
 }
