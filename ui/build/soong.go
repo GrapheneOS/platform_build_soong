@@ -97,7 +97,8 @@ func writeEnvironmentFile(ctx Context, config Config, envFile string, envVars ma
 	if errors.Is(err, os.ErrNotExist) {
 		return os.WriteFile(envFile, data, 0644)
 	} else if err != nil {
-		return err
+		fmt.Printf("%s appears out of date or corrupted, regenerating...\n", envFile)
+		return os.WriteFile(envFile, data, 0644)
 	}
 
 	allEnvs := make([]string, 0, len(oldContents.Entries)+len(contents.Entries))
