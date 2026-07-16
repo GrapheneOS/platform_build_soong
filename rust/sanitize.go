@@ -23,7 +23,6 @@ import (
 
 	"android/soong/android"
 	"android/soong/cc"
-	cc_config "android/soong/cc/config"
 	"android/soong/rust/config"
 )
 
@@ -280,39 +279,36 @@ func rustSanitizerRuntimeMutator(mctx android.BottomUpMutatorContext) {
 		if mod.sanitize.Properties.ForceDisable {
 			return
 		}
-		addSharedDeps := func(dep string) {
-			depTag := cc.SharedDepTag()
-			variations := append(mctx.Target().Variations(),
-				blueprint.Variation{Mutator: "link", Variation: "shared"})
-			if mod.Device() {
-				variations = append(variations, mod.ImageVariation())
-			}
-			cc.AddSharedLibDependenciesWithVersions(mctx, mod, variations, depTag, dep, "", true)
-		}
-
-		addStaticDeps := func(dep string, wholeStatic bool) {
-			depTag := cc.StaticDepTag(wholeStatic)
-			variations := append(mctx.Target().Variations(),
-				blueprint.Variation{Mutator: "link", Variation: "static"})
-			if mod.Device() {
-				variations = append(variations, mod.ImageVariation())
-			}
-			mctx.AddFarVariationDependencies(variations, depTag, dep)
-		}
 
 		if Bool(mod.sanitize.Properties.Sanitize.Memtag_heap) && mod.Binary() {
 			noteDep := "note_memtag_heap_async"
 			if Bool(mod.sanitize.Properties.Sanitize.Diag.Memtag_heap) {
 				noteDep = "note_memtag_heap_sync"
 			}
-			addStaticDeps(noteDep, true)
+			depTag := cc.StaticDepTag(true)
+			variations := append(mctx.Target().Variations(),
+				blueprint.Variation{Mutator: "link", Variation: "static"})
+			if mod.Device() {
+				variations = append(variations, mod.ImageVariation())
+			}
+			mctx.AddFarVariationDependencies(variations, depTag, noteDep)
 		}
+
+		variations := mctx.Target().Variations()
+		var depTag blueprint.DependencyTag
+		var deps []string
 
 		if mod.IsSanitizerEnabled(cc.Asan) {
 			if mod.Host() {
-				addStaticDeps(config.LibclangRuntimeLibrary(mod.toolchain(mctx), "asan.static"), false)
+				variations = append(variations,
+					blueprint.Variation{Mutator: "link", Variation: "static"})
+				depTag = cc.StaticDepTag(false)
+				deps = []string{config.LibclangRuntimeLibrary(mod.toolchain(mctx), "asan.static")}
 			} else {
-				addSharedDeps(config.LibclangRuntimeLibrary(mod.toolchain(mctx), "asan"))
+				variations = append(variations,
+					blueprint.Variation{Mutator: "link", Variation: "shared"})
+				depTag = cc.SharedDepTag()
+				deps = []string{config.LibclangRuntimeLibrary(mod.toolchain(mctx), "asan")}
 			}
 		} else if mod.IsSanitizerEnabled(cc.Hwasan) {
 			// TODO(b/204776996): HWASan for static Rust binaries isn't supported yet.
@@ -324,11 +320,14 @@ func rustSanitizerRuntimeMutator(mctx android.BottomUpMutatorContext) {
 
 			// Always link against the shared library -- static binaries will pull in the static
 			// library during final link if necessary
-			addSharedDeps(config.LibclangRuntimeLibrary(mod.toolchain(mctx), "hwasan"))
-		} else if mod.IsSanitizerEnabled(cc.Fuzzer) {
-			if !mod.Host() {
-				addSharedDeps(cc_config.UndefinedBehaviorSanitizerRuntimeLibrary())
-			}
+			variations = append(variations,
+				blueprint.Variation{Mutator: "link", Variation: "shared"})
+			depTag = cc.SharedDepTag()
+			deps = []string{config.LibclangRuntimeLibrary(mod.toolchain(mctx), "hwasan")}
+		}
+
+		if len(deps) > 0 {
+			mctx.AddFarVariationDependencies(variations, depTag, deps...)
 		}
 	}
 }
