@@ -66,6 +66,7 @@ type Module interface {
 	Enabled(ctx ConfigurableEvaluatorContext) bool
 	Target() Target
 	MultiTargets() []Target
+	RuntimeHostToolDeps() []string
 
 	// ImageVariation returns the image variation of this module.
 	//
@@ -1369,6 +1370,10 @@ func (m *ModuleBase) MultiTargets() []Target {
 
 func (m *ModuleBase) Os() OsType {
 	return m.Target().Os
+}
+
+func (m *ModuleBase) RuntimeHostToolDeps() []string {
+	return m.baseProperties.Runtime_host_tool_deps
 }
 
 func (m *ModuleBase) Host() bool {
