@@ -100,10 +100,10 @@ var (
 		SandboxDisabled: true,
 	})
 	fsConfigRule = pctx.AndroidStaticRule("fs_config_rule", blueprint.RuleParams{
-		Command:         `(cd ${rootDir}; find . -type d | sed 's,$$,/,'; find . \! -type d) | cut -c 3- | sort | sed 's,^,${prefix},' | ${fs_config} -C -D ${rootDir} -R "${prefix}" > ${out}`,
+		Command:         `(cd ${rootDir}; find . -type d | sed 's,$$,/,'; find . \! -type d) | cut -c 3- | sort | sed 's,^,${prefix},' | ${fs_config} -C -D ${productOut} -R "${prefix}" > ${out}`,
 		CommandDeps:     []string{"${fs_config}"},
 		SandboxDisabled: true,
-	}, "rootDir", "prefix")
+	}, "rootDir", "prefix", "productOut")
 	zipFiles = pctx.AndroidStaticRule("SnapshotZipFiles", blueprint.RuleParams{
 		Command:         `${SoongZipCmd}  -r $out.rsp -o $out`,
 		CommandDeps:     []string{"${SoongZipCmd}"},
@@ -1267,7 +1267,29 @@ func (f *filesystem) fileystemStagingDirTimestamp(ctx android.ModuleContext) and
 	return android.PathForModuleOut(ctx, "staging_dir.timestamp")
 }
 
+type fsConfigParams struct {
+	rootDir             string
+	prefix              string
+	productOut          string
+	stagingDirTimestamp android.Path
+	output              android.WritablePath
+}
+
+func buildFsConfig(ctx android.ModuleContext, params fsConfigParams) {
+	ctx.Build(pctx, android.BuildParams{
+		Rule:     fsConfigRule,
+		Implicit: params.stagingDirTimestamp,
+		Output:   params.output,
+		Args: map[string]string{
+			"rootDir":    params.rootDir,
+			"prefix":     params.prefix,
+			"productOut": params.productOut,
+		},
+	})
+}
+
 func (f *filesystem) generateFilesystemConfig(ctx android.ModuleContext, rootDir android.WritableDirectoryPath, rebasedDir android.WritableDirectoryPath) android.Path {
+	out := android.PathForModuleOut(ctx, "filesystem_config.txt")
 	rootDirString := rootDir.String()
 	prefix := f.partitionName() + "/"
 	if f.partitionName() == "system" {
@@ -1281,15 +1303,22 @@ func (f *filesystem) generateFilesystemConfig(ctx android.ModuleContext, rootDir
 	if fsType == cpioType || fsType == compressedCpioType {
 		prefix = ""
 	}
-	out := android.PathForModuleOut(ctx, "filesystem_config.txt")
-	ctx.Build(pctx, android.BuildParams{
-		Rule:   fsConfigRule,
-		Input:  f.fileystemStagingDirTimestamp(ctx), // assemble the staging directory
-		Output: out,
-		Args: map[string]string{
-			"rootDir": rootDirString,
-			"prefix":  prefix,
-		},
+
+	// The host fs_config tool automatically strips trailing "/system" from productOut
+	// (-D flag) when locating config files. However, it does not strip other partition
+	// directory names (e.g. "/vendor" or "/product"). Therefore, for non-system
+	// partitions, productOut must point to the parent of rebasedDir.
+	productOut := rebasedDir.String()
+	if f.partitionName() != "system" {
+		productOut = filepath.Dir(productOut)
+	}
+
+	buildFsConfig(ctx, fsConfigParams{
+		rootDir:             rootDirString,
+		prefix:              prefix,
+		productOut:          productOut,
+		stagingDirTimestamp: f.fileystemStagingDirTimestamp(ctx),
+		output:              out,
 	})
 	return out
 }

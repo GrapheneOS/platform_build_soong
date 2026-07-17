@@ -233,20 +233,22 @@ func (m *dexoptMerger) OutputPath() android.Path {
 }
 
 func (m *dexoptMerger) generateFilesystemConfig(ctx android.ModuleContext, rootDir android.WritableDirectoryPath, rebasedDir android.WritableDirectoryPath, partitionName string, rootdirTimestamp android.Path) android.Path {
+	out := android.PathForModuleOut(ctx, "filesystem_config.txt")
 	rootDirString := rootDir.String()
 	prefix := partitionName + "/"
 	if partitionName == "system" {
 		rootDirString = rebasedDir.String()
 	}
-	out := android.PathForModuleOut(ctx, "filesystem_config.txt")
-	ctx.Build(pctx, android.BuildParams{
-		Rule:   fsConfigRule,
-		Input:  rootdirTimestamp, // assemble the staging directory
-		Output: out,
-		Args: map[string]string{
-			"rootDir": rootDirString,
-			"prefix":  prefix,
-		},
+	productOut := rebasedDir.String()
+	if partitionName != "system" {
+		productOut = filepath.Dir(productOut)
+	}
+	buildFsConfig(ctx, fsConfigParams{
+		rootDir:             rootDirString,
+		prefix:              prefix,
+		productOut:          productOut,
+		stagingDirTimestamp: rootdirTimestamp,
+		output:              out,
 	})
 	return out
 }
