@@ -649,7 +649,6 @@ func (b *BootclasspathFragmentModule) getProfileProviderApexFromSource(ctx andro
 		return "", nil
 	}
 
-
 	profile := b.properties.Dex_preopt.Profile.GetOrDefault(ctx, "")
 	if profile != "" {
 		// If the profile is specified, then it should exist, otherwise fail the build.

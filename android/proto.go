@@ -92,6 +92,10 @@ func GetProtoFlags(ctx ModuleContext, p *ProtoProperties) ProtoFlags {
 	var flags []string
 	var deps Paths
 
+	if len(p.Proto.Additional_deps) > 0 {
+		deps = append(deps, PathsForModuleSrc(ctx, p.Proto.Additional_deps)...)
+	}
+
 	if len(p.Proto.Local_include_dirs) > 0 {
 		localProtoIncludeDirs := PathsForModuleSrc(ctx, p.Proto.Local_include_dirs).Strings()
 		flags = append(flags, JoinWithPrefix(localProtoIncludeDirs, "-I"))
@@ -144,6 +148,9 @@ type ProtoProperties struct {
 
 		// Proto plugin to use as the generator.  Must be a cc_binary_host module.
 		Plugin *string `android:"arch_variant"`
+
+		// list of additional source files (e.g. symlink targets or sibling protos) to add as dependencies for protoc.
+		Additional_deps []string `android:"path,arch_variant"`
 
 		// list of directories that will be added to the protoc include paths.
 		Include_dirs []string

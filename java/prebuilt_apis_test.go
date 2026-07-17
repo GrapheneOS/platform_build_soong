@@ -129,7 +129,7 @@ func TestPrebuiltApis_WithMixedVersionCodes(t *testing.T) {
 
 func TestPrebuiltApis_NextApiDir(t *testing.T) {
 	t.Parallel()
-	runTest := func(t *testing.T, codename string, versionFull string, expectedDir string) {
+	runTest := func(t *testing.T, codename string, versionFull string) {
 		result := android.GroupFixturePreparers(
 			prepareForJavaTest,
 			android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
@@ -156,16 +156,16 @@ func TestPrebuiltApis_NextApiDir(t *testing.T) {
 		rule := mod.Rule("generator")
 		src := rule.Implicits[0].String()
 
-		expectedPath := "prebuilts/sdk/" + expectedDir + "/public/api/foo-incompatibilities.txt"
+		expectedPath := "prebuilts/sdk/dev/public/api/foo-incompatibilities.txt"
 		android.AssertStringEquals(t, "Expected incompatibilities source", expectedPath, src)
 	}
 
 	t.Run("DEV build uses dev", func(t *testing.T) {
-		runTest(t, "DEV" /* codename */, "37.1" /* versionFull */, "dev" /* expectedDir */)
+		runTest(t, "DEV" /* codename */, "37.1" /* versionFull */)
 	})
 
-	t.Run("REL build uses version full", func(t *testing.T) {
-		runTest(t, "REL" /* codename */, "37.1" /* versionFull */, "37.1" /* expectedDir */)
+	t.Run("REL build also uses dev", func(t *testing.T) {
+		runTest(t, "REL" /* codename */, "37.1" /* versionFull */)
 	})
 }
 func TestPrebuiltApis_WithFlags(t *testing.T) {

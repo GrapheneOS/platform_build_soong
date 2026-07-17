@@ -557,19 +557,14 @@ func addDependenciesOntoSelectedBootImageApexes(ctx android.BottomUpMutatorConte
 		}
 	})
 	for _, apex := range apexes {
-		for _, selected := range psi.GetSelectedModulesForApiDomain(apex) {
-			// We need to add a dep on only the apex listed in `contents` of the selected apex_contributions module
-			// This is not available in a structured format in `apex_contributions`, so this hack adds a dep on all `contents`
-			// (some modules like art.module.public.api do not have an apex variation since it is a pure stub module that does not get installed)
-			tag := bootclasspathDependencyTag{
-				typ: dexpreoptBootJar,
-			}
-
-			dep := android.RemoveOptionalPrebuiltPrefix(selected)
-			if ctx.OtherModuleDependencyVariantExists(ctx.Target().Variations(), dep) {
-				ctx.AddFarVariationDependencies(ctx.Target().Variations(), tag, dep)
-			}
+		// We need to add a dep on only the apex listed in `contents` of the selected apex_contributions module
+		// This is not available in a structured format in `apex_contributions`, so this hack adds a dep on all `contents`
+		// (some modules like art.module.public.api do not have an apex variation since it is a pure stub module that does not get installed)
+		tag := bootclasspathDependencyTag{
+			typ: dexpreoptBootJar,
 		}
+
+		psi.AddDependenciesOnSelectedModulesForApiDomain(ctx, apex, tag)
 	}
 }
 

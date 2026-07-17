@@ -756,8 +756,26 @@ func (a *androidDevice) buildSymbolsZip(ctx android.ModuleContext, allInstalledM
 	a.symbolsZipFile = android.PathForModuleOut(ctx, "symbols.zip")
 	a.symbolsMappingFile = android.PathForModuleOut(ctx, "symbols-mapping.textproto")
 
-	allInstalledSymbolsPaths, allInstalledSymbolsMappingPaths := android.BuildSymbolsZip(
-		ctx, allInstalledModules, a.getExtraSymbols(ctx), a.symbolsZipFile, a.symbolsMappingFile)
+	var allInstalledSymbolsPaths, allInstalledSymbolsMappingPaths android.Paths
+
+	if proptools.String(a.deviceProps.Dexopt_symbols_zip) != "" {
+		dexoptSymbolsZip := android.PathForModuleSrc(ctx, *a.deviceProps.Dexopt_symbols_zip)
+		intermediateSymbolsZip := android.PathForModuleOut(ctx, "intermediate_symbols.zip")
+
+		allInstalledSymbolsPaths, allInstalledSymbolsMappingPaths = android.BuildSymbolsZip(
+			ctx, allInstalledModules, a.getExtraSymbols(ctx), intermediateSymbolsZip, a.symbolsMappingFile)
+
+		rule := android.NewRuleBuilder(pctx, ctx)
+		rule.Command().
+			BuiltTool("merge_zips").
+			Output(a.symbolsZipFile).
+			Input(intermediateSymbolsZip).
+			Input(dexoptSymbolsZip)
+		rule.Build("merge_dexopt_symbols", "merge dexopt symbols to symbols.zip")
+	} else {
+		allInstalledSymbolsPaths, allInstalledSymbolsMappingPaths = android.BuildSymbolsZip(
+			ctx, allInstalledModules, a.getExtraSymbols(ctx), a.symbolsZipFile, a.symbolsMappingFile)
+	}
 
 	if !ctx.Config().KatiEnabled() {
 		ctx.Phony("symbols-zip", a.symbolsZipFile, a.symbolsMappingFile)

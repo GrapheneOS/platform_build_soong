@@ -886,10 +886,18 @@ func createRamdisk16k(ctx android.LoadHookContext) string {
 		return ""
 	}
 
+	var kernelSrc string
+	if android.SrcIsModule(kernelPath) != "" {
+		kernelSrc = kernelPath
+	} else {
+		file := android.ExistentPathForSource(ctx, kernelPath)
+		kernelSrc = file.String()
+	}
+
 	name := generatedModuleNameForPartition(ctx.Config(), "ramdisk_16k")
 	props := filesystem.Ramdisk16kImgProperties{
 		System_dep: proptools.StringPtr(fmt.Sprintf(":%s{.modules.zip}", generatedModuleName(ctx.Config(), "system_dlkm-kernel-modules"))),
-		Kernel:     proptools.StringPtr(kernelPath),
+		Kernel:     &kernelSrc,
 	}
 
 	if partitionVars.BoardKernelModulesZip != "" {
@@ -1535,8 +1543,11 @@ func (f *filesystemCreator) createPrebuiltKernelModules(ctx android.LoadHookCont
 			setSrcs(android.ExistentPathsForSources(ctx, partitionVars.BoardKernelModulesZipExtraVendorKernelModules).Strings())
 			props.Zip.Load_file = proptools.StringPtr("vendor_dlkm.modules.load")
 			props.Zip.Blocklist_file = proptools.StringPtr("vendor_dlkm.modules.blocklist")
-			// TODO: Should probably remove the device name from this file
-			props.Zip.Srcs_16k_cfg_file = proptools.StringPtr(fmt.Sprintf("init.insmod.%s.cfg", ctx.Config().DeviceName()))
+			// only configure 16k modules when not booting directly to 16k
+			if partitionVars.BoardKernelPath16k != "" {
+				// TODO: Should probably remove the device name from this file
+				props.Zip.Srcs_16k_cfg_file = proptools.StringPtr(fmt.Sprintf("init.insmod.%s.cfg", ctx.Config().DeviceName()))
+			}
 			// unconditionally add this dep when using a zip, as we don't know if there are actually
 			// kernel modules for the system or not until execution time.
 			props.System_dep = proptools.StringPtr(":" + generatedModuleName(ctx.Config(), "system_dlkm-kernel-modules") + "{.modules.zip}")
