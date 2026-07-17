@@ -2109,7 +2109,7 @@ func (r PrebuiltJsonInfo) GetTypeId() int16 {
 func init() {
 	apexContributionsInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(apexContributionsInfo) })
 	PrebuiltSelectionInfoMapGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(PrebuiltSelectionInfoMap) })
-	PrebuiltSelectionInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(PrebuiltSelectionInfo) })
+	prebuiltSelectionInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(prebuiltSelectionInfo) })
 }
 
 func (r apexContributionsInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
@@ -2217,7 +2217,7 @@ func (r PrebuiltSelectionInfoMap) Encode(ctx gobtools.EncContext, buf *bytes.Buf
 }
 
 func (r PrebuiltSelectionInfoMap) CustomHash(hasher *proptools.Hasher) error {
-	hasher.WriteString(":.map[string]PrebuiltSelectionInfo")
+	hasher.WriteString(":.map[string]prebuiltSelectionInfo")
 	hasher.WriteInt(len(r))
 	val1 := make([]string, 0, len(r))
 	for val3 := range r {
@@ -2243,10 +2243,10 @@ func (r *PrebuiltSelectionInfoMap) Decode(ctx gobtools.EncContext, buf *bytes.Re
 		return err
 	}
 	if val1 != -1 {
-		(*r) = make(map[string]PrebuiltSelectionInfo, val1)
+		(*r) = make(map[string]prebuiltSelectionInfo, val1)
 		for val2 := 0; val2 < int(val1); val2++ {
 			var val3 string
-			var val4 PrebuiltSelectionInfo
+			var val4 prebuiltSelectionInfo
 			err = gobtools.DecodeString(buf, &val3)
 			if err != nil {
 				return err
@@ -2267,7 +2267,7 @@ func (r PrebuiltSelectionInfoMap) GetTypeId() int16 {
 	return PrebuiltSelectionInfoMapGobRegId
 }
 
-func (r PrebuiltSelectionInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
+func (r prebuiltSelectionInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 	var err error
 
 	if err = gobtools.EncodeString(buf, r.selectedModuleName); err != nil {
@@ -2284,8 +2284,8 @@ func (r PrebuiltSelectionInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer
 	return err
 }
 
-func (r PrebuiltSelectionInfo) CustomHash(hasher *proptools.Hasher) error {
-	hasher.WriteString(":android.PrebuiltSelectionInfo")
+func (r prebuiltSelectionInfo) CustomHash(hasher *proptools.Hasher) error {
+	hasher.WriteString(":android.prebuiltSelectionInfo")
 	hasher.WriteInt(3)
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.selectedModuleName)
@@ -2296,7 +2296,7 @@ func (r PrebuiltSelectionInfo) CustomHash(hasher *proptools.Hasher) error {
 	return nil
 }
 
-func (r *PrebuiltSelectionInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
+func (r *prebuiltSelectionInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 	var err error
 
 	err = gobtools.DecodeString(buf, &r.selectedModuleName)
@@ -2317,10 +2317,10 @@ func (r *PrebuiltSelectionInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reade
 	return err
 }
 
-var PrebuiltSelectionInfoGobRegId int16
+var prebuiltSelectionInfoGobRegId int16
 
-func (r PrebuiltSelectionInfo) GetTypeId() int16 {
-	return PrebuiltSelectionInfoGobRegId
+func (r prebuiltSelectionInfo) GetTypeId() int16 {
+	return prebuiltSelectionInfoGobRegId
 }
 
 // end of apex_contributions.go
