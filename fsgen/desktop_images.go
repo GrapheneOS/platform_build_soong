@@ -168,6 +168,11 @@ func createDesktopImages(ctx android.LoadHookContext, partitions allGeneratedPar
 			return nil
 		}
 
+		var recoveryKernel *string
+		if !partitionVars.ProductBuildRecoveryMedia {
+			recoveryKernel = proptools.StringPtr(":" + ctx.Config().DeviceName() + "-recovery-kernel")
+		}
+
 		// 3. Pack Recovery Image
 		packRecoveryImageName := generatedModuleName(ctx.Config(), "desktop_recovery_image")
 		ctx.CreateModule(
@@ -175,6 +180,7 @@ func createDesktopImages(ctx android.LoadHookContext, partitions allGeneratedPar
 			&struct{ Name *string }{Name: proptools.StringPtr(packRecoveryImageName)},
 			&filesystem.DesktopRecoveryImageProperties{
 				Firmware_module: proptools.StringPtr(":" + firmwareModule),
+				Recovery_kernel: recoveryKernel,
 				Algorithm:       proptools.StringPtr("SHA256_RSA8192"),
 				Key:             proptools.StringPtr(":desktop-testkey-recovery-rsa8192"),
 				Partitions:      desktopPartitions,

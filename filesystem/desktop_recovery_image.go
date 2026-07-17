@@ -45,9 +45,9 @@ func DesktopRecoveryImageFactory() android.Module {
 }
 
 func (p *desktopRecoveryImage) DepsMutator(ctx android.BottomUpMutatorContext) {
-	ctx.AddHostToolDependencies("desktop_recovery_kernel_builder")
 	ctx.AddHostToolDependencies("pack_image")
 	if p.properties.Recovery_kernel == nil {
+		ctx.AddHostToolDependencies("desktop_recovery_kernel_builder")
 		ctx.AddDependency(ctx.Module(), recoveryMediaDep, "recovery_media")
 		ctx.AddDependency(ctx.Module(), recoveryMediaRcDep, "recovery_media_init_rc_config")
 
