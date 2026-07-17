@@ -487,26 +487,8 @@ func (o *osTransitionMutator) split(ctx BaseModuleContext) ([]string, *allOsInfo
 	return osNames, allOsInfo
 }
 
-var splitAllAllowlist = []string{
-	"okio-lib",   // source library in root namespace with a prebuilt in a non root namespace.
-	"libtonemap", // source library in root namespace with a prebuilt in a non root namespace.
-}
-
 // splitAllOsArchCommon returns true if all the supported variants should be created upfront.
 func splitAllOsArchCommon(ctx BaseModuleContext) bool {
-	if p := GetEmbeddedPrebuilt(ctx.Module()); p != nil {
-		return true
-	}
-	if ctx.OtherModuleExists("prebuilt_" + ctx.ModuleName()) {
-		// Os and Arch run before the prebuilts mutators.
-		// This uses a naming convention to determine if this is a source module.
-		//
-		// This does not handle cases where the prebuilt exists in a non root namespace.
-		return true
-	}
-	if InList(ctx.ModuleName(), splitAllAllowlist) {
-		return true
-	}
 	if strings.Contains(ctx.ModuleType(), "test") {
 		// Keep the frontloaded variant creation for all tests for compatibility with atest,
 		// and test_suites.go which creates the test suites using a singleton.
