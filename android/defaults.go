@@ -14,6 +14,8 @@
 
 package android
 
+//go:generate go run ../../blueprint/gobtools/codegen
+
 import (
 	"reflect"
 
@@ -27,6 +29,8 @@ type defaultsDependencyTag struct {
 
 var DefaultsDepTag defaultsDependencyTag
 
+// TODO(b/525555730): Expand `copyfrom` annotation usage to additional common properties.
+// @auto-generate: copyfrom
 type defaultsProperties struct {
 	Defaults []string
 }
