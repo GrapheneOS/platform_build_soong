@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"android/soong/android"
+	"android/soong/dexpreopt"
 	"android/soong/java"
 )
 
@@ -340,7 +341,7 @@ var dexpreoptBootBpFmt = `
 			contents: ["prebuilt_com.android.connectivity"],
 			api_domain: "com.android.connectivity",
 		}
-	`
+`
 
 var dexpreoptBootPreparer = android.GroupFixturePreparers(
 	java.PrepareForTestWithDexpreopt,
@@ -351,6 +352,8 @@ var dexpreoptBootPreparer = android.GroupFixturePreparers(
 	PrepareForTestWithApexBuildComponents,
 	prepareForTestWithArtApex,
 	prepareForTestWithMainlineApex,
+	dexpreopt.PrepareForTestWithDexpreoptConfig,
+	dexpreopt.FixtureSetEnableUffdGc("false"),
 )
 
 func testDexpreoptBoot(t *testing.T, ruleFile string, expectedInputs, expectedOutputs []string, preferPrebuilt bool) {
@@ -379,6 +382,10 @@ func testDexpreoptBoot(t *testing.T, ruleFile string, expectedInputs, expectedOu
 	android.AssertStringPathsRelativeToTopEquals(t, "inputs", result.Config, expectedInputs, inputs)
 
 	android.AssertStringPathsRelativeToTopEquals(t, "outputs", result.Config, expectedOutputs, outputs)
+
+	singleton := result.SingletonForTests(t, "dexpreopt-soong-config")
+	flagFileRule := singleton.MaybeOutput("out/soong/dexpreopt/allow_profile_code_flag.txt")
+	android.AssertBoolEquals(t, "allow_profile_code_flag.txt rule exists", true, flagFileRule.Rule != nil)
 }
 
 func TestDexpreoptBootJarsWithSourceArtApex(t *testing.T) {
@@ -465,6 +472,75 @@ func TestDexpreoptBootJarsWithSourceMainlineApex(t *testing.T) {
 	}
 
 	testDexpreoptBoot(t, ruleFile, expectedInputs, expectedOutputs, false)
+}
+
+func TestDexpreoptBootJarsWithDisablePreoptBootImageEnabled(t *testing.T) {
+	t.Parallel()
+	ruleFile := "out/soong/dexpreopt_arm64/dex_bootjars/android/system/framework/arm64/boot.art"
+
+	expectedInputs := []string{
+		"out/soong/dexpreopt_arm64/dex_bootjars_input/core-oj.jar",
+		"out/soong/dexpreopt_arm64/dex_bootjars_input/foo.jar",
+		"out/soong/dexpreopt_arm64/dex_bootjars_input/bar.jar",
+		"out/soong/dexpreopt_arm64/dex_bootjars_input/baz.jar",
+		"out/soong/.intermediates/art-bootclasspath-fragment/android_common_com.android.art/art-bootclasspath-fragment/boot.prof",
+		"out/soong/.intermediates/com.android.os.statsd-bootclasspath-fragment/android_common_com.android.os.statsd/com.android.os.statsd-bootclasspath-fragment/boot.prof",
+		"out/soong/.intermediates/com.android.connectivity-bootclasspath-fragment/android_common_com.android.connectivity/com.android.connectivity-bootclasspath-fragment/boot.prof",
+		"out/soong/.intermediates/default/java/dex_bootjars/android_common/boot/boot.prof",
+		"out/soong/dexpreopt/uffd_gc_flag.txt",
+		"out/soong/dexpreopt/assume_value_flags.txt",
+		"out/soong/dexpreopt/allow_profile_code_flag.txt",
+	}
+
+	expectedOutputs := []string{
+		"out/soong/dexpreopt_arm64/dex_bootjars/android/system/framework/arm64/boot.invocation",
+		"out/soong/dexpreopt_arm64/dex_bootjars/android/system/framework/arm64/boot.art",
+		"out/soong/dexpreopt_arm64/dex_bootjars/android/system/framework/arm64/boot-foo.art",
+		"out/soong/dexpreopt_arm64/dex_bootjars/android/system/framework/arm64/boot-bar.art",
+		"out/soong/dexpreopt_arm64/dex_bootjars/android/system/framework/arm64/boot-baz.art",
+		"out/soong/dexpreopt_arm64/dex_bootjars/android/system/framework/arm64/boot.oat",
+		"out/soong/dexpreopt_arm64/dex_bootjars/android/system/framework/arm64/boot-foo.oat",
+		"out/soong/dexpreopt_arm64/dex_bootjars/android/system/framework/arm64/boot-bar.oat",
+		"out/soong/dexpreopt_arm64/dex_bootjars/android/system/framework/arm64/boot-baz.oat",
+		"out/soong/dexpreopt_arm64/dex_bootjars/android/system/framework/arm64/boot.vdex",
+		"out/soong/dexpreopt_arm64/dex_bootjars/android/system/framework/arm64/boot-foo.vdex",
+		"out/soong/dexpreopt_arm64/dex_bootjars/android/system/framework/arm64/boot-bar.vdex",
+		"out/soong/dexpreopt_arm64/dex_bootjars/android/system/framework/arm64/boot-baz.vdex",
+		"out/soong/dexpreopt_arm64/dex_bootjars_unstripped/android/system/framework/arm64/boot.oat",
+		"out/soong/dexpreopt_arm64/dex_bootjars_unstripped/android/system/framework/arm64/boot-foo.oat",
+		"out/soong/dexpreopt_arm64/dex_bootjars_unstripped/android/system/framework/arm64/boot-bar.oat",
+		"out/soong/dexpreopt_arm64/dex_bootjars_unstripped/android/system/framework/arm64/boot-baz.oat",
+	}
+
+	fixture := android.GroupFixturePreparers(
+		dexpreoptBootPreparer,
+		// Disable preopt globally, but leave boot images enabled.
+		dexpreopt.FixtureDisableDexpreopt(true),
+		dexpreopt.FixtureDisableDexpreoptBootImages(false),
+	)
+
+	result := fixture.RunTestWithBp(t, sourceArtBp+fmt.Sprintf(prebuiltArtBpFmt+dexpreoptBootBpFmt, false))
+
+	dexBootJars := result.ModuleForTests(t, "dex_bootjars", "android_common")
+	rule := dexBootJars.Output(ruleFile)
+
+	inputs := rule.Implicits.Strings()
+	sort.Strings(inputs)
+	sort.Strings(expectedInputs)
+
+	outputs := append(android.WritablePaths{rule.Output}, rule.ImplicitOutputs...).Strings()
+	sort.Strings(outputs)
+	sort.Strings(expectedOutputs)
+
+	android.AssertStringPathsRelativeToTopEquals(t, "inputs", result.Config, expectedInputs, inputs)
+	android.AssertStringPathsRelativeToTopEquals(t, "outputs", result.Config, expectedOutputs, outputs)
+
+	// Check if there is a rule to build allow_profile_code_flag.txt.
+	singleton := result.SingletonForTests(t, "dexpreopt-soong-config")
+	flagFileRule := singleton.MaybeOutput("out/soong/dexpreopt/allow_profile_code_flag.txt")
+	if flagFileRule.Rule == nil {
+		t.Errorf("Expected rule for allow_profile_code_flag.txt, but it is missing")
+	}
 }
 
 // The only difference is that the ART profile should be deapexed from the prebuilt APEX. Other
