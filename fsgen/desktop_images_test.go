@@ -14,209 +14,225 @@ import (
 	"github.com/google/blueprint/proptools"
 )
 
+var desktopImagesTestPreparer = android.GroupFixturePreparers(
+	android.PrepareForIntegrationTestWithAndroid,
+	android.PrepareForTestWithAndroidBuildComponents,
+	android.PrepareForTestWithAllowMissingDependencies,
+	filesystem.PrepareForTestWithFilesystemBuildComponents,
+	genrule.PrepareForTestWithGenRuleBuildComponents,
+	cc.PrepareForTestWithCcBuildComponents,
+	prepareForTestWithFsgenBuildComponents,
+	phony.PrepareForTestWithPhony,
+	android.FixtureRegisterWithContext(golang.RegisterGoModuleTypes),
+	android.FixtureAddTextFile("zstd_bin", ""),
+	android.FixtureAddTextFile("zstd.go", "package main\nfunc main() {}\n"),
+	android.FixtureModifyConfig(func(config android.Config) {
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.PackDesktopFilesystemImages = true
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.AndroidDesktopMigrationImage = true
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductBuildDesktopRecoveryImage = true
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.DesktopFirmwareModule = "firmware"
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardAvbDebugKeyPath = "external/avb/testkey.pem"
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardAvbEnable = true
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardBootHeaderVersion = "4"
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardInitBootHeaderVersion = "4"
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductBuildVendorBootImage = "true"
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BuildingRamdiskImage = true
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BuildingVbmetaImage = true
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductBuildBootImage = true
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductBuildInitBootImage = true
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardPrebuiltBootImage = "boot.img"
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardUsesProvisionImage = true
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProvisionConsolePort = "ttyS0"
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProvisionConsoleBaud = "115200"
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardAvbProvisionKeyPath = "external/avb/testkey.pem"
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardAvbProvisionAlgorithm = "SHA256_RSA4096"
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductProvisionProperties = []string{"ro.provisionable=true"}
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardVendorRamdiskFragments = []string{"dlkm"}
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.PartitionQualifiedVariables = map[string]android.PartitionQualifiedVariablesType{
+			"vendor_boot":    {BuildingImage: true},
+			"vendor_ramdisk": {BuildingImage: true},
+			"vbmeta":         {BuildingImage: true},
+		}
+	}),
+	android.FixtureAddTextFile("external/avb/testkey.pem", ""),
+	android.FixtureAddTextFile("external/avb/test/data/testkey_rsa4096.pem", ""),
+	android.FixtureAddTextFile("device/google/desktop/common/testkeys/testkey_recovery_rsa8192.pem", ""),
+	android.FixtureAddTextFile("boot.img", ""),
+	android.FixtureMergeMockFs(android.MockFS{
+		"ramdisk_node_list/ramdisk_node_list": nil,
+		"ramdisk_node_list/Android.bp": []byte(`
+			filegroup {
+				name: "ramdisk_node_list",
+				srcs: ["ramdisk_node_list"],
+			}
+		`),
+		"build/soong/fsgen/Android.bp": []byte(`
+			soong_filesystem_creator {
+				name: "soong_filesystem_creator",
+			}
+		`),
+		"device/google/desktop/common/testkeys/Android.bp": []byte(`
+			filegroup {
+				name: "desktop-testkey-recovery-rsa8192",
+				srcs: ["testkey_recovery_rsa8192.pem"],
+			}
+		`),
+		"device/google/desktop/common/recovery_media/Android.bp": []byte(`
+			filegroup {
+				name: "recovery_media",
+				srcs: ["recovery_media"],
+			}
+			filegroup {
+				name: "recovery_media_init_rc_config",
+				srcs: ["recovery_media.rc"],
+			}
+			filegroup {
+				name: "cgpt",
+				srcs: ["cgpt"],
+			}
+			filegroup {
+				name: "partition-common-device",
+				srcs: ["partition-common.sh"],
+			}
+			filegroup {
+				name: "partition-script-device",
+				srcs: ["partition-script.sh"],
+			}
+			filegroup {
+				name: "partition-common-cgpt-device",
+				srcs: ["partition-common-cgpt.sh"],
+			}
+		`),
+		"device/google/desktop/common/recovery_media/recovery_media":           nil,
+		"device/google/desktop/common/recovery_media/recovery_media.rc":        nil,
+		"device/google/desktop/common/recovery_media/cgpt":                     nil,
+		"device/google/desktop/common/recovery_media/partition-common.sh":      nil,
+		"device/google/desktop/common/recovery_media/partition-script.sh":      nil,
+		"device/google/desktop/common/recovery_media/partition-common-cgpt.sh": nil,
+		"device/google/desktop/common/provision/Android.bp": []byte(`
+			filegroup {
+				name: "provision_daemon",
+				srcs: ["provision_daemon"],
+			}
+			filegroup {
+				name: "provision_daemon_init_rc_config",
+				srcs: ["provision_daemon.rc"],
+			}
+			filegroup {
+				name: "provision_ui",
+				srcs: ["provision_ui"],
+			}
+			filegroup {
+				name: "curl",
+				srcs: ["curl"],
+			}
+			filegroup {
+				name: "futility",
+				srcs: ["futility"],
+			}
+			filegroup {
+				name: "al-install",
+				srcs: ["al-install.sh"],
+			}
+		`),
+		"device/google/desktop/common/provision/provision_daemon":    nil,
+		"device/google/desktop/common/provision/provision_daemon.rc": nil,
+		"device/google/desktop/common/provision/provision_ui":        nil,
+		"device/google/desktop/common/provision/curl":                nil,
+		"device/google/desktop/common/provision/futility":            nil,
+		"device/google/desktop/common/provision/al-install.sh":       nil,
+		"device/google/desktop/recovery/Android.bp": []byte(`
+			filegroup {
+				name: "test_device-recovery-kernel",
+				srcs: ["recovery_kernel.img"],
+			}
+		`),
+		"device/google/desktop/recovery/recovery_kernel.img": nil,
+	}),
+)
+
+var desktopImagesTestBp = `
+	phony {
+		name: "pack_image",
+		host_supported: true,
+	}
+	phony {
+		name: "pack_migration_image",
+		host_supported: true,
+	}
+	phony {
+		name: "cpio",
+		host_supported: true,
+	}
+	phony {
+		name: "lz4",
+		host_supported: true,
+	}
+	phony {
+		name: "mkfs.erofs",
+		host_supported: true,
+	}
+	phony {
+		name: "desktop_insecure_recovery_image_builder",
+		host_supported: true,
+	}
+	phony {
+		name: "sgdisk",
+		host_supported: true,
+	}
+	phony {
+		name: "mkuserimg_mke2fs",
+		host_supported: true,
+	}
+	phony {
+		name: "mkbootfs",
+		host_supported: true,
+	}
+	blueprint_go_binary {
+		name: "zstd",
+		srcs: ["zstd.go"],
+	}
+	phony {
+		name: "desktop_recovery_kernel_builder",
+		host_supported: true,
+	}
+	phony {
+		name: "gzip",
+		host_supported: true,
+	}
+	phony {
+		name: "toybox",
+		host_supported: true,
+	}
+	filegroup {
+		name: "firmware",
+		srcs: ["firmware.squashfs"],
+	}
+	filegroup {
+		name: "gen-partition-image",
+		srcs: ["partition.img"],
+	}
+	phony {
+		name: "make_provision_ramdisk",
+		host_supported: true,
+	}
+	phony {
+		name: "make_vendor_boot_provision",
+		host_supported: true,
+	}
+	phony {
+		name: "make_provision_image",
+		host_supported: true,
+	}
+`
+
 func TestDesktopImagesGenerationSpec(t *testing.T) {
 	result := android.GroupFixturePreparers(
-		android.PrepareForIntegrationTestWithAndroid,
-		android.PrepareForTestWithAndroidBuildComponents,
-		android.PrepareForTestWithAllowMissingDependencies,
-		filesystem.PrepareForTestWithFilesystemBuildComponents,
-		genrule.PrepareForTestWithGenRuleBuildComponents,
-		cc.PrepareForTestWithCcBuildComponents,
-		prepareForTestWithFsgenBuildComponents,
-		phony.PrepareForTestWithPhony,
-		android.FixtureRegisterWithContext(golang.RegisterGoModuleTypes),
-		android.FixtureAddTextFile("zstd_bin", ""),
-		android.FixtureAddTextFile("zstd.go", "package main\nfunc main() {}\n"),
+		desktopImagesTestPreparer,
 		android.FixtureModifyConfig(func(config android.Config) {
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.PackDesktopFilesystemImages = true
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.AndroidDesktopMigrationImage = true
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductBuildDesktopRecoveryImage = true
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.DesktopFirmwareModule = "firmware"
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardAvbDebugKeyPath = "external/avb/testkey.pem"
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardAvbEnable = true
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardBootHeaderVersion = "4"
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardInitBootHeaderVersion = "4"
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductBuildVendorBootImage = "true"
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BuildingRamdiskImage = true
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BuildingVbmetaImage = true
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductBuildBootImage = true
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductBuildInitBootImage = true
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardPrebuiltBootImage = "boot.img"
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardUsesProvisionImage = true
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProvisionConsolePort = "ttyS0"
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProvisionConsoleBaud = "115200"
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardAvbProvisionKeyPath = "external/avb/testkey.pem"
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardAvbProvisionAlgorithm = "SHA256_RSA4096"
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductProvisionProperties = []string{"ro.provisionable=true"}
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardVendorRamdiskFragments = []string{"dlkm"}
-			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.PartitionQualifiedVariables = map[string]android.PartitionQualifiedVariablesType{
-				"vendor_boot":    {BuildingImage: true},
-				"vendor_ramdisk": {BuildingImage: true},
-				"vbmeta":         {BuildingImage: true},
-			}
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductBuildRecoveryMedia = true
 		}),
-		android.FixtureAddTextFile("external/avb/testkey.pem", ""),
-		android.FixtureAddTextFile("external/avb/test/data/testkey_rsa4096.pem", ""),
-		android.FixtureAddTextFile("device/google/desktop/common/testkeys/testkey_recovery_rsa8192.pem", ""),
-		android.FixtureAddTextFile("boot.img", ""),
-		android.FixtureMergeMockFs(android.MockFS{
-			"ramdisk_node_list/ramdisk_node_list": nil,
-			"ramdisk_node_list/Android.bp": []byte(`
-				filegroup {
-					name: "ramdisk_node_list",
-					srcs: ["ramdisk_node_list"],
-				}
-			`),
-			"build/soong/fsgen/Android.bp": []byte(`
-				soong_filesystem_creator {
-					name: "soong_filesystem_creator",
-				}
-			`),
-			"device/google/desktop/common/testkeys/Android.bp": []byte(`
-				filegroup {
-					name: "desktop-testkey-recovery-rsa8192",
-					srcs: ["testkey_recovery_rsa8192.pem"],
-				}
-			`),
-			"device/google/desktop/common/recovery_media/Android.bp": []byte(`
-				filegroup {
-					name: "recovery_media",
-					srcs: ["recovery_media"],
-				}
-				filegroup {
-					name: "recovery_media_init_rc_config",
-					srcs: ["recovery_media.rc"],
-				}
-				filegroup {
-					name: "cgpt",
-					srcs: ["cgpt"],
-				}
-				filegroup {
-					name: "partition-common-device",
-					srcs: ["partition-common.sh"],
-				}
-				filegroup {
-					name: "partition-script-device",
-					srcs: ["partition-script.sh"],
-				}
-				filegroup {
-					name: "partition-common-cgpt-device",
-					srcs: ["partition-common-cgpt.sh"],
-				}
-			`),
-			"device/google/desktop/common/recovery_media/recovery_media":           nil,
-			"device/google/desktop/common/recovery_media/recovery_media.rc":        nil,
-			"device/google/desktop/common/recovery_media/cgpt":                     nil,
-			"device/google/desktop/common/recovery_media/partition-common.sh":      nil,
-			"device/google/desktop/common/recovery_media/partition-script.sh":      nil,
-			"device/google/desktop/common/recovery_media/partition-common-cgpt.sh": nil,
-			"device/google/desktop/common/provision/Android.bp": []byte(`
-				filegroup {
-					name: "provision_daemon",
-					srcs: ["provision_daemon"],
-				}
-				filegroup {
-					name: "provision_daemon_init_rc_config",
-					srcs: ["provision_daemon.rc"],
-				}
-				filegroup {
-					name: "provision_ui",
-					srcs: ["provision_ui"],
-				}
-				filegroup {
-					name: "curl",
-					srcs: ["curl"],
-				}
-				filegroup {
-					name: "futility",
-					srcs: ["futility"],
-				}
-				filegroup {
-					name: "al-install",
-					srcs: ["al-install.sh"],
-				}
-			`),
-			"device/google/desktop/common/provision/provision_daemon":    nil,
-			"device/google/desktop/common/provision/provision_daemon.rc": nil,
-			"device/google/desktop/common/provision/provision_ui":        nil,
-			"device/google/desktop/common/provision/curl":                nil,
-			"device/google/desktop/common/provision/futility":            nil,
-			"device/google/desktop/common/provision/al-install.sh":       nil,
-		}),
-	).RunTestWithBp(t, `
-		phony {
-			name: "pack_image",
-			host_supported: true,
-		}
-		phony {
-			name: "pack_migration_image",
-			host_supported: true,
-		}
-		phony {
-			name: "cpio",
-			host_supported: true,
-		}
-		phony {
-			name: "lz4",
-			host_supported: true,
-		}
-		phony {
-			name: "mkfs.erofs",
-			host_supported: true,
-		}
-		phony {
-			name: "desktop_insecure_recovery_image_builder",
-			host_supported: true,
-		}
-		phony {
-			name: "sgdisk",
-			host_supported: true,
-		}
-		phony {
-			name: "mkuserimg_mke2fs",
-			host_supported: true,
-		}
-		phony {
-			name: "mkbootfs",
-			host_supported: true,
-		}
-		blueprint_go_binary {
-			name: "zstd",
-			srcs: ["zstd.go"],
-		}
-		phony {
-			name: "desktop_recovery_kernel_builder",
-			host_supported: true,
-		}
-		phony {
-			name: "gzip",
-			host_supported: true,
-		}
-		phony {
-			name: "toybox",
-			host_supported: true,
-		}
-		filegroup {
-			name: "firmware",
-			srcs: ["firmware.squashfs"],
-		}
-		filegroup {
-			name: "gen-partition-image",
-			srcs: ["partition.img"],
-		}
-		phony {
-			name: "make_provision_ramdisk",
-			host_supported: true,
-		}
-		phony {
-			name: "make_vendor_boot_provision",
-			host_supported: true,
-		}
-		phony {
-			name: "make_provision_image",
-			host_supported: true,
-		}
-	`)
+	).RunTestWithBp(t, desktopImagesTestBp)
 
 	if len(result.Errs) > 0 {
 		for _, err := range result.Errs {
@@ -326,4 +342,23 @@ func assertArchive(t *testing.T, result *android.TestResult, name, expectedCmd s
 	if distDest != nil {
 		android.AssertStringEquals(t, name+" dist dest", *distDest, *info.Dists[0].Dest)
 	}
+}
+
+func TestCreateDesktopRecoveryImage_PrebuiltKernel(t *testing.T) {
+	result := android.GroupFixturePreparers(
+		desktopImagesTestPreparer,
+		android.FixtureModifyConfig(func(config android.Config) {
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductBuildRecoveryMedia = false
+		}),
+	).RunTestWithBp(t, desktopImagesTestBp)
+
+	if len(result.Errs) > 0 {
+		for _, err := range result.Errs {
+			t.Errorf("Error during test run: %s", err)
+		}
+		t.FailNow()
+	}
+
+	recModuleName := generatedModuleName(result.Config, "desktop_recovery_image")
+	assertSboxCommand(t, result, recModuleName, "android_arm64_armv8-a", "recovery.sbox.textproto", "cp ")
 }

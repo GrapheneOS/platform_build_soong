@@ -1962,14 +1962,12 @@ var ApexKeyPathInfoProvider = blueprint.NewProvider[ApexKeyPathInfo]()
 
 func (a *androidDevice) generateFilesystemConfigForTargetFiles(ctx android.ModuleContext, builder *android.RuleBuilder, stagingDirTimestamp android.Path, targetFilesDir, stagingDir, filename string) {
 	fsConfigOut := android.PathForModuleOut(ctx, filename)
-	ctx.Build(pctx, android.BuildParams{
-		Rule:     fsConfigRule,
-		Implicit: stagingDirTimestamp,
-		Output:   fsConfigOut,
-		Args: map[string]string{
-			"rootDir": stagingDir,
-			"prefix":  "",
-		},
+	buildFsConfig(ctx, fsConfigParams{
+		rootDir:             stagingDir,
+		prefix:              "",
+		productOut:          stagingDir,
+		stagingDirTimestamp: stagingDirTimestamp,
+		output:              fsConfigOut,
 	})
 	builder.Command().Textf("cp").Input(fsConfigOut).Textf(" %s/META/", targetFilesDir)
 }

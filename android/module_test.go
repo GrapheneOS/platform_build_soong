@@ -17,9 +17,12 @@ package android
 import (
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/google/blueprint/proptools"
 )
 
 func TestSrcIsModule(t *testing.T) {
@@ -748,6 +751,202 @@ test {
 
 			AssertDeepEquals(t, "foo ", tc.expectedProps, foo.propertiesWithValues())
 		})
+	}
+}
+
+func populateFieldsWithTestValues(v reflect.Value) {
+	if !v.CanSet() {
+		return
+	}
+	switch v.Kind() {
+	case reflect.Pointer:
+		if v.IsNil() {
+			elemType := v.Type().Elem()
+			newVal := reflect.New(elemType)
+			populateFieldsWithTestValues(newVal.Elem())
+			v.Set(newVal)
+		} else {
+			populateFieldsWithTestValues(v.Elem())
+		}
+	case reflect.Slice:
+		if v.IsNil() || v.Len() == 0 {
+			elemType := v.Type().Elem()
+			newElem := reflect.Zero(elemType)
+			if elemType.Kind() == reflect.Pointer || elemType.Kind() == reflect.Slice || elemType.Kind() == reflect.Struct {
+				newElemVal := reflect.New(elemType).Elem()
+				populateFieldsWithTestValues(newElemVal)
+				newElem = newElemVal
+			} else if elemType.Kind() == reflect.String {
+				newElem = reflect.ValueOf("test_str")
+			}
+			newSlice := reflect.MakeSlice(v.Type(), 1, 1)
+			newSlice.Index(0).Set(newElem)
+			v.Set(newSlice)
+		} else {
+			for i := 0; i < v.Len(); i++ {
+				populateFieldsWithTestValues(v.Index(i))
+			}
+		}
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			if v.Type().Field(i).PkgPath == "" {
+				populateFieldsWithTestValues(v.Field(i))
+			}
+		}
+	}
+}
+
+func checkNoAliasedPointersOrSlices(prefix string, sVal, dVal reflect.Value) []string {
+	var errs []string
+	if sVal.Kind() != dVal.Kind() {
+		return nil
+	}
+	switch dVal.Kind() {
+	case reflect.Pointer:
+		if !dVal.IsNil() && dVal.Pointer() == sVal.Pointer() {
+			errs = append(errs, fmt.Sprintf("Field %s shares pointer address with src (aliased pointer)", prefix))
+		}
+		if !sVal.IsNil() && !dVal.IsNil() && sVal.Pointer() != dVal.Pointer() {
+			errs = append(errs, checkNoAliasedPointersOrSlices(prefix, sVal.Elem(), dVal.Elem())...)
+		}
+	case reflect.Slice:
+		if !dVal.IsNil() && !sVal.IsNil() && sVal.Len() > 0 && dVal.UnsafePointer() == sVal.UnsafePointer() {
+			errs = append(errs, fmt.Sprintf("Field %s shares backing array pointer with src (aliased slice)", prefix))
+		}
+		if sVal.Len() != dVal.Len() {
+			errs = append(errs, fmt.Sprintf("Field %s slice length mismatch: src len %d != dst len %d", prefix, sVal.Len(), dVal.Len()))
+		}
+		for i := 0; i < min(sVal.Len(), dVal.Len()); i++ {
+			if sVal.Type().Elem().Kind() != reflect.Struct {
+				errs = append(errs, checkNoAliasedPointersOrSlices(fmt.Sprintf("%s[%d]", prefix, i), sVal.Index(i), dVal.Index(i))...)
+			}
+		}
+	case reflect.Struct:
+		typ := dVal.Type()
+		for i := 0; i < typ.NumField(); i++ {
+			field := typ.Field(i)
+			if field.PkgPath != "" {
+				continue
+			}
+			fName := field.Name
+			if prefix != "" {
+				fName = prefix + "." + field.Name
+			}
+			errs = append(errs, checkNoAliasedPointersOrSlices(fName, sVal.Field(i), dVal.Field(i))...)
+		}
+	}
+	return errs
+}
+
+func TestCommonPropertiesCopyFromCompleteness(t *testing.T) {
+	src := commonProperties{
+		HideFromMake:        true,
+		SkipInstall:         true,
+		DebugName:           "test_module",
+		DebugNamespace:      "test_namespace",
+		DebugMutators:       []string{"mutator1", "mutator2"},
+		DebugVariations:     []string{"var1", "var2"},
+		MissingDeps:         []string{"dep1"},
+		CompileMultiTargets: []Target{{Os: Linux, Arch: Arch{ArchType: X86_64}}},
+	}
+
+	srcVal := reflect.ValueOf(&src).Elem()
+	populateFieldsWithTestValues(srcVal)
+
+	dst := commonProperties{}
+	if !dst.CopyFrom(&src) {
+		t.Fatalf("commonProperties.CopyFrom returned false")
+	}
+
+	dstVal := reflect.ValueOf(&dst).Elem()
+	errs := checkNoAliasedPointersOrSlices("", srcVal, dstVal)
+	for _, err := range errs {
+		t.Error(err)
+	}
+}
+
+func TestCheckNoAliasedPointersOrSlices(t *testing.T) {
+	type testStruct struct {
+		Slice []string
+	}
+
+	t.Run("equal_length_no_alias", func(t *testing.T) {
+		s := testStruct{Slice: []string{"a", "b"}}
+		d := testStruct{Slice: []string{"a", "b"}}
+		errs := checkNoAliasedPointersOrSlices("test", reflect.ValueOf(s), reflect.ValueOf(d))
+		if len(errs) > 0 {
+			t.Errorf("expected pass, got errors: %v", errs)
+		}
+	})
+
+	t.Run("aliased_slice", func(t *testing.T) {
+		slice := []string{"a", "b"}
+		s := testStruct{Slice: slice}
+		d := testStruct{Slice: slice}
+		errs := checkNoAliasedPointersOrSlices("test", reflect.ValueOf(s), reflect.ValueOf(d))
+		if len(errs) == 0 {
+			t.Errorf("expected failure due to aliased slice, but got no errors")
+		}
+	})
+
+	t.Run("mismatched_length_dst_longer", func(t *testing.T) {
+		s := testStruct{Slice: []string{"a"}}
+		d := testStruct{Slice: []string{"a", "b"}}
+		errs := checkNoAliasedPointersOrSlices("test", reflect.ValueOf(s), reflect.ValueOf(d))
+		if len(errs) == 0 {
+			t.Errorf("expected failure due to slice length mismatch, but got no errors")
+		}
+	})
+
+	t.Run("mismatched_length_src_longer", func(t *testing.T) {
+		s := testStruct{Slice: []string{"a", "b"}}
+		d := testStruct{Slice: []string{"a"}}
+		errs := checkNoAliasedPointersOrSlices("test", reflect.ValueOf(s), reflect.ValueOf(d))
+		if len(errs) == 0 {
+			t.Errorf("expected failure due to slice length mismatch, but got no errors")
+		}
+	})
+}
+
+func BenchmarkCommonProperties_Reflective(b *testing.B) {
+	src := &commonProperties{
+		HideFromMake:        true,
+		SkipInstall:         true,
+		DebugName:           "test_module",
+		DebugNamespace:      "test_namespace",
+		DebugMutators:       []string{"mutator1", "mutator2", "mutator3"},
+		DebugVariations:     []string{"var1", "var2", "var3"},
+		MissingDeps:         []string{"dep1", "dep2"},
+		CompileMultiTargets: []Target{{Os: Linux, Arch: Arch{ArchType: X86_64}}},
+	}
+	dst := &commonProperties{}
+	srcVal := reflect.ValueOf(src)
+	dstVal := reflect.ValueOf(dst)
+
+	b.ResetTimer()
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		proptools.CopyProperties(dstVal, srcVal)
+	}
+}
+
+func BenchmarkCommonProperties_PropertyCopier(b *testing.B) {
+	src := &commonProperties{
+		HideFromMake:        true,
+		SkipInstall:         true,
+		DebugName:           "test_module",
+		DebugNamespace:      "test_namespace",
+		DebugMutators:       []string{"mutator1", "mutator2", "mutator3"},
+		DebugVariations:     []string{"var1", "var2", "var3"},
+		MissingDeps:         []string{"dep1", "dep2"},
+		CompileMultiTargets: []Target{{Os: Linux, Arch: Arch{ArchType: X86_64}}},
+	}
+	dst := &commonProperties{}
+
+	b.ResetTimer()
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		dst.CopyFrom(src)
 	}
 }
 

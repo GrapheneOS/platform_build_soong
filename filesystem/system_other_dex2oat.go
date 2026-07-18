@@ -382,7 +382,7 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 		Output:              output,
 		RootDir:             stagingDir,
 		ModuleName:          ctx.ModuleName(),
-		FilesystemConfig:    m.generateFilesystemConfig(ctx, stagingDir, stagingDirTimestamp),
+		FilesystemConfig:    m.generateFilesystemConfig(ctx, stagingDir, stagingDirTimestamp, systemInfo.RebasedDir),
 		PropFileForMiscInfo: m.buildPropFileForMiscInfo(ctx, systemInfo),
 		InstalledFilesDepSet: depset.New(
 			depset.POSTORDER,
@@ -400,16 +400,14 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 	}
 }
 
-func (s *systemOtherDex2oatImage) generateFilesystemConfig(ctx android.ModuleContext, stagingDir android.WritableDirectoryPath, stagingDirTimestamp android.Path) android.Path {
+func (s *systemOtherDex2oatImage) generateFilesystemConfig(ctx android.ModuleContext, stagingDir android.WritableDirectoryPath, stagingDirTimestamp android.Path, systemRebasedDir android.WritableDirectoryPath) android.Path {
 	out := android.PathForModuleOut(ctx, "filesystem_config.txt")
-	ctx.Build(pctx, android.BuildParams{
-		Rule:   fsConfigRule,
-		Input:  stagingDirTimestamp, // assemble the staging directory
-		Output: out,
-		Args: map[string]string{
-			"rootDir": stagingDir.String(),
-			"prefix":  "system/",
-		},
+	buildFsConfig(ctx, fsConfigParams{
+		rootDir:             stagingDir.String(),
+		prefix:              "system/",
+		productOut:          systemRebasedDir.String(),
+		stagingDirTimestamp: stagingDirTimestamp,
+		output:              out,
 	})
 	return out
 }

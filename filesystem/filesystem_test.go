@@ -1452,3 +1452,107 @@ func TestFileSystemSysconfigCollision(t *testing.T) {
 			}
 		`)
 }
+
+func TestFilesystemConfigRuleParams(t *testing.T) {
+	t.Parallel()
+	testFixture := android.GroupFixturePreparers(
+		fixture,
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.UseBuildTimeDexopt = proptools.BoolPtr(true)
+			variables.PartitionVarsForSoongMigrationOnlyDoNotUse.PartitionQualifiedVariables =
+				map[string]android.PartitionQualifiedVariablesType{
+					"system": {
+						BuildingImage:       true,
+						BoardFileSystemType: "erofs",
+					},
+				}
+		}),
+		android.FixtureMergeMockFs(android.MockFS{
+			"art_apex_manifest.pb": nil,
+		}),
+		android.PrepareForTestWithHostTools(
+			"debugfs",
+			"dexopt_compile_bucket",
+			"derive_classpath",
+			"fileslist",
+			"fsck.erofs",
+			"dexopt_generate_bucket_context",
+			"dexopt_generate_common_context",
+		),
+	)
+	result := testFixture.RunTestWithBp(t, `
+		android_system_image {
+			name: "my_system_image",
+			partition_name: "system",
+			base_dir: "system",
+			deps: ["foo"],
+		}
+		android_filesystem {
+			name: "my_vendor_image",
+			partition_name: "vendor",
+			deps: ["foo"],
+		}
+		android_filesystem {
+			name: "my_ramdisk",
+			type: "compressed_cpio",
+			deps: ["foo"],
+		}
+		android_system_other_image {
+			name: "my_system_other",
+			system_image: "my_system_image",
+		}
+		system_other_dex2oat {
+			name: "my_system_other_dex2oat",
+			system_image: "my_system_image",
+			apex_manifest_proto: "art_apex_manifest.pb",
+		}
+		android_filesystem_dexopt_merger {
+			name: "my_vendor_dexopt_merger",
+			base_image: "my_vendor_image",
+			dexopt_artifacts_zip: ":dexopt_symbols",
+		}
+		filegroup {
+			name: "dexopt_symbols",
+			srcs: ["dexopt.zip"],
+		}
+		cc_binary {
+			name: "foo",
+		}
+	`)
+
+	assertFsConfig := func(moduleName string, expectedRootDir, expectedPrefix, expectedProductOut string) {
+		t.Helper()
+		output := result.ModuleForTests(t, moduleName, "android_common").Output("filesystem_config.txt")
+		if output.Rule.String() != "android/soong/filesystem.fs_config_rule" {
+			t.Fatalf("module %q: expected fs_config_rule, got %v", moduleName, output.Rule)
+		}
+		if output.Args["rootDir"] != expectedRootDir {
+			t.Errorf("module %q: expected rootDir %q, got %q", moduleName, expectedRootDir, output.Args["rootDir"])
+		}
+		if output.Args["prefix"] != expectedPrefix {
+			t.Errorf("module %q: expected prefix %q, got %q", moduleName, expectedPrefix, output.Args["prefix"])
+		}
+		if output.Args["productOut"] != expectedProductOut {
+			t.Errorf("module %q: expected productOut %q, got %q", moduleName, expectedProductOut, output.Args["productOut"])
+		}
+	}
+
+	// For system partition, rootDir and productOut both directly reference the rebased directory (e.g. .../my_system_image/android_common/system/system),
+	// because host fs_config automatically strips the trailing "/system" from productOut (-D).
+	assertFsConfig("my_system_image", "out/soong/.intermediates/my_system_image/android_common/system/system", "system/", "out/soong/.intermediates/my_system_image/android_common/system/system")
+
+	// For non-system partitions ("vendor"), productOut points to the parent of rebasedDir (.../my_vendor_image/android_common)
+	// so fs_config can find <productOut>/vendor/etc/fs_config_files.
+	assertFsConfig("my_vendor_image", "out/soong/.intermediates/my_vendor_image/android_common/vendor", "vendor/", "out/soong/.intermediates/my_vendor_image/android_common")
+
+	// For cpio ramdisks, prefix must be empty ("") so mkbootfs config rules correctly match root files.
+	assertFsConfig("my_ramdisk", "out/soong/.intermediates/my_ramdisk/android_common/my_ramdisk", "", "out/soong/.intermediates/my_ramdisk/android_common")
+
+	// For system_other (both android_system_other_image and system_other_dex2oat), prefix must be "system/" and
+	// productOut must reference the linked system image's rebased directory where `/system/etc/fs_config_files` resides.
+	assertFsConfig("my_system_other", "out/soong/.intermediates/my_system_other/android_common/system_other", "system/", "out/soong/.intermediates/my_system_image/android_common/system/system")
+	assertFsConfig("my_system_other_dex2oat", "out/soong/.intermediates/my_system_other_dex2oat/android_common/merge/system_other", "system/", "out/soong/.intermediates/my_system_image/android_common/system/system")
+
+	// For dexopt merger processing non-system partition ("vendor"), productOut must correctly point to the parent directory.
+	assertFsConfig("my_vendor_dexopt_merger", "out/soong/.intermediates/my_vendor_dexopt_merger/android_common/vendor", "vendor/", "out/soong/.intermediates/my_vendor_dexopt_merger/android_common")
+}

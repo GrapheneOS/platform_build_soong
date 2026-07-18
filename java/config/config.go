@@ -319,6 +319,7 @@ var javaRemoteToolchainInputs = []string{
 	"lib/tzdb.dat",
 	"lib/libawt.so",
 	"lib/libawt_headless.so",
+	"lib/libfontmanager.so",
 	"lib/libjavajpeg.so",
 	"lib/liblcms.so",
 	"lib/libmanagement.so",
