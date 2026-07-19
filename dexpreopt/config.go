@@ -681,7 +681,7 @@ func (s *globalSoongConfigSingleton) GenerateBuildActions(ctx android.SingletonC
 	global := GetGlobalConfig(ctx)
 	checkBootJarsConfigConsistency(ctx, global, ctx.Config())
 
-	if global.DisablePreopt {
+	if !IsDex2oatNeeded(ctx) {
 		return
 	}
 
