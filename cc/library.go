@@ -2771,8 +2771,24 @@ func (linkageTransitionMutator) split(ctx android.BaseModuleContext) []string {
 	return []string{""}
 }
 
+func prebuiltOrSourceWithPrebuilt(ctx android.BaseModuleContext) bool {
+	if p := android.GetEmbeddedPrebuilt(ctx.Module()); p != nil {
+		return true
+	}
+	sourceWithPrebuilt := false
+	// Source with prebuilt (TODO b/448182248): Handle source modules with prebuilts
+	ctx.VisitDirectDepsProxyWithTag(android.PrebuiltDepTag, func(m android.ModuleProxy) {
+		sourceWithPrebuilt = true
+	})
+	return sourceWithPrebuilt
+}
+
 func (l linkageTransitionMutator) splitAll(ctx android.BaseModuleContext) bool {
 	if _, isLinkable := ctx.Module().(LinkableInterface); !isLinkable {
+		return true
+	}
+	// Prebuilt (TODO: b/448182248) Handle prebuilts
+	if prebuiltOrSourceWithPrebuilt(ctx) {
 		return true
 	}
 	if c, ok := ctx.Module().(*Module); ok && c.HasStubsVariants() {
@@ -2991,6 +3007,10 @@ func (v versionTransitionMutator) split(ctx android.BaseModuleContext) []string 
 }
 
 func (v versionTransitionMutator) splitAll(ctx android.BaseModuleContext) bool {
+	// Prebuilt (TODO: b/448182248) Handle prebuilts
+	if prebuiltOrSourceWithPrebuilt(ctx) {
+		return true
+	}
 	if ctx.Module().SplitAllVariants() ||
 		ctx.Config().AllowMissingDependencies() ||
 		ctx.Config().KatiEnabled() ||

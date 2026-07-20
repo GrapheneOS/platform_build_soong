@@ -461,7 +461,6 @@ func TestSoongApiPrebuiltMetadataCollection(t *testing.T) {
 		cc_prebuilt_library_shared {
 			name: "libfoo",
 			srcs: ["libfoo.so"],
-			split_all_variants: true,
 		}
 		cc_prebuilt_binary {
 			name: "my_bin",
