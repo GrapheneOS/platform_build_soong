@@ -6360,6 +6360,72 @@ func (r ImplementationDepInfo) GetTypeId() int16 {
 
 // end of linkable.go
 
+// begin of llndk_library.go
+func init() {
+	LLndkTxtDepsGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(LLndkTxtDeps) })
+}
+
+func (r LLndkTxtDeps) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
+	var err error
+
+	if r.Deps == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.Deps)); err != nil {
+			return err
+		}
+		for val1 := 0; val1 < len(r.Deps); val1++ {
+			if err = gobtools.EncodeString(buf, r.Deps[val1]); err != nil {
+				return err
+			}
+		}
+	}
+	return err
+}
+
+func (r LLndkTxtDeps) CustomHash(hasher *proptools.Hasher) error {
+	hasher.WriteString(":cc.LLndkTxtDeps")
+	hasher.WriteInt(1)
+	hasher.WriteString(":.[]string")
+	hasher.WriteInt(len(r.Deps))
+	for val1 := 0; val1 < len(r.Deps); val1++ {
+		hasher.WriteString(":.string")
+		hasher.WriteString(r.Deps[val1])
+	}
+	return nil
+}
+
+func (r *LLndkTxtDeps) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
+	var err error
+
+	var val2 int
+	err = gobtools.DecodeInt(buf, &val2)
+	if err != nil {
+		return err
+	}
+	if val2 != -1 {
+		r.Deps = make([]string, val2)
+		for val3 := 0; val3 < int(val2); val3++ {
+			err = gobtools.DecodeString(buf, &r.Deps[val3])
+			if err != nil {
+				return err
+			}
+		}
+	}
+
+	return err
+}
+
+var LLndkTxtDepsGobRegId int16
+
+func (r LLndkTxtDeps) GetTypeId() int16 {
+	return LLndkTxtDepsGobRegId
+}
+
+// end of llndk_library.go
+
 // begin of native_bridge_sdk_trait.go
 func init() {
 	nativeBridgeSdkTraitStructGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(nativeBridgeSdkTraitStruct) })

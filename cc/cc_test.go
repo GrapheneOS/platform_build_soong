@@ -653,7 +653,9 @@ func TestMakeLinkType(t *testing.T) {
 		}
 		llndk_libraries_txt {
 			name: "llndk.libraries.txt",
+			deps: ["libc", "libdl", "libft2", "libllndk", "libllndkprivate", "libm"],
 		}
+
 	`
 
 	// native:vndk
