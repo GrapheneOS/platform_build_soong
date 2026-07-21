@@ -161,11 +161,6 @@ type SingletonContext interface {
 	// It may return a nil ModuleProxy if the module doesn't exist.
 	GetModuleProxy(moduleName string, variant []blueprint.Variation) ModuleProxy
 
-	// AddToolDependencies registers dependencies on module names. These dependencies are only used
-	// to ensure the modules are active during partial analysis, and do not create a formal build-time
-	// edge in Ninja.
-	AddToolDependencies(tools ...string)
-
 	// addSubninja adds a ninja file to include with subninja. This should
 	// only ever be used inside bootstrap or the android package to handle
 	// phony, dist or glob rules.
@@ -513,10 +508,6 @@ func (s *singletonContextAdaptor) OtherModuleNamespace(module ModuleOrProxy) *Na
 
 func (s *singletonContextAdaptor) GetModuleProxy(moduleName string, variant []blueprint.Variation) ModuleProxy {
 	return ModuleProxy{s.SingletonContext.GetModuleProxy(moduleName, variant)}
-}
-
-func (s *singletonContextAdaptor) AddToolDependencies(tools ...string) {
-	s.SingletonContext.AddToolDependencies(tools...)
 }
 
 func (s *singletonContextAdaptor) addSubninja(file string) {
