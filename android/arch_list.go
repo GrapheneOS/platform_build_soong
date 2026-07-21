@@ -29,6 +29,7 @@ var archVariants = map[ArchType][]string{
 		"armv8-7a",
 		"armv9-a",
 		"armv9-2a",
+		"armv9-2a-sme2-nosve-sme",
 		"armv9-3a",
 		"armv9-3a-nomops",
 		"armv9-4a",
@@ -183,6 +184,10 @@ var androidArchFeatureMap = map[ArchType]map[string][]string{
 			"dotprod",
 		},
 		"armv9-2a": {
+			"branchprot",
+			"dotprod",
+		},
+		"armv9-2a-sme2-nosve-sme": {
 			"branchprot",
 			"dotprod",
 		},
