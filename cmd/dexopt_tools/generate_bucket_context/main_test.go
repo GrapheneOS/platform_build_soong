@@ -194,7 +194,7 @@ ro.bionic.arch=arm64-v8a
 				cmd := manifest.Commands[0]
 				argsStr := strings.Join(cmd.Args, " ")
 
-				if !strings.Contains(argsStr, "--dex-file=apps/MyApp/base.apk") {
+				if !strings.Contains(argsStr, "--dex-file=apps/app/MyApp/MyApp.apk") {
 					t.Errorf("missing expected --dex-file argument in manifest: %s", argsStr)
 				}
 				if !strings.Contains(argsStr, "--instruction-set=arm64") {
@@ -1063,5 +1063,165 @@ echo "uses-library:'libApexNotIgnored'"
 
 	if !foundManifest {
 		t.Errorf("failed to find any commands.json in generated buckets")
+	}
+}
+
+func TestRun_MissingSharedLibrary(t *testing.T) {
+	tempDir := must2(os.MkdirTemp("", "generate_bucket_test"))
+	defer os.RemoveAll(tempDir)
+
+	hostRoot := filepath.Join(tempDir, "host_root")
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/app/MyApp"), 0755))
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/etc/classpaths"), 0755))
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/framework/arm64"), 0755))
+
+	// Mock build.prop
+	buildProp := `ro.product.cpu.abilist=arm64-v8a
+ro.product.cpu.abilist64=arm64-v8a
+ro.build.version.sdk=34
+ro.build.version.codename=REL
+ro.build.version.known_codenames=REL
+ro.bionic.arch=arm64-v8a
+`
+	must(os.WriteFile(filepath.Join(hostRoot, "system/build.prop"), []byte(buildProp), 0644))
+
+	// Mock bootclasspath.pb
+	must(os.WriteFile(filepath.Join(hostRoot, "system/etc/classpaths/bootclasspath.pb"), []byte("pb content"), 0644))
+
+	// Mock boot.art
+	must(os.WriteFile(filepath.Join(hostRoot, "system/framework/arm64/boot.art"), []byte("art content"), 0644))
+
+	// Mock APK
+	must(createApkWithDex(filepath.Join(hostRoot, "system/app/MyApp/MyApp.apk")))
+
+	// Mock tools
+	derivePath := filepath.Join(tempDir, "derive_classpath")
+	must(os.WriteFile(derivePath, []byte("#!/bin/bash\necho \"export DEX2OATBOOTCLASSPATH /system/framework/core-oj.jar\"\necho \"export BOOTCLASSPATH /system/framework/core-oj.jar\"\n"), 0755))
+
+	aapt2Path := filepath.Join(tempDir, "aapt2")
+	// Mock aapt2 to return a required library "missing-lib"
+	must(os.WriteFile(aapt2Path, []byte("#!/bin/bash\necho \"targetSdkVersion:'34'\"\necho \"uses-library:'missing-lib'\"\n"), 0755))
+
+	cfg := config{
+		Partition:           "system",
+		NumBuckets:          4,
+		OutDir:              filepath.Join(tempDir, "out"),
+		Threads:             1,
+		DeriveClasspathPath: derivePath,
+		Aapt2Path:           aapt2Path,
+	}
+
+	fs := &mockFs{hostRoot: hostRoot}
+
+	err := run(fs, cfg, tempDir)
+	if err == nil {
+		t.Fatalf("expected run to fail due to missing shared library, but it succeeded")
+	}
+
+	expectedErrSubstr := `failed to resolve shared library deps for /system/app/MyApp/MyApp.apk: required shared library "missing-lib" not found in context`
+	if !strings.Contains(err.Error(), expectedErrSubstr) {
+		t.Errorf("expected error to contain %q, but got: %v", expectedErrSubstr, err)
+	}
+}
+
+func TestRun_AppIdCollision(t *testing.T) {
+	tempDir := must2(os.MkdirTemp("", "generate_bucket_test_collision"))
+	defer os.RemoveAll(tempDir)
+
+	hostRoot := filepath.Join(tempDir, "host_root")
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/app/MyApp"), 0755))
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/priv-app/MyApp"), 0755))
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/etc/classpaths"), 0755))
+	must(os.MkdirAll(filepath.Join(hostRoot, "system/framework/arm64"), 0755))
+
+	// Mock build.prop
+	buildProp := `ro.product.cpu.abilist=arm64-v8a
+ro.product.cpu.abilist64=arm64-v8a
+ro.build.version.sdk=34
+ro.build.version.codename=REL
+ro.build.version.known_codenames=REL
+ro.bionic.arch=arm64-v8a
+`
+	must(os.WriteFile(filepath.Join(hostRoot, "system/build.prop"), []byte(buildProp), 0644))
+
+	// Mock bootclasspath.pb
+	must(os.WriteFile(filepath.Join(hostRoot, "system/etc/classpaths/bootclasspath.pb"), []byte("pb content"), 0644))
+
+	// Mock boot.art
+	must(os.WriteFile(filepath.Join(hostRoot, "system/framework/arm64/boot.art"), []byte("art content"), 0644))
+
+	// Mock APKs
+	must(createApkWithDex(filepath.Join(hostRoot, "system/app/MyApp/MyApp.apk")))
+	must(createApkWithDex(filepath.Join(hostRoot, "system/priv-app/MyApp/MyApp.apk")))
+
+	// Mock tools
+	derivePath := filepath.Join(tempDir, "derive_classpath")
+	must(os.WriteFile(derivePath, []byte("#!/bin/bash\necho \"export DEX2OATBOOTCLASSPATH /system/framework/core-oj.jar\"\necho \"export BOOTCLASSPATH /system/framework/core-oj.jar\"\n"), 0755))
+
+	aapt2Path := filepath.Join(tempDir, "aapt2")
+	must(os.WriteFile(aapt2Path, []byte("#!/bin/bash\necho \"targetSdkVersion:'34'\"\n"), 0755))
+
+	cfg := config{
+		Partition:           "system",
+		NumBuckets:          4,
+		OutDir:              filepath.Join(tempDir, "out"),
+		Threads:             1,
+		DeriveClasspathPath: derivePath,
+		Aapt2Path:           aapt2Path,
+	}
+
+	fs := &mockFs{hostRoot: hostRoot}
+
+	if err := run(fs, cfg, tempDir); err != nil {
+		t.Fatalf("run failed: %v", err)
+	}
+
+	// Verify output
+	outFiles := must2(os.ReadDir(cfg.OutDir))
+
+	// We want to verify that both APKs are in the zip files and they don't collide.
+	// We can check if commands.json has both commands with correct paths.
+	var foundApp, foundPrivApp bool
+	for _, f := range outFiles {
+		if !strings.HasSuffix(f.Name(), ".zip") {
+			continue
+		}
+
+		zipPath := filepath.Join(cfg.OutDir, f.Name())
+		r, err := zip.OpenReader(zipPath)
+		if err != nil {
+			t.Fatalf("failed to open generated zip %s: %v", f.Name(), err)
+		}
+
+		for _, zf := range r.File {
+			if zf.Name == "commands.json" {
+				rc := must2(zf.Open())
+				data := must2(io.ReadAll(rc))
+				rc.Close()
+
+				var manifest manifest
+				if err := json.Unmarshal(data, &manifest); err != nil {
+					t.Fatalf("failed to parse commands.json: %v", err)
+				}
+
+				for _, cmd := range manifest.Commands {
+					argsStr := strings.Join(cmd.Args, " ")
+					if strings.Contains(argsStr, "--dex-file=apps/app/MyApp/MyApp.apk") {
+						foundApp = true
+					}
+					if strings.Contains(argsStr, "--dex-file=apps/priv-app/MyApp/MyApp.apk") {
+						foundPrivApp = true
+					}
+				}
+			}
+		}
+		r.Close()
+	}
+
+	if !foundApp {
+		t.Errorf("failed to find command for apps/app/MyApp/MyApp.apk")
+	}
+	if !foundPrivApp {
+		t.Errorf("failed to find command for apps/priv-app/MyApp/MyApp.apk")
 	}
 }
