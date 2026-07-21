@@ -41,10 +41,9 @@ func mockTestModuleFactory() Module {
 func TestTestMappingZip_GenerateSuiteIndex(t *testing.T) {
 	result := GroupFixturePreparers(
 		PrepareForTestWithArchMutator,
-		PrepareForTestWithHostTools("soong_zip"),
 		FixtureRegisterWithContext(func(ctx RegistrationContext) {
 			ctx.RegisterModuleType("mock_test", mockTestModuleFactory)
-			ctx.RegisterParallelSingletonType("test_mapping_zip_singleton", testMappingZipSingletonFactory).AddToolDeps("soong_zip")
+			ctx.RegisterParallelSingletonType("test_mapping_zip_singleton", testMappingZipSingletonFactory)
 		}),
 		FixtureWithRootAndroidBp(`
 			mock_test {
@@ -91,10 +90,9 @@ func TestTestMappingZip_GenerateSuiteIndex(t *testing.T) {
 func TestTestMappingZip_NoDeviceProduct(t *testing.T) {
 	GroupFixturePreparers(
 		PrepareForTestWithArchMutator,
-		PrepareForTestWithHostTools("soong_zip"),
 		FixtureRegisterWithContext(func(ctx RegistrationContext) {
 			ctx.RegisterModuleType("mock_test", mockTestModuleFactory)
-			ctx.RegisterParallelSingletonType("test_mapping_zip_singleton", testMappingZipSingletonFactory).AddToolDeps("soong_zip")
+			ctx.RegisterParallelSingletonType("test_mapping_zip_singleton", testMappingZipSingletonFactory)
 		}),
 		FixtureModifyProductVariables(func(variables FixtureProductVariables) {
 			variables.DeviceName = nil

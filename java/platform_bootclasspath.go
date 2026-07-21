@@ -157,7 +157,6 @@ func (b *platformBootclasspathModule) DepsMutator(ctx android.BottomUpMutatorCon
 		"generate_hiddenapi_lists",
 		"hiddenapi",
 		"merge_csv",
-		"verify_overlaps",
 	)
 	b.classpathFragmentBase().DepsMutator(ctx)
 }

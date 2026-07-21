@@ -56,7 +56,6 @@ func DesktopImageFactory() android.Module {
 }
 
 func (p *desktopImage) DepsMutator(ctx android.BottomUpMutatorContext) {
-	ctx.AddHostToolDependencies("sbox")
 	if proptools.String(p.properties.Type) == "main" {
 		ctx.AddHostToolDependencies("pack_image")
 	} else if proptools.String(p.properties.Type) == "migration" {
