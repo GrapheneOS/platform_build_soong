@@ -24,7 +24,6 @@ import (
 	"android/soong/android"
 	"android/soong/cc"
 	"android/soong/dexpreopt"
-	"android/soong/genrule"
 
 	"github.com/google/blueprint"
 )
@@ -48,7 +47,6 @@ var PrepareForTestWithJavaBuildComponents = android.GroupFixturePreparers(
 	// Make java build components available to the test.
 	android.FixtureRegisterWithContext(registerRequiredBuildComponentsForTest),
 	android.FixtureRegisterWithContext(registerJavaPluginBuildComponents),
-	genrule.PrepareForTestWithGenRuleBuildComponents,
 	android.PrepareForTestWithHostTools(
 		"aconfig",
 		"aidl",
@@ -56,7 +54,6 @@ var PrepareForTestWithJavaBuildComponents = android.GroupFixturePreparers(
 		"check_profile",
 		"cp_if_changed",
 		"dep_fixer",
-		"dir_to_depfile",
 		"grep",
 		"lint_project_xml",
 		"lint_strict_updatability_checks",
@@ -69,9 +66,6 @@ var PrepareForTestWithJavaBuildComponents = android.GroupFixturePreparers(
 		"soong_javac_wrapper",
 		"soong_zip",
 		"touch",
-		"verify_overlaps",
-		"zip2zip",
-		"zipalign",
 		"zipsync",
 	),
 	android.PrepareForTestWithPrebuiltBuildTools("ziptool"),
@@ -329,8 +323,6 @@ func FixtureWithPrebuiltApisAndExtensions(apiLevel2Modules map[string][]string, 
 		}
 	}
 	return android.GroupFixturePreparers(
-		genrule.PrepareForTestWithGenRuleBuildComponents,
-		android.PrepareForTestWithHostTools("sbox", "dir_to_depfile", "dep_fixer"),
 		android.FixtureAddTextFile(path, bp),
 		android.FixtureMergeMockFs(mockFS),
 	)

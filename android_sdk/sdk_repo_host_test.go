@@ -30,7 +30,6 @@ var fixture = android.GroupFixturePreparers(
 	android.PrepareForIntegrationTestWithAndroid,
 	cc.PrepareForIntegrationTestWithCc,
 	android.FixtureRegisterWithContext(registerBuildComponents),
-	android.PrepareForTestWithHostTools("sbox", "zipsync", "soong_zip", "textnotice", "htmlnotice", "xmlnotice"),
 )
 
 func TestSdkRepoHostDeps(t *testing.T) {

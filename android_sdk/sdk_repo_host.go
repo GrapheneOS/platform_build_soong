@@ -112,7 +112,6 @@ var depTag = dependencyTag{}
 
 func (s *sdkRepoHost) DepsMutator(ctx android.BottomUpMutatorContext) {
 	s.AddDeps(ctx, depTag)
-	ctx.AddHostToolDependencies("sbox", "zipsync", "soong_zip", "textnotice", "htmlnotice", "xmlnotice")
 }
 
 func (s *sdkRepoHost) GenerateAndroidBuildActions(ctx android.ModuleContext) {

@@ -484,7 +484,6 @@ const (
 
 // See PackageModule.AddDeps
 func (p *PackagingBase) AddDeps(ctx BottomUpMutatorContext, depTag blueprint.DependencyTag) {
-	ctx.AddHostToolDependencies("soong_zip", "zipsync")
 	addDep := func(t Target, dep string, depType depType) {
 		if p.IgnoreMissingDependencies && !ctx.OtherModuleExists(dep) {
 			return

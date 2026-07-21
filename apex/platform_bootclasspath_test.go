@@ -430,8 +430,6 @@ func TestPlatformBootclasspathDependencies(t *testing.T) {
 		// The tool that merges multiple CSV files for hidden API processing.
 		"platform:merge_csv",
 
-		"platform:verify_overlaps",
-
 		// The classpaths protobuf conversion tool.
 		"platform:conv_classpaths_proto",
 	})
@@ -600,8 +598,6 @@ func TestPlatformBootclasspath_AlwaysUsePrebuiltSdks(t *testing.T) {
 
 		// The tool that merges multiple CSV files for hidden API processing.
 		"platform:merge_csv",
-
-		"platform:verify_overlaps",
 
 		// The classpaths protobuf conversion tool.
 		"platform:conv_classpaths_proto",

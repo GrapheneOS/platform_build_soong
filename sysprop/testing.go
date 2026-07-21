@@ -14,13 +14,6 @@
 
 package sysprop
 
-import (
-	"android/soong/android"
-	"android/soong/genrule"
-)
+import "android/soong/android"
 
-var PrepareForTestWithSyspropBuildComponents = android.GroupFixturePreparers(
-	android.FixtureRegisterWithContext(registerSyspropBuildComponents),
-	genrule.PrepareForTestWithGenRuleBuildComponents,
-	android.PrepareForTestWithHostTools("sbox", "dir_to_depfile", "dep_fixer"),
-)
+var PrepareForTestWithSyspropBuildComponents = android.FixtureRegisterWithContext(registerSyspropBuildComponents)
