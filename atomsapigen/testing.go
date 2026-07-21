@@ -66,7 +66,12 @@ const commonBp = `
 
 	java_library {
 		name: "androidx.annotation_annotation",
-		// srcs: ["dummy.java"], // Not strictly necessary for dependency resolution
+		srcs: ["dummy.java"],
+	}
+
+	java_library {
+		name: "hide-annotation-lib",
+		srcs: ["dummy.java"],
 	}
 
 	java_library {
