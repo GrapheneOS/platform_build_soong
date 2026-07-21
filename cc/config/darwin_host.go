@@ -81,7 +81,7 @@ func init() {
 		pctx.VariableFunc("macSdkRoot", func(ctx android.PackageVarContext) string {
 			return getMacTools(ctx).sdkRoot
 		})
-		pctx.StaticVariable("macMinVersion", "10.14")
+		pctx.StaticVariable("macMinVersion", "11.0")
 		pctx.VariableFunc("MacArPath", func(ctx android.PackageVarContext) string {
 			return getMacTools(ctx).arPath
 		})
