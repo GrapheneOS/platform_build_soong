@@ -23,10 +23,9 @@ import (
 
 var PrepareForTestWithFilesystemBuildComponents = android.GroupFixturePreparers(
 	android.FixtureRegisterWithContext(registerBuildComponents),
-	android.PrepareForTestWithHostTools(
-		"conv_linker_config", "avbtool", "aapt2", "apksigner", "soong_zip", "sbox", "mkbootimg", "verity_utils", "avb_openssl", "unpack_bootimg", "sefcontext_compile",
-		"build_image", "fec", "apexd_host", "checkvintf", "zipsync", "dexopt_generate_common_context", "dexopt_generate_bucket_context", "dexopt_compile_bucket", "profman", "derive_classpath", "aprotoc", "openssl",
-	),
+	android.PrepareForTestWithHostTools("conv_linker_config", "avbtool", "aapt2", "apksigner", "soong_zip", "sbox", "mkbootimg", "verity_utils",
+		"avb_openssl", "unpack_bootimg", "sefcontext_compile", "build_image", "fec", "mkbootfs", "lz4", "zipsync", "merge_sysconfig", "apexd_host", "checkvintf",
+		"aconfig", "dep_fixer", "host_init_verifier", "file_list_diff", "zopflipng", "openssl"),
 )
 var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 	android.FixtureRegisterWithContext(func(ctx android.RegistrationContext) {
@@ -59,8 +58,16 @@ var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 		"zipsync",
 		"fontchain_linter",
 		"find_shareduid_violation",
+		"acp",
+		"add_img_to_target_files",
+		"ota_from_target_files",
 		"apexd_host",
 		"checkvintf",
+		"sbox",
+		"dep_fixer",
+		"mkbootfs",
+		"merge_sysconfig",
+		"aconfig",
 	),
 	android.SetBuildDateFileEnvVarForTests(),
 	android.PrepareForTestWithHostTools(

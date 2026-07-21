@@ -354,7 +354,7 @@ func (d *dexpreopter) needsDex2oatDep(ctx android.BottomUpMutatorContext) bool {
 // dexpreopter is not a real module, but is included in other modules. They should call this
 // DepsMutator method if they use dexpreopter.dexpreopt().
 func (d *dexpreopter) DepsMutator(ctx android.BottomUpMutatorContext) {
-	ctx.AddHostToolDependencies("cp_if_changed")
+	ctx.AddHostToolDependencies("cp_if_changed", "zip2zip", "zipalign")
 	if d.needsDex2oatDep(ctx) {
 		ctx.AddHostToolDependencies(dexpreopt.Dex2oatModuleName(ctx.Config()))
 	}

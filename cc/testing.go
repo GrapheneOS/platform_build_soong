@@ -629,6 +629,8 @@ var PrepareForTestWithCcBuildComponents = android.GroupFixturePreparers(
 	android.PrepareForTestWithBuildFlag("RELEASE_SOONG_SDK_VARIANT_ON_DEMAND", "true"),
 	android.PrepareForTestWithBuildFlag("RELEASE_SOONG_LINK_VARIANT_ON_DEMAND", "true"),
 	android.PrepareForTestWithBuildFlag("RELEASE_SOONG_VERSION_VARIANT_ON_DEMAND", "true"),
+	genrule.PrepareForTestWithGenRuleBuildComponents,
+	android.PrepareForTestWithHostTools("aprotoc", "dep_fixer", "sbox", "dir_to_depfile"),
 )
 
 // Preparer that will define default cc modules, e.g. standard prebuilt modules.

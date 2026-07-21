@@ -1571,6 +1571,7 @@ func (j *Library) setInstallRules(ctx android.ModuleContext) {
 }
 
 func (j *Library) DepsMutator(ctx android.BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("zip2zip", "zipalign")
 	j.usesLibrary.deps(ctx, false)
 	j.deps(ctx)
 
@@ -2612,6 +2613,7 @@ func (j *Binary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 }
 
 func (j *Binary) DepsMutator(ctx android.BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("zip2zip", "zipalign")
 	j.deps(ctx)
 	// These dependencies ensure the installation rules will install the jar file when the
 	// wrapper is installed, and the jni libraries when the wrapper is installed.
@@ -3458,6 +3460,7 @@ func (j *Import) CreatedByJavaSdkLibraryName() *string {
 }
 
 func (j *Import) DepsMutator(ctx android.BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("zip2zip", "zipalign")
 	ctx.AddVariationDependencies(nil, libTag, j.properties.Libs.GetOrDefault(ctx, nil)...)
 	ctx.AddVariationDependencies(nil, staticLibTag, j.properties.Static_libs.GetOrDefault(ctx, nil)...)
 
