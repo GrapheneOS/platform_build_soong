@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"android/soong/android"
+	"android/soong/java"
 )
 
 // Test valid genrule cases
@@ -182,6 +183,13 @@ func TestJavaAtomslogLibrary_VerifyCodeGen(t *testing.T) {
 			javaCmd := javaManifest.Commands[0].GetCommand()
 
 			android.AssertStringEquals(t, "wrong .srcjar gen command", expectedJavaCmd, javaCmd)
+
+			// Verify JavaInfoProvider
+			javaInfo, ok := android.OtherModuleProvider(result.TestContext, module.Module(), java.JavaInfoProvider)
+			android.AssertBoolEquals(t, "expected JavaInfoProvider", true, ok)
+
+			// Verify AconfigIntermediateCacheOutputPaths is empty
+			android.AssertIntEquals(t, "expected empty AconfigIntermediateCacheOutputPaths", 0, len(javaInfo.AconfigIntermediateCacheOutputPaths))
 		})
 	}
 }
