@@ -999,15 +999,21 @@ func (a *androidDevice) buildTargetFilesZip(ctx android.ModuleContext, allInstal
 	}
 
 	for _, toCopy := range filesystemsToCopy {
-		rootDirString := toCopy.fsInfo.RootDir.String()
 		if toCopy.destSubdir == "SYSTEM" {
-			rootDirString = rootDirString + "/system"
+			// Copy entire RootDir to ROOT, then move ROOT/system to SYSTEM
+			builder.Command().
+				BuiltTool("acp").
+				Textf("-rd %s/. %s/ROOT", toCopy.fsInfo.RootDir, targetFilesDir).
+				Implicit(toCopy.fsInfo.Output)
+			builder.Command().BuiltTool("mv").Textf("%s/ROOT/system %s/SYSTEM", targetFilesDir, targetFilesDir)
+			builder.Command().BuiltTool("mkdir").Flag("-p").Textf("%s/ROOT/system", targetFilesDir)
+		} else {
+			builder.Command().BuiltTool("mkdir").Flag("-p").Textf("%s/%s", targetFilesDir.String(), toCopy.destSubdir)
+			builder.Command().
+				BuiltTool("acp").
+				Textf("-rd %s/. %s/%s", toCopy.fsInfo.RootDir, targetFilesDir, toCopy.destSubdir).
+				Implicit(toCopy.fsInfo.Output) // so that the staging dir is built
 		}
-		builder.Command().Textf("mkdir -p %s/%s", targetFilesDir.String(), toCopy.destSubdir)
-		builder.Command().
-			BuiltTool("acp").
-			Textf("-rd %s/. %s/%s", rootDirString, targetFilesDir, toCopy.destSubdir).
-			Implicit(toCopy.fsInfo.Output) // so that the staging dir is built
 		for _, extraRootDir := range toCopy.fsInfo.ExtraRootDirs {
 			builder.Command().
 				BuiltTool("acp").
@@ -1016,15 +1022,19 @@ func (a *androidDevice) buildTargetFilesZip(ctx android.ModuleContext, allInstal
 		}
 
 		if toCopy.destSubdir == "SYSTEM" {
-			// Create the ROOT partition in target_files.zip
-			builder.Command().Textf("rsync --links --exclude=system/* %s/ -r %s/ROOT", toCopy.fsInfo.RootDir, targetFilesDir.String())
 			// Add a duplicate rule to assemble the ROOT/ directory in separate intermediates.
 			// The output timestamp will be an input to a separate fs_config call.
 			a.rootDirForFsConfig = android.PathForModuleOut(ctx, "root_dir_for_fs_config").String()
 			rootDirBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
 			rootDirForFsConfigTimestamp := android.PathForModuleOut(ctx, "root_dir_for_fs_config.timestamp")
-			rootDirBuilder.Command().Textf("rsync --links --exclude=system/* %s/ -r %s", toCopy.fsInfo.RootDir, a.rootDirForFsConfig).
+			rootDirBuilder.Command().
+				Textf("rm -rf %s && mkdir -p %s", a.rootDirForFsConfig, a.rootDirForFsConfig).
+				Text("&&").
+				BuiltTool("acp").
+				Textf("-rd %s/. %s", toCopy.fsInfo.RootDir, a.rootDirForFsConfig).
 				Implicit(toCopy.fsInfo.Output).
+				Text("&&").
+				Textf("rm -rf %s/system && mkdir -p %s/system", a.rootDirForFsConfig, a.rootDirForFsConfig).
 				Text("&& touch").
 				Output(rootDirForFsConfigTimestamp)
 			rootDirBuilder.Build("assemble_root_dir_for_fs_config", "Assemble ROOT/ for fs_config")
