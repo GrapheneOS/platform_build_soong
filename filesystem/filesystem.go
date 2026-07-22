@@ -524,6 +524,7 @@ const (
 	f2fsType
 	compressedCpioType
 	cpioType // uncompressed
+	rawType
 	unknown
 )
 
@@ -541,6 +542,8 @@ func (t fsType) String() string {
 		return "erofs"
 	case f2fsType:
 		return "f2fs"
+	case rawType:
+		return "raw"
 	}
 	panic(fmt.Errorf("unsupported fs type %d", t))
 }
@@ -667,7 +670,7 @@ type FilesystemDefaultsInfo struct{}
 
 var FilesystemDefaultsInfoProvider = blueprint.NewProvider[FilesystemDefaultsInfo]()
 
-func GetFsTypeFromString(ctx android.EarlyModuleContext, typeStr string) fsType {
+func GetFsTypeFromString(ctx any, typeStr string) fsType {
 	switch typeStr {
 	case "ext4":
 		return ext4Type
@@ -679,16 +682,20 @@ func GetFsTypeFromString(ctx android.EarlyModuleContext, typeStr string) fsType 
 		return compressedCpioType
 	case "cpio":
 		return cpioType
+	case "raw":
+		return rawType
 	default:
 		return unknown
 	}
 }
 
-func (f *filesystem) fsType(ctx android.ModuleContext) fsType {
-	typeStr := f.properties.Type.GetOrDefault(ctx, "ext4")
+func (f *filesystem) fsType(ctx android.ConfigurableEvaluatorContext) fsType {
+	typeStr := f.properties.Type.GetOrDefault(f.ConfigurableEvaluator(ctx), "ext4")
 	fsType := GetFsTypeFromString(ctx, typeStr)
 	if fsType == unknown {
-		ctx.PropertyErrorf("type", "%q not supported", typeStr)
+		if mctx, ok := ctx.(android.ModuleContext); ok {
+			mctx.PropertyErrorf("type", "%q not supported", typeStr)
+		}
 	}
 	return fsType
 }
