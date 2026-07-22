@@ -84,6 +84,7 @@ func (j *GenruleCombiner) GenerateAndroidBuildActions(ctx android.ModuleContext)
 	}
 
 	var transitiveHeaderJars []depset.DepSet[android.Path]
+	var transitiveRepackagedHeaderJars []depset.DepSet[android.Path]
 	var transitiveImplementationJars []depset.DepSet[android.Path]
 	var transitiveResourceJars []depset.DepSet[android.Path]
 	var sdkVersion android.SdkSpec
@@ -105,6 +106,7 @@ func (j *GenruleCombiner) GenerateAndroidBuildActions(ctx android.ModuleContext)
 			*moduleWithSdkDepInfo = *dep.ModuleWithSdkDepInfo
 
 			transitiveHeaderJars = append(transitiveHeaderJars, dep.TransitiveStaticLibsHeaderJars)
+			transitiveRepackagedHeaderJars = append(transitiveRepackagedHeaderJars, dep.TransitiveStaticLibsRepackagedHeaderJars)
 			for k, v := range dep.KSnapshotFiles {
 				kSnapshotFiles[k] = v
 			}
@@ -158,23 +160,24 @@ func (j *GenruleCombiner) GenerateAndroidBuildActions(ctx android.ModuleContext)
 	}
 
 	javaInfo := &JavaInfo{
-		HeaderJars:                             android.Paths{j.combinedHeaderJar},
-		LocalHeaderJars:                        android.Paths{j.combinedHeaderJar},
-		TransitiveStaticLibsHeaderJars:         depset.New(depset.PREORDER, android.Paths{j.combinedHeaderJar}, transitiveHeaderJars),
-		TransitiveStaticLibsImplementationJars: depset.New(depset.PREORDER, android.Paths{j.combinedImplementationJar}, transitiveImplementationJars),
-		TransitiveStaticLibsResourceJars:       depset.New(depset.PREORDER, nil, transitiveResourceJars),
-		GeneratedSrcjars:                       android.Paths{j.combinedImplementationJar},
-		ImplementationAndResourcesJars:         android.Paths{j.combinedImplementationJar},
-		ImplementationJars:                     android.Paths{j.combinedImplementationJar},
-		ModuleWithSdkDepInfo:                   moduleWithSdkDepInfo,
-		ResourceJars:                           j.resourceJars,
-		OutputFile:                             j.combinedImplementationJar,
-		SdkVersion:                             sdkVersion,
-		SrcJarArgs:                             j.srcJarArgs,
-		SrcJarDeps:                             j.srcJarDeps,
-		StubsLinkType:                          stubsLinkType,
-		AconfigIntermediateCacheOutputPaths:    android.FirstUniquePaths(j.aconfigProtoFiles),
-		KSnapshotFiles:                         kSnapshotFiles,
+		HeaderJars:                               android.Paths{j.combinedHeaderJar},
+		LocalHeaderJars:                          android.Paths{j.combinedHeaderJar},
+		TransitiveStaticLibsHeaderJars:           depset.New(depset.PREORDER, android.Paths{j.combinedHeaderJar}, transitiveHeaderJars),
+		TransitiveStaticLibsRepackagedHeaderJars: depset.New(depset.PREORDER, android.Paths{j.combinedHeaderJar}, transitiveRepackagedHeaderJars),
+		TransitiveStaticLibsImplementationJars:   depset.New(depset.PREORDER, android.Paths{j.combinedImplementationJar}, transitiveImplementationJars),
+		TransitiveStaticLibsResourceJars:         depset.New(depset.PREORDER, nil, transitiveResourceJars),
+		GeneratedSrcjars:                         android.Paths{j.combinedImplementationJar},
+		ImplementationAndResourcesJars:           android.Paths{j.combinedImplementationJar},
+		ImplementationJars:                       android.Paths{j.combinedImplementationJar},
+		ModuleWithSdkDepInfo:                     moduleWithSdkDepInfo,
+		ResourceJars:                             j.resourceJars,
+		OutputFile:                               j.combinedImplementationJar,
+		SdkVersion:                               sdkVersion,
+		SrcJarArgs:                               j.srcJarArgs,
+		SrcJarDeps:                               j.srcJarDeps,
+		StubsLinkType:                            stubsLinkType,
+		AconfigIntermediateCacheOutputPaths:      android.FirstUniquePaths(j.aconfigProtoFiles),
+		KSnapshotFiles:                           kSnapshotFiles,
 	}
 	setExtraJavaInfo(ctx, j, javaInfo)
 	ctx.SetOutputFiles(android.Paths{javaInfo.OutputFile}, "")

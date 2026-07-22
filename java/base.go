@@ -1858,14 +1858,16 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 
 	j.compiledSrcJars = srcJars
 
-	transitiveStaticLibsHeaderJars := deps.transitiveStaticLibsHeaderJars
-
 	enableSharding := false
 	var localHeaderJars android.Paths
+	var localRepackagedHeaderJars android.Paths
 	var shardingHeaderJars android.Paths
 	var repackagedHeaderJarFile android.Path
 	var combinedHeaderJarFile android.Path
 	var genAnnoSrcJars android.Paths
+
+	transitiveStaticLibsHeaderJars := deps.transitiveStaticLibsHeaderJars
+	transitiveStaticLibsRepackagedHeaderJars := deps.transitiveStaticLibsRepackagedHeaderJars
 
 	hasErrorproneableFiles := false
 	if len(uniqueJavaFiles) > 0 || len(srcJars) > 0 {
@@ -1926,21 +1928,15 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 			transitiveStaticLibsHeaderJars = nil
 		}
 		repackagedHeaderJarFile, _ = j.repackageFlagsIfNecessary(ctx, j.headerJarFile, jarName, "turbine")
-		updatedLocalHeaderJars := android.Paths{}
 		// Repackaging rules (from jarjar_prefix) are strictly renames, making it safe
 		// to process on individual thin jars without pruning or atomicity conflicts
 		// (unlike explicit `jarjar_rules` which can contain `keep`/`zap` rules).
 		for i, jar := range localHeaderJars {
 			// TODO(b/356688296): this shouldn't export both the unmodified and repackaged header jars
 			distinctName := strings.TrimSuffix(jarName, ".jar") + "." + strconv.Itoa(i) + ".jar"
-			repackagedJar, repackaged := j.repackageFlagsIfNecessary(ctx, jar, distinctName, "repackage-turbine")
-			if repackaged {
-				updatedLocalHeaderJars = append(updatedLocalHeaderJars, jar, repackagedJar)
-			} else {
-				updatedLocalHeaderJars = append(updatedLocalHeaderJars, jar)
-			}
+			repackagedJar, _ := j.repackageFlagsIfNecessary(ctx, jar, distinctName, "repackage-turbine")
+			localRepackagedHeaderJars = append(localRepackagedHeaderJars, repackagedJar)
 		}
-		localHeaderJars = updatedLocalHeaderJars
 	}
 	if len(uniqueJavaFiles) > 0 || len(srcJars) > 0 {
 		// turbine is disabled when API generating APs are present, in which case,
@@ -2520,12 +2516,14 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 		LocalHeaderJarsPreJarjar: android.PathsIfNonNil(combinedHeaderJarFile),
 		RepackagedHeaderJars:     android.PathsIfNonNil(repackagedHeaderJarFile),
 
-		LocalHeaderJars:                        localHeaderJars,
-		KotlinHeaderJars:                       kotlinHeaderJars,
-		ExportedLocalHeaderJars:                depset.New(depset.PREORDER, deps.exportedLocalHeaderJars, nil),
-		TransitiveStaticLibsHeaderJars:         depset.New(depset.PREORDER, localHeaderJars, transitiveStaticLibsHeaderJars),
-		TransitiveStaticLibsImplementationJars: completeStaticLibsImplementationJars,
-		TransitiveStaticLibsResourceJars:       completeStaticLibsResourceJars,
+		LocalHeaderJars:                          localHeaderJars,
+		LocalRepackagedHeaderJars:                localRepackagedHeaderJars,
+		KotlinHeaderJars:                         kotlinHeaderJars,
+		ExportedLocalHeaderJars:                  depset.New(depset.PREORDER, deps.exportedLocalHeaderJars, nil),
+		TransitiveStaticLibsHeaderJars:           depset.New(depset.PREORDER, localHeaderJars, transitiveStaticLibsHeaderJars),
+		TransitiveStaticLibsRepackagedHeaderJars: depset.New(depset.PREORDER, localRepackagedHeaderJars, transitiveStaticLibsRepackagedHeaderJars),
+		TransitiveStaticLibsImplementationJars:   completeStaticLibsImplementationJars,
+		TransitiveStaticLibsResourceJars:         completeStaticLibsResourceJars,
 
 		TransitiveLibsHeaderJarsForR8:       j.transitiveLibsHeaderJarsForR8,
 		TransitiveStaticLibsHeaderJarsForR8: j.transitiveStaticLibsHeaderJarsForR8,
@@ -3166,6 +3164,7 @@ func (j *Module) collectDeps(ctx android.ModuleContext) deps {
 	var transitiveClasspathHeaderJars []depset.DepSet[android.Path]
 	var transitiveJava9ClasspathHeaderJars []depset.DepSet[android.Path]
 	var transitiveStaticJarsHeaderLibs []depset.DepSet[android.Path]
+	var transitiveStaticJarsRepackagedHeaderLibs []depset.DepSet[android.Path]
 	var transitiveStaticJarsImplementationLibs []depset.DepSet[android.Path]
 	var transitiveStaticJarsResourceLibs []depset.DepSet[android.Path]
 	deps.kSnapshotFiles = make(map[string]android.Path)
@@ -3214,8 +3213,20 @@ func (j *Module) collectDeps(ctx android.ModuleContext) deps {
 				if _, ok := android.OtherModuleProvider(ctx, module, JavaPluginInfoProvider); ok {
 					ctx.ModuleErrorf("a java_plugin (%s) cannot be used as a libs dependency", otherName)
 				}
-				deps.classpath = append(deps.classpath, dep.HeaderJars...)
-				deps.directClasspath = append(deps.directClasspath, dep.LocalHeaderJars...)
+
+				useRepackagedHeaderJarOfDependency := func() bool {
+					return tag == sdkLibTag &&
+						len(dep.RepackagedHeaderJars) > 0 &&
+						!useUnpackagedHeaderJarsInClasspathAllowlist[ctx.ModuleName()]
+				}
+
+				if useRepackagedHeaderJarOfDependency() {
+					deps.classpath = append(deps.classpath, dep.RepackagedHeaderJars...)
+					deps.directClasspath = append(deps.directClasspath, dep.LocalRepackagedHeaderJars...)
+				} else {
+					deps.classpath = append(deps.classpath, dep.HeaderJars...)
+					deps.directClasspath = append(deps.directClasspath, dep.LocalHeaderJars...)
+				}
 				deps.directClasspath = append(deps.directClasspath, dep.ExportedLocalHeaderJars.ToList()...)
 				// Add local R jars of direct dependencies to directClasspath so that
 				// the StrictDeps plugin allows referencing them.
@@ -3229,7 +3240,11 @@ func (j *Module) collectDeps(ctx android.ModuleContext) deps {
 				addPlugins(&deps, dep.ExportedPlugins, dep.ExportedPluginClasses...)
 				deps.disableTurbine = false
 
-				transitiveClasspathHeaderJars = append(transitiveClasspathHeaderJars, dep.TransitiveStaticLibsHeaderJars)
+				if useRepackagedHeaderJarOfDependency() {
+					transitiveClasspathHeaderJars = append(transitiveClasspathHeaderJars, dep.TransitiveStaticLibsRepackagedHeaderJars)
+				} else {
+					transitiveClasspathHeaderJars = append(transitiveClasspathHeaderJars, dep.TransitiveStaticLibsHeaderJars)
+				}
 			case headerJarOverrideTag:
 				if dep.HeaderJars == nil {
 					ctx.ModuleErrorf("%s does not provide header jars", otherName)
@@ -3245,6 +3260,7 @@ func (j *Module) collectDeps(ctx android.ModuleContext) deps {
 				transitiveJava9ClasspathHeaderJars = append(transitiveJava9ClasspathHeaderJars, dep.TransitiveStaticLibsHeaderJars)
 			case exportedLibTag:
 				deps.exportedLocalHeaderJars = append(deps.exportedLocalHeaderJars, dep.LocalHeaderJars...)
+				deps.exportedLocalHeaderJars = append(deps.exportedLocalHeaderJars, dep.LocalRepackagedHeaderJars...)
 				deps.exportedLocalHeaderJars = append(deps.exportedLocalHeaderJars, dep.ExportedLocalHeaderJars.ToList()...)
 			case staticLibTag:
 				if _, ok := android.OtherModuleProvider(ctx, module, JavaPluginInfoProvider); ok {
@@ -3269,6 +3285,7 @@ func (j *Module) collectDeps(ctx android.ModuleContext) deps {
 
 				transitiveClasspathHeaderJars = append(transitiveClasspathHeaderJars, dep.TransitiveStaticLibsHeaderJars)
 				transitiveStaticJarsHeaderLibs = append(transitiveStaticJarsHeaderLibs, dep.TransitiveStaticLibsHeaderJars)
+				transitiveStaticJarsRepackagedHeaderLibs = append(transitiveStaticJarsRepackagedHeaderLibs, dep.TransitiveStaticLibsRepackagedHeaderJars)
 				transitiveStaticJarsImplementationLibs = append(transitiveStaticJarsImplementationLibs, dep.TransitiveStaticLibsImplementationJars)
 				transitiveStaticJarsResourceLibs = append(transitiveStaticJarsResourceLibs, dep.TransitiveStaticLibsResourceJars)
 			case pluginTag:
@@ -3367,6 +3384,7 @@ func (j *Module) collectDeps(ctx android.ModuleContext) deps {
 				depHeaderJars := depset.New(depset.PREORDER, dep.Srcs, nil)
 				transitiveClasspathHeaderJars = append(transitiveClasspathHeaderJars, depHeaderJars)
 				transitiveStaticJarsHeaderLibs = append(transitiveStaticJarsHeaderLibs, depHeaderJars)
+				transitiveStaticJarsRepackagedHeaderLibs = append(transitiveStaticJarsRepackagedHeaderLibs, depHeaderJars)
 				transitiveStaticJarsImplementationLibs = append(transitiveStaticJarsImplementationLibs, depHeaderJars)
 			}
 		} else if dep, ok := android.OtherModuleProvider(ctx, module, android.CodegenInfoProvider); ok {
@@ -3416,6 +3434,7 @@ func (j *Module) collectDeps(ctx android.ModuleContext) deps {
 	})
 
 	deps.transitiveStaticLibsHeaderJars = transitiveStaticJarsHeaderLibs
+	deps.transitiveStaticLibsRepackagedHeaderJars = transitiveStaticJarsRepackagedHeaderLibs
 	deps.transitiveStaticLibsImplementationJars = transitiveStaticJarsImplementationLibs
 	deps.transitiveStaticLibsResourceJars = transitiveStaticJarsResourceLibs
 
@@ -3560,7 +3579,7 @@ func collectDirectDepsProviders(ctx android.ModuleContext) (result *JarJarProvid
 				case Implementation:
 					return RenameUseInclude
 				default:
-					//fmt.Printf("collectDirectDepsProviders: %v -> %v StubsLinkType unknown\n", module, m)
+
 					// Fall through to the heuristic logic.
 				}
 				if _, ok := android.OtherModuleProvider(ctx, m, android.CodegenInfoProvider); ok {
@@ -3869,5 +3888,308 @@ func (j *Module) shouldAddFrameworkAnnotationsLib(ctx android.BottomUpMutatorCon
 func (j *Module) TrackFileExtensions(ctx android.BottomUpMutatorContext) {
 	if j.shouldAddFrameworkAnnotationsLib(ctx) {
 		ctx.AddVariationDependencies(nil, libTag, frameworkAnnotationsLib)
+	}
+}
+
+// Allowlist of modules that will compile against header jars without
+// any flag repackaging.
+// TODO (b/482956886): Remove this allowlist
+var useUnpackagedHeaderJarsInClasspathAllowlist = map[string]bool{
+	"AccessibilityMenuServiceTests":                                     true,
+	"AccessibilityMenuSource":                                           true,
+	"AiSealTestCases":                                                   true,
+	"AospLogin-core":                                                    true,
+	"AospLogin-testutils":                                               true,
+	"AospLoginRoboTests":                                                true,
+	"AppSearchMockingServicesTests":                                     true,
+	"AudioServiceTests":                                                 true,
+	"AudioServiceTestsRavenwood":                                        true,
+	"AvatarProviderLib":                                                 true,
+	"BackupFrameworksServicesRoboTests":                                 true,
+	"BlockedNumberProvider":                                             true,
+	"BlockedNumberProviderTest":                                         true,
+	"CameraExtensionsProxy":                                             true,
+	"CarLibHostUnitTest":                                                true,
+	"CarLibWidgetUnitTest":                                              true,
+	"CarSettings-core":                                                  true,
+	"CarSettingsAppForMultivalentTesting":                               true,
+	"CarSettingsAppForTesting":                                          true,
+	"CarSettingsDevicelessRoboTests":                                    true,
+	"CarSettingsLibForDeviceTesting":                                    true,
+	"CarSettingsMultivalentDeviceTests":                                 true,
+	"CarSettingsMultivalentRoboTests":                                   true,
+	"CarSystemUI-Shared":                                                true,
+	"CarSystemUI-WM-Base":                                               true,
+	"CarSystemUI-core-daggervis":                                        true,
+	"ClockworkFrameworksRoboTests":                                      true,
+	"ClockworkSettingsRoboTests":                                        true,
+	"ClockworkSystemUIRoboTests":                                        true,
+	"ClockworkSystemUITests":                                            true,
+	"CompanionTests":                                                    true,
+	"ComputerControlTests":                                              true,
+	"ContactsProvider":                                                  true,
+	"ContactsProviderTests":                                             true,
+	"ContentCapturePerfTests":                                           true,
+	"CoreAppJankTestCases":                                              true,
+	"CorePerfTests":                                                     true,
+	"CredentialManager-handheld":                                        true,
+	"CtsAlarmManagerTestCases":                                          true,
+	"CtsAppFunctionTestCases":                                           true,
+	"CtsAppFunctionsTestUtils":                                          true,
+	"CtsAppTestCasesRavenwood":                                          true,
+	"CtsCompanionDeviceManagerCoreTestCases":                            true,
+	"CtsCompanionDeviceManagerMessageReceiverTestCases":                 true,
+	"CtsCompanionDeviceManagerUiAutomationTestCases":                    true,
+	"CtsContentProviderTestCases":                                       true,
+	"CtsContentResolverTestCases":                                       true,
+	"CtsContentTestCases":                                               true,
+	"CtsContentTestCasesRavenwood":                                      true,
+	"CtsDeviceAndProfileOwnerApp":                                       true,
+	"CtsDeviceAndProfileOwnerApp23":                                     true,
+	"CtsDeviceAndProfileOwnerApp25":                                     true,
+	"CtsDeviceAndProfileOwnerApp30":                                     true,
+	"CtsDevicePolicyTestCases":                                          true,
+	"CtsDreamsTestCases":                                                true,
+	"CtsInteractiveDevicePolicyTestCases":                               true,
+	"CtsJobSchedulerTestCases":                                          true,
+	"CtsKeystoreTestCases":                                              true,
+	"CtsLocationFineTestCases":                                          true,
+	"CtsLocationPrivilegedTestCases":                                    true,
+	"CtsLocationTestCasesRobo":                                          true,
+	"CtsManagedProfileApp":                                              true,
+	"CtsMediaAudioTestCases":                                            true,
+	"CtsMediaPerformanceClassTestCases":                                 true,
+	"CtsMediaRouterHostSideTestBluetoothPermissionsApp":                 true,
+	"CtsMediaRouterTestCases":                                           true,
+	"CtsMediaSessionTestCases":                                          true,
+	"CtsMotionCuesTestCases_lib":                                        true,
+	"CtsPackageManagerTestCases":                                        true,
+	"CtsProxyMediaRouterTestHelperApp":                                  true,
+	"CtsRootDeveloperVerificationEmergencyBypassTestCases":              true,
+	"CtsRootDeveloperVerificationInstallerTarget36TestCases":            true,
+	"CtsRootDeveloperVerificationInstallerTarget37TestCases":            true,
+	"CtsRootDeveloperVerificationPolicyDelegateTestCases":               true,
+	"CtsRootDeveloperVerificationPrivInstallerTarget36TestCases":        true,
+	"CtsRootDeveloperVerificationPrivInstallerTarget37TestCases":        true,
+	"CtsRootDeveloperVerificationSingletonVerifierWorkProfileTestCases": true,
+	"CtsRootDeveloperVerificationVerifierTestCases":                     true,
+	"CtsRootDeveloperVerificationWorkProfileTestCases":                  true,
+	"CtsRootPermissionTestCases":                                        true,
+	"CtsSecurityTestCases":                                              true,
+	"CtsSurfaceControlTestsStaging":                                     true,
+	"CtsSuspendAppsTestCases":                                           true,
+	"CtsTelephonyTestCases":                                             true,
+	"CtsTextTestCasesRavenwood":                                         true,
+	"CtsTvAdTestCases_lib":                                              true,
+	"CtsUsbManagerTestCases":                                            true,
+	"CtsUwbTestCases":                                                   true,
+	"CtsVerifierLibT":                                                   true,
+	"CtsWearableSensingServiceTestCases":                                true,
+	"CtsWidgetTestCases":                                                true,
+	"CtsWifiTestCases":                                                  true,
+	"DisplayServiceTests":                                               true,
+	"DownloadProvider":                                                  true,
+	"DownloadProviderTests":                                             true,
+	"DreamServiceTests":                                                 true,
+	"DynamicInstrumentationManagerServiceTests":                         true,
+	"E2eeContactKeysProvider":                                           true,
+	"E2eeContactKeysProviderTests":                                      true,
+	"EmbeddedKitchenSinkApp":                                            true,
+	"ExternalStorageProvider":                                           true,
+	"ExternalStorageProviderTests":                                      true,
+	"EyesFreeVidService":                                                true,
+	"FingerprintSettingsLib":                                            true,
+	"FlickerLibTest":                                                    true,
+	"FlickerLibTestE2e":                                                 true,
+	"FlickerLibUtilsTest":                                               true,
+	"FrameworkAllowlistTests":                                           true,
+	"FrameworksAppFunctionsTests":                                       true,
+	"FrameworksCorePackageManagerTests":                                 true,
+	"FrameworksCorePackageMonitorTests":                                 true,
+	"FrameworksInputMethodSystemServerTests":                            true,
+	"FrameworksMockingCoreTests":                                        true,
+	"FrameworksMockingServicesTests":                                    true,
+	"FrameworksServicesTests":                                           true,
+	"FrameworksServicesTestsRavenwood_Compat":                           true,
+	"FrameworksServicesTestsRavenwood_ProcessStateController":           true,
+	"FrameworksServicesTestsRavenwood_Uri":                              true,
+	"FrameworksTimeCoreTests":                                           true,
+	"FrameworksUiServicesNotificationTests":                             true,
+	"FrameworksUiServicesTests":                                         true,
+	"FrameworksUiServicesZenTests":                                      true,
+	"FrameworksUtilTests":                                               true,
+	"FrameworksUtilTestsRavenwood":                                      true,
+	"FrameworksVibratorServicesTests":                                   true,
+	"HidTests":                                                          true,
+	"ImePerfTests":                                                      true,
+	"InputTests":                                                        true,
+	"IntentResolver-core":                                               true,
+	"InternalTests":                                                     true,
+	"KeyChain":                                                          true,
+	"Launcher3GoLib":                                                    true,
+	"Launcher3QuickStepLib":                                             true,
+	"Launcher3Tests":                                                    true,
+	"LeAudioTestApp":                                                    true,
+	"LocalTransport":                                                    true,
+	"LoginRoboTests":                                                    true,
+	"LoudnessCodecApiTest":                                              true,
+	"LskfResetTests":                                                    true,
+	"MctsMediaSessionTestCases":                                         true,
+	"MediaProjectionTests":                                              true,
+	"MediaRouterServiceTests":                                           true,
+	"MemoryLimiterTests":                                                true,
+	"MirrorWithCropTest":                                                true,
+	"MmsService":                                                        true,
+	"MmsServiceTests":                                                   true,
+	"MultiuserWidgetLib":                                                true,
+	"NexusLauncherRoboTests":                                            true,
+	"NexusLauncherTests":                                                true,
+	"ONS":                                                               true,
+	"PackageManagerServiceServerTests":                                  true,
+	"PackageManagerServiceUnitTests":                                    true,
+	"PermissionServiceMockingTests":                                     true,
+	"PersonalContextTests":                                              true,
+	"PowerServiceTests":                                                 true,
+	"PowerStatsTests":                                                   true,
+	"PowerStatsTestsRavenwood":                                          true,
+	"PreVerifiedDomainsTests":                                           true,
+	"PresencePolling":                                                   true,
+	"PresencePollingTestHelper":                                         true,
+	"PrintSpoolerLib":                                                   true,
+	"PrivateComputeUnitTests":                                           true,
+	"SatelliteClient":                                                   true,
+	"SdkSandboxAuditTests":                                              true,
+	"SdkSandboxNextTests":                                               true,
+	"SdkWifiTrackerLibTests":                                            true,
+	"SelfTargetingOverlayDeviceTests":                                   true,
+	"SelfieSegService":                                                  true,
+	"SerialTests":                                                       true,
+	"ServiceUwbTests":                                                   true,
+	"Settings":                                                          true,
+	"Settings-core":                                                     true,
+	"SettingsGoogleRoboTests":                                           true,
+	"SettingsLib":                                                       true,
+	"SettingsLibRoboTests":                                              true,
+	"SettingsProviderLib":                                               true,
+	"SettingsProviderTest":                                              true,
+	"SettingsRoboTests":                                                 true,
+	"SettingsScreenshotRNGTests":                                        true,
+	"SettingsSpaUnitTests":                                              true,
+	"SettingsUnitTests":                                                 true,
+	"Shell-package-library":                                             true,
+	"SlicePurchaseController":                                           true,
+	"SpaPrivilegedLib":                                                  true,
+	"SpaPrivilegedLibTests":                                             true,
+	"SpaPrivilegedRoboTests":                                            true,
+	"SystemUI-core":                                                     true,
+	"SystemUIGoogleRobo2RNGTests":                                       true,
+	"SystemUIGoogleRoboRNGTests":                                        true,
+	"SystemUIGoogleScreenshotTestsLib":                                  true,
+	"SystemUISharedLib":                                                 true,
+	"SystemUI_test_fixtures":                                            true,
+	"SystemUiRavenTests":                                                true,
+	"SystemUiRoboTests":                                                 true,
+	"SystemUiRoboTestsInplace":                                          true,
+	"TeleService":                                                       true,
+	"TeleServiceTests":                                                  true,
+	"TelecomLib":                                                        true,
+	"TelecomTestApps":                                                   true,
+	"TelecomUnitTests":                                                  true,
+	"TelephonyCommonTests":                                              true,
+	"TelephonyProvider":                                                 true,
+	"TelephonyProviderHsum":                                             true,
+	"TelephonyProviderTests":                                            true,
+	"ThemePickerLib":                                                    true,
+	"ThemePickerRoboTests":                                              true,
+	"TracingTests":                                                      true,
+	"TrustTests":                                                        true,
+	"TrustTokenTestsRobolectric":                                        true,
+	"TvProvider":                                                        true,
+	"TvServicesUnitTests":                                               true,
+	"TvSettings":                                                        true,
+	"TvSettingsAPI":                                                     true,
+	"TvSettingsDebug":                                                   true,
+	"TvSettingsLib":                                                     true,
+	"TvSettingsRoboTests":                                               true,
+	"TvSettingsTwoPanel":                                                true,
+	"TvSettingsTwoPanelDebug":                                           true,
+	"UsbManagerTestLib":                                                 true,
+	"UsbManagerTests":                                                   true,
+	"VirtualDeviceManager":                                              true,
+	"VirtualDeviceServicesTests":                                        true,
+	"WMJetpackUnitTests":                                                true,
+	"WMShellScenariosDesktopMode":                                       true,
+	"WMShellUnitTests":                                                  true,
+	"WallpaperBackup":                                                   true,
+	"WallpaperBackupAgentTests":                                         true,
+	"WallpaperPicker2Lib":                                               true,
+	"WearSdkRoboTests":                                                  true,
+	"WearServicesRoboTests":                                             true,
+	"WifiTrackerLib":                                                    true,
+	"WifiTrackerLibTests":                                               true,
+	"WindowManager-Shell":                                               true,
+	"WindowManager-Shell-untransformed":                                 true,
+	"WmPolicyTests":                                                     true,
+	"WmTestUtils":                                                       true,
+	"WmTests":                                                           true,
+	"audiopolicytest":                                                   true,
+	"bedstead-permissions-test":                                         true,
+	"car-frameworks-service.impl":                                       true,
+	"car-scalable-ui-lib":                                               true,
+	"com.android.systemui.agenticon_api":                                true,
+	"com.android.systemui.auth.biometrics.prompt.ui_main":               true,
+	"com.android.systemui.auth.biometrics.prompt.ui_testlib":            true,
+	"com.android.systemui.headline.shared_api":                          true,
+	"com.android.systemui.notifications.content.icon_main":              true,
+	"com.android.systemui.notifications.intelligence.rules_api": true,
+	"cts-companion-common":           true,
+	"cts-keystore-test-util":         true,
+	"flickerlib-parsers":             true,
+	"ims-common":                     true,
+	"launcher-aosp-tapl":             true,
+	"mediaroutertest":                true,
+	"personalcontext_ace_visualizer": true,
+	"platform-test-rules":            true,
+	"platform-test-scenarios":        true,
+	"platform-test-scenarios-sysui":  true,
+	"services.accessibility":         true,
+	"services.allowlist":             true,
+	"services.appfunctions":          true,
+	"services.appwidget":             true,
+	"services.autofill":              true,
+	"services.backup":                true,
+	"services.companion":             true,
+	"services.contentcapture":        true,
+	"services.contextualsearch":      true,
+	"services.core.psc":              true,
+	"services.core.unboosted":        true,
+	"services.credentials":           true,
+	"services.devicepolicy":          true,
+	"services.files":                 true,
+	"services.impl":                  true,
+	"services.lskfreset":             true,
+	"services.midi":                  true,
+	"services.permission-pre-jarjar": true,
+	"services.serial":                true,
+	"services.smartspace":            true,
+	"services.supervision":           true,
+	"services.usage":                 true,
+	"services.usb":                   true,
+	"services.voiceinteraction":      true,
+	"sl4a.Common":                    true,
+	"systemui-helper":                true,
+	"systemui-tapl":                  true,
+	"telephony-common":               true,
+	"tracinglib-platform":            true,
+	"tv-services-client.impl":        true,
+	"ucepresencelib":                 true,
+	"wear-service-common":            true,
+	"wm-flicker-common-app-helpers":  true,
+	"wycheproof-keystore":            true,
+}
+
+func AppendToUnpackagedHeaderJarsInClasspathAllowlist(names ...string) {
+	for _, name := range names {
+		useUnpackagedHeaderJarsInClasspathAllowlist[name] = true
 	}
 }
