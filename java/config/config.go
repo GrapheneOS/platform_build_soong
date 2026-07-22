@@ -90,11 +90,6 @@ var (
 )
 
 func init() {
-	android.RegisterSpecialHostTool("java", JavaCmdTool)
-	android.RegisterSpecialHostTool("javac", JavacCmdTool)
-	android.RegisterSpecialHostTool("jar", JarCmdTool)
-	android.RegisterSpecialHostTool("javadoc", JavadocCmdTool)
-
 	pctx.StaticVariable("JavacHeapSize", "4096M")
 	pctx.StaticVariable("JavacHeapFlags", "-J-Xmx${JavacHeapSize}")
 
@@ -377,17 +372,14 @@ var javaHostToolRemoteToolchainInputs = map[string][]string{
 	"prebuilts/jdk/jdk21/linux-x86/bin/java":    javaRemoteToolchainInputs,
 	"prebuilts/jdk/jdk21/linux-x86/bin/javac":   javacRemoteToolchainInputs,
 	"prebuilts/jdk/jdk21/linux-x86/bin/javadoc": javadocRemoteToolchainInputs,
-	"prebuilts/jdk/jdk21/linux-x86/bin/jar":     javaRemoteToolchainInputs,
 
 	"prebuilts/jdk/jdk25/linux-x86/bin/java":    javaRemoteToolchainInputs,
 	"prebuilts/jdk/jdk25/linux-x86/bin/javac":   javacRemoteToolchainInputs,
 	"prebuilts/jdk/jdk25/linux-x86/bin/javadoc": javadocRemoteToolchainInputs,
-	"prebuilts/jdk/jdk25/linux-x86/bin/jar":     javaRemoteToolchainInputs,
 
 	"prebuilts/jdk/jdk25/linux-arm64/bin/java":    slices.Concat(javaRemoteToolchainInputs, javaHostToolMuslLib),
 	"prebuilts/jdk/jdk25/linux-arm64/bin/javac":   slices.Concat(javacRemoteToolchainInputs, javaHostToolMuslLib),
 	"prebuilts/jdk/jdk25/linux-arm64/bin/javadoc": slices.Concat(javadocRemoteToolchainInputs, javaHostToolMuslLib),
-	"prebuilts/jdk/jdk25/linux-arm64/bin/jar":     slices.Concat(javaRemoteToolchainInputs, javaHostToolMuslLib),
 }
 
 var JavaCmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.HostToolParams {
@@ -396,10 +388,6 @@ var JavaCmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.Host
 
 var JavacCmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.HostToolParams {
 	return createJavaHostTool(ctx, "javac", JavaHomeString(ctx))
-})
-
-var JarCmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.HostToolParams {
-	return createJavaHostTool(ctx, "jar", JavaHomeString(ctx))
 })
 
 var JavadocCmdTool = pctx.HostToolFunc(func(ctx android.PathContext) blueprint.HostToolParams {
@@ -452,12 +440,20 @@ func javaTool(ctx android.PathContext, tool string) android.SourcePath {
 	return JavaToolchain(ctx).Join(ctx, tool)
 }
 
+var javaToolchainKey = android.NewOnceKey("javaToolchain")
+
 func JavaToolchain(ctx android.PathContext) android.SourcePath {
 	return javaHome(ctx).Join(ctx, "bin")
 }
 
+var javaHomeKey = android.NewOnceKey("javaHome")
+
 func JavaHomeString(ctx android.PathContext) string {
-	return android.JavaHomeString(ctx)
+	path := ctx.Config().Once(javaHomeKey, func() interface{} {
+		// This is set up and guaranteed by soong_ui
+		return ctx.Config().Getenv("ANDROID_JAVA_HOME")
+	}).(string)
+	return path
 }
 
 func JavaToolchainString(ctx android.PathContext) string {

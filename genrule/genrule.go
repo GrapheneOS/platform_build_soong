@@ -588,13 +588,6 @@ func (g *Module) generateCommonBuildActions(ctx android.ModuleContext) {
 			rule.Restat()
 		}
 		cmd := rule.Command()
-		for _, tool := range g.RuntimeHostToolDeps() {
-			paths, orderOnlys, found := ctx.Config().DepsPathsFromHostToolName(ctx, tool)
-			if found {
-				cmd.Implicits(paths)
-				cmd.OrderOnlys(orderOnlys)
-			}
-		}
 
 		for _, out := range task.out {
 			addLocationLabel(out.Rel(), outputLocation{out})
