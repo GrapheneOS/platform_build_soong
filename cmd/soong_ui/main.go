@@ -736,6 +736,8 @@ func maybeCoerceEnvForABFS() {
 		os.Setenv("SOONG_NINJA", "ninjago") // Use ninjago for ABFS
 	}
 	coerceEnv("abfs-builder")
+	// Do not cache dumpvars if ABFS is active.
+	os.Setenv("SOONG_CACHE_DUMPVARS", "false")
 }
 
 // When using Two Phase Caching, we default into
