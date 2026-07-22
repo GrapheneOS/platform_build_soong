@@ -1095,9 +1095,9 @@ func TestLlndkLibrary(t *testing.T) {
 		vendorInfo, _ := android.OtherModuleProvider(result, vendorModule, cc.FlagExporterInfoProvider)
 
 		android.AssertStringEquals(t, module+" has different exported include dirs for vendor variant and ABI check",
-			strings.Join([]string{
+			strings.TrimSpace(strings.Join([]string{
 				android.JoinPathsWithPrefix(vendorInfo.IncludeDirs, "-I"),
-				android.JoinPathsWithPrefix(vendorInfo.SystemIncludeDirs, "-isystem ")}, " "),
+				android.JoinPathsWithPrefix(vendorInfo.SystemIncludeDirs, "-isystem ")}, " ")),
 			abiCheckFlags)
 	}
 

@@ -26,6 +26,7 @@ import (
 
 	"android/soong/aidl_library"
 	"android/soong/android"
+	"android/soong/cc/config"
 )
 
 func init() {
@@ -1975,7 +1976,7 @@ func TestProductVariableDefaults(t *testing.T) {
 	).RunTestWithBp(t, bp)
 
 	libfoo := result.Module("libfoo", "android_arm64_armv8-a_static").(*Module)
-	android.AssertStringListContains(t, "cppflags", libfoo.flags.Local.CppFlags, "-DBAR")
+	android.AssertStringListContains(t, "cppflags", libfoo.flags.Local.CppFlags.Flags, "-DBAR")
 }
 
 func TestEmptyWholeStaticLibsAllowMissingDependencies(t *testing.T) {
@@ -2727,9 +2728,7 @@ func TestIncludeDirectoryOrdering(t *testing.T) {
 		"out/soong/ndk/sysroot",
 	}
 
-	lastPlatformIncludes := []string{
-		"${config.CommonGlobalIncludes}",
-	}
+	lastPlatformIncludes := config.CommonGlobalIncludeDirs()
 
 	testCases := []struct {
 		name             string
