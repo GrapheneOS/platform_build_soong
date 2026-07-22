@@ -88,7 +88,7 @@ func (m *systemOtherImage) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 	ctx.AddDependency(ctx.Module(), systemImageDependencyTag, *m.properties.System_image)
 	ctx.AddDependency(ctx.Module(), dexpreoptDependencyTag, m.properties.Preinstall_dexpreopt_files_from...)
-	ctx.AddHostToolDependencies("build_image", "fec")
+	ctx.AddHostToolDependencies("build_image", "fec", "fileslist")
 }
 
 func (m *systemOtherImage) GenerateAndroidBuildActions(ctx android.ModuleContext) {
@@ -204,7 +204,7 @@ func (m *systemOtherImage) GenerateAndroidBuildActions(ctx android.ModuleContext
 		PropFileForMiscInfo: m.buildPropFileForMiscInfo(ctx),
 		InstalledFilesDepSet: depset.New(
 			depset.POSTORDER,
-			[]InstalledFilesStruct{buildInstalledFiles(ctx, "system-other", stagingDir, output)},
+			[]InstalledFilesStruct{buildInstalledFiles(ctx, "system-other", stagingDir, stagingDir)},
 			nil,
 		),
 		FullInstallPaths: fullInstallPaths,

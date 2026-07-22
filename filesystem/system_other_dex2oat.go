@@ -115,6 +115,7 @@ func (m *systemOtherDex2oatImage) DepsMutator(ctx android.BottomUpMutatorContext
 		"dexopt_compile_bucket",
 		"derive_classpath",
 		dexpreopt.Dex2oatModuleName(ctx.Config()),
+		"fileslist",
 		"fsck.erofs",
 		"dexopt_generate_bucket_context",
 		"dexopt_generate_common_context",
@@ -386,7 +387,7 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 		PropFileForMiscInfo: m.buildPropFileForMiscInfo(ctx, systemInfo),
 		InstalledFilesDepSet: depset.New(
 			depset.POSTORDER,
-			[]InstalledFilesStruct{buildInstalledFiles(ctx, "system-other", stagingDir, output)},
+			[]InstalledFilesStruct{buildInstalledFiles(ctx, "system-other", stagingDir, stagingDir)},
 			nil,
 		),
 		RootDirTimestamp: stagingDirTimestamp,

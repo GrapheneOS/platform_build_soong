@@ -203,7 +203,7 @@ func (m *dexoptMerger) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		partitionNameForInstalledFiles = baseFsInfo.PartitionName
 	}
 
-	installedFilesStruct := buildInstalledFiles(ctx, partitionNameForInstalledFiles, fsInfo.RebasedDir, output)
+	installedFilesStruct := buildInstalledFiles(ctx, partitionNameForInstalledFiles, fsInfo.RootDir, fsInfo.RebasedDir)
 
 	fsInfo.InstalledFilesDepSet = depset.New(
 		depset.POSTORDER,
