@@ -2884,12 +2884,3 @@ func (c *config) DoesFileHaveContents(ctx PathContext, path string, contents str
 	// Be lenient about trailing newlines
 	return strings.TrimSuffix(dataString, "\n") == strings.TrimSuffix(contents, "\n"), nil
 }
-
-var javaHomeKey = NewOnceKey("javaHome")
-
-// JavaHomeString returns the path to the JDK home directory from ANDROID_JAVA_HOME
-func JavaHomeString(ctx PathContext) string {
-	return ctx.Config().Once(javaHomeKey, func() interface{} {
-		return ctx.Config().Getenv("ANDROID_JAVA_HOME")
-	}).(string)
-}
