@@ -61,6 +61,10 @@ var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 		"find_shareduid_violation",
 		"apexd_host",
 		"checkvintf",
+		"ota_from_target_files",
+		"delta_generator",
+		"simg2img",
+		"signapk",
 	),
 	android.SetBuildDateFileEnvVarForTests(),
 	android.PrepareForTestWithHostTools(
