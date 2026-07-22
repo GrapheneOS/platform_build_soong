@@ -22,7 +22,7 @@ import (
 
 type prebuiltFilesystemProperties struct {
 	// The path to the prebuilt filesystem image.
-	Src *string `android:"path"`
+	Src proptools.Configurable[string] `android:"path,arch_variant,replace_instead_of_append"`
 }
 
 type prebuiltFilesystem struct {
@@ -32,7 +32,8 @@ type prebuiltFilesystem struct {
 }
 
 func (p *prebuiltFilesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
-	input := android.PathForModuleSrc(ctx, proptools.String(p.prebuiltProperties.Src))
+	src := p.prebuiltProperties.Src.GetOrDefault(p.ConfigurableEvaluator(ctx), "")
+	input := android.PathForModuleSrc(ctx, src)
 	rootDir := android.PathForModuleOutDir(ctx, p.rootDirString())
 	output := android.PathForModuleOut(ctx, p.installFileName())
 	p.output = output
@@ -47,6 +48,22 @@ func (p *prebuiltFilesystem) GenerateAndroidBuildActions(ctx android.ModuleConte
 	rootdirTimestamp := android.PathForModuleOut(ctx, p.rootDirString()+".timestamp")
 
 	switch p.fsType(ctx) {
+	case rawType:
+		fsInfo := FilesystemInfo{
+			ModuleName:       ctx.ModuleName(),
+			PartitionName:    p.partitionName(),
+			Output:           output,
+			SignedOutputPath: p.SignedOutputPath(),
+			Prebuilt:         true,
+		}
+		android.SetProvider(ctx, FilesystemProvider, fsInfo)
+		ctx.Build(pctx, android.BuildParams{
+			Rule:        android.CpRule,
+			Description: "install raw prebuilt partition image",
+			Output:      output,
+			Input:       input,
+		})
+		return
 	case erofsType:
 		builder.Command().BuiltTool("rm").Flag("-rf").Text(rootDir.String())
 		builder.Command().BuiltTool("fsck.erofs").Textf("--extract=%s", rootDir.String()).Input(input).ImplicitDirectoryOutput(rootDir)
@@ -58,7 +75,7 @@ func (p *prebuiltFilesystem) GenerateAndroidBuildActions(ctx android.ModuleConte
 			Textf("'rdump / %s'", rootDir.String()).
 			Input(input).ImplicitDirectoryOutput(rootDir)
 	default:
-		ctx.ModuleErrorf("prebuilt filesystem only supports erofs and ext4 but was %q", p.fsType(ctx).String())
+		ctx.ModuleErrorf("prebuilt filesystem only supports erofs, ext4, and raw but was %q", p.fsType(ctx).String())
 		return
 	}
 
@@ -132,7 +149,9 @@ func (p *prebuiltFilesystem) GenerateAndroidBuildActions(ctx android.ModuleConte
 
 func (p *prebuiltFilesystem) DepsMutator(ctx android.BottomUpMutatorContext) {
 	p.filesystem.DepsMutator(ctx)
-	ctx.AddHostToolDependencies("fsck.erofs", "debugfs", "soong_zip")
+	if p.fsType(ctx) != rawType {
+		ctx.AddHostToolDependencies("fsck.erofs", "debugfs", "soong_zip")
+	}
 }
 
 func PrebuiltFilesystemFactory() android.Module {
