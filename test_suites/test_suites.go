@@ -933,10 +933,14 @@ func buildCompatibilitySuitePackage(
 	licenceInfos := slices.Concat(android.GetNoticeModuleInfos(ctx, testSuiteModules), suite.ToolNoticeInfo)
 	if len(licenceInfos) > 0 {
 		notice := android.PathForOutput(ctx, "compatibility_test_suites", testSuiteName, "NOTICE.txt")
+		stripPrefixes := []string{hostOutSuite.String()}
+		if sourceHostOutSuite.String() != hostOutSuite.String() {
+			stripPrefixes = append(stripPrefixes, sourceHostOutSuite.String())
+		}
 		android.BuildNoticeTextOutputFromNoticeModuleInfos(ctx, notice, "compatibility_"+testSuiteName, "Test suites",
 			android.BuildNoticeFromLicenseDataArgs{
 				Title:       "Notices for files contained in the test suites filesystem image:",
-				StripPrefix: []string{hostOutSuite.String()},
+				StripPrefix: stripPrefixes,
 				Filter:      slices.Concat(testSuiteFiles.Strings(), hostTools.Strings()),
 				Replace: []android.NoticeReplace{
 					{
