@@ -120,7 +120,6 @@ func (m *systemOtherDex2oatImage) DepsMutator(ctx android.BottomUpMutatorContext
 		"dexopt_generate_bucket_context",
 		"dexopt_generate_common_context",
 		"merge_zips",
-		"openssl",
 		"profman",
 		"sbox",
 		"soong_zip",
