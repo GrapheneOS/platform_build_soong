@@ -208,15 +208,6 @@ func getImageVariations(ctx ImageInterfaceContext) []string {
 }
 
 func (imageTransitionMutator) splitAll(ctx BaseModuleContext) bool {
-	if p := GetEmbeddedPrebuilt(ctx.Module()); p != nil {
-		return true
-	}
-	// Hack for source with prebuilts.
-	// image mutator runs before some of the prebuilt mutators, so use
-	// naming convention for now.
-	if ctx.OtherModuleExists("prebuilt_" + ctx.Module().Name()) {
-		return true
-	}
 	if ctx.Module().SplitAllImageVariants() {
 		return true
 	}
