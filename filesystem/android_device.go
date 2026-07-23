@@ -1210,20 +1210,23 @@ func (a *androidDevice) buildTargetFilesZip(ctx android.ModuleContext, allInstal
 
 	// super.img built from target_files directory
 	superImgFromTargetFilesZip := android.PathForModuleOut(ctx, "super.img")
-	superImgBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	superImgBuilder := android.NewRuleBuilder(pctx, ctx)
 
 	if len(a.superImageInfo.BlockDevices) > 1 {
 		tmpDir := superImgFromTargetFilesZip.String() + "_dir"
-		superImgBuilder.Command().Textf("rm -rf %s && mkdir -p %s", tmpDir, tmpDir)
+		superImgBuilder.Command().BuiltTool("rm").Flag("-rf").Text(tmpDir)
+		superImgBuilder.Command().BuiltTool("mkdir").Flag("-p").Text(tmpDir)
 		superImgBuilder.Command().
 			Textf("PATH=%s:$PATH", ctx.Config().HostToolDir()).
 			BuiltTool("build_super_image").
 			FlagWithArg("-v ", targetFilesDir.String()).
-			Text(tmpDir)
+			Text(tmpDir).
+			ImplicitDirectory(android.PathForModuleOutDir(ctx, "target_files_dir")).
+			ImplicitBuiltTool("lpmake")
 
-		superImgBuilder.Command().Textf("rm -rf %s", superImgFromTargetFilesZip.String())
-		superImgBuilder.Command().Text("mv").Textf("%s/super_super.img", tmpDir).Output(superImgFromTargetFilesZip).
-			Implicit(targetFilesDirStamp)
+		superImgBuilder.Command().BuiltTool("rm").Flag("-rf").Text(superImgFromTargetFilesZip.String())
+		superImgBuilder.Command().BuiltTool("mv").Textf("%s/super_super.img", tmpDir).Output(superImgFromTargetFilesZip).
+			ImplicitDirectory(android.PathForModuleOutDir(ctx, "target_files_dir"))
 
 		for _, blockDevice := range a.superImageInfo.BlockDevices {
 			dev := blockDevice
@@ -1231,7 +1234,7 @@ func (a *androidDevice) buildTargetFilesZip(ctx android.ModuleContext, allInstal
 				continue
 			}
 			subImg := android.PathForModuleOut(ctx, fmt.Sprintf("super_%s.img", dev))
-			superImgBuilder.Command().Text("cp").Textf("%s/super_%s.img", tmpDir, dev).Output(subImg)
+			superImgBuilder.Command().BuiltTool("cp").Textf("%s/super_%s.img", tmpDir, dev).Output(subImg)
 			a.superSubImgsFromTargetFilesZip = append(a.superSubImgsFromTargetFilesZip, subImg)
 		}
 	} else {
@@ -1240,7 +1243,8 @@ func (a *androidDevice) buildTargetFilesZip(ctx android.ModuleContext, allInstal
 			BuiltTool("build_super_image").
 			FlagWithArg("-v ", targetFilesDir.String()).
 			Output(superImgFromTargetFilesZip).
-			Implicit(targetFilesDirStamp)
+			ImplicitDirectory(android.PathForModuleOutDir(ctx, "target_files_dir")).
+			ImplicitBuiltTool("lpmake")
 	}
 	superImgBuilder.Build("target_files_super_image", "Build super.img from the subpartitions in target_files.zip")
 	a.superImgFromTargetFilesZip = superImgFromTargetFilesZip
