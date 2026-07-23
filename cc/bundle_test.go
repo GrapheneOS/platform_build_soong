@@ -37,6 +37,15 @@ func assertHasOutput(t *testing.T, ctx android.OtherModuleProviderContext, mod a
 	}
 }
 
+func assertHasNoOutput(t *testing.T, ctx android.OtherModuleProviderContext, mod android.ModuleOrProxy, output string) {
+	t.Helper()
+	for _, ps := range android.GetInstallFiles(ctx, mod).PackagingSpecs {
+		if ps.RelPathInPackage() == output {
+			t.Errorf("output %q found", output)
+		}
+	}
+}
+
 func assertHasSymlinkOutput(t *testing.T, ctx android.OtherModuleProviderContext, mod android.ModuleOrProxy, symlink, target string) {
 	t.Helper()
 	var symlinkOutput android.PackagingSpec
@@ -555,4 +564,34 @@ func TestBundleLibrary_DedupSharedLib(t *testing.T) {
 	assertLinked(t, libbundle, "libbar.a")
 	assertNotLinked(t, libbundle, "libbar.so") // deduped because it's bundled!
 	assertLinked(t, libbundle, "libbaz.so")    // collected via libbar
+}
+
+func TestBundleLibrary_NoErrorWithDisabledModule(t *testing.T) {
+	t.Parallel()
+	ctx := testCc(t, `
+		cc_library_bundle {
+			name: "libbundle",
+			root_modules: ["libfoo", "libbar"],
+		}
+
+		cc_library {
+			name: "libfoo",
+			srcs: ["foo.c"],
+		}
+
+		cc_library_shared {
+			name: "libbar",
+			srcs: ["bar.c"],
+
+			target: {
+				android_arm64: {
+					enabled: false,
+				},
+			}
+		}
+	`)
+
+	libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+	assertHasOutput(t, ctx, libbundle.Module(), "lib64/bundles/libfoo.so")
+	assertHasNoOutput(t, ctx, libbundle.Module(), "lib64/bundles/libbar.so")
 }
