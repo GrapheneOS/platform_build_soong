@@ -2246,6 +2246,7 @@ type CommonModuleInfo struct {
 type NinjaPhoniesGlobsInfo struct {
 	Globs                  uniquelist.UniqueList[string]
 	FilterDanglingSymlinks bool
+	Deps                   uniquelist.UniqueList[Path]
 }
 
 func (n *NinjaPhoniesGlobsInfo) String() string {

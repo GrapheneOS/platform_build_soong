@@ -842,3 +842,71 @@ func TestConvertBuildParams_TrailingSlashPanics(t *testing.T) {
 
 	convertBuildParams(params)
 }
+
+type testRuleBuilderImplicitsWithNinjaPhonyModule struct {
+	ModuleBase
+}
+
+func testRuleBuilderImplicitsWithNinjaPhonyModuleFactory() Module {
+	module := &testRuleBuilderImplicitsWithNinjaPhonyModule{}
+	InitAndroidModule(module)
+	return module
+}
+
+func (t *testRuleBuilderImplicitsWithNinjaPhonyModule) DepsMutator(ctx BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("sbox")
+}
+
+func (t *testRuleBuilderImplicitsWithNinjaPhonyModule) GenerateAndroidBuildActions(ctx ModuleContext) {
+	in1 := PathForSource(ctx, "a")
+	in2 := PathForSource(ctx, "b")
+	out := PathForModuleOut(ctx, "gen", "out")
+	outDir := PathForModuleOut(ctx, "gen")
+	manifestPath := PathForModuleOut(ctx, "sbox.textproto")
+
+	rule := NewRuleBuilder(pctx, ctx).Sbox(outDir, manifestPath)
+	cmd := rule.Command()
+	cmd.Tool(PathForSource(ctx, "cp")).
+		Input(in1).
+		Output(out).
+		ImplicitsWithNinjaPhony(ctx, Paths{in1, in2}, "test-phony-deps")
+
+	rule.Build("rule", "desc")
+}
+
+func TestRuleBuilder_ImplicitsWithNinjaPhony(t *testing.T) {
+	t.Run("non-sbox", func(t *testing.T) {
+		ctx := builderContext()
+		rule := NewRuleBuilder(pctx, ctx)
+		cmd := rule.Command()
+
+		in1 := PathForSource(ctx, "a")
+		in2 := PathForSource(ctx, "b")
+		cmd.ImplicitsWithNinjaPhony(ctx.(CreateNinjaPhonyOnceContext), Paths{in1, in2}, "test-phony-deps")
+
+		// Non-sbox rule: Inputs() must return the phony target "test-phony-deps", not the individual paths
+		AssertArrayString(t, "rule.Inputs()", []string{"test-phony-deps"}, rule.Inputs().Strings())
+	})
+
+	t.Run("sbox", func(t *testing.T) {
+		result := GroupFixturePreparers(
+			PrepareForTestWithHostTools("sbox"),
+			FixtureRegisterWithContext(func(ctx RegistrationContext) {
+				ctx.RegisterModuleType("rule_builder_implicits_phony_test", testRuleBuilderImplicitsWithNinjaPhonyModuleFactory)
+			}),
+			FixtureWithRootAndroidBp(`
+				rule_builder_implicits_phony_test {
+					name: "foo_sbox",
+				}
+			`),
+			FixtureAddTextFile("a", ""),
+			FixtureAddTextFile("b", ""),
+			FixtureAddTextFile("cp", ""),
+		).RunTest(t)
+
+		gen := result.ModuleForTests(t, "foo_sbox", "")
+		manifest := RuleBuilderSboxProtoForTests(t, result.TestContext, gen.Output("sbox.textproto"))
+		manifestStr := manifest.String()
+		AssertStringDoesNotContain(t, "phony target should not be in sbox manifest", manifestStr, "test-phony-deps")
+	})
+}
