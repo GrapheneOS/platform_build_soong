@@ -27,6 +27,7 @@ import (
 	"android/soong/android"
 	"android/soong/etc"
 	"android/soong/java"
+	"android/soong/java/config"
 
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/proptools"
@@ -396,7 +397,7 @@ func (a *androidDevice) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	a.hostInitVerifierCheckDepsMutator(ctx)
-	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions", "apex-ls", "apex_sepolicy_tests", "extract_kernel", "lz4", "img_from_target_files", "build_super_image", "zip2zip", "lpmake", "treble_labeling_tests", "aapt2", "generate-self-extracting-archive", "zipsync", "fontchain_linter", "find_shareduid_violation", "apexd_host", "checkvintf")
+	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions", "apex-ls", "apex_sepolicy_tests", "extract_kernel", "lz4", "img_from_target_files", "build_super_image", "zip2zip", "lpmake", "treble_labeling_tests", "aapt2", "generate-self-extracting-archive", "zipsync", "fontchain_linter", "find_shareduid_violation", "apexd_host", "checkvintf", "ota_from_target_files", "delta_generator", "simg2img", "signapk")
 }
 
 func (a *androidDevice) addDepsForTargetFilesMetadata(ctx android.BottomUpMutatorContext) {
@@ -1190,7 +1191,9 @@ func (a *androidDevice) buildTargetFilesZip(ctx android.ModuleContext, allInstal
 
 	a.copyMetadataToTargetZip(ctx, builder, targetFilesDir, allInstalledModules)
 
-	builder.Command().Text("touch ").Output(targetFilesDirStamp)
+	builder.Command().
+		Text("touch ").Output(targetFilesDirStamp).
+		ImplicitDirectoryOutput(android.PathForModuleOutDir(ctx, "target_files_dir"))
 	builder.Build("target_files_dir", "Build target_files staging directory")
 
 	zipBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
@@ -1243,34 +1246,64 @@ func (a *androidDevice) buildTargetFilesZip(ctx android.ModuleContext, allInstal
 	a.superImgFromTargetFilesZip = superImgFromTargetFilesZip
 
 	if ctx.Config().BuildOTAPackage() {
-		otaBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
-		pem, _ := ctx.Config().DefaultAppCertificate(ctx)
+		otaBuilder := android.NewRuleBuilder(pctx, ctx)
+		pem, pk8 := ctx.Config().DefaultAppCertificate(ctx)
 		pemWithoutFileExt := strings.TrimSuffix(pem.String(), ".x509.pem")
+
+		// ota_from_target_files runs signapk.jar internally, which requires a Java runtime.
+		javaDeps, javaOrderOnlys, err := ctx.Config().DepsPathsFromHostTool(ctx, config.JavaCmdTool)
+		if err != nil {
+			panic(err)
+		}
+		jniLib := ctx.Config().HostJNIToolPath(ctx, "libconscrypt_openjdk_jni")
+
 		otaBuilder.Command().
 			BuiltTool("ota_from_target_files").
 			Flag("--verbose").
 			FlagWithArg("-k ", pemWithoutFileExt).
+			FlagWithArg("--java_path ", config.JavaCmd(ctx).String()).
 			FlagWithOutput("--output_metadata_path ", otaMetadata).
 			Text(targetFilesDir.String()).
 			Output(otaFilesZip).
-			Implicit(ctx.Config().HostToolPath(ctx, "delta_generator")).
-			Implicit(ctx.Config().HostToolPath(ctx, "checkvintf")).
-			Implicit(targetFilesDirStamp)
+			ImplicitBuiltTool("openssl").
+			ImplicitBuiltTool("simg2img").
+			ImplicitBuiltTool("zip2zip").
+			ImplicitBuiltTool("signapk").
+			ImplicitBuiltTool("delta_generator").
+			ImplicitBuiltTool("checkvintf").
+			ImplicitDirectory(android.PathForModuleOutDir(ctx, "target_files_dir")).
+			ImplicitTools(javaDeps).
+			OrderOnlys(javaOrderOnlys).
+			Implicit(jniLib).
+			Implicit(pem).
+			Implicit(pk8)
 		otaBuilder.Build("ota_zip", "Build ota from target files")
 		a.otaFilesZip = otaFilesZip
 		a.otaMetadata = otaMetadata
 
 		// Partial ota
 		if len(a.deviceProps.Partial_ota_update_partitions) > 0 {
-			partialOtaBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+			partialOtaBuilder := android.NewRuleBuilder(pctx, ctx)
 			partialOtaBuilder.Command().
 				BuiltTool("ota_from_target_files").
 				Flag("--verbose").
 				FlagWithArg("-k ", pemWithoutFileExt).
+				FlagWithArg("--java_path ", config.JavaCmd(ctx).String()).
 				FlagForEachArg("--partial ", a.deviceProps.Partial_ota_update_partitions).
 				Text(targetFilesDir.String()).
 				Output(partialOtaFilesZip).
-				Implicit(targetFilesDirStamp)
+				ImplicitBuiltTool("openssl").
+				ImplicitBuiltTool("simg2img").
+				ImplicitBuiltTool("zip2zip").
+				ImplicitBuiltTool("signapk").
+				ImplicitBuiltTool("delta_generator").
+				ImplicitBuiltTool("checkvintf").
+				ImplicitDirectory(android.PathForModuleOutDir(ctx, "target_files_dir")).
+				ImplicitTools(javaDeps).
+				OrderOnlys(javaOrderOnlys).
+				Implicit(jniLib).
+				Implicit(pem).
+				Implicit(pk8)
 			partialOtaBuilder.Build("partial_ota_zip", "Build partial ota from target files")
 			a.partialOtaFilesZip = partialOtaFilesZip
 		}
