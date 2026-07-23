@@ -2494,6 +2494,9 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 	for _, hJar := range localHeaderJars {
 		j.addKSnapshot(ctx, hJar)
 	}
+	for _, hJar := range localRepackagedHeaderJars {
+		j.addKSnapshot(ctx, hJar)
+	}
 	if combinedResourceJar != nil {
 		j.addKSnapshot(ctx, combinedResourceJar)
 	}
