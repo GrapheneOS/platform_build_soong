@@ -810,7 +810,6 @@ func (r *RuleBuilder) Build(name string, desc string) {
 			var result []*sbox_proto.EnvironmentVariable
 			inheritedVars := []string{
 				"PATH",
-				"JAVA_HOME",
 				"TMPDIR",
 				// Allow RBE variables because the art tests invoke RBE manually
 				"RBE_log_dir",
@@ -825,6 +824,14 @@ func (r *RuleBuilder) Build(name string, desc string) {
 					Name: proto.String(v),
 					State: &sbox_proto.EnvironmentVariable_Inherit{
 						Inherit: true,
+					},
+				})
+			}
+			if javaHome := JavaHomeString(r.ctx); javaHome != "" {
+				result = append(result, &sbox_proto.EnvironmentVariable{
+					Name: proto.String("JAVA_HOME"),
+					State: &sbox_proto.EnvironmentVariable_Value{
+						Value: javaHome,
 					},
 				})
 			}
@@ -942,6 +949,10 @@ func (r *RuleBuilder) Build(name string, desc string) {
 			r.rbeParams.RSPFiles = remoteRspFiles.Strings()
 			rewrapperCommand := r.rbeParams.NoVarTemplate(r.ctx.Config().RBEWrapper())
 			commandString = rewrapperCommand + " bash -c '" + strings.ReplaceAll(commandString, `'`, `'\''`) + "'"
+		}
+	} else {
+		if javaHome := JavaHomeString(r.ctx); javaHome != "" {
+			commandString = "export JAVA_HOME=" + javaHome + "; " + commandString
 		}
 	}
 

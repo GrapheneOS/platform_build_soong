@@ -394,11 +394,20 @@ var commonToyboxSymlinks = map[string]blueprint.HostTool{
 	"xxd":       Xxd,
 }
 
+var specialHostTools = map[string]blueprint.HostTool{}
+
+func RegisterSpecialHostTool(name string, tool blueprint.HostTool) {
+	specialHostTools[name] = tool
+}
+
 // Returns a blueprint.HostTool for one of several "special" tools that
-// are not source-built modules. Currently this is the toybox tools, and
-// some path interposer tools.
+// are not source-built modules. Currently this is the toybox tools,
+// JDK tools, andsome path interposer tools.
 func getSpecialHostTool(toolName string) (blueprint.HostTool, bool) {
 	if t, ok := commonToyboxSymlinks[toolName]; ok {
+		return t, true
+	}
+	if t, ok := specialHostTools[toolName]; ok {
 		return t, true
 	}
 	switch toolName {
