@@ -166,7 +166,6 @@ func (m *dexoptMerger) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		ImplicitBuiltTool("fec").
 		Output(output).
 		Text(stagingDir.String()).
-		Implicit(stagingDirTimestamp).
 		ImplicitDirectory(stagingDir)
 
 	imageBuilder.Build("dexopt_merger", "merge dexopt artifacts into "+baseFsInfo.PartitionName)
@@ -176,7 +175,7 @@ func (m *dexoptMerger) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	fileListBuilder.Command().
 		Text(fmt.Sprintf("(cd %s && find . -type f -o -type l | cut -c 3- | sort) >", rebasedDir.String())).
 		Output(fileListFile).
-		Implicit(stagingDirTimestamp).
+		ImplicitDirectory(stagingDir).
 		ImplicitBuiltTool("find").
 		ImplicitBuiltTool("cut").
 		ImplicitBuiltTool("sort")
