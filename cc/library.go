@@ -3012,10 +3012,6 @@ func (v versionTransitionMutator) split(ctx android.BaseModuleContext) []string 
 }
 
 func (v versionTransitionMutator) splitAll(ctx android.BaseModuleContext) bool {
-	// Prebuilt (TODO: b/448182248) Handle prebuilts
-	if prebuiltOrSourceWithPrebuilt(ctx) {
-		return true
-	}
 	if ctx.Module().SplitAllVariants() ||
 		ctx.Config().AllowMissingDependencies() ||
 		ctx.Config().KatiEnabled() ||
