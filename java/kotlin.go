@@ -269,7 +269,7 @@ func (j *Module) kotlinCompile(ctx android.ModuleContext, outputFile, headerOutp
 	deps = append(deps, flags.kotlincDeps...)
 	deps = append(deps, commonSrcFiles...)
 
-	kotlinName := filepath.Join(ctx.ModuleDir(), ctx.ModuleSubDir(), ctx.ModuleName())
+	kotlinName := filepath.Join(ctx.Namespace().Path, ctx.ModuleName(), ctx.ModuleSubDir())
 	kotlinName = strings.ReplaceAll(kotlinName, "/", "__")
 
 	commonSrcsList := kotlinCommonSrcsList(ctx, commonSrcFiles)
@@ -664,7 +664,7 @@ func (j *Module) kotlinKsp(ctx android.ModuleContext, javaSrcJarOutputFile, kotl
 		commonSrcRootArg = strings.Join(commonSrcFiles.Strings(), ":")
 	}
 
-	kspName := filepath.Join(ctx.ModuleDir(), ctx.ModuleSubDir(), ctx.ModuleName(), "ksp")
+	kspName := filepath.Join(ctx.Namespace().Path, ctx.ModuleName(), ctx.ModuleSubDir(), "ksp")
 	kspName = strings.ReplaceAll(kspName, "/", "__")
 
 	classpathRspFile := android.PathForModuleOut(ctx, "ksp", "classpath.rsp")
@@ -758,7 +758,7 @@ func kotlinKapt(ctx android.ModuleContext, srcJarOutputFile, resJarOutputFile an
 		{"-target", flags.javaVersion.String()},
 	})
 
-	kotlinName := filepath.Join(ctx.ModuleDir(), ctx.ModuleSubDir(), ctx.ModuleName())
+	kotlinName := filepath.Join(ctx.Namespace().Path, ctx.ModuleName(), ctx.ModuleSubDir())
 	kotlinName = strings.ReplaceAll(kotlinName, "/", "__")
 
 	classpathRspFile := android.PathForModuleOut(ctx, "kapt", "classpath.rsp")
