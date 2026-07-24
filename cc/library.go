@@ -326,7 +326,12 @@ type bundleLibraryDecorator struct {
 
 type bundleRootDependencyTag struct {
 	blueprint.BaseDependencyTag
+	// While the list of root modules is generic, modules can be "disabled" on certain device types.
+	// e.g. librs_jni on riscv64
+	android.AlwaysAllowDisabledModuleDependencyTag
 }
+
+var _ android.AllowDisabledModuleDependency = (*bundleRootDependencyTag)(nil)
 
 // Used by cc_library_bundle.root_modules
 var bundleRootDepTag = bundleRootDependencyTag{}
@@ -3007,10 +3012,6 @@ func (v versionTransitionMutator) split(ctx android.BaseModuleContext) []string 
 }
 
 func (v versionTransitionMutator) splitAll(ctx android.BaseModuleContext) bool {
-	// Prebuilt (TODO: b/448182248) Handle prebuilts
-	if prebuiltOrSourceWithPrebuilt(ctx) {
-		return true
-	}
 	if ctx.Module().SplitAllVariants() ||
 		ctx.Config().AllowMissingDependencies() ||
 		ctx.Config().KatiEnabled() ||

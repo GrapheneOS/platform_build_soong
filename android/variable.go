@@ -614,6 +614,7 @@ type PartitionQualifiedVariablesType struct {
 	BoardErofsPclusterSize      string `json:",omitempty"`
 	BoardErofsBlockSize         string `json:",omitempty"`
 	BoardErofsEnableDedupe      string `json:",omitempty"`
+	BoardErofsEnableFragments   string `json:",omitempty"`
 	BoardExtfsInodeCount        string `json:",omitempty"`
 	BoardExtfsRsvPct            string `json:",omitempty"`
 	BoardF2fsSloadCompressFlags string `json:",omitempty"`
@@ -678,6 +679,7 @@ type PartitionVariables struct {
 	BoardErofsShareDupBlocks       string `json:",omitempty"`
 	BoardErofsUseLegacyCompression string `json:",omitempty"`
 	BoardErofsEnableDedupe         string `json:",omitempty"`
+	BoardErofsEnableFragments      string `json:",omitempty"`
 	BoardExt4ShareDupBlocks        string `json:",omitempty"`
 	BoardFlashLogicalBlockSize     string `json:",omitempty"`
 	BoardFlashEraseBlockSize       string `json:",omitempty"`

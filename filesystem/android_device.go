@@ -213,7 +213,7 @@ type androidDevice struct {
 	kernelConfig                   android.Path
 	kernelVersion                  android.Path
 	miscInfo                       android.Path
-	rootDirForFsConfig             string
+	rootDirForFsConfig             android.WritableDirectoryPath
 	rootDirForFsConfigTimestamp    android.Path
 	apkCertsInfo                   android.Path
 	targetFilesZip                 android.Path
@@ -397,7 +397,7 @@ func (a *androidDevice) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	a.hostInitVerifierCheckDepsMutator(ctx)
-	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions", "apex-ls", "apex_sepolicy_tests", "extract_kernel", "lz4", "img_from_target_files", "build_super_image", "zip2zip", "lpmake", "treble_labeling_tests", "aapt2", "generate-self-extracting-archive", "zipsync", "fontchain_linter", "find_shareduid_violation", "apexd_host", "checkvintf", "ota_from_target_files", "delta_generator", "simg2img", "signapk")
+	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions", "apex-ls", "apex_sepolicy_tests", "extract_kernel", "lz4", "img_from_target_files", "build_super_image", "zip2zip", "lpmake", "treble_labeling_tests", "aapt2", "generate-self-extracting-archive", "zipsync", "fontchain_linter", "find_shareduid_violation", "apexd_host", "checkvintf", "ota_from_target_files", "delta_generator", "simg2img", "signapk", "acp")
 }
 
 func (a *androidDevice) addDepsForTargetFilesMetadata(ctx android.BottomUpMutatorContext) {
@@ -946,7 +946,7 @@ type targetFilesystemZipCopy struct {
 }
 
 func (a *androidDevice) buildTargetFilesZip(ctx android.ModuleContext, allInstalledModules []android.ModuleProxy) {
-	targetFilesDir := android.PathForModuleOut(ctx, "target_files_dir")
+	targetFilesDir := android.PathForModuleOutDir(ctx, "target_files_dir")
 	targetFilesDirStamp := android.PathForModuleOut(ctx, "target_files_dir.stamp")
 	targetFilesZip := android.PathForModuleOut(ctx, "target_files.zip")
 	otaFilesZip := android.PathForModuleOut(ctx, "ota.zip")
@@ -1025,19 +1025,22 @@ func (a *androidDevice) buildTargetFilesZip(ctx android.ModuleContext, allInstal
 		if toCopy.destSubdir == "SYSTEM" {
 			// Add a duplicate rule to assemble the ROOT/ directory in separate intermediates.
 			// The output timestamp will be an input to a separate fs_config call.
-			a.rootDirForFsConfig = android.PathForModuleOut(ctx, "root_dir_for_fs_config").String()
-			rootDirBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+			a.rootDirForFsConfig = android.PathForModuleOutDir(ctx, "root_dir_for_fs_config")
+			rootDirBuilder := android.NewRuleBuilder(pctx, ctx)
 			rootDirForFsConfigTimestamp := android.PathForModuleOut(ctx, "root_dir_for_fs_config.timestamp")
+			rootDirBuilder.Command().BuiltTool("rm").Flag("-rf").Text(a.rootDirForFsConfig.String())
+			rootDirBuilder.Command().BuiltTool("mkdir").Flag("-p").Text(a.rootDirForFsConfig.String())
 			rootDirBuilder.Command().
-				Textf("rm -rf %s && mkdir -p %s", a.rootDirForFsConfig, a.rootDirForFsConfig).
-				Text("&&").
 				BuiltTool("acp").
 				Textf("-rd %s/. %s", toCopy.fsInfo.RootDir, a.rootDirForFsConfig).
 				Implicit(toCopy.fsInfo.Output).
-				Text("&&").
-				Textf("rm -rf %s/system && mkdir -p %s/system", a.rootDirForFsConfig, a.rootDirForFsConfig).
-				Text("&& touch").
-				Output(rootDirForFsConfigTimestamp)
+				ImplicitDirectory(toCopy.fsInfo.RootDir)
+			rootDirBuilder.Command().BuiltTool("rm").Flag("-rf").Textf("%s/system", a.rootDirForFsConfig)
+			rootDirBuilder.Command().BuiltTool("mkdir").Flag("-p").Textf("%s/system", a.rootDirForFsConfig)
+			rootDirBuilder.Command().
+				BuiltTool("touch").
+				Output(rootDirForFsConfigTimestamp).
+				ImplicitDirectoryOutput(a.rootDirForFsConfig)
 			rootDirBuilder.Build("assemble_root_dir_for_fs_config", "Assemble ROOT/ for fs_config")
 			a.rootDirForFsConfigTimestamp = rootDirForFsConfigTimestamp
 		}
@@ -1193,10 +1196,10 @@ func (a *androidDevice) buildTargetFilesZip(ctx android.ModuleContext, allInstal
 
 	builder.Command().
 		Text("touch ").Output(targetFilesDirStamp).
-		ImplicitDirectoryOutput(android.PathForModuleOutDir(ctx, "target_files_dir"))
+		ImplicitDirectoryOutput(targetFilesDir)
 	builder.Build("target_files_dir", "Build target_files staging directory")
 
-	zipBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	zipBuilder := android.NewRuleBuilder(pctx, ctx)
 	zipBuilder.Command().
 		BuiltTool("soong_zip").
 		Text("-d").
@@ -1204,7 +1207,7 @@ func (a *androidDevice) buildTargetFilesZip(ctx android.ModuleContext, allInstal
 		FlagWithArg("-C ", targetFilesDir.String()).
 		FlagWithArg("-D ", targetFilesDir.String()).
 		Text("-sha256").
-		Implicit(targetFilesDirStamp)
+		ImplicitDirectory(targetFilesDir)
 	zipBuilder.Build("target_files", "Build target_files.zip")
 	a.targetFilesZip = targetFilesZip
 
@@ -1315,7 +1318,7 @@ func (a *androidDevice) buildTargetFilesZip(ctx android.ModuleContext, allInstal
 }
 
 // TODO: pvmfw, ...
-func (a *androidDevice) copyPrebuiltImages(ctx android.ModuleContext, builder *android.RuleBuilder, targetFilesDir android.Path) {
+func (a *androidDevice) copyPrebuiltImages(ctx android.ModuleContext, builder *android.RuleBuilder, targetFilesDir android.WritableDirectoryPath) {
 	if a.partitionProps.Boot_partition_name != nil {
 		bootImg := ctx.GetDirectDepProxyWithTag(proptools.String(a.partitionProps.Boot_partition_name), filesystemDepTag)
 		if bootImgInfo := android.OtherModuleProviderOrDefault(ctx, bootImg, BootimgInfoProvider); bootImgInfo.IsPrebuilt {
@@ -1352,7 +1355,7 @@ func (a *androidDevice) copyPrebuiltImages(ctx android.ModuleContext, builder *a
 }
 
 // partial implementation of vendor ramdisk fragments in target_files.zip
-func (a *androidDevice) copyVendorRamdiskFragments(ctx android.ModuleContext, builder *android.RuleBuilder, targetFilesDir android.Path) {
+func (a *androidDevice) copyVendorRamdiskFragments(ctx android.ModuleContext, builder *android.RuleBuilder, targetFilesDir android.WritableDirectoryPath) {
 	var vendorRamdiskFragments []string
 	if a.partitionProps.Vendor_boot_partition_name != nil {
 		vendorBootPartition := ctx.GetDirectDepProxyWithTag(*a.partitionProps.Vendor_boot_partition_name, filesystemDepTag)
@@ -1418,7 +1421,7 @@ func writeFileWithNewLines(ctx android.ModuleContext, path android.WritablePath,
 }
 
 func (a *androidDevice) copyMetadataToTargetZip(ctx android.ModuleContext, builder *android.RuleBuilder,
-	targetFilesDir android.ModuleOutPath, allInstalledModules []android.ModuleProxy) {
+	targetFilesDir android.WritableDirectoryPath, allInstalledModules []android.ModuleProxy) {
 
 	// Create a META/ subdirectory
 	builder.Command().Textf("mkdir -p %s/META", targetFilesDir.String())
@@ -1493,7 +1496,7 @@ func (a *androidDevice) copyMetadataToTargetZip(ctx android.ModuleContext, build
 		}
 		if partition == "system" {
 			// Create root_filesystem_config from the assembled ROOT/ intermediates directory
-			a.generateFilesystemConfigForTargetFiles(ctx, builder, a.rootDirForFsConfigTimestamp, targetFilesDir.String(), a.rootDirForFsConfig, "root_filesystem_config.txt")
+			a.generateFilesystemConfigForTargetFiles(ctx, builder, a.rootDirForFsConfigTimestamp, targetFilesDir.String(), a.rootDirForFsConfig.String(), "root_filesystem_config.txt")
 		}
 		if partition == "vendor_ramdisk" {
 			// Create vendor_boot_filesystem_config from the assembled VENDOR_BOOT/RAMDISK intermediates directory

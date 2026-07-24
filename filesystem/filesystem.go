@@ -342,6 +342,8 @@ type ErofsProperties struct {
 	Block_size *int64
 
 	Enable_dedupe *bool
+
+	Enable_fragments *bool
 }
 
 // Additional properties required to generate f2fs FS partitions.
@@ -1776,6 +1778,10 @@ func (f *filesystem) buildPropFile(ctx android.ModuleContext) (android.Path, and
 			addStr("erofs_enable_dedupe", "true")
 		}
 
+		if proptools.Bool(f.properties.Erofs.Enable_fragments) {
+			addStr("erofs_enable_fragments", "true")
+		}
+
 	case f2fsType:
 		if proptools.BoolDefault(f.properties.F2fs.Sparse, true) {
 			// https://source.corp.google.com/h/googleplex-android/platform/build/+/88b1c67239ca545b11580237242774b411f2fed9:core/Makefile;l=2294;drc=ea8f34bc1d6e63656b4ec32f2391e9d54b3ebb6b;bpv=1;bpt=0
@@ -1897,6 +1903,9 @@ func (f *filesystem) buildPropFileForMiscInfo(ctx android.ModuleContext) android
 		}
 		if proptools.Bool(f.properties.Erofs.Enable_dedupe) {
 			addStr("erofs_enable_dedupe", "true")
+		}
+		if proptools.Bool(f.properties.Erofs.Enable_fragments) {
+			addStr("erofs_enable_fragments", "true")
 		}
 
 	case f2fsType:

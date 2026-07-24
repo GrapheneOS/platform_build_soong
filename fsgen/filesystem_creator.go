@@ -1933,6 +1933,13 @@ func generateFsProps(ctx android.EarlyModuleContext, partitions allGeneratedPart
 			}
 			fsProps.Erofs.Enable_dedupe = proptools.BoolPtr(s)
 		}
+		if partitionVars.BoardErofsEnableFragments != "" {
+			s, err := strconv.ParseBool(partitionVars.BoardErofsEnableFragments)
+			if err != nil {
+				panic(fmt.Sprintf("erofs enable fragments must be a bool, got %s", partitionVars.BoardErofsEnableFragments))
+			}
+			fsProps.Erofs.Enable_fragments = proptools.BoolPtr(s)
+		}
 		if len(partitionVars.BoardErofsPclusterSize) > 0 {
 			parsed, err := strconv.ParseInt(partitionVars.BoardErofsPclusterSize, 10, 64)
 			if err != nil {
@@ -1969,6 +1976,13 @@ func generateFsProps(ctx android.EarlyModuleContext, partitions allGeneratedPart
 				panic(fmt.Sprintf("%s erofs enable dedupe must be a bool, got %s", partitionType, specificPartitionVars.BoardErofsEnableDedupe))
 			}
 			fsProps.Erofs.Enable_dedupe = proptools.BoolPtr(s)
+		}
+		if specificPartitionVars.BoardErofsEnableFragments != "" {
+			s, err := strconv.ParseBool(specificPartitionVars.BoardErofsEnableFragments)
+			if err != nil {
+				panic(fmt.Sprintf("%s erofs enable fragments must be a bool, got %s", partitionType, specificPartitionVars.BoardErofsEnableFragments))
+			}
+			fsProps.Erofs.Enable_fragments = proptools.BoolPtr(s)
 		}
 	case "ext4":
 		if s, err := strconv.ParseBool(partitionVars.BoardExt4ShareDupBlocks); err == nil {
