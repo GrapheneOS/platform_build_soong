@@ -26,35 +26,39 @@ import (
 // Test valid genrule cases
 func TestJavaAtomslogLibrary_VerifyCodeGen(t *testing.T) {
 	testCases := []struct {
-		name                string
-		optionalParams      string
-		expectedClassName   string
-		expectedMinApiLevel string
-		expectedInterface   string
-		expectedProtosArg   string
-		isTypesafe          bool
-		hasWorksource       bool
-		isNonStatic         bool
+		name                   string
+		optionalParams         string
+		expectedClassName      string
+		expectedMinApiLevel    string
+		expectedInterface      string
+		expectedProtosArg      string
+		isTypesafe             bool
+		hasWorksource          bool
+		isNonStatic            bool
+		expectedHideAnnotation bool
 	}{
 		{
 			name: "basic",
 			optionalParams: `
 				class_name: "MyAtomsLog",
 			`,
-			expectedClassName: "MyAtomsLog",
+			expectedClassName:      "MyAtomsLog",
+			expectedHideAnnotation: true,
 		},
 		{
-			name:              "default class name",
-			optionalParams:    "", // no class name specified.
-			expectedClassName: "MyAtomsStatsLog",
+			name:                   "default class name",
+			optionalParams:         "", // no class name specified.
+			expectedClassName:      "MyAtomsStatsLog",
+			expectedHideAnnotation: true,
 		},
 		{
 			name: "min_sdk_version",
 			optionalParams: `
 				min_sdk_version: "30",
 			`,
-			expectedClassName:   "MyAtomsStatsLog",
-			expectedMinApiLevel: "30",
+			expectedClassName:      "MyAtomsStatsLog",
+			expectedMinApiLevel:    "30",
+			expectedHideAnnotation: true,
 		},
 		{
 			name: "proto",
@@ -69,54 +73,61 @@ func TestJavaAtomslogLibrary_VerifyCodeGen(t *testing.T) {
 				" path/to/my/extension_atoms.proto" +
 				" some/protobuf/loc/descriptor.proto" +
 				" some/random/path/atom_field_options.proto",
+			expectedHideAnnotation: true,
 		},
 		{
 			name: "gen_type typesafe",
 			optionalParams: `
 				gen_type: "typesafe",
 			`,
-			expectedClassName: "MyAtomsStatsLog",
-			isTypesafe:        true,
+			expectedClassName:      "MyAtomsStatsLog",
+			isTypesafe:             true,
+			expectedHideAnnotation: true,
 		},
 		{
 			name: "gen_type default",
 			optionalParams: `
 				gen_type: "default",
 			`,
-			expectedClassName: "MyAtomsStatsLog",
-			isTypesafe:        false,
+			expectedClassName:      "MyAtomsStatsLog",
+			isTypesafe:             false,
+			expectedHideAnnotation: true,
 		},
 		{
 			name: "has worksource",
 			optionalParams: `
 				worksource_support: true,
 			`,
-			expectedClassName: "MyAtomsStatsLog",
-			hasWorksource:     true,
+			expectedClassName:      "MyAtomsStatsLog",
+			hasWorksource:          true,
+			expectedHideAnnotation: true,
 		},
 		{
 			name: "interface",
 			optionalParams: `
 				interface: "platform",
 			`,
-			expectedClassName: "MyAtomsStatsLog",
-			expectedInterface: "platform",
+			expectedClassName:      "MyAtomsStatsLog",
+			expectedInterface:      "platform",
+			expectedHideAnnotation: true,
 		},
 		{
 			name: "non static gencode",
 			optionalParams: `
 				omit_static_modifier: true,
 			`,
-			expectedClassName: "MyAtomsStatsLog",
-			isNonStatic:       true,
+			expectedClassName:      "MyAtomsStatsLog",
+			isNonStatic:            true,
+			expectedHideAnnotation: true,
 		},
 		{
 			name: "interface vendor",
 			optionalParams: `
 				interface: "vendor",
 			`,
-			expectedClassName: "MyAtomsStatsLog",
-			expectedInterface: "vendor",
+			expectedClassName:      "MyAtomsStatsLog",
+			expectedInterface:      "vendor",
+			expectedHideAnnotation: false,
 		},
 		{
 			name: "interface vendor with aidl version",
@@ -124,8 +135,18 @@ func TestJavaAtomslogLibrary_VerifyCodeGen(t *testing.T) {
 				interface: "vendor",
 				aidl_version: 3,
 			`,
-			expectedClassName: "MyAtomsStatsLog",
-			expectedInterface: "vendor",
+			expectedClassName:      "MyAtomsStatsLog",
+			expectedInterface:      "vendor",
+			expectedHideAnnotation: false,
+		},
+		{
+			name: "sdk_version none",
+			optionalParams: `
+				sdk_version: "none",
+				system_modules: "none",
+			`,
+			expectedClassName:      "MyAtomsStatsLog",
+			expectedHideAnnotation: false,
 		},
 	}
 
@@ -190,6 +211,16 @@ func TestJavaAtomslogLibrary_VerifyCodeGen(t *testing.T) {
 
 			// Verify AconfigIntermediateCacheOutputPaths is empty
 			android.AssertIntEquals(t, "expected empty AconfigIntermediateCacheOutputPaths", 0, len(javaInfo.AconfigIntermediateCacheOutputPaths))
+
+			// Verify hide-annotation-lib dependency in javac classpath
+			javac := module.Rule("javac")
+			classpath := javac.Args["classpath"]
+			hasHideAnnotation := strings.Contains(classpath, "hide-annotation-lib")
+			android.AssertBoolEquals(t, "wrong hide-annotation-lib dependency presence", tt.expectedHideAnnotation, hasHideAnnotation)
+
+			// Verify androidx.annotation_annotation dependency in javac classpath
+			hasAndroidXAnnotation := strings.Contains(classpath, "androidx.annotation_annotation")
+			android.AssertBoolEquals(t, "expected androidx.annotation_annotation in classpath", true, hasAndroidXAnnotation)
 		})
 	}
 }

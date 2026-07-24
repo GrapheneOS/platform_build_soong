@@ -74,9 +74,16 @@ func (this *JavaAtomslogLibraryCallbacks) DepsMutator(module *java.GeneratedJava
 			aidlVersion = *this.properties.Aidl_version
 		}
 		module.AddStaticLibrary(fmt.Sprintf(aidlLibFmt, aidlVersion, "java"))
+	} else {
+		if module.Library.Module.SdkVersion(ctx).Kind != android.SdkNone {
+			module.AddSharedLibrary("hide-annotation-lib")
+		}
 	}
 
-	module.AddStaticLibrary("androidx.annotation_annotation")
+	// Link androidx.annotation_annotation as a shared library (compile-only) since
+	// the annotations used (e.g. @RequiresApi, @VisibleForTesting) have CLASS retention
+	// and are not needed at runtime. This avoids duplicate classes in dependent modules.
+	module.AddSharedLibrary("androidx.annotation_annotation")
 
 	this.properties.Extra_srcs = []string{":stats-log-api-gen-java-srcs"}
 
