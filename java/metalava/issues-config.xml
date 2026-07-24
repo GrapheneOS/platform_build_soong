@@ -37,5 +37,8 @@
      ! warning is treated as an error by Android.
      !-->
     <issue name="EmptyBuilder" severity="error-when-new"/>
+
+    <!-- Prohibit hiding override of API method. -->
+    <issue name="HidingApiMethodOverride" severity="error"/>
   </issues>
 </config>
