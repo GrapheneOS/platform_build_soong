@@ -54,6 +54,7 @@ func (p *prebuiltFilesystem) GenerateAndroidBuildActions(ctx android.ModuleConte
 			PartitionName:    p.partitionName(),
 			Output:           output,
 			SignedOutputPath: p.SignedOutputPath(),
+			NoFlashall:       proptools.Bool(p.properties.No_flashall),
 			Prebuilt:         true,
 		}
 		android.SetProvider(ctx, FilesystemProvider, fsInfo)
@@ -134,6 +135,7 @@ func (p *prebuiltFilesystem) GenerateAndroidBuildActions(ctx android.ModuleConte
 		SignedOutputPath: p.SignedOutputPath(),
 		DexoptSourceZip:  dexoptSourceZip,
 		RootDirTimestamp: rootdirTimestamp,
+		NoFlashall:       proptools.Bool(p.properties.No_flashall),
 		Prebuilt:         true,
 	}
 	android.SetProvider(ctx, FilesystemProvider, fsInfo)
