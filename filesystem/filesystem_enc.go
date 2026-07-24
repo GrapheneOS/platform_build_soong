@@ -2169,6 +2169,83 @@ func (r RawBinaryInfo) GetTypeId() int16 {
 
 // end of raw_binary.go
 
+// begin of source_group.go
+func init() {
+	sourceGroupInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(sourceGroupInfo) })
+}
+
+func (r sourceGroupInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
+	var err error
+
+	if err = gobtools.EncodeString(buf, r.groupName); err != nil {
+		return err
+	}
+
+	if r.projects == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.projects)); err != nil {
+			return err
+		}
+		for val1 := 0; val1 < len(r.projects); val1++ {
+			if err = gobtools.EncodeString(buf, r.projects[val1]); err != nil {
+				return err
+			}
+		}
+	}
+	return err
+}
+
+func (r sourceGroupInfo) CustomHash(hasher *proptools.Hasher) error {
+	hasher.WriteString(":filesystem.sourceGroupInfo")
+	hasher.WriteInt(2)
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.groupName)
+	hasher.WriteString(":.[]string")
+	hasher.WriteInt(len(r.projects))
+	for val1 := 0; val1 < len(r.projects); val1++ {
+		hasher.WriteString(":.string")
+		hasher.WriteString(r.projects[val1])
+	}
+	return nil
+}
+
+func (r *sourceGroupInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
+	var err error
+
+	err = gobtools.DecodeString(buf, &r.groupName)
+	if err != nil {
+		return err
+	}
+
+	var val3 int
+	err = gobtools.DecodeInt(buf, &val3)
+	if err != nil {
+		return err
+	}
+	if val3 != -1 {
+		r.projects = make([]string, val3)
+		for val4 := 0; val4 < int(val3); val4++ {
+			err = gobtools.DecodeString(buf, &r.projects[val4])
+			if err != nil {
+				return err
+			}
+		}
+	}
+
+	return err
+}
+
+var sourceGroupInfoGobRegId int16
+
+func (r sourceGroupInfo) GetTypeId() int16 {
+	return sourceGroupInfoGobRegId
+}
+
+// end of source_group.go
+
 // begin of super_image.go
 func init() {
 	SuperImageInfoGobRegId = gobtools.RegisterType(func() gobtools.CustomDec { return new(SuperImageInfo) })

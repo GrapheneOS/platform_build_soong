@@ -86,10 +86,17 @@ type PackagingSpec struct {
 
 	// Extra files zip to be installed with this packaging spec.
 	extraZip OptionalPath
+
+	// The directory of the module that owns this packaging spec
+	ownerDir string
 }
 
 func (p *PackagingSpec) Owner() string {
 	return p.owner
+}
+
+func (p *PackagingSpec) OwnerDir() string {
+	return p.ownerDir
 }
 
 func (p *PackagingSpec) Variation() string {
