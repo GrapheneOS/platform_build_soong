@@ -900,7 +900,15 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	var extraRootDirs android.WritableDirectoryPaths
 	var propFileForMiscInfo android.Path
 
+	// For recovery partitions, the actual ramdisk root files are nested inside a "root/"
+	// subdirectory under the staging directory (to separate them from other recovery metadata).
+	// We rebase rootDir and rebasedDir to stagingDir/root so that packaging and file list tools
+	// only process the actual ramdisk payload.
 	rootDir := stagingDir
+	if f.partitionName() == "recovery" {
+		rootDir = stagingDir.Join(ctx, "root")
+		rebasedDir = rootDir
+	}
 
 	configFile := f.generateFilesystemConfig(ctx, rootDir, rebasedDir)
 
@@ -1514,9 +1522,6 @@ func (f *filesystem) copyPackagingSpecs(ctx android.ModuleContext, builder *andr
 }
 
 func (f *filesystem) rootDirString() string {
-	if f.partitionName() == "recovery" {
-		return "recovery/root"
-	}
 	return f.partitionName()
 }
 
