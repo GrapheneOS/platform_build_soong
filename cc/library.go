@@ -340,8 +340,11 @@ var bundleRootDepTag = bundleRootDependencyTag{}
 // Later, bundleDepsMutator traverse the transitive shared library dependencies from the root modules.
 func (bundle *bundleLibraryDecorator) linkerDeps(ctx DepsContext, deps Deps) Deps {
 	variations := append(ctx.Target().Variations(), ctx.Module().ImageVariation())
-	ctx.AddFarVariationDependencies(variations, bundleRootDepTag, bundle.BundleProperties.Root_modules.GetOrDefault(ctx, nil)...)
-
+	for _, root := range bundle.BundleProperties.Root_modules.GetOrDefault(ctx, nil) {
+		if ctx.OtherModuleFarDependencyVariantExists(variations, root) {
+			ctx.AddFarVariationDependencies(variations, bundleRootDepTag, root)
+		}
+	}
 	return bundle.libraryDecorator.linkerDeps(ctx, deps)
 }
 
