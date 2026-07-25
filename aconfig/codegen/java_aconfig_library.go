@@ -108,12 +108,7 @@ func (callbacks *JavaAconfigDeclarationsLibraryCallbacks) GenerateSourceJarBuild
 		ctx.PropertyErrorf("mode", "exported mode requires its aconfig_declaration has exportable prop true")
 	}
 
-	// Note that currently `preserve_legacy_impl_interface: false` is a no-op and will respect the
-	// release build flag value allowing for interface removal.
-	allow_impl_interface_removal := ctx.Config().GetBuildFlagBool("RELEASE_ACONFIG_DEFAULT_ALLOW_JAVA_IMPL_INTERFACE_REMOVAL")
-	if proptools.BoolDefault(callbacks.properties.Preserve_legacy_impl_interface, false) {
-		allow_impl_interface_removal = false
-	}
+	allow_impl_interface_removal := !proptools.BoolDefault(callbacks.properties.Preserve_legacy_impl_interface, false)
 
 	ctx.Build(pctx, android.BuildParams{
 		Rule:        javaRule,

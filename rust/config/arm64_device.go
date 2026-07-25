@@ -81,6 +81,11 @@ var (
 			armv85aFeatures,
 			armv87aFeatures,
 		},
+		"armv9-2a-sme2-nosve-sme": {
+			armv82aFeatures,
+			armv85aFeatures,
+			armv87aFeatures,
+		},
 		// ARMv9.3-A adds +hbc,+mops but they're both unstable
 		"armv9-3a": {
 			armv82aFeatures,

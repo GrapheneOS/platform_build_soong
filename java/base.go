@@ -1805,6 +1805,7 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 				srcJars = append(srcJars, kspJavaSrcJar)
 				kotlinSrcJars = append(srcJars, kspKotlinSrcJar)
 				localImplementationJars = append(localImplementationJars, kspResJar, kspClassJar)
+				flags.classpath = append(flags.classpath, kspResJar)
 				// Disable annotation processing in javac, it's already been handled by kapt
 				flags.processorPath = nil
 				flags.processors = nil
@@ -1818,6 +1819,7 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 				srcJars = append(srcJars, kaptSrcJar)
 				kotlinSrcJars = srcJars
 				localImplementationJars = append(localImplementationJars, kaptResJar)
+				flags.classpath = append(flags.classpath, kaptResJar)
 				// Disable annotation processing in javac, it's already been handled by kapt
 				flags.processorPath = nil
 				flags.processors = nil
