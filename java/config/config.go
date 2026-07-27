@@ -113,7 +113,6 @@ func init() {
 			"-JXmx4096M",
 			"-JDcom.android.tools.r8.emitRecordAnnotationsInDex",
 			"-JDcom.android.tools.r8.emitPermittedSubclassesAnnotationsInDex",
-			"-JDcom.android.tools.r8.removeUnreadKeptRClassResources=true",
 		}
 		r8flags = append(r8flags, dexerJavaVmFlagsList...)
 		return strings.Join(r8flags, " ")
