@@ -318,10 +318,10 @@ func (ctx *TestContext) VisitAllModules(visit func(Module)) {
 	}
 }
 
-// VisitAllModulesProxies wraps blueprint.Context.VisitAllModulesProxies, converting blueprint.ModuleProxy to
+// VisitAllModuleProxies wraps blueprint.Context.VisitAllModuleProxies, converting blueprint.ModuleProxy to
 // android.ModuleProxy.
-func (ctx *TestContext) VisitAllModulesProxies(visit func(ModuleProxy)) {
-	ctx.Context.VisitAllModulesProxies(func(module blueprint.ModuleProxy) {
+func (ctx *TestContext) VisitAllModuleProxies(visit func(ModuleProxy)) {
+	ctx.Context.VisitAllModuleProxies(func(module blueprint.ModuleProxy) {
 		visit(ModuleProxy{module})
 	})
 }
