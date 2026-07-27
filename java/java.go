@@ -1458,6 +1458,9 @@ func (j *Library) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 			OdexOnSystemOther: j.dexpreopter.odexOnSystemOther(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())),
 			InstallFileName:   j.outputFile.Base(),
 		})
+		if !j.dexpreopter.dexpreoptDisabled(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())) {
+			android.SetProvider(ctx, dexpreopt.DexpreoptModuleConfigProvider, dexpreopt.GetGlobalSoongConfig(ctx))
+		}
 	}
 
 	setOutputFiles(ctx, &j.Module)
@@ -4056,6 +4059,10 @@ func (j *DexImport) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	javaInfo.BootDexJarPath = j.dexJarFile
 
 	android.SetProvider(ctx, JavaInfoProvider, javaInfo)
+
+	if !j.dexpreopter.dexpreoptDisabled(ctx, android.RemoveOptionalPrebuiltPrefix(ctx.ModuleName())) {
+		android.SetProvider(ctx, dexpreopt.DexpreoptModuleConfigProvider, dexpreopt.GetGlobalSoongConfig(ctx))
+	}
 
 	android.SetProvider(ctx, JavaDexImportInfoProvider, JavaDexImportInfo{})
 }
