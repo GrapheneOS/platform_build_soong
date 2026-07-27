@@ -312,6 +312,9 @@ type BundleProperties struct {
 	Root_modules proptools.Configurable[[]string] `android:"arch_variant"`
 	// Bundled_libs is a list of individual libraries that should be aggregated into this bundle.
 	Bundled_libs proptools.Configurable[[]string] `android:"arch_variant"`
+	// Exclude_root_modules is a list of entry point modules which should not rely on the bundle,
+	// whose transitive shared library dependencies will be automatically discarded from bundling.
+	Exclude_root_modules proptools.Configurable[[]string] `android:"arch_variant"`
 	// Exclude_bundled_libs is a list of individual libraries that should be excluded from this bundle.
 	Exclude_bundled_libs proptools.Configurable[[]string] `android:"arch_variant"`
 }
@@ -329,20 +332,33 @@ type bundleRootDependencyTag struct {
 	// While the list of root modules is generic, modules can be "disabled" on certain device types.
 	// e.g. librs_jni on riscv64
 	android.AlwaysAllowDisabledModuleDependencyTag
+
+	// To distinguish root_modules and exclude_root_modules
+	name string
 }
 
 var _ android.AllowDisabledModuleDependency = (*bundleRootDependencyTag)(nil)
 
 // Used by cc_library_bundle.root_modules
-var bundleRootDepTag = bundleRootDependencyTag{}
+var bundleRootDepTag = bundleRootDependencyTag{name: "include"}
+
+// Used by cc_library_bundle.exclude_root_modules
+var bundleExcludeRootDepTag = bundleRootDependencyTag{name: "exclude"}
 
 // linkerDeps of bundleLibraryDecorator adds the dependency from the bundle lib to the root modules.
 // Later, bundleDepsMutator traverse the transitive shared library dependencies from the root modules.
 func (bundle *bundleLibraryDecorator) linkerDeps(ctx DepsContext, deps Deps) Deps {
 	variations := append(ctx.Target().Variations(), ctx.Module().ImageVariation())
-	for _, root := range bundle.BundleProperties.Root_modules.GetOrDefault(ctx, nil) {
+	includeRoots := bundle.BundleProperties.Root_modules.GetOrDefault(ctx, nil)
+	excludeRoots := bundle.BundleProperties.Exclude_root_modules.GetOrDefault(ctx, nil)
+	for _, root := range android.RemoveListFromList(includeRoots, excludeRoots) {
 		if ctx.OtherModuleFarDependencyVariantExists(variations, root) {
 			ctx.AddFarVariationDependencies(variations, bundleRootDepTag, root)
+		}
+	}
+	for _, root := range excludeRoots {
+		if ctx.OtherModuleFarDependencyVariantExists(variations, root) {
+			ctx.AddFarVariationDependencies(variations, bundleExcludeRootDepTag, root)
 		}
 	}
 	return bundle.libraryDecorator.linkerDeps(ctx, deps)
@@ -532,15 +548,22 @@ func bundleDepsMutator(ctx android.BottomUpMutatorContext) {
 			//   + Explicitly added bundled_libs
 			//   + Transitive shared_libs aggregated from root_modules
 			//   - Explicitly excluded libraries (exclude_bundled_libs)
+			//   - Transitive shared_libs aggregated from exclude_root_modules
 			//   - Dynamically discovered NDK/LLNDK/APEX stub libraries
 			includeLibsBuilder := depset.NewBuilder[string](depset.POSTORDER)
 			includeLibsBuilder.DirectSlice(b.BundleProperties.Bundled_libs.GetOrDefault(ctx, nil))
 			excludeLibsBuilder := depset.NewBuilder[string](depset.POSTORDER)
 			excludeLibsBuilder.DirectSlice(b.BundleProperties.Exclude_bundled_libs.GetOrDefault(ctx, nil))
-			ctx.VisitDirectDepsProxyWithTag(bundleRootDepTag, func(proxy android.ModuleProxy) {
-				info := android.OtherModuleProviderOrDefault(ctx, proxy, TransitiveSharedLibsInfoProvider)
-				includeLibsBuilder.Transitive(info.SharedLibs)
-				excludeLibsBuilder.Transitive(info.StubLibs)
+			ctx.VisitDirectDepsProxy(func(proxy android.ModuleProxy) {
+				depTag := ctx.OtherModuleDependencyTag(proxy)
+				if bundleRootDepTag == depTag {
+					info := android.OtherModuleProviderOrDefault(ctx, proxy, TransitiveSharedLibsInfoProvider)
+					includeLibsBuilder.Transitive(info.SharedLibs)
+					excludeLibsBuilder.Transitive(info.StubLibs)
+				} else if bundleExcludeRootDepTag == depTag {
+					info := android.OtherModuleProviderOrDefault(ctx, proxy, TransitiveSharedLibsInfoProvider)
+					excludeLibsBuilder.Transitive(info.SharedLibs)
+				}
 			})
 
 			includeLibs := includeLibsBuilder.Build()
