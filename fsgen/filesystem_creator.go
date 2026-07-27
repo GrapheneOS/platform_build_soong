@@ -1121,11 +1121,16 @@ func partitionSpecificFsProps(ctx android.EarlyModuleContext, partitions allGene
 			"sdcard",
 		}...)
 
-		fsProps.Dirs = proptools.NewSimpleConfigurable(dirs)
-		fsProps.Symlinks = append(commonSymlinksFromRoot, filesystem.SymlinkDefinition{
+		dirsWithRoot := make([]string, len(dirs))
+		for i, dir := range dirs {
+			dirsWithRoot[i] = filepath.Join("root", dir)
+		}
+
+		fsProps.Dirs = proptools.NewSimpleConfigurable(dirsWithRoot)
+		fsProps.Symlinks = symlinksWithNamePrefix(append(commonSymlinksFromRoot, filesystem.SymlinkDefinition{
 			Target: proptools.StringPtr("prop.default"),
 			Name:   proptools.StringPtr("default.prop"),
-		})
+		}), "root")
 		fsProps.Stem = proptools.StringPtr("recovery.img")
 	case "system_dlkm":
 		fsProps.Security_patch = proptools.StringPtr(partitionVars.SystemDlkmSecurityPatch)
