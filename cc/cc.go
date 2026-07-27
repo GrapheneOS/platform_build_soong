@@ -168,10 +168,10 @@ type InstallerInfo struct {
 
 // @auto-generate: gob
 type LocalOrGlobalFlagsInfo struct {
-	CommonFlags []string // Flags that apply to C, C++, and assembly source files
-	CFlags      []string // Flags that apply to C and C++ source files
-	ConlyFlags  []string // Flags that apply to C source files
-	CppFlags    []string // Flags that apply to C++ source files
+	CommonFlags config.FlagsWithDeps // Flags that apply to C, C++, and assembly source files
+	CFlags      config.FlagsWithDeps // Flags that apply to C and C++ source files
+	ConlyFlags  config.FlagsWithDeps // Flags that apply to C source files
+	CppFlags    config.FlagsWithDeps // Flags that apply to C++ source files
 }
 
 // @auto-generate: gob
@@ -201,7 +201,7 @@ type CcInfo struct {
 	SdkMemberTypes     []android.SdkMemberType
 	LocalFlags         LocalOrGlobalFlagsInfo
 	GlobalFlags        LocalOrGlobalFlagsInfo
-	SystemIncludeFlags []string
+	SystemIncludeFlags config.FlagsWithDeps
 	NoOverrideFlags    []string
 	CompilerInfo       *CompilerInfo
 	LinkerInfo         *LinkerInfo
@@ -498,15 +498,15 @@ type PathDeps struct {
 // tracked separately, in order to maintain the required ordering (most of the global flags need to go first on the
 // command line so they can be overridden by the local module flags).
 type LocalOrGlobalFlags struct {
-	CommonFlags     []string // Flags that apply to C, C++, and assembly source files
-	AsFlags         []string // Flags that apply to assembly source files
-	YasmFlags       []string // Flags that apply to yasm assembly source files
-	CFlags          []string // Flags that apply to C and C++ source files
-	ToolingCFlags   []string // Flags that apply to C and C++ source files parsed by clang LibTooling tools
-	ConlyFlags      []string // Flags that apply to C source files
-	CppFlags        []string // Flags that apply to C++ source files
-	ToolingCppFlags []string // Flags that apply to C++ source files parsed by clang LibTooling tools
-	LdFlags         []string // Flags that apply to linker command lines
+	CommonFlags     config.FlagsWithDeps // Flags that apply to C, C++, and assembly source files
+	AsFlags         config.FlagsWithDeps // Flags that apply to assembly source files
+	YasmFlags       config.FlagsWithDeps // Flags that apply to yasm assembly source files
+	CFlags          config.FlagsWithDeps // Flags that apply to C and C++ source files
+	ToolingCFlags   config.FlagsWithDeps // Flags that apply to C and C++ source files parsed by clang LibTooling tools
+	ConlyFlags      config.FlagsWithDeps // Flags that apply to C source files
+	CppFlags        config.FlagsWithDeps // Flags that apply to C++ source files
+	ToolingCppFlags config.FlagsWithDeps // Flags that apply to C++ source files parsed by clang LibTooling tools
+	LdFlags         config.FlagsWithDeps // Flags that apply to linker command lines
 }
 
 // Flags contains various types of command line flags (and settings) for use in building build
@@ -518,17 +518,16 @@ type Flags struct {
 	Global          LocalOrGlobalFlags
 	NoOverrideFlags []string // Flags applied to the end of list of flags so they are not overridden
 
-	aidlFlags     []string      // Flags that apply to aidl source files
-	aidlFlagsDeps android.Paths // Implicit deps of the flags in aidlFlags
-	rsFlags       []string      // Flags that apply to renderscript source files
-	libFlags      []string      // Flags to add libraries early to the link order
-	extraLibFlags []string      // Flags to add libraries late in the link order after LdFlags
-	TidyFlags     []string      // Flags that apply to clang-tidy
-	SAbiFlags     []string      // Flags that apply to header-abi-dumper
+	aidlFlags     []string             // Flags that apply to aidl source files
+	aidlFlagsDeps android.Paths        // Implicit deps of the flags in aidlFlags
+	rsFlags       []string             // Flags that apply to renderscript source files
+	extraLibFlags []string             // Flags to add libraries late in the link order after LdFlags
+	TidyFlags     []string             // Flags that apply to clang-tidy
+	SAbiFlags     config.FlagsWithDeps // Flags that apply to header-abi-dumper
 
 	// Global include flags that apply to C, C++, and assembly source files
 	// These must be after any module include flags, which will be in CommonFlags.
-	SystemIncludeFlags []string
+	SystemIncludeFlags config.FlagsWithDeps
 
 	Toolchain     config.Toolchain
 	Tidy          bool // True if ninja .tidy rules should be generated.
@@ -542,9 +541,6 @@ type Flags struct {
 	RequiredInstructionSet string
 	// The target-device system path to the dynamic linker.
 	DynamicLinker string
-
-	CFlagsDeps  android.Paths // Files depended on by compiler flags
-	LdFlagsDeps android.Paths // Files depended on by linker flags
 
 	// True if .s files should be processed with the c preprocessor.
 	AssemblerWithCpp bool
@@ -2751,20 +2747,18 @@ func (c *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 		return
 	}
 
-	flags.Local.CFlags, _ = filterList(flags.Local.CFlags, config.IllegalFlags)
-	flags.Local.CppFlags, _ = filterList(flags.Local.CppFlags, config.IllegalFlags)
-	flags.Local.ConlyFlags, _ = filterList(flags.Local.ConlyFlags, config.IllegalFlags)
+	flags.Local.CFlags.Flags, _ = filterList(flags.Local.CFlags.Flags, config.IllegalFlags)
+	flags.Local.CppFlags.Flags, _ = filterList(flags.Local.CppFlags.Flags, config.IllegalFlags)
+	flags.Local.ConlyFlags.Flags, _ = filterList(flags.Local.ConlyFlags.Flags, config.IllegalFlags)
 
-	flags.Local.CommonFlags = append(flags.Local.CommonFlags, deps.Flags...)
+	flags.Local.CommonFlags = flags.Local.CommonFlags.AppendNoDeps(deps.Flags...)
 
-	for _, dir := range deps.IncludeDirs {
-		flags.Local.CommonFlags = append(flags.Local.CommonFlags, "-I"+dir.String())
-	}
-	for _, dir := range deps.SystemIncludeDirs {
-		flags.Local.CommonFlags = append(flags.Local.CommonFlags, "-isystem "+dir.String())
-	}
+	// TODO(b/475013705): Should track these dependencies, but some of the include dirs are
+	// generated, so we can't just use IncludeDirsToFlags.
+	flags.Local.CommonFlags = flags.Local.CommonFlags.AppendNoDeps(android.JoinWithPrefix(deps.IncludeDirs.Strings(), "-I"))
+	flags.Local.CommonFlags = flags.Local.CommonFlags.AppendNoDeps(android.JoinWithPrefix(deps.SystemIncludeDirs.Strings(), "-isystem "))
 
-	flags.Local.LdFlags = append(flags.Local.LdFlags, deps.LdFlags...)
+	flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps(deps.LdFlags...)
 
 	c.flags = flags
 	// We need access to all the flags seen by a source file.
@@ -2772,7 +2766,7 @@ func (c *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 		flags = c.sabi.flags(ctx, flags)
 	}
 
-	flags.AssemblerWithCpp = inList("-xassembler-with-cpp", flags.Local.AsFlags)
+	flags.AssemblerWithCpp = inList("-xassembler-with-cpp", flags.Local.AsFlags.Flags)
 
 	for _, generator := range c.generators {
 		generator.GeneratorBuildActions(ctx, flags, deps)

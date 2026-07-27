@@ -2452,64 +2452,20 @@ func (r InstallerInfo) GetTypeId() int16 {
 func (r LocalOrGlobalFlagsInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 	var err error
 
-	if r.CommonFlags == nil {
-		if err = gobtools.EncodeInt(buf, -1); err != nil {
-			return err
-		}
-	} else {
-		if err = gobtools.EncodeInt(buf, len(r.CommonFlags)); err != nil {
-			return err
-		}
-		for val1 := 0; val1 < len(r.CommonFlags); val1++ {
-			if err = gobtools.EncodeString(buf, r.CommonFlags[val1]); err != nil {
-				return err
-			}
-		}
+	if err = r.CommonFlags.Encode(ctx, buf); err != nil {
+		return err
 	}
 
-	if r.CFlags == nil {
-		if err = gobtools.EncodeInt(buf, -1); err != nil {
-			return err
-		}
-	} else {
-		if err = gobtools.EncodeInt(buf, len(r.CFlags)); err != nil {
-			return err
-		}
-		for val2 := 0; val2 < len(r.CFlags); val2++ {
-			if err = gobtools.EncodeString(buf, r.CFlags[val2]); err != nil {
-				return err
-			}
-		}
+	if err = r.CFlags.Encode(ctx, buf); err != nil {
+		return err
 	}
 
-	if r.ConlyFlags == nil {
-		if err = gobtools.EncodeInt(buf, -1); err != nil {
-			return err
-		}
-	} else {
-		if err = gobtools.EncodeInt(buf, len(r.ConlyFlags)); err != nil {
-			return err
-		}
-		for val3 := 0; val3 < len(r.ConlyFlags); val3++ {
-			if err = gobtools.EncodeString(buf, r.ConlyFlags[val3]); err != nil {
-				return err
-			}
-		}
+	if err = r.ConlyFlags.Encode(ctx, buf); err != nil {
+		return err
 	}
 
-	if r.CppFlags == nil {
-		if err = gobtools.EncodeInt(buf, -1); err != nil {
-			return err
-		}
-	} else {
-		if err = gobtools.EncodeInt(buf, len(r.CppFlags)); err != nil {
-			return err
-		}
-		for val4 := 0; val4 < len(r.CppFlags); val4++ {
-			if err = gobtools.EncodeString(buf, r.CppFlags[val4]); err != nil {
-				return err
-			}
-		}
+	if err = r.CppFlags.Encode(ctx, buf); err != nil {
+		return err
 	}
 	return err
 }
@@ -2517,29 +2473,17 @@ func (r LocalOrGlobalFlagsInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffe
 func (r LocalOrGlobalFlagsInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":cc.LocalOrGlobalFlagsInfo")
 	hasher.WriteInt(4)
-	hasher.WriteString(":.[]string")
-	hasher.WriteInt(len(r.CommonFlags))
-	for val1 := 0; val1 < len(r.CommonFlags); val1++ {
-		hasher.WriteString(":.string")
-		hasher.WriteString(r.CommonFlags[val1])
+	if err := r.CommonFlags.CustomHash(hasher); err != nil {
+		return err
 	}
-	hasher.WriteString(":.[]string")
-	hasher.WriteInt(len(r.CFlags))
-	for val2 := 0; val2 < len(r.CFlags); val2++ {
-		hasher.WriteString(":.string")
-		hasher.WriteString(r.CFlags[val2])
+	if err := r.CFlags.CustomHash(hasher); err != nil {
+		return err
 	}
-	hasher.WriteString(":.[]string")
-	hasher.WriteInt(len(r.ConlyFlags))
-	for val3 := 0; val3 < len(r.ConlyFlags); val3++ {
-		hasher.WriteString(":.string")
-		hasher.WriteString(r.ConlyFlags[val3])
+	if err := r.ConlyFlags.CustomHash(hasher); err != nil {
+		return err
 	}
-	hasher.WriteString(":.[]string")
-	hasher.WriteInt(len(r.CppFlags))
-	for val4 := 0; val4 < len(r.CppFlags); val4++ {
-		hasher.WriteString(":.string")
-		hasher.WriteString(r.CppFlags[val4])
+	if err := r.CppFlags.CustomHash(hasher); err != nil {
+		return err
 	}
 	return nil
 }
@@ -2547,64 +2491,20 @@ func (r LocalOrGlobalFlagsInfo) CustomHash(hasher *proptools.Hasher) error {
 func (r *LocalOrGlobalFlagsInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 	var err error
 
-	var val2 int
-	err = gobtools.DecodeInt(buf, &val2)
-	if err != nil {
+	if err = r.CommonFlags.Decode(ctx, buf); err != nil {
 		return err
-	}
-	if val2 != -1 {
-		r.CommonFlags = make([]string, val2)
-		for val3 := 0; val3 < int(val2); val3++ {
-			err = gobtools.DecodeString(buf, &r.CommonFlags[val3])
-			if err != nil {
-				return err
-			}
-		}
 	}
 
-	var val6 int
-	err = gobtools.DecodeInt(buf, &val6)
-	if err != nil {
+	if err = r.CFlags.Decode(ctx, buf); err != nil {
 		return err
-	}
-	if val6 != -1 {
-		r.CFlags = make([]string, val6)
-		for val7 := 0; val7 < int(val6); val7++ {
-			err = gobtools.DecodeString(buf, &r.CFlags[val7])
-			if err != nil {
-				return err
-			}
-		}
 	}
 
-	var val10 int
-	err = gobtools.DecodeInt(buf, &val10)
-	if err != nil {
+	if err = r.ConlyFlags.Decode(ctx, buf); err != nil {
 		return err
-	}
-	if val10 != -1 {
-		r.ConlyFlags = make([]string, val10)
-		for val11 := 0; val11 < int(val10); val11++ {
-			err = gobtools.DecodeString(buf, &r.ConlyFlags[val11])
-			if err != nil {
-				return err
-			}
-		}
 	}
 
-	var val14 int
-	err = gobtools.DecodeInt(buf, &val14)
-	if err != nil {
+	if err = r.CppFlags.Decode(ctx, buf); err != nil {
 		return err
-	}
-	if val14 != -1 {
-		r.CppFlags = make([]string, val14)
-		for val15 := 0; val15 < int(val14); val15++ {
-			err = gobtools.DecodeString(buf, &r.CppFlags[val15])
-			if err != nil {
-				return err
-			}
-		}
 	}
 
 	return err
@@ -2798,19 +2698,8 @@ func (r CcInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		return err
 	}
 
-	if r.SystemIncludeFlags == nil {
-		if err = gobtools.EncodeInt(buf, -1); err != nil {
-			return err
-		}
-	} else {
-		if err = gobtools.EncodeInt(buf, len(r.SystemIncludeFlags)); err != nil {
-			return err
-		}
-		for val3 := 0; val3 < len(r.SystemIncludeFlags); val3++ {
-			if err = gobtools.EncodeString(buf, r.SystemIncludeFlags[val3]); err != nil {
-				return err
-			}
-		}
+	if err = r.SystemIncludeFlags.Encode(ctx, buf); err != nil {
+		return err
 	}
 
 	if r.NoOverrideFlags == nil {
@@ -2821,78 +2710,78 @@ func (r CcInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 		if err = gobtools.EncodeInt(buf, len(r.NoOverrideFlags)); err != nil {
 			return err
 		}
-		for val4 := 0; val4 < len(r.NoOverrideFlags); val4++ {
-			if err = gobtools.EncodeString(buf, r.NoOverrideFlags[val4]); err != nil {
+		for val3 := 0; val3 < len(r.NoOverrideFlags); val3++ {
+			if err = gobtools.EncodeString(buf, r.NoOverrideFlags[val3]); err != nil {
 				return err
 			}
 		}
 	}
 
-	val5 := r.CompilerInfo == nil
-	if err = gobtools.EncodeBool(buf, val5); err != nil {
+	val4 := r.CompilerInfo == nil
+	if err = gobtools.EncodeBool(buf, val4); err != nil {
 		return err
 	}
-	if !val5 {
+	if !val4 {
 		if err = (*r.CompilerInfo).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val6 := r.LinkerInfo == nil
-	if err = gobtools.EncodeBool(buf, val6); err != nil {
+	val5 := r.LinkerInfo == nil
+	if err = gobtools.EncodeBool(buf, val5); err != nil {
 		return err
 	}
-	if !val6 {
+	if !val5 {
 		if err = (*r.LinkerInfo).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val7 := r.SnapshotInfo == nil
-	if err = gobtools.EncodeBool(buf, val7); err != nil {
+	val6 := r.SnapshotInfo == nil
+	if err = gobtools.EncodeBool(buf, val6); err != nil {
 		return err
 	}
-	if !val7 {
+	if !val6 {
 		if err = (*r.SnapshotInfo).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val8 := r.LibraryInfo == nil
-	if err = gobtools.EncodeBool(buf, val8); err != nil {
+	val7 := r.LibraryInfo == nil
+	if err = gobtools.EncodeBool(buf, val7); err != nil {
 		return err
 	}
-	if !val8 {
+	if !val7 {
 		if err = (*r.LibraryInfo).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val9 := r.InstallerInfo == nil
-	if err = gobtools.EncodeBool(buf, val9); err != nil {
+	val8 := r.InstallerInfo == nil
+	if err = gobtools.EncodeBool(buf, val8); err != nil {
 		return err
 	}
-	if !val9 {
+	if !val8 {
 		if err = (*r.InstallerInfo).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val10 := r.StlInfo == nil
-	if err = gobtools.EncodeBool(buf, val10); err != nil {
+	val9 := r.StlInfo == nil
+	if err = gobtools.EncodeBool(buf, val9); err != nil {
 		return err
 	}
-	if !val10 {
+	if !val9 {
 		if err = (*r.StlInfo).Encode(ctx, buf); err != nil {
 			return err
 		}
 	}
 
-	val11 := r.SanitizeInfo == nil
-	if err = gobtools.EncodeBool(buf, val11); err != nil {
+	val10 := r.SanitizeInfo == nil
+	if err = gobtools.EncodeBool(buf, val10); err != nil {
 		return err
 	}
-	if !val11 {
+	if !val10 {
 		if err = (*r.SanitizeInfo).Encode(ctx, buf); err != nil {
 			return err
 		}
@@ -2989,120 +2878,117 @@ func (r CcInfo) CustomHash(hasher *proptools.Hasher) error {
 	if err := r.GlobalFlags.CustomHash(hasher); err != nil {
 		return err
 	}
-	hasher.WriteString(":.[]string")
-	hasher.WriteInt(len(r.SystemIncludeFlags))
-	for val6 := 0; val6 < len(r.SystemIncludeFlags); val6++ {
-		hasher.WriteString(":.string")
-		hasher.WriteString(r.SystemIncludeFlags[val6])
+	if err := r.SystemIncludeFlags.CustomHash(hasher); err != nil {
+		return err
 	}
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.NoOverrideFlags))
-	for val7 := 0; val7 < len(r.NoOverrideFlags); val7++ {
+	for val6 := 0; val6 < len(r.NoOverrideFlags); val6++ {
 		hasher.WriteString(":.string")
-		hasher.WriteString(r.NoOverrideFlags[val7])
+		hasher.WriteString(r.NoOverrideFlags[val6])
 	}
 	hasher.WriteString(":.*CompilerInfo")
-	val8 := r.CompilerInfo == nil
-	if val8 {
+	val7 := r.CompilerInfo == nil
+	if val7 {
 		hasher.WriteByte(0)
 	} else {
-		val9 := func(hasher *proptools.Hasher) error {
+		val8 := func(hasher *proptools.Hasher) error {
 			if err := (*r.CompilerInfo).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.CompilerInfo)), val9); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.CompilerInfo)), val8); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*LinkerInfo")
-	val10 := r.LinkerInfo == nil
-	if val10 {
+	val9 := r.LinkerInfo == nil
+	if val9 {
 		hasher.WriteByte(0)
 	} else {
-		val11 := func(hasher *proptools.Hasher) error {
+		val10 := func(hasher *proptools.Hasher) error {
 			if err := (*r.LinkerInfo).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.LinkerInfo)), val11); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.LinkerInfo)), val10); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*SnapshotInfo")
-	val12 := r.SnapshotInfo == nil
-	if val12 {
+	val11 := r.SnapshotInfo == nil
+	if val11 {
 		hasher.WriteByte(0)
 	} else {
-		val13 := func(hasher *proptools.Hasher) error {
+		val12 := func(hasher *proptools.Hasher) error {
 			if err := (*r.SnapshotInfo).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.SnapshotInfo)), val13); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.SnapshotInfo)), val12); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*LibraryInfo")
-	val14 := r.LibraryInfo == nil
-	if val14 {
+	val13 := r.LibraryInfo == nil
+	if val13 {
 		hasher.WriteByte(0)
 	} else {
-		val15 := func(hasher *proptools.Hasher) error {
+		val14 := func(hasher *proptools.Hasher) error {
 			if err := (*r.LibraryInfo).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.LibraryInfo)), val15); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.LibraryInfo)), val14); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*InstallerInfo")
-	val16 := r.InstallerInfo == nil
-	if val16 {
+	val15 := r.InstallerInfo == nil
+	if val15 {
 		hasher.WriteByte(0)
 	} else {
-		val17 := func(hasher *proptools.Hasher) error {
+		val16 := func(hasher *proptools.Hasher) error {
 			if err := (*r.InstallerInfo).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.InstallerInfo)), val17); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.InstallerInfo)), val16); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*StlInfo")
-	val18 := r.StlInfo == nil
-	if val18 {
+	val17 := r.StlInfo == nil
+	if val17 {
 		hasher.WriteByte(0)
 	} else {
-		val19 := func(hasher *proptools.Hasher) error {
+		val18 := func(hasher *proptools.Hasher) error {
 			if err := (*r.StlInfo).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.StlInfo)), val19); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.StlInfo)), val18); err != nil {
 			return err
 		}
 	}
 	hasher.WriteString(":.*SanitizeInfo")
-	val20 := r.SanitizeInfo == nil
-	if val20 {
+	val19 := r.SanitizeInfo == nil
+	if val19 {
 		hasher.WriteByte(0)
 	} else {
-		val21 := func(hasher *proptools.Hasher) error {
+		val20 := func(hasher *proptools.Hasher) error {
 			if err := (*r.SanitizeInfo).CustomHash(hasher); err != nil {
 				return err
 			}
 			return nil
 		}
-		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.SanitizeInfo)), val21); err != nil {
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.SanitizeInfo)), val20); err != nil {
 			return err
 		}
 	}
@@ -3192,34 +3078,35 @@ func (r *CcInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 
-	var val21 int
-	err = gobtools.DecodeInt(buf, &val21)
+	if err = r.SystemIncludeFlags.Decode(ctx, buf); err != nil {
+		return err
+	}
+
+	var val22 int
+	err = gobtools.DecodeInt(buf, &val22)
 	if err != nil {
 		return err
 	}
-	if val21 != -1 {
-		r.SystemIncludeFlags = make([]string, val21)
-		for val22 := 0; val22 < int(val21); val22++ {
-			err = gobtools.DecodeString(buf, &r.SystemIncludeFlags[val22])
+	if val22 != -1 {
+		r.NoOverrideFlags = make([]string, val22)
+		for val23 := 0; val23 < int(val22); val23++ {
+			err = gobtools.DecodeString(buf, &r.NoOverrideFlags[val23])
 			if err != nil {
 				return err
 			}
 		}
 	}
 
-	var val25 int
-	err = gobtools.DecodeInt(buf, &val25)
-	if err != nil {
+	var val26 bool
+	if err = gobtools.DecodeBool(buf, &val26); err != nil {
 		return err
 	}
-	if val25 != -1 {
-		r.NoOverrideFlags = make([]string, val25)
-		for val26 := 0; val26 < int(val25); val26++ {
-			err = gobtools.DecodeString(buf, &r.NoOverrideFlags[val26])
-			if err != nil {
-				return err
-			}
+	if !val26 {
+		var val25 CompilerInfo
+		if err = val25.Decode(ctx, buf); err != nil {
+			return err
 		}
+		r.CompilerInfo = &val25
 	}
 
 	var val29 bool
@@ -3227,11 +3114,11 @@ func (r *CcInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 	if !val29 {
-		var val28 CompilerInfo
+		var val28 LinkerInfo
 		if err = val28.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.CompilerInfo = &val28
+		r.LinkerInfo = &val28
 	}
 
 	var val32 bool
@@ -3239,11 +3126,11 @@ func (r *CcInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 	if !val32 {
-		var val31 LinkerInfo
+		var val31 SnapshotInfo
 		if err = val31.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.LinkerInfo = &val31
+		r.SnapshotInfo = &val31
 	}
 
 	var val35 bool
@@ -3251,11 +3138,11 @@ func (r *CcInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 	if !val35 {
-		var val34 SnapshotInfo
+		var val34 LibraryInfo
 		if err = val34.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.SnapshotInfo = &val34
+		r.LibraryInfo = &val34
 	}
 
 	var val38 bool
@@ -3263,11 +3150,11 @@ func (r *CcInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 	if !val38 {
-		var val37 LibraryInfo
+		var val37 InstallerInfo
 		if err = val37.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.LibraryInfo = &val37
+		r.InstallerInfo = &val37
 	}
 
 	var val41 bool
@@ -3275,11 +3162,11 @@ func (r *CcInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 	if !val41 {
-		var val40 InstallerInfo
+		var val40 StlInfo
 		if err = val40.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.InstallerInfo = &val40
+		r.StlInfo = &val40
 	}
 
 	var val44 bool
@@ -3287,23 +3174,11 @@ func (r *CcInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 		return err
 	}
 	if !val44 {
-		var val43 StlInfo
+		var val43 SanitizeInfo
 		if err = val43.Decode(ctx, buf); err != nil {
 			return err
 		}
-		r.StlInfo = &val43
-	}
-
-	var val47 bool
-	if err = gobtools.DecodeBool(buf, &val47); err != nil {
-		return err
-	}
-	if !val47 {
-		var val46 SanitizeInfo
-		if err = val46.Decode(ctx, buf); err != nil {
-			return err
-		}
-		r.SanitizeInfo = &val46
+		r.SanitizeInfo = &val43
 	}
 
 	return err

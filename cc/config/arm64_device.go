@@ -176,20 +176,24 @@ func (t *toolchainArm64) Name() string {
 	return "arm64"
 }
 
-func (t *toolchainArm64) IncludeFlags() string {
-	return ""
+func (t *toolchainArm64) IncludeFlags(ctx ToolchainFlagsContext) FlagsWithDeps {
+	return FlagsWithDeps{}
 }
 
 func (t *toolchainArm64) ClangTriple() string {
 	return "aarch64-linux-android"
 }
 
-func (t *toolchainArm64) Cflags() string {
-	return "${config.Arm64Cflags}"
+func (t *toolchainArm64) Cflags(ctx ToolchainFlagsContext) FlagsWithDeps {
+	return FlagsWithDeps{
+		Flags: []string{"${config.Arm64Cflags}"},
+	}
 }
 
-func (t *toolchainArm64) Cppflags() string {
-	return "${config.Arm64Cppflags}"
+func (t *toolchainArm64) Cppflags(ctx ToolchainFlagsContext) FlagsWithDeps {
+	return FlagsWithDeps{
+		Flags: []string{"${config.Arm64Cppflags}"},
+	}
 }
 
 func (t *toolchainArm64) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
@@ -198,8 +202,10 @@ func (t *toolchainArm64) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	}
 }
 
-func (t *toolchainArm64) ToolchainCflags() string {
-	return strings.Join(t.toolchainCflags, " ")
+func (t *toolchainArm64) ToolchainCflags() FlagsWithDeps {
+	return FlagsWithDeps{
+		Flags: t.toolchainCflags,
+	}
 }
 
 func (t *toolchainArm64) ToolchainLdflags() FlagsWithDeps {
