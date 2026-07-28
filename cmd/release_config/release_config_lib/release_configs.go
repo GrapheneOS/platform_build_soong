@@ -998,13 +998,25 @@ func (configs *ReleaseConfigs) Finalize(ctx *loadContext, targetRelease string) 
 			ctx.errorsChan <- fmt.Errorf("Alias %s is a declared release config", aliasName)
 			continue
 		}
-		if _, ok := configs.ReleaseConfigs[*aliasTarget.Target]; !ok {
-			if _, ok2 := configs.Aliases[*aliasTarget.Target]; !ok2 {
+		target := *aliasTarget.Target
+		visited := map[string]bool{aliasName: true}
+		for {
+			if _, ok := configs.ReleaseConfigs[target]; ok {
+				otherNames[target] = append(otherNames[target], aliasName)
+				break
+			}
+			if targetAlias, ok := configs.Aliases[target]; ok {
+				if visited[target] {
+					ctx.errorsChan <- fmt.Errorf("Alias cycle detected for %s: %s", aliasName, target)
+					break
+				}
+				visited[target] = true
+				target = *targetAlias.Target
+			} else {
 				ctx.errorsChan <- fmt.Errorf("Alias %s points to non-existing config %s", aliasName, *aliasTarget.Target)
-				continue
+				break
 			}
 		}
-		otherNames[*aliasTarget.Target] = append(otherNames[*aliasTarget.Target], aliasName)
 	}
 	for name, aliases := range otherNames {
 		slices.Sort(aliases)
