@@ -1198,9 +1198,7 @@ func TestLlndkLibrariesTxt(t *testing.T) {
 
 		llndk_libraries_txt {
 			name: "llndk.libraries.txt",
-			deps: ["libc", "libdl", "libft2", "libllndk_rust", "libllndk_rust_stem", "liblog", "libm"],
 		}
-
 	`)
 
 	// Check that libllndk_rust has a vendor variant
@@ -1209,7 +1207,7 @@ func TestLlndkLibrariesTxt(t *testing.T) {
 		t.Fatalf("libllndk_rust vendor variant not found")
 	}
 
-	llndkLibrariesTxt := result.ModuleForTests(t, "llndk.libraries.txt", "android_common")
+	llndkLibrariesTxt := result.SingletonForTests(t, "llndk_libraries_txt")
 	outputFile := llndkLibrariesTxt.Output(".intermediates/llndk.libraries.txt")
 	content := android.ContentFromFileRuleForTests(t, result.TestContext, outputFile)
 	android.AssertStringDoesContain(t, "llndk.libraries.txt content", content, "libllndk_rust.so")
