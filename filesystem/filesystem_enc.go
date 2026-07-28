@@ -2644,6 +2644,10 @@ func (r vbmetaPartitionInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) 
 		return err
 	}
 
+	if err = gobtools.EncodeInterface(ctx, buf, r.PrivateKey); err != nil {
+		return err
+	}
+
 	if err = gobtools.EncodeInterface(ctx, buf, r.Output); err != nil {
 		return err
 	}
@@ -2660,7 +2664,7 @@ func (r vbmetaPartitionInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) 
 
 func (r vbmetaPartitionInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":filesystem.vbmetaPartitionInfo")
-	hasher.WriteInt(7)
+	hasher.WriteInt(8)
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.Name)
 	hasher.WriteString(":.string")
@@ -2691,20 +2695,43 @@ func (r vbmetaPartitionInfo) CustomHash(hasher *proptools.Hasher) error {
 		}
 	}
 	hasher.WriteString(":filesystem.android.Path")
-	val4 := r.Output == nil
+	val4 := r.PrivateKey == nil
 	if val4 {
+		hasher.WriteByte(0)
+	} else {
+		if v := reflect.ValueOf(r.PrivateKey); v.Kind() == reflect.Ptr {
+			if v.IsNil() {
+				panic(fmt.Errorf("nil pointer is not supported in interface"))
+			} else {
+				val5 := r.PrivateKey == nil
+				if val5 {
+					hasher.WriteByte(0)
+				} else {
+					val6 := func(hasher *proptools.Hasher) error { return r.PrivateKey.(proptools.CustomHash).CustomHash(hasher) }
+					if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val6); err != nil {
+						return err
+					}
+				}
+			}
+		} else {
+			r.PrivateKey.(proptools.CustomHash).CustomHash(hasher)
+		}
+	}
+	hasher.WriteString(":filesystem.android.Path")
+	val7 := r.Output == nil
+	if val7 {
 		hasher.WriteByte(0)
 	} else {
 		if v := reflect.ValueOf(r.Output); v.Kind() == reflect.Ptr {
 			if v.IsNil() {
 				panic(fmt.Errorf("nil pointer is not supported in interface"))
 			} else {
-				val5 := r.Output == nil
-				if val5 {
+				val8 := r.Output == nil
+				if val8 {
 					hasher.WriteByte(0)
 				} else {
-					val6 := func(hasher *proptools.Hasher) error { return r.Output.(proptools.CustomHash).CustomHash(hasher) }
-					if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val6); err != nil {
+					val9 := func(hasher *proptools.Hasher) error { return r.Output.(proptools.CustomHash).CustomHash(hasher) }
+					if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val9); err != nil {
 						return err
 					}
 				}
@@ -2714,22 +2741,22 @@ func (r vbmetaPartitionInfo) CustomHash(hasher *proptools.Hasher) error {
 		}
 	}
 	hasher.WriteString(":filesystem.android.Path")
-	val7 := r.PropFileForMiscInfo == nil
-	if val7 {
+	val10 := r.PropFileForMiscInfo == nil
+	if val10 {
 		hasher.WriteByte(0)
 	} else {
 		if v := reflect.ValueOf(r.PropFileForMiscInfo); v.Kind() == reflect.Ptr {
 			if v.IsNil() {
 				panic(fmt.Errorf("nil pointer is not supported in interface"))
 			} else {
-				val8 := r.PropFileForMiscInfo == nil
-				if val8 {
+				val11 := r.PropFileForMiscInfo == nil
+				if val11 {
 					hasher.WriteByte(0)
 				} else {
-					val9 := func(hasher *proptools.Hasher) error {
+					val12 := func(hasher *proptools.Hasher) error {
 						return r.PropFileForMiscInfo.(proptools.CustomHash).CustomHash(hasher)
 					}
-					if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val9); err != nil {
+					if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val12); err != nil {
 						return err
 					}
 				}
@@ -2776,17 +2803,25 @@ func (r *vbmetaPartitionInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader)
 	if val7, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 		return err
 	} else if val7 == nil {
-		r.Output = nil
+		r.PrivateKey = nil
 	} else {
-		r.Output = val7.(android.Path)
+		r.PrivateKey = val7.(android.Path)
 	}
 
 	if val9, err := gobtools.DecodeInterface(ctx, buf); err != nil {
 		return err
 	} else if val9 == nil {
+		r.Output = nil
+	} else {
+		r.Output = val9.(android.Path)
+	}
+
+	if val11, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+		return err
+	} else if val11 == nil {
 		r.PropFileForMiscInfo = nil
 	} else {
-		r.PropFileForMiscInfo = val9.(android.Path)
+		r.PropFileForMiscInfo = val11.(android.Path)
 	}
 
 	err = gobtools.DecodeBool(buf, &r.AbOtaBootloaderPartition)

@@ -174,7 +174,7 @@ func (f *otaRecoveryFilesystem) GenerateAndroidBuildActions(ctx android.ModuleCo
 		Output:       f.filesystem.output,
 		Ramdisk_name: fragmentName,
 		Ramdisk_type: fragmentType,
-		RootDir:      android.PathForModuleOutDir(ctx, f.rootDirString()),
+		RootDir:      f.rootDir,
 	})
 }
 
