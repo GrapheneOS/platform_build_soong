@@ -689,24 +689,41 @@ func (r *RuleBuilder) Build(name string, desc string) {
 			nsjailCmd.WriteString(dst)
 		}
 
+		type nsjailMounts struct {
+			src string
+			dst string
+		}
+		allNsjailBindmounts := []nsjailMounts{}
+
 		for _, input := range inputs {
-			addBindMount(input.String(), r.nsjailPathForInputRel(input))
+			allNsjailBindmounts = append(allNsjailBindmounts, nsjailMounts{src: input.String(), dst: r.nsjailPathForInputRel(input)})
 		}
 		for _, input := range r.OrderOnlys() {
-			addBindMount(input.String(), r.nsjailPathForInputRel(input))
+			allNsjailBindmounts = append(allNsjailBindmounts, nsjailMounts{src: input.String(), dst: r.nsjailPathForInputRel(input)})
 		}
 		for _, tool := range tools {
-			addBindMount(tool.String(), r.nsjailPathForInputRel(tool))
+			allNsjailBindmounts = append(allNsjailBindmounts, nsjailMounts{src: tool.String(), dst: r.nsjailPathForInputRel(tool)})
 		}
 		inputs = append(inputs, tools...)
 		for _, c := range r.commands {
 			for _, directory := range c.implicitDirectories {
-				addBindMount(directory.String(), directory.String())
+				allNsjailBindmounts = append(allNsjailBindmounts, nsjailMounts{src: directory.String(), dst: directory.String()})
 			}
 			for _, tool := range c.packagedTools {
-				addBindMount(tool.srcPath.String(), nsjailPathForPackagedToolRel(tool))
+				allNsjailBindmounts = append(allNsjailBindmounts, nsjailMounts{src: tool.srcPath.String(), dst: nsjailPathForPackagedToolRel(tool)})
 				inputs = append(inputs, tool.srcPath)
 			}
+		}
+
+		sort.Slice(allNsjailBindmounts, func(i, j int) bool {
+			if allNsjailBindmounts[i].dst != allNsjailBindmounts[j].dst {
+				return allNsjailBindmounts[i].dst < allNsjailBindmounts[j].dst
+			}
+			return allNsjailBindmounts[i].src < allNsjailBindmounts[j].src
+		})
+
+		for _, m := range allNsjailBindmounts {
+			addBindMount(m.src, m.dst)
 		}
 
 		// These directories are necessary to run native host tools like /bin/bash and py3-cmd.
