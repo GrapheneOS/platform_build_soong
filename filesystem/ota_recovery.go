@@ -537,6 +537,8 @@ func (m *otaContainer) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	rule.Build("pack_ota_container", "Packing Transparent OTA Recovery Container")
 	m.outputFile = out
 
+	ctx.SetOutputFiles(android.Paths{out}, "")
+
 	if ctx.Config().KatiEnabled() {
 		installDir := android.PathForModuleInPartitionInstall(ctx, "", "")
 		ctx.InstallFile(installDir, m.installFileName(), out)
