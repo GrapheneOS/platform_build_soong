@@ -414,7 +414,7 @@ func dumpVar(ctx build.Context, config build.Config, args []string) {
 
 	varName := flags.Arg(0)
 	if varName == "report_config" {
-		varData, err := build.DumpMakeVars(ctx, config, nil, append(build.BannerVars, "PRODUCT_SOONG_ONLY"))
+		varData, err := build.DumpMakeVars(ctx, config, nil, append(build.BannerVars, "PRODUCT_SOONG_ONLY", "RELEASE_SOONG_INCREMENTAL_ANALYSIS"))
 		if err != nil {
 			ctx.Fatal(err)
 		}
@@ -481,7 +481,7 @@ func dumpVars(ctx build.Context, config build.Config, args []string) {
 
 	if i := indexList("report_config", allVars); i != -1 {
 		allVars = append(allVars[:i], allVars[i+1:]...)
-		allVars = append(allVars, append(build.BannerVars, "PRODUCT_SOONG_ONLY")...)
+		allVars = append(allVars, append(build.BannerVars, "PRODUCT_SOONG_ONLY", "RELEASE_SOONG_INCREMENTAL_ANALYSIS")...)
 	}
 
 	if len(allVars) == 0 {

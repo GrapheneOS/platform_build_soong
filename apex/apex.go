@@ -31,7 +31,7 @@ import (
 
 	"android/soong/android"
 	"android/soong/bpf"
-	"android/soong/bpf/libbpf"
+	libbpf_prog "android/soong/bpf/libbpf"
 	"android/soong/cc"
 	"android/soong/dexpreopt"
 	prebuilt_etc "android/soong/etc"
@@ -1785,6 +1785,16 @@ func (a *apexBundle) setSystemLibLink(ctx android.ModuleContext) {
 	// APEXes targeting other than system/system_ext partitions use vendor/product variants.
 	// So we can't link them to /system/lib libs which are core variants.
 	if a.SocSpecific() || a.DeviceSpecific() || (a.ProductSpecific() && ctx.Config().EnforceProductPartitionInterface()) {
+		a.linkToSystemLib = false
+	}
+
+	// ZAPTS (Zygote Aware Page Table Sharing) relies on library bundling (e.g., libinit_bundle).
+	// If APEX symlink optimization is enabled, APEXes might symlink to platform libraries
+	// that are actually symlinks to these bundles. This transitively pulls in all bundle
+	// dependencies (which are bloated compared to individual libraries) into the APEX's
+	// isolated namespace, causing linker failures.
+	// Disable symlink optimization when ZAPTS is enabled to preserve APEX isolation.
+	if ctx.Config().GetBuildFlagBool("RELEASE_ZYGOTE_AWARE_PAGE_TABLE_SHARING_REDIRECT") {
 		a.linkToSystemLib = false
 	}
 

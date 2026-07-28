@@ -139,8 +139,8 @@ func (t *toolchainX86) Name() string {
 	return "x86"
 }
 
-func (t *toolchainX86) IncludeFlags() string {
-	return ""
+func (t *toolchainX86) IncludeFlags(ctx ToolchainFlagsContext) FlagsWithDeps {
+	return FlagsWithDeps{}
 }
 
 func (t *toolchainX86) ClangTriple() string {
@@ -153,16 +153,22 @@ func (t *toolchainX86) ToolchainLdflags() FlagsWithDeps {
 	}
 }
 
-func (t *toolchainX86) ToolchainCflags() string {
-	return strings.Join(t.toolchainCflags, " ")
+func (t *toolchainX86) ToolchainCflags() FlagsWithDeps {
+	return FlagsWithDeps{
+		Flags: t.toolchainCflags,
+	}
 }
 
-func (t *toolchainX86) Cflags() string {
-	return "${config.X86Cflags}"
+func (t *toolchainX86) Cflags(ctx ToolchainFlagsContext) FlagsWithDeps {
+	return FlagsWithDeps{
+		Flags: []string{"${config.X86Cflags}"},
+	}
 }
 
-func (t *toolchainX86) Cppflags() string {
-	return "${config.X86Cppflags}"
+func (t *toolchainX86) Cppflags(ctx ToolchainFlagsContext) FlagsWithDeps {
+	return FlagsWithDeps{
+		Flags: []string{"${config.X86Cppflags}"},
+	}
 }
 
 func (t *toolchainX86) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {

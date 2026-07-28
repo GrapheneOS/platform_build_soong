@@ -158,6 +158,43 @@ func TestBundleLibrary_CollectBundledLibs_FromBinary(t *testing.T) {
 	assertLinked(t, libbundle, "libbar.a")
 }
 
+func TestBundleLibrary_CollectLibsFrom64Binary(t *testing.T) {
+	t.Parallel()
+	ctx := testCc(t, `
+	cc_library_bundle {
+		name: "libbundle",
+		root_modules: ["mybin"],
+	}
+
+	cc_binary {
+		name: "mybin",
+		shared_libs: ["libfoo"],
+	}
+
+	cc_library {
+		name: "libfoo",
+		shared_libs: ["libbar"],
+	}
+
+	cc_library {
+		name: "libbar",
+	}
+	`)
+
+	// lib64
+	{
+		libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+		assertLinked(t, libbundle, "libfoo.a")
+		assertLinked(t, libbundle, "libbar.a")
+	}
+	// lib32
+	{
+		libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm_armv7-a-neon_shared")
+		assertNotLinked(t, libbundle, "libfoo.a")
+		assertNotLinked(t, libbundle, "libbar.a")
+	}
+}
+
 func TestBundleLibrary_CollectBundledLibs_FromLibrary(t *testing.T) {
 	t.Parallel()
 	ctx := testCc(t, `
@@ -237,6 +274,41 @@ func TestBundleLibrary_ExcludeBundledLibs(t *testing.T) {
 	assertLinked(t, libbundle, "libbar.a")
 	assertNotLinked(t, libbundle, "libbaz.a")
 	assertLinked(t, libbundle, "libbaz.so")
+}
+
+func TestBundleLibrary_ExcludeRootModules(t *testing.T) {
+	t.Parallel()
+	ctx := testCc(t, `
+	cc_library_bundle {
+		name: "libbundle",
+		root_modules: ["app"],
+		exclude_root_modules: ["init"],
+	}
+
+	cc_binary {
+		name: "app",
+		shared_libs: ["libbase", "libapp"],
+	}
+
+	cc_binary {
+		name: "init",
+		shared_libs: ["libbase"],
+	}
+
+	cc_library {
+		name: "libbase",
+	}
+
+	cc_library {
+		name: "libapp",
+		shared_libs: ["libbase"],
+	}
+	`)
+
+	libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+	assertLinked(t, libbundle, "libapp.a")
+	assertLinked(t, libbundle, "libbase.so")
+	assertNotLinked(t, libbundle, "libbase.a")
 }
 
 func TestBundleLibrary_LinkBundledLibs(t *testing.T) {

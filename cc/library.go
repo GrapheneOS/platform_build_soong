@@ -312,6 +312,9 @@ type BundleProperties struct {
 	Root_modules proptools.Configurable[[]string] `android:"arch_variant"`
 	// Bundled_libs is a list of individual libraries that should be aggregated into this bundle.
 	Bundled_libs proptools.Configurable[[]string] `android:"arch_variant"`
+	// Exclude_root_modules is a list of entry point modules which should not rely on the bundle,
+	// whose transitive shared library dependencies will be automatically discarded from bundling.
+	Exclude_root_modules proptools.Configurable[[]string] `android:"arch_variant"`
 	// Exclude_bundled_libs is a list of individual libraries that should be excluded from this bundle.
 	Exclude_bundled_libs proptools.Configurable[[]string] `android:"arch_variant"`
 }
@@ -329,19 +332,35 @@ type bundleRootDependencyTag struct {
 	// While the list of root modules is generic, modules can be "disabled" on certain device types.
 	// e.g. librs_jni on riscv64
 	android.AlwaysAllowDisabledModuleDependencyTag
+
+	// To distinguish root_modules and exclude_root_modules
+	name string
 }
 
 var _ android.AllowDisabledModuleDependency = (*bundleRootDependencyTag)(nil)
 
 // Used by cc_library_bundle.root_modules
-var bundleRootDepTag = bundleRootDependencyTag{}
+var bundleRootDepTag = bundleRootDependencyTag{name: "include"}
+
+// Used by cc_library_bundle.exclude_root_modules
+var bundleExcludeRootDepTag = bundleRootDependencyTag{name: "exclude"}
 
 // linkerDeps of bundleLibraryDecorator adds the dependency from the bundle lib to the root modules.
 // Later, bundleDepsMutator traverse the transitive shared library dependencies from the root modules.
 func (bundle *bundleLibraryDecorator) linkerDeps(ctx DepsContext, deps Deps) Deps {
 	variations := append(ctx.Target().Variations(), ctx.Module().ImageVariation())
-	ctx.AddFarVariationDependencies(variations, bundleRootDepTag, bundle.BundleProperties.Root_modules.GetOrDefault(ctx, nil)...)
-
+	includeRoots := bundle.BundleProperties.Root_modules.GetOrDefault(ctx, nil)
+	excludeRoots := bundle.BundleProperties.Exclude_root_modules.GetOrDefault(ctx, nil)
+	for _, root := range android.RemoveListFromList(includeRoots, excludeRoots) {
+		if ctx.OtherModuleFarDependencyVariantExists(variations, root) {
+			ctx.AddFarVariationDependencies(variations, bundleRootDepTag, root)
+		}
+	}
+	for _, root := range excludeRoots {
+		if ctx.OtherModuleFarDependencyVariantExists(variations, root) {
+			ctx.AddFarVariationDependencies(variations, bundleExcludeRootDepTag, root)
+		}
+	}
 	return bundle.libraryDecorator.linkerDeps(ctx, deps)
 }
 
@@ -506,15 +525,10 @@ func (bundleSharedDependencyTag) ExcludeFromVisibilityEnforcement() {}
 // and stub libraries collected during bottom-up dependency graph traversal.
 // @auto-generate: gob
 type TransitiveSharedLibsInfo struct {
-	// SharedLibs is the list of all transitive C++ shared library names aggregated from dependency trees.
-	SharedLibs []string
-	// StubLibs is the list of NDK, LLNDK, and APEX stub library names that must not be merged into the bundle binary.
-	StubLibs []string
-}
-
-func (info *TransitiveSharedLibsInfo) Append(other TransitiveSharedLibsInfo) {
-	info.SharedLibs = append(info.SharedLibs, other.SharedLibs...)
-	info.StubLibs = append(info.StubLibs, other.StubLibs...)
+	// SharedLibs is the set of all transitive C++ shared library names aggregated from dependency trees.
+	SharedLibs depset.DepSet[string]
+	// StubLibs is the set of NDK, LLNDK, and APEX stub library names that must not be merged into the bundle binary.
+	StubLibs depset.DepSet[string]
 }
 
 var TransitiveSharedLibsInfoProvider = blueprint.NewMutatorProvider[TransitiveSharedLibsInfo]("bundle_deps")
@@ -531,56 +545,67 @@ func bundleDepsMutator(ctx android.BottomUpMutatorContext) {
 	if c, ok := ctx.Module().(*Module); ok && c.ImageVariation().Variation == android.CoreVariation {
 		if b, ok := c.linker.(*bundleLibraryDecorator); ok {
 			// Calculate final bundle dependencies:
-			//   + Transitive shared_libs aggregated from root_modules
 			//   + Explicitly added bundled_libs
+			//   + Transitive shared_libs aggregated from root_modules
 			//   - Explicitly excluded libraries (exclude_bundled_libs)
+			//   - Transitive shared_libs aggregated from exclude_root_modules
 			//   - Dynamically discovered NDK/LLNDK/APEX stub libraries
-			var info TransitiveSharedLibsInfo
-			ctx.VisitDirectDepsProxyWithTag(bundleRootDepTag, func(proxy android.ModuleProxy) {
-				depInfo := android.OtherModuleProviderOrDefault(ctx, proxy, TransitiveSharedLibsInfoProvider)
-				info.Append(depInfo)
+			includeLibsBuilder := depset.NewBuilder[string](depset.POSTORDER)
+			includeLibsBuilder.DirectSlice(b.BundleProperties.Bundled_libs.GetOrDefault(ctx, nil))
+			excludeLibsBuilder := depset.NewBuilder[string](depset.POSTORDER)
+			excludeLibsBuilder.DirectSlice(b.BundleProperties.Exclude_bundled_libs.GetOrDefault(ctx, nil))
+			ctx.VisitDirectDepsProxy(func(proxy android.ModuleProxy) {
+				depTag := ctx.OtherModuleDependencyTag(proxy)
+				if bundleRootDepTag == depTag {
+					info := android.OtherModuleProviderOrDefault(ctx, proxy, TransitiveSharedLibsInfoProvider)
+					includeLibsBuilder.Transitive(info.SharedLibs)
+					excludeLibsBuilder.Transitive(info.StubLibs)
+				} else if bundleExcludeRootDepTag == depTag {
+					info := android.OtherModuleProviderOrDefault(ctx, proxy, TransitiveSharedLibsInfoProvider)
+					excludeLibsBuilder.Transitive(info.SharedLibs)
+				}
 			})
-			bundledLibs := info.SharedLibs
-			bundledLibs = append(bundledLibs, b.BundleProperties.Bundled_libs.GetOrDefault(ctx, nil)...)
-			bundledLibs = android.RemoveListFromList(bundledLibs, b.BundleProperties.Exclude_bundled_libs.GetOrDefault(ctx, nil))
-			bundledLibs = android.RemoveListFromList(bundledLibs, info.StubLibs)
-			bundledLibs = android.FirstUniqueStrings(bundledLibs)
+
+			includeLibs := includeLibsBuilder.Build()
+			excludeLibs := excludeLibsBuilder.Build()
+			bundledLibs := includeLibs.SetMinus(excludeLibs)
+
 			// Add final collected bundle dependencies with bundleDepTag
-			ctx.AddDependency(ctx.Module(), bundleDepTag, bundledLibs...)
+			ctx.AddDependency(ctx.Module(), bundleDepTag, bundledLibs.ToList()...)
 
 			// Calculate external shared libraries that are not bundled but must be installed on device
-			//   externalInstalledLibs = (all transitive shared_libs) - (bundled libraries)
-			externalInstalledLibs := android.RemoveListFromList(info.SharedLibs, bundledLibs)
-			externalInstalledLibs = android.FirstUniqueStrings(externalInstalledLibs)
+			externalLibs := includeLibs.SetMinus(bundledLibs)
 			// Add install-needed dependencies for unbundled external shared libraries
-			ctx.AddDependency(ctx.Module(), bundleSharedDepTag, externalInstalledLibs...)
+			ctx.AddDependency(ctx.Module(), bundleSharedDepTag, externalLibs.ToList()...)
 		} else {
 			// Filter out APEX variants to ensure we only aggregate platform-native dependencies
 			if c.NotInPlatform() {
 				return
 			}
 
-			var info TransitiveSharedLibsInfo
+			sharedLibsBuilder := depset.NewBuilder[string](depset.POSTORDER)
+			stubLibsBuilder := depset.NewBuilder[string](depset.POSTORDER)
 			if c.CcLibraryInterface() {
-				info.SharedLibs = append(info.SharedLibs, ctx.ModuleName())
+				sharedLibsBuilder.Direct(ctx.ModuleName())
 			}
 			// Automatically register NDK, LLNDK, and Stubs variants as non-bundleable stub libraries
 			if c.HasStubsVariants() || c.HasLlndkStubs() {
-				info.StubLibs = append(info.StubLibs, ctx.ModuleName())
+				stubLibsBuilder.Direct(ctx.ModuleName())
 			}
 
 			// Recursively gather transitive shared dependencies and stub info from direct shared deps
 			ctx.VisitDirectDepsProxy(func(proxy android.ModuleProxy) {
 				dep := ctx.OtherModuleDependencyTag(proxy)
 				if IsSharedDepTag(dep) {
-					depInfo := android.OtherModuleProviderOrDefault(ctx, proxy, TransitiveSharedLibsInfoProvider)
-					info.Append(depInfo)
+					info := android.OtherModuleProviderOrDefault(ctx, proxy, TransitiveSharedLibsInfoProvider)
+					sharedLibsBuilder.Transitive(info.SharedLibs)
+					stubLibsBuilder.Transitive(info.StubLibs)
 				}
 			})
-
-			info.SharedLibs = android.FirstUniqueStrings(info.SharedLibs)
-			info.StubLibs = android.FirstUniqueStrings(info.StubLibs)
-			android.SetProvider(ctx, TransitiveSharedLibsInfoProvider, info)
+			android.SetProvider(ctx, TransitiveSharedLibsInfoProvider, TransitiveSharedLibsInfo{
+				SharedLibs: sharedLibsBuilder.Build(),
+				StubLibs:   stubLibsBuilder.Build(),
+			})
 		}
 	}
 }
@@ -847,7 +872,7 @@ func CommonLibraryLinkerFlags(ctx android.ModuleContext, flags Flags,
 	// all code is position independent, and then those warnings get promoted to
 	// errors.
 	if !ctx.Windows() {
-		flags.Global.CFlags = append(flags.Global.CFlags, "-fPIC")
+		flags.Global.CFlags = flags.Global.CFlags.AppendNoDeps("-fPIC")
 	}
 	if mod.Shared() {
 		var f []string
@@ -873,7 +898,7 @@ func CommonLibraryLinkerFlags(ctx android.ModuleContext, flags Flags,
 				f = append(f, "-Wl,-soname,"+libName+toolchain.ShlibSuffix())
 			}
 		}
-		flags.Global.LdFlags = append(flags.Global.LdFlags, f...)
+		flags.Global.LdFlags = flags.Global.LdFlags.AppendNoDeps(f...)
 	}
 
 	return flags
@@ -886,9 +911,9 @@ func (library *libraryDecorator) linkerFlags(ctx ModuleContext, flags Flags) Fla
 	flags = library.baseLinker.linkerFlags(ctx, flags)
 	flags = CommonLibraryLinkerFlags(ctx, flags, ctx.toolchain(), library.getLibName(ctx))
 	if library.static() {
-		flags.Local.CFlags = append(flags.Local.CFlags, library.StaticProperties.Static.Cflags.GetOrDefault(ctx, nil)...)
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps(library.StaticProperties.Static.Cflags.GetOrDefault(ctx, nil)...)
 	} else if library.shared() {
-		flags.Local.CFlags = append(flags.Local.CFlags, library.SharedProperties.Shared.Cflags.GetOrDefault(ctx, nil)...)
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps(library.SharedProperties.Shared.Cflags.GetOrDefault(ctx, nil)...)
 	}
 
 	return flags
@@ -900,9 +925,9 @@ func (library *libraryDecorator) linkerFlags(ctx ModuleContext, flags Flags) Fla
 func (library *libraryDecorator) compilerFlags(ctx ModuleContext, flags Flags, deps PathDeps) Flags {
 	exportIncludeDirs := library.flagExporter.exportedIncludes(ctx)
 	if len(exportIncludeDirs) > 0 {
-		f := includeDirsToFlags(exportIncludeDirs)
-		flags.Local.CommonFlags = append(flags.Local.CommonFlags, f)
-		flags.Local.YasmFlags = append(flags.Local.YasmFlags, f)
+		f := IncludeDirsToFlags(ctx, exportIncludeDirs.Strings(), IncludeDirTypeRegular)
+		flags.Local.CommonFlags = flags.Local.CommonFlags.Append(f)
+		flags.Local.YasmFlags = flags.Local.YasmFlags.Append(f)
 	}
 
 	flags = library.baseCompiler.compilerFlags(ctx, flags, deps)
@@ -928,8 +953,8 @@ func (library *libraryDecorator) compilerFlags(ctx ModuleContext, flags Flags, d
 			}
 			return ret
 		}
-		flags.Local.CommonFlags = removeInclude(flags.Local.CommonFlags)
-		flags.Local.CFlags = removeInclude(flags.Local.CFlags)
+		flags.Local.CommonFlags.Flags = removeInclude(flags.Local.CommonFlags.Flags)
+		flags.Local.CFlags.Flags = removeInclude(flags.Local.CFlags.Flags)
 
 		flags = AddStubLibraryCompilerFlags(flags)
 	}
@@ -1015,16 +1040,15 @@ func (library *libraryDecorator) compile(ctx ModuleContext, flags Flags, deps Pa
 	}
 	if library.sabi.shouldCreateSourceAbiDump() {
 		dirs := library.exportedIncludeDirsForAbiCheck(ctx)
-		flags.SAbiFlags = make([]string, 0, len(dirs)+1)
-		for _, dir := range dirs {
-			flags.SAbiFlags = append(flags.SAbiFlags, "-I"+dir)
-		}
+		// TODO(b/475013705): Should track these dependencies, but some of the include dirs are
+		// generated, so we can't just use IncludeDirsToFlags.
+		flags.SAbiFlags = flags.SAbiFlags.AppendNoDeps(android.JoinWithPrefix(dirs, "-I"))
 		// If this library does not export any include directory, do not append the flags
 		// so that the ABI tool dumps everything without filtering by the include directories.
 		// requiresGlobalIncludes returns whether this library can include CommonGlobalIncludes.
 		// If the library cannot include them, it cannot export them.
 		if len(dirs) > 0 && requiresGlobalIncludes(ctx) {
-			flags.SAbiFlags = append(flags.SAbiFlags, "${config.CommonGlobalIncludes}")
+			flags.SAbiFlags = flags.SAbiFlags.Append(config.CommonGlobalIncludes(ctx))
 		}
 		totalLength := len(srcs) + len(deps.GeneratedSources) +
 			len(sharedSrcs) + len(staticSrcs)
@@ -1041,13 +1065,13 @@ func (library *libraryDecorator) compile(ctx ModuleContext, flags Flags, deps Pa
 		objs = objs.Append(compileObjs(ctx, buildFlags, android.DeviceStaticLibrary, srcs,
 			android.PathsForModuleSrc(ctx, library.StaticProperties.Static.Tidy_disabled_srcs),
 			android.PathsForModuleSrc(ctx, library.StaticProperties.Static.Tidy_timeout_srcs),
-			library.baseCompiler.pathDeps, library.baseCompiler.cFlagsDeps, sharedFlags))
+			library.baseCompiler.pathDeps, sharedFlags))
 	} else if library.shared() {
 		srcs := android.PathsForModuleSrc(ctx, sharedSrcs)
 		objs = objs.Append(compileObjs(ctx, buildFlags, android.DeviceSharedLibrary, srcs,
 			android.PathsForModuleSrc(ctx, library.SharedProperties.Shared.Tidy_disabled_srcs),
 			android.PathsForModuleSrc(ctx, library.SharedProperties.Shared.Tidy_timeout_srcs),
-			library.baseCompiler.pathDeps, library.baseCompiler.cFlagsDeps, sharedFlags))
+			library.baseCompiler.pathDeps, sharedFlags))
 	}
 
 	return objs
@@ -1586,7 +1610,6 @@ func (library *libraryDecorator) linkShared(ctx ModuleContext,
 	flags Flags, deps PathDeps, objs Objects) android.Path {
 
 	var linkerDeps android.Paths
-	linkerDeps = append(linkerDeps, flags.LdFlagsDeps...)
 	linkerDeps = append(linkerDeps, ndkSharedLibDeps(ctx)...)
 
 	exportedSymbols := ctx.ExpandOptionalSource(library.Properties.Exported_symbols_list, "exported_symbols_list")
@@ -1608,26 +1631,25 @@ func (library *libraryDecorator) linkShared(ctx ModuleContext,
 		}
 	} else {
 		if exportedSymbols.Valid() {
-			flags.Local.LdFlags = append(flags.Local.LdFlags, "-Wl,-exported_symbols_list,"+exportedSymbols.String())
-			linkerDeps = append(linkerDeps, exportedSymbols.Path())
+			flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps("-Wl,-exported_symbols_list,", exportedSymbols.String())
+			flags.Local.LdFlags.Deps = append(flags.Local.LdFlags.Deps, exportedSymbols.Path())
 		}
 		if unexportedSymbols.Valid() {
-			flags.Local.LdFlags = append(flags.Local.LdFlags, "-Wl,-unexported_symbols_list,"+unexportedSymbols.String())
-			linkerDeps = append(linkerDeps, unexportedSymbols.Path())
+			flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps("-Wl,-unexported_symbols_list,", unexportedSymbols.String())
+			flags.Local.LdFlags.Deps = append(flags.Local.LdFlags.Deps, unexportedSymbols.Path())
 		}
 		if forceNotWeakSymbols.Valid() {
-			flags.Local.LdFlags = append(flags.Local.LdFlags, "-Wl,-force_symbols_not_weak_list,"+forceNotWeakSymbols.String())
-			linkerDeps = append(linkerDeps, forceNotWeakSymbols.Path())
+			flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps("-Wl,-force_symbols_not_weak_list,", forceNotWeakSymbols.String())
+			flags.Local.LdFlags.Deps = append(flags.Local.LdFlags.Deps, forceNotWeakSymbols.Path())
 		}
 		if forceWeakSymbols.Valid() {
-			flags.Local.LdFlags = append(flags.Local.LdFlags, "-Wl,-force_symbols_weak_list,"+forceWeakSymbols.String())
-			linkerDeps = append(linkerDeps, forceWeakSymbols.Path())
+			flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps("-Wl,-force_symbols_weak_list,", forceWeakSymbols.String())
+			flags.Local.LdFlags.Deps = append(flags.Local.LdFlags.Deps, forceWeakSymbols.Path())
 		}
 	}
 	if library.versionScriptPath.Valid() {
-		linkerScriptFlags := "-Wl,--version-script," + library.versionScriptPath.String()
-		flags.Local.LdFlags = append(flags.Local.LdFlags, linkerScriptFlags)
-		linkerDeps = append(linkerDeps, library.versionScriptPath.Path())
+		flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps("-Wl,--version-script," + library.versionScriptPath.String())
+		flags.Local.LdFlags.Deps = append(flags.Local.LdFlags.Deps, library.versionScriptPath.Path())
 	}
 
 	fileName := library.getLibName(ctx) + flags.Toolchain.ShlibSuffix()
@@ -1638,7 +1660,7 @@ func (library *libraryDecorator) linkShared(ctx ModuleContext,
 	if ctx.Windows() {
 		importLibraryPath := android.PathForModuleOut(ctx, pathtools.ReplaceExtension(fileName, "lib"))
 
-		flags.Local.LdFlags = append(flags.Local.LdFlags, "-Wl,--out-implib="+importLibraryPath.String())
+		flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps("-Wl,--out-implib=" + importLibraryPath.String())
 		implicitOutputs = append(implicitOutputs, importLibraryPath)
 	}
 
@@ -2740,11 +2762,12 @@ func (linkageTransitionMutator) split(ctx android.BaseModuleContext) []string {
 		// Differentiate between header only and building an actual static/shared library
 		buildStatic := library.buildStatic()
 		buildShared := library.buildShared()
-		if buildStatic || buildShared {
-			// Always create both the static and shared variants for prebuilt libraries, and then disable the one
-			// that is not being used.  This allows them to share the name of a cc_library module, which requires that
-			// all the variants of the cc_library also exist on the prebuilt.
+		if buildStatic && buildShared {
 			return []string{"static", "shared"}
+		} else if buildStatic {
+			return []string{"static"}
+		} else if buildShared {
+			return []string{"shared"}
 		} else {
 			// Header only
 		}
@@ -2776,24 +2799,8 @@ func (linkageTransitionMutator) split(ctx android.BaseModuleContext) []string {
 	return []string{""}
 }
 
-func prebuiltOrSourceWithPrebuilt(ctx android.BaseModuleContext) bool {
-	if p := android.GetEmbeddedPrebuilt(ctx.Module()); p != nil {
-		return true
-	}
-	sourceWithPrebuilt := false
-	// Source with prebuilt (TODO b/448182248): Handle source modules with prebuilts
-	ctx.VisitDirectDepsProxyWithTag(android.PrebuiltDepTag, func(m android.ModuleProxy) {
-		sourceWithPrebuilt = true
-	})
-	return sourceWithPrebuilt
-}
-
 func (l linkageTransitionMutator) splitAll(ctx android.BaseModuleContext) bool {
 	if _, isLinkable := ctx.Module().(LinkableInterface); !isLinkable {
-		return true
-	}
-	// Prebuilt (TODO: b/448182248) Handle prebuilts
-	if prebuiltOrSourceWithPrebuilt(ctx) {
 		return true
 	}
 	if c, ok := ctx.Module().(*Module); ok && c.HasStubsVariants() {

@@ -349,7 +349,12 @@ func Banner(config Config, make_vars map[string]string) string {
 	}
 
 	fmt.Fprintf(b, "SOONG_SISO_RACING=%t\n", config.EnableSisoRacing())
-	fmt.Fprintf(b, "SOONG_INCREMENTAL_ANALYSIS=%t\n", config.incrementalBuildActions)
+	if config.incrementalBuildActionsExplicitlySet {
+		fmt.Fprintf(b, "SOONG_INCREMENTAL_ANALYSIS=%t\n", config.incrementalBuildActions)
+	} else {
+		// default for this release config
+		fmt.Fprintf(b, "SOONG_INCREMENTAL_ANALYSIS=%t\n", make_vars["RELEASE_SOONG_INCREMENTAL_ANALYSIS"] == "true")
+	}
 
 	if len(config.partialAnalysisTargets) > 0 {
 		fmt.Fprintf(b, "SOONG_PARTIAL_ANALYSIS=%s\n", config.partialAnalysisTargets)

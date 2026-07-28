@@ -156,10 +156,10 @@ func (lto *lto) flags(ctx ModuleContext, flags Flags) Flags {
 			}
 		}
 
-		flags.Local.CFlags = append(flags.Local.CFlags, ltoCFlags...)
-		flags.Local.AsFlags = append(flags.Local.AsFlags, ltoCFlags...)
-		flags.Local.LdFlags = append(flags.Local.LdFlags, ltoCFlags...)
-		flags.Local.LdFlags = append(flags.Local.LdFlags, ltoLdFlags...)
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps(ltoCFlags...)
+		flags.Local.AsFlags = flags.Local.AsFlags.AppendNoDeps(ltoCFlags...)
+		flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps(ltoCFlags...)
+		flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps(ltoLdFlags...)
 	}
 	return flags
 }
