@@ -291,3 +291,49 @@ func TestDepsFile(t *testing.T) {
 		t.Errorf("WriteDepsFile output:\ngot:\n%s\nwant:\n%s", string(data), expectedStr)
 	}
 }
+
+func TestAliasToAlias(t *testing.T) {
+	tempDir := t.TempDir()
+
+	mapPath := filepath.Join(tempDir, "release_config_map.textproto")
+	mapProto := &rc_proto.ReleaseConfigMap{
+		Aliases: []*rc_proto.ReleaseAlias{
+			{
+				Name:   proto.String("alias1"),
+				Target: proto.String("alias2"),
+			},
+			{
+				Name:   proto.String("alias2"),
+				Target: proto.String("target1"),
+			},
+		},
+		DefaultContainers: []string{"system"},
+	}
+	if err := WriteMessage(mapPath, mapProto); err != nil {
+		t.Fatal(err)
+	}
+
+	rcDir := filepath.Join(tempDir, "release_configs")
+	if err := os.MkdirAll(rcDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	target1 := &rc_proto.ReleaseConfig{
+		Name: proto.String("target1"),
+	}
+	if err := WriteMessage(filepath.Join(rcDir, "target1.textproto"), target1); err != nil {
+		t.Fatal(err)
+	}
+
+	configs, err := ReadReleaseConfigMaps(StringList{mapPath}, "target1", "variant", false, false, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := configs.GetReleaseConfig("target1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectedOtherNames := []string{"alias1", "alias2"}
+	if !slices.Equal(config.OtherNames, expectedOtherNames) {
+		t.Errorf("OtherNames: got %v, want %v", config.OtherNames, expectedOtherNames)
+	}
+}
