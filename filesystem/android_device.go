@@ -396,15 +396,6 @@ func (a *androidDevice) DepsMutator(ctx android.BottomUpMutatorContext) {
 		}
 	}
 
-	// Add the product host tools as deps
-	if !ctx.Config().KatiEnabled() && proptools.Bool(a.deviceProps.Main_device) {
-		ctx.AddFarVariationDependencies(
-			ctx.Config().BuildOSTarget.Variations(),
-			dependencyTagWithVisibilityEnforcementBypass,
-			ctx.Config().ProductVariables().ProductHostPackages...,
-		)
-	}
-
 	a.hostInitVerifierCheckDepsMutator(ctx)
 	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions", "apex-ls", "apex_sepolicy_tests", "extract_kernel", "lz4", "img_from_target_files", "build_super_image", "zip2zip", "lpmake", "treble_labeling_tests", "aapt2", "generate-self-extracting-archive", "zipsync", "fontchain_linter", "find_shareduid_violation", "apexd_host", "checkvintf", "ota_from_target_files", "delta_generator", "simg2img", "signapk", "acp")
 }
