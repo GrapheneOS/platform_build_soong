@@ -25,6 +25,8 @@ import (
 	"android/soong/android"
 )
 
+//go:generate go run ../../blueprint/gobtools/codegen
+
 // GlobalConfig stores the configuration for dex preopting. The fields are set
 // from product variables via dex_preopt_config.mk.
 type GlobalConfig struct {
@@ -159,6 +161,7 @@ func (g *GlobalConfig) AllSystemServerJars(ctx android.PathContext) *android.Con
 
 // GlobalSoongConfig contains the global config that is generated from Soong,
 // stored in dexpreopt_soong.config.
+// @auto-generate: gob
 type GlobalSoongConfig struct {
 	// Paths to tools possibly used by the generated commands.
 	Profman          android.Path
@@ -590,11 +593,14 @@ func createGlobalSoongConfig(ctx android.ModuleContext) *GlobalSoongConfig {
 // and then possibly remove this cache altogether.
 var globalSoongConfigOnceKey = android.NewOnceKey("DexpreoptGlobalSoongConfig")
 
+var DexpreoptModuleConfigProvider = blueprint.NewProvider[*GlobalSoongConfig]()
+
 // GetGlobalSoongConfig creates a GlobalSoongConfig the first time it's called,
 // and later returns the same cached instance.
 func GetGlobalSoongConfig(ctx android.ModuleContext) *GlobalSoongConfig {
 	globalSoong := ctx.Config().Once(globalSoongConfigOnceKey, func() interface{} {
-		return createGlobalSoongConfig(ctx)
+		config := createGlobalSoongConfig(ctx)
+		return config
 	}).(*GlobalSoongConfig)
 
 	// Always resolve the tool path from the dependency, to ensure that every
@@ -607,16 +613,24 @@ func GetGlobalSoongConfig(ctx android.ModuleContext) *GlobalSoongConfig {
 	return globalSoong
 }
 
-// GetCachedGlobalSoongConfig returns a cached GlobalSoongConfig created by an
-// earlier GetGlobalSoongConfig call. This function works with any context
-// compatible with a basic PathContext, since it doesn't try to create a
-// GlobalSoongConfig with the proper paths (which requires a full
-// ModuleContext). If there has been no prior call to GetGlobalSoongConfig, nil
-// is returned.
-func GetCachedGlobalSoongConfig(ctx android.PathContext) *GlobalSoongConfig {
-	return ctx.Config().Once(globalSoongConfigOnceKey, func() interface{} {
-		return (*GlobalSoongConfig)(nil)
-	}).(*GlobalSoongConfig)
+type GlobalSoongConfigContext interface {
+	android.OtherModuleProviderContext
+	VisitAllModuleProxies(visit func(proxy android.ModuleProxy))
+}
+
+// GetGlobalSoongConfigFromModules returns the GlobalSoongConfig from the DexpreoptModuleConfigProvider
+// set by any module during GetGlobalSoongConfig. If no module has set the provider, nil is returned.
+func GetGlobalSoongConfigFromModules(ctx GlobalSoongConfigContext) *GlobalSoongConfig {
+	var config *GlobalSoongConfig
+	ctx.VisitAllModuleProxies(func(m android.ModuleProxy) {
+		if config != nil {
+			return
+		}
+		if c, ok := android.OtherModuleProvider(ctx, m, DexpreoptModuleConfigProvider); ok {
+			config = c
+		}
+	})
+	return config
 }
 
 type globalJsonSoongConfig struct {
@@ -687,7 +701,7 @@ func (s *globalSoongConfigSingleton) GenerateBuildActions(ctx android.SingletonC
 
 	buildUffdGcFlag(ctx, global)
 
-	config := GetCachedGlobalSoongConfig(ctx)
+	config := GetGlobalSoongConfigFromModules(ctx)
 	if config == nil {
 		// No module has enabled dexpreopting, so we assume there will be no calls
 		// to dexpreopt_gen.
@@ -725,7 +739,7 @@ func (s *globalSoongConfigSingleton) MakeVars(ctx android.MakeVarsContext) {
 		return
 	}
 
-	config := GetCachedGlobalSoongConfig(ctx)
+	config := GetGlobalSoongConfigFromModules(ctx)
 	if config == nil {
 		return
 	}

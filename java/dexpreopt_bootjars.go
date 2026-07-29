@@ -634,6 +634,10 @@ func (d *dexpreoptBootJars) GenerateAndroidBuildActions(ctx android.ModuleContex
 		ctx.ModuleErrorf(`dex_bootjars can only be used by a single module named "dex_bootjars" in the root namespace.`)
 	}
 
+	if !SkipDexpreoptBootJars(ctx) {
+		android.SetProvider(ctx, dexpreopt.DexpreoptModuleConfigProvider, dexpreopt.GetGlobalSoongConfig(ctx))
+	}
+
 	imageConfigs := genBootImageConfigs(ctx)
 	d.defaultBootImage = defaultBootImageConfig(ctx)
 	d.otherImages = make([]*bootImageConfig, 0, len(imageConfigs)-1)

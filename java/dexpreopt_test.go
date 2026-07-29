@@ -293,8 +293,7 @@ func TestDex2oatToolDeps(t *testing.T) {
 						name: "myjavalib",
 					}
 				`, sourceEnabled, prebuiltEnabled, prebuiltPreferred))
-			pathContext := android.PathContextForTesting(result.Config)
-			dex2oatPath := dexpreopt.GetCachedGlobalSoongConfig(pathContext).Dex2oat
+			dex2oatPath := dexpreopt.GetGlobalSoongConfigFromModules(result.TestContext).Dex2oat
 			android.AssertStringEquals(t, "Testing "+name, expectedDex2oatPath, android.NormalizePathForTesting(dex2oatPath))
 		})
 	}

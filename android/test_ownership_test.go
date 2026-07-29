@@ -50,6 +50,34 @@ var testOwnershipTests = []struct {
 		},
 	},
 	{
+		name: "valid test_ownership with defaults",
+		fs: map[string][]byte{
+			"Android.bp": []byte(`
+				test_ownership_defaults {
+					name: "my_ownership_defaults",
+					component_id: 12345,
+					class_owners: [
+						{
+							class_pattern: "com.example.Test",
+							component_id: 12345,
+						},
+					],
+				}
+				test_ownership {
+					name: "valid_owner_with_defaults",
+					defaults: ["my_ownership_defaults"],
+					test_module: "MyTestModule",
+					class_owners: [
+						{
+							class_pattern: "com.example.Test2",
+							component_id: 67890,
+						},
+					],
+				}
+			`),
+		},
+	},
+	{
 		name: "missing class_pattern in class_owners",
 		fs: map[string][]byte{
 			"Android.bp": []byte(`
@@ -159,4 +187,65 @@ func TestTestOwnership(t *testing.T) {
 	}
 }
 
-var PrepareForTestWithTestOwnership = FixtureRegisterWithContext(RegisterTestOwnershipBuildComponents)
+var PrepareForTestWithTestOwnership = GroupFixturePreparers(
+	PrepareForTestWithDefaults,
+	FixtureRegisterWithContext(RegisterTestOwnershipBuildComponents),
+)
+
+func TestTestOwnershipDefaults(t *testing.T) {
+	bp := `
+		test_ownership_defaults {
+			name: "my_ownership_defaults",
+			component_id: 12345,
+			class_owners: [
+				{
+					class_pattern: "com.example.Test",
+					component_id: 12345,
+				},
+			],
+		}
+		test_ownership {
+			name: "my_test_ownership",
+			defaults: ["my_ownership_defaults"],
+			test_module: "MyTestModule",
+			class_owners: [
+				{
+					class_pattern: "com.example.Test2",
+					component_id: 67890,
+				},
+			],
+		}
+	`
+
+	result := GroupFixturePreparers(
+		PrepareForTestWithTestOwnership,
+		FixtureWithRootAndroidBp(bp),
+	).RunTest(t)
+
+	mod := result.ModuleForTests(t, "my_test_ownership", "").Module()
+	info, ok := OtherModuleProvider(result.OtherModuleProviderAdaptor(), mod, TestOwnershipInfoProvider)
+	if !ok {
+		t.Fatal("my_test_ownership did not provide TestOwnershipInfo")
+	}
+
+	if info.Properties.Component_id == nil || *info.Properties.Component_id != 12345 {
+		t.Errorf("Expected component_id 12345, got %v", info.Properties.Component_id)
+	}
+
+	if len(info.Properties.Class_owners) != 2 {
+		t.Fatalf("Expected 2 class_owners after defaults merging, got %d", len(info.Properties.Class_owners))
+	}
+
+	if *info.Properties.Class_owners[0].Class_pattern != "com.example.Test" {
+		t.Errorf("Expected first class_pattern 'com.example.Test', got %s", *info.Properties.Class_owners[0].Class_pattern)
+	}
+	if info.Properties.Class_owners[0].Component_id == nil || *info.Properties.Class_owners[0].Component_id != 12345 {
+		t.Errorf("Expected first class component_id 12345, got %v", info.Properties.Class_owners[0].Component_id)
+	}
+	if *info.Properties.Class_owners[1].Class_pattern != "com.example.Test2" {
+		t.Errorf("Expected second class_pattern 'com.example.Test2', got %s", *info.Properties.Class_owners[1].Class_pattern)
+	}
+	if info.Properties.Class_owners[1].Component_id == nil || *info.Properties.Class_owners[1].Component_id != 67890 {
+		t.Errorf("Expected second class component_id 67890, got %v", info.Properties.Class_owners[1].Component_id)
+	}
+}

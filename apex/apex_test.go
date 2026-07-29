@@ -7505,6 +7505,7 @@ func TestOverrideApex(t *testing.T) {
 			apps: ["app"],
 			bpfs: ["bpf"],
 			prebuilts: ["myetc"],
+			rros: ["rro"],
 			overrides: ["oldapex"],
 			updatable: false,
 		}
@@ -7515,6 +7516,7 @@ func TestOverrideApex(t *testing.T) {
 			apps: ["override_app"],
 			bpfs: ["overrideBpf"],
 			prebuilts: ["override_myetc"],
+			rros: ["override_rro"],
 			overrides: ["unknownapex"],
 			compile_multilib: "first",
 			multilib: {
@@ -7583,6 +7585,16 @@ func TestOverrideApex(t *testing.T) {
 			src: "override_myprebuilt",
 		}
 
+		runtime_resource_overlay {
+			name: "rro",
+			theme: "blue",
+		}
+
+		runtime_resource_overlay {
+			name: "override_rro",
+			theme: "red",
+		}
+
 		cc_library {
 			name: "mylib32",
 			apex_available: [ "myapex" ],
@@ -7616,6 +7628,9 @@ func TestOverrideApex(t *testing.T) {
 	ensureNotContains(t, copyCmds, "image.apex/etc/myetc")
 	ensureContains(t, copyCmds, "image.apex/etc/override_myetc")
 
+	ensureNotContains(t, copyCmds, "image.apex/overlay/blue/rro.apk")
+	ensureContains(t, copyCmds, "image.apex/overlay/red/override_rro.apk")
+
 	apexBundle := module.Module().(*apexBundle)
 	name := apexBundle.Name()
 	if name != "override_myapex" {
@@ -7639,10 +7654,12 @@ func TestOverrideApex(t *testing.T) {
 	androidMk := builder.String()
 	ensureContains(t, androidMk, "LOCAL_MODULE := override_app.override_myapex")
 	ensureContains(t, androidMk, "LOCAL_MODULE := overrideBpf.o.override_myapex")
+	ensureContains(t, androidMk, "LOCAL_MODULE := override_rro.override_myapex")
 	ensureContains(t, androidMk, "LOCAL_MODULE_STEM := override_myapex.apex")
 	ensureContains(t, androidMk, "LOCAL_OVERRIDES_MODULES := unknownapex myapex")
 	ensureNotContains(t, androidMk, "LOCAL_MODULE := app.myapex")
 	ensureNotContains(t, androidMk, "LOCAL_MODULE := bpf.myapex")
+	ensureNotContains(t, androidMk, "LOCAL_MODULE := rro.myapex")
 	ensureNotContains(t, androidMk, "LOCAL_MODULE := override_app.myapex")
 	ensureNotContains(t, androidMk, "LOCAL_MODULE_STEM := myapex.apex")
 }

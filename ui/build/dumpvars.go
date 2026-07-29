@@ -161,8 +161,10 @@ func dumpMakeVars(ctx Context, config Config, goals, vars []string, tmpDir strin
 		rc_suffix = ".unknown"
 		suffix = rc_suffix + "." + targetProduct
 	}
+	outFile := filepath.Join(config.SoongOutDir(), "dumpvars"+suffix+".out")
 	katiCmd.Args = append(katiCmd.Args,
 		"--ninja_suffix="+suffix,
+		"DUMPVARS_OUT="+outFile,
 		"DUMPVARS_CONFIG_SUFFIX="+rc_suffix)
 
 	// Pass TARGET_RELEASE as a command argument.
@@ -209,50 +211,11 @@ func dumpMakeVars(ctx Context, config Config, goals, vars []string, tmpDir strin
 	}
 
 	if cacheConfig {
-		en := ctx.BeginTrace(metrics.RunKati, "ninja"+suffix)
-		defer en.End()
-		// 2. Run the prebuilt ninja binary on the generated ninja file to print values
-		ninjaFile := filepath.Join(config.SoongOutDir(), "build"+suffix+".ninja")
-		var ninjaArgs []string
-		var ninjaBin string
-		switch config.ninjaCommand {
-		case NINJA_SISO:
-			sisoLogDir := filepath.Join(config.LogsDir(), "siso"+suffix)
-			// create log dir, otherwise glog will use /tmp instead.
-			err := os.MkdirAll(sisoLogDir, 0777)
-			if err != nil {
-				ctx.Fatalf("Failed to create siso log dir: %v\n", err)
-			}
-			ninjaBin = config.SisoBin()
-			ninjaArgs = []string{
-				"--log_dir", sisoLogDir, // for glog, e.g. siso.*INFO*
-				"ninja",
-			}
-		default:
-			ninjaBin = config.NinjaBin()
-		}
-		ninjaArgs = append(ninjaArgs, "-f", ninjaFile, "--quiet", "dump-many-vars")
-		ninjaCmd := Command(ctx, config, e, "dumpvars-ninja", ninjaBin, ninjaArgs...)
-		if tmpDir != "" {
-			ninjaCmd.Environment.Set("TMPDIR", tmpDir)
-		}
-		if config.ninjaCommand == NINJA_SISO {
-			ninjaCmd.Environment.Set("SISO_EXPERIMENTS", "ignore-missing-outputs")
-		}
-		ninjaCmd.Sandbox = dumpvarsSandbox
-
-		ninjaCmd.Stdout = &output
-		ninjaPipe, err := ninjaCmd.StderrPipe()
+		data, err := os.ReadFile(outFile)
 		if err != nil {
-			return nil, fmt.Errorf("Error getting output pipe for ninja: %s", err)
-		}
-		if err := ninjaCmd.Start(); err != nil {
 			return nil, err
 		}
-		status.KatiReader(tool, ninjaPipe)
-		if err := ninjaCmd.Wait(); err != nil {
-			return nil, err
-		}
+		output = *bytes.NewBuffer(data)
 	}
 
 	ret := make(map[string]string, len(vars))
