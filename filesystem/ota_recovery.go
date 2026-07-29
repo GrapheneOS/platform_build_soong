@@ -156,9 +156,11 @@ func (f *otaRecoveryFilesystem) GenerateAndroidBuildActions(ctx android.ModuleCo
 	// 1. Authoritative Soong Build
 	f.filesystem.GenerateAndroidBuildActions(ctx)
 
-	// Install directly to partition root to satisfy Make dependencies
-	installDir := android.PathForModuleInPartitionInstall(ctx, "", "")
-	ctx.InstallFile(installDir, f.installFileName(), f.filesystem.output)
+	if ctx.Config().KatiEnabled() {
+		// Install directly to partition root to satisfy Make dependencies
+		installDir := android.PathForModuleInPartitionInstall(ctx, "", "")
+		ctx.InstallFile(installDir, f.installFileName(), f.filesystem.output)
+	}
 
 	// 2. PROVIDER SETTING
 	fragmentName := "ota_recovery_platform"
@@ -233,9 +235,11 @@ type otaBootimg struct {
 
 func (b *otaBootimg) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	b.bootimg.GenerateAndroidBuildActions(ctx)
-	bootType := proptools.StringDefault(b.commonProperties.Boot_image_type, "boot")
-	installDir := android.PathForModuleInPartitionInstall(ctx, "", "")
-	ctx.InstallFile(installDir, "ota_recovery_"+bootType+".img", b.bootimg.output)
+	if ctx.Config().KatiEnabled() {
+		bootType := proptools.StringDefault(b.commonProperties.Boot_image_type, "boot")
+		installDir := android.PathForModuleInPartitionInstall(ctx, "", "")
+		ctx.InstallFile(installDir, "ota_recovery_"+bootType+".img", b.bootimg.output)
+	}
 }
 
 func (b *otaBootimg) AndroidMkEntries() []android.AndroidMkEntries {
@@ -279,8 +283,10 @@ func (v *otaRecoveryVbmeta) DepsMutator(ctx android.BottomUpMutatorContext) {
 
 func (v *otaRecoveryVbmeta) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	v.vbmeta.GenerateAndroidBuildActions(ctx)
-	installDir := android.PathForModuleInPartitionInstall(ctx, "", "")
-	ctx.InstallFile(installDir, "ota_recovery_vbmeta.img", v.vbmeta.output)
+	if ctx.Config().KatiEnabled() {
+		installDir := android.PathForModuleInPartitionInstall(ctx, "", "")
+		ctx.InstallFile(installDir, "ota_recovery_vbmeta.img", v.vbmeta.output)
+	}
 }
 
 func (v *otaRecoveryVbmeta) AndroidMkEntries() []android.AndroidMkEntries {
@@ -379,8 +385,10 @@ func (m *otaBootconfig) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	android.WriteFileRule(ctx, out, strings.Join(bcLines, "\n")+"\n")
 	m.outputFile = out
 
-	installDir := android.PathForModuleInPartitionInstall(ctx, "", "")
-	ctx.InstallFile(installDir, "ota_recovery.bootconfig", out)
+	if ctx.Config().KatiEnabled() {
+		installDir := android.PathForModuleInPartitionInstall(ctx, "", "")
+		ctx.InstallFile(installDir, "ota_recovery.bootconfig", out)
+	}
 	ctx.SetOutputFiles(android.Paths{out}, "")
 }
 
@@ -529,8 +537,10 @@ func (m *otaContainer) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	rule.Build("pack_ota_container", "Packing Transparent OTA Recovery Container")
 	m.outputFile = out
 
-	installDir := android.PathForModuleInPartitionInstall(ctx, "", "")
-	ctx.InstallFile(installDir, m.installFileName(), out)
+	if ctx.Config().KatiEnabled() {
+		installDir := android.PathForModuleInPartitionInstall(ctx, "", "")
+		ctx.InstallFile(installDir, m.installFileName(), out)
+	}
 }
 
 func (m *otaContainer) AndroidMkEntries() []android.AndroidMkEntries {
