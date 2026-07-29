@@ -82,10 +82,9 @@ var ClangTidyDisableChecks = []string{
 	"readability-function-cognitive-complexity", // http://b/175055536
 }
 
-func ClangFilterUnknownCflags(cflags FlagsWithDeps) FlagsWithDeps {
-	result, _ := android.FilterList(cflags.Flags, ClangUnknownCflags)
-	cflags.Flags = result
-	return cflags
+func ClangFilterUnknownCflags(cflags []string) []string {
+	result, _ := android.FilterList(cflags, ClangUnknownCflags)
+	return result
 }
 
 func clangTidyNegateChecks(checks []string) []string {
