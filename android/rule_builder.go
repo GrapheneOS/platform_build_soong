@@ -307,7 +307,13 @@ func (r *RuleBuilder) Inputs() Paths {
 
 	inputs := make(map[string]Path)
 	for _, c := range r.commands {
-		for _, input := range append(c.inputs, c.implicits...) {
+		cmdInputs := append(c.inputs, c.implicits...)
+		for _, input := range cmdInputs {
+			if r.sbox || r.nsjail {
+				if _, isPhony := input.(PhonyPath); isPhony {
+					continue
+				}
+			}
 			inputStr := input.String()
 			if _, isOutput := outputs[inputStr]; !isOutput {
 				if _, isDepFile := depFiles[inputStr]; !isDepFile {
@@ -689,24 +695,44 @@ func (r *RuleBuilder) Build(name string, desc string) {
 			nsjailCmd.WriteString(dst)
 		}
 
+		type nsjailMounts struct {
+			src string
+			dst string
+		}
+		allNsjailBindmounts := []nsjailMounts{}
+
 		for _, input := range inputs {
-			addBindMount(input.String(), r.nsjailPathForInputRel(input))
+			allNsjailBindmounts = append(allNsjailBindmounts, nsjailMounts{src: input.String(), dst: r.nsjailPathForInputRel(input)})
 		}
 		for _, input := range r.OrderOnlys() {
-			addBindMount(input.String(), r.nsjailPathForInputRel(input))
+			allNsjailBindmounts = append(allNsjailBindmounts, nsjailMounts{src: input.String(), dst: r.nsjailPathForInputRel(input)})
 		}
 		for _, tool := range tools {
-			addBindMount(tool.String(), r.nsjailPathForInputRel(tool))
+			allNsjailBindmounts = append(allNsjailBindmounts, nsjailMounts{src: tool.String(), dst: r.nsjailPathForInputRel(tool)})
 		}
 		inputs = append(inputs, tools...)
 		for _, c := range r.commands {
 			for _, directory := range c.implicitDirectories {
-				addBindMount(directory.String(), directory.String())
+				allNsjailBindmounts = append(allNsjailBindmounts, nsjailMounts{src: directory.String(), dst: directory.String()})
 			}
 			for _, tool := range c.packagedTools {
-				addBindMount(tool.srcPath.String(), nsjailPathForPackagedToolRel(tool))
+				allNsjailBindmounts = append(allNsjailBindmounts, nsjailMounts{src: tool.srcPath.String(), dst: nsjailPathForPackagedToolRel(tool)})
 				inputs = append(inputs, tool.srcPath)
 			}
+			for _, dep := range c.extraPhonyDeps {
+				allNsjailBindmounts = append(allNsjailBindmounts, nsjailMounts{src: dep.String(), dst: r.nsjailPathForInputRel(dep)})
+			}
+		}
+
+		sort.Slice(allNsjailBindmounts, func(i, j int) bool {
+			if allNsjailBindmounts[i].dst != allNsjailBindmounts[j].dst {
+				return allNsjailBindmounts[i].dst < allNsjailBindmounts[j].dst
+			}
+			return allNsjailBindmounts[i].src < allNsjailBindmounts[j].src
+		})
+
+		for _, m := range allNsjailBindmounts {
+			addBindMount(m.src, m.dst)
 		}
 
 		// These directories are necessary to run native host tools like /bin/bash and py3-cmd.
@@ -773,6 +799,14 @@ func (r *RuleBuilder) Build(name string, desc string) {
 				From: proto.String(input.String()),
 				To:   proto.String(r.sboxPathForInputRel(input)),
 			})
+		}
+		for _, c := range r.commands {
+			for _, input := range c.extraPhonyDeps {
+				command.CopyBefore = append(command.CopyBefore, &sbox_proto.Copy{
+					From: proto.String(input.String()),
+					To:   proto.String(r.sboxPathForInputRel(input)),
+				})
+			}
 		}
 		for _, c := range r.commands {
 			for _, directory := range c.implicitDirectories {
@@ -1099,6 +1133,7 @@ type RuleBuilderCommand struct {
 	packagedTools       []PackagingSpec
 	rspFiles            []rspFileAndPaths
 	implicitDirectories DirectoryPaths
+	extraPhonyDeps      Paths
 }
 
 type rspFileAndPaths struct {
@@ -1592,6 +1627,27 @@ func (c *RuleBuilderCommand) Implicits(paths Paths) *RuleBuilderCommand {
 	return c
 }
 
+// ImplicitsWithNinjaPhony adds the specified phonyName to the dependencies returned by
+// RuleBuilder.Inputs without modifying the command line.
+// For RuleBuilders where Sbox is enabled, phonyName will be registered as a dependency,
+// but paths will be listed in the sbox manifest and copied as inputs.
+// For RuleBuilders where Sbox is not enabled, paths will not be added as dependencies and
+// only phonyName will be registered as a dependency.
+// This rule generates the phony rule, and the paths associated with the phonyName must
+// be identical across all modules. Otherwise, an error will be thrown.
+// This is useful in reducing the ninja file size.
+func (c *RuleBuilderCommand) ImplicitsWithNinjaPhony(ctx CreateNinjaPhonyOnceContext, paths Paths, phonyName string) *RuleBuilderCommand {
+	phonyPath := ctx.CreateNinjaPhonyOnce(CNPOArgs{
+		Name: phonyName,
+		Deps: paths,
+	})
+	if phonyPath != nil {
+		c.addImplicit(phonyPath)
+	}
+	c.extraPhonyDeps = append(c.extraPhonyDeps, paths...)
+	return c
+}
+
 // ImplicitDirectory adds the specified input directory to the dependencies without modifying the
 // command line.
 // If the directory is a read-only source directory and the rule runs in a sandbox (nsjail or sbox),
@@ -1821,8 +1877,15 @@ func ninjaNameEscape(s string) string {
 // hashSrcFiles returns a hash of the list of source files.  It is used to ensure the command line
 // or the sbox textproto manifest change even if the input files are not listed on the command line.
 func hashSrcFiles(srcFiles Paths) string {
+	var realFiles []string
+	for _, f := range srcFiles {
+		if _, isPhony := f.(PhonyPath); isPhony {
+			continue
+		}
+		realFiles = append(realFiles, f.String())
+	}
 	h := sha256.New()
-	srcFileList := strings.Join(srcFiles.Strings(), "\n")
+	srcFileList := strings.Join(realFiles, "\n")
 	h.Write([]byte(srcFileList))
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
@@ -1845,6 +1908,10 @@ func (builderContextForTests) Rule(PackageContext, string, blueprint.RuleParams,
 	return nil
 }
 func (builderContextForTests) Build(PackageContext, BuildParams) {}
+
+func (b builderContextForTests) CreateNinjaPhonyOnce(args CNPOArgs) Path {
+	return PathForPhony(b, args.Name)
+}
 
 func (builderContextForTests) otherModuleProvider(m ModuleOrProxy, provider blueprint.AnyProviderKey) (any, bool) {
 	return nil, false

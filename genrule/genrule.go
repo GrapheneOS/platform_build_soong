@@ -706,6 +706,8 @@ func (g *Module) generateCommonBuildActions(ctx android.ModuleContext) {
 			cmd.ImplicitDirectory(input)
 		}
 
+		cmd.ImplicitsWithNinjaPhony(ctx, android.AllToyboxToolDeps(ctx), "all-toybox-tool-deps")
+
 		// Create the rule to run the genrule command inside sbox.
 		rule.Build(name, desc)
 
