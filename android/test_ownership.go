@@ -28,6 +28,7 @@ func init() {
 
 func RegisterTestOwnershipBuildComponents(ctx RegistrationContext) {
 	ctx.RegisterModuleType("test_ownership", TestOwnershipFactory)
+	ctx.RegisterModuleType("test_ownership_defaults", TestOwnershipDefaultsFactory)
 	ctx.RegisterParallelSingletonType("test_ownership_validator", TestOwnershipValidatorFactory)
 }
 
@@ -55,6 +56,7 @@ var TestOwnershipInfoProvider = blueprint.NewProvider[TestOwnershipInfo]()
 
 type testOwnershipModule struct {
 	ModuleBase
+	DefaultableModuleBase
 	properties testOwnershipProperties
 }
 
@@ -94,6 +96,19 @@ func TestOwnershipFactory() Module {
 	module := &testOwnershipModule{}
 	module.AddProperties(&module.properties)
 	InitAndroidModule(module)
+	InitDefaultableModule(module)
+	return module
+}
+
+type TestOwnershipDefaults struct {
+	ModuleBase
+	DefaultsModuleBase
+}
+
+func TestOwnershipDefaultsFactory() Module {
+	module := &TestOwnershipDefaults{}
+	module.AddProperties(&testOwnershipProperties{})
+	InitDefaultsModule(module)
 	return module
 }
 
