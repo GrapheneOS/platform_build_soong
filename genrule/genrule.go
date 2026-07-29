@@ -49,6 +49,7 @@ func init() {
 // preparer.
 var PrepareForTestWithGenRuleBuildComponents = android.GroupFixturePreparers(
 	android.FixtureRegisterWithContext(RegisterGenruleBuildComponents),
+	android.PrepareForTestWithHostTools("sbox", "dir_to_depfile", "dep_fixer"),
 )
 
 // Prepare a fixture to use all genrule module types, mutators and singletons fully.
@@ -280,6 +281,13 @@ func toolDepsMutator(ctx android.BottomUpMutatorContext) {
 				tool = m
 			}
 			ctx.AddFarVariationDependencies(ctx.Config().BuildOSTarget.Variations(), tag, tool)
+		}
+		useNsjail := false
+		if extra, ok := g.Extra.(*genRuleProperties); ok && Bool(extra.Use_nsjail) {
+			useNsjail = true
+		}
+		if !useNsjail {
+			ctx.AddHostToolDependencies("sbox", "dir_to_depfile", "dep_fixer")
 		}
 	}
 }

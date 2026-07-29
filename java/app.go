@@ -394,6 +394,10 @@ func (a *AndroidApp) DepsMutator(ctx android.BottomUpMutatorContext) {
 	if !ctx.Config().UnbundledBuild() || slices.Contains(ctx.Config().UnbundledBuildApps(), ctx.ModuleName()) {
 		ctx.AddHostToolDependencies("gen_apex_symbols", "dexdeps")
 	}
+
+	if Bool(a.appProperties.Embed_notices) || ctx.Config().IsEnvTrue("ALWAYS_EMBED_NOTICES") {
+		ctx.AddHostToolDependencies("htmlnotice", "xmlnotice", "textnotice")
+	}
 }
 
 func (a *AndroidApp) OverridablePropertiesDepsMutator(ctx android.BottomUpMutatorContext) {

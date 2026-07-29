@@ -500,7 +500,7 @@ func (f *filesystem) DepsMutator(ctx android.BottomUpMutatorContext) {
 		ctx.AddHostToolDependencies("aconfig")
 	}
 
-	ctx.AddHostToolDependencies("conv_linker_config", "soong_zip", "sbox", "sefcontext_compile", "fileslist", "apexd_host", "checkvintf", "merge_sysconfig", "zipsync", "build_image", "host_init_verifier", "mkbootfs", "lz4", "avbtool", "fec")
+	ctx.AddHostToolDependencies("conv_linker_config", "soong_zip", "sbox", "sefcontext_compile", "fileslist", "apexd_host", "checkvintf", "merge_sysconfig", "zipsync", "build_image", "host_init_verifier", "mkbootfs", "lz4", "avbtool", "fec", "avb_openssl")
 	if f.properties.Fsverity.Inputs.GetOrDefault(ctx, nil) != nil {
 		ctx.AddHostToolDependencies("aapt2", "apksigner")
 	}

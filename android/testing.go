@@ -1609,7 +1609,7 @@ func AssertHasDirectDep(t *testing.T, ctx visitDirectDepsInterface, m Module, wa
 	}
 }
 
-func newHostMockModule() Module {
+func NewHostMockModule() Module {
 	m := &hostMockModule{}
 	InitAndroidArchModule(m, HostSupported, MultilibFirst)
 	return m
@@ -1628,7 +1628,7 @@ func (m *hostMockModule) HostToolPath() OptionalPath {
 }
 
 var PrepareForTestWithHostMockModule = FixtureRegisterWithContext(func(ctx RegistrationContext) {
-	ctx.RegisterModuleType("host_mock_module", newHostMockModule)
+	ctx.RegisterModuleType("host_mock_module", NewHostMockModule)
 })
 
 // PrepareForTestWithHostTools adds Android.bp files with placeholder host modules with
