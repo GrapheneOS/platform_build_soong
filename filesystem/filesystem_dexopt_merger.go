@@ -15,7 +15,6 @@
 package filesystem
 
 import (
-	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -172,13 +171,28 @@ func (m *dexoptMerger) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	fileListFile := android.PathForModuleOut(ctx, "fileList")
 	fileListBuilder := android.NewRuleBuilder(pctx, ctx)
-	fileListBuilder.Command().
-		Text(fmt.Sprintf("(cd %s && find . -type f -o -type l | cut -c 3- | sort) >", rebasedDir.String())).
-		Output(fileListFile).
-		ImplicitDirectory(stagingDir).
-		ImplicitBuiltTool("find").
-		ImplicitBuiltTool("cut").
-		ImplicitBuiltTool("sort")
+	cmd := fileListBuilder.Command()
+	// For system partition, rebasedDir is stagingDir/system. Running 'find' in rebasedDir
+	// will miss root files (e.g. init.environ.rc) which are copied to the root of stagingDir.
+	// To prevent this, we combine the base image's file list (which contains the root files)
+	// with the newly found files in rebasedDir (which includes the merged dexopt files).
+	if baseFsInfo.FileListFile != nil {
+		cmd.Text("(").
+			BuiltTool("cat").Input(baseFsInfo.FileListFile).
+			Text("&& cd").Text(rebasedDir.String()).
+			Text("&&").BuiltTool("find").Text(". -type f -o -type l |").
+			BuiltTool("cut").Text("-c 3-) |").
+			BuiltTool("sort").Text("-u >").
+			Output(fileListFile)
+	} else {
+		cmd.Text("(").
+			Text("cd").Text(rebasedDir.String()).
+			Text("&&").BuiltTool("find").Text(". -type f -o -type l |").
+			BuiltTool("cut").Text("-c 3- |").
+			BuiltTool("sort").Text(") >").
+			Output(fileListFile)
+	}
+	cmd.ImplicitDirectory(stagingDir)
 	fileListBuilder.Build("dexopt_merger_file_list", "generate file list for "+baseFsInfo.PartitionName)
 
 	// Re-export filesystem info

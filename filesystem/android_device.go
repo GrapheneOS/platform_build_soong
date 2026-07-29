@@ -2532,9 +2532,49 @@ func (a *androidDevice) checkRadioVersion(ctx android.ModuleContext) android.Wri
 
 func CreateFileListDiffTest(ctx android.ModuleContext, diffTestResultFile android.WritablePath, makeFileList android.Path, soongFileList android.Path, soongPartitionModuleName string) android.Path {
 	builder := android.NewRuleBuilder(pctx, ctx)
+
+	actualMakeFileList := makeFileList
+	actualSoongFileList := soongFileList
+	// When build-time dexopt is enabled, dexopt artifacts (e.g. .odex, .vdex, .art, .oat)
+	// are generated. Since the list of exact dexopt artifacts is generated on the fly
+	// and merged by the dexopt merger module, they can differ between Make and Soong
+	// (or may not be present in the Make check image if it doesn't run dexopt).
+	// We filter them out from both file lists to avoid false positives in the comparison.
+	if ctx.Config().UseBuildTimeDexopt() {
+		// Filter Soong file list
+		filteredSoongFileList := android.PathForModuleOut(ctx, "filter_dexopt_soong_"+soongPartitionModuleName, "soong_filelist_no_dexopt")
+		filterSoongBuilder := android.NewRuleBuilder(pctx, ctx)
+		filterSoongBuilder.Sbox(android.PathForModuleOut(ctx, "filter_dexopt_soong_"+soongPartitionModuleName),
+			android.PathForModuleOut(ctx, "filter_dexopt_soong_"+soongPartitionModuleName+".sbox.textproto"))
+		filterSoongBuilder.Command().
+			BuiltTool("sed").
+			Flag("-E").
+			Flag(proptools.NinjaAndShellEscape(`/\.(odex|vdex|art|oat)$|\/oat\//d`)).
+			Input(soongFileList).
+			Text(">").
+			Output(filteredSoongFileList)
+		filterSoongBuilder.Build("filter_dexopt_soong_"+soongPartitionModuleName, "Filter dexopt from Soong "+soongPartitionModuleName)
+		actualSoongFileList = filteredSoongFileList
+
+		// Filter Make file list
+		filteredMakeFileList := android.PathForModuleOut(ctx, "filter_dexopt_make_"+soongPartitionModuleName, "make_filelist_no_dexopt")
+		filterMakeBuilder := android.NewRuleBuilder(pctx, ctx)
+		filterMakeBuilder.Sbox(android.PathForModuleOut(ctx, "filter_dexopt_make_"+soongPartitionModuleName),
+			android.PathForModuleOut(ctx, "filter_dexopt_make_"+soongPartitionModuleName+".sbox.textproto"))
+		filterMakeBuilder.Command().
+			BuiltTool("sed").
+			Flag("-E").
+			Flag(proptools.NinjaAndShellEscape(`/\.(odex|vdex|art|oat)$|\/oat\//d`)).
+			Input(makeFileList).
+			Text(">").
+			Output(filteredMakeFileList)
+		filterMakeBuilder.Build("filter_dexopt_make_"+soongPartitionModuleName, "Filter dexopt from Make "+soongPartitionModuleName)
+		actualMakeFileList = filteredMakeFileList
+	}
+
 	builder.Command().BuiltTool("file_list_diff").
-		Input(makeFileList).
-		Input(soongFileList).
+		Input(actualMakeFileList).
+		Input(actualSoongFileList).
 		Text(soongPartitionModuleName)
 	builder.Command().BuiltTool("touch").Output(diffTestResultFile)
 	builder.Build(soongPartitionModuleName+" diff test", "Installed file list diff test")
