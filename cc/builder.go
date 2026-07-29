@@ -327,7 +327,7 @@ var (
 		[]string{
 			"lib64/libclang-cpp.so",
 			"lib64/libc++.so",
-			"lib64/libprotobuf-cpp-full-6.33.5.so",
+			"lib64/libprotobuf-cpp-full-6.33.5-absl20260526.so",
 			"lib64/libz-host.so",
 		},
 	)
