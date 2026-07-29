@@ -92,8 +92,6 @@ type CmdArgs struct {
 
 	BuildFromSourceStub bool
 
-	EnsureAllowlistIntegrity bool
-
 	Checkbuild bool
 }
 
@@ -419,11 +417,6 @@ type config struct {
 	buildFromSourceStub bool
 
 	sandboxMetrics *blueprint.SandboxMetrics
-
-	// If ensureAllowlistIntegrity is true, then the presence of any allowlisted
-	// modules that aren't mixed-built for at least one variant will cause a build
-	// failure
-	ensureAllowlistIntegrity bool
 
 	// If isGeneric is true, this config is the generic config.
 	isGeneric bool
