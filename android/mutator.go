@@ -308,6 +308,14 @@ type BottomUpMutatorContext interface {
 	// The build will keep running and reporting more "continuable" errors instead of failing early like regular
 	// ModuleErrorf, but will eventually fail.
 	ContinuableModuleErrorf(fmt string, args ...interface{})
+
+	// AppendMandatoryAnalysisTargets can be used to append the list of modules
+	// that will be included in partial analysis.
+	// These mandatory modules will be included in partial analysis alongside the
+	// user-requested partial analysis modules.
+	// Usage is only allowed in mutators before the pre-partial marker.
+	// This should be a noop in full analysis.
+	AppendMandatoryAnalysisTargets(targets []string)
 }
 
 // An outgoingTransitionContextImpl and incomingTransitionContextImpl is created for every dependency of every module
@@ -661,6 +669,10 @@ func (b *bottomUpMutatorContext) ReplaceDependenciesIf(name string, predicate bl
 		panic("Adding deps not allowed after checking for missing deps")
 	}
 	b.bp.ReplaceDependenciesIf(name, predicate, allowMissing)
+}
+
+func (b *bottomUpMutatorContext) AppendMandatoryAnalysisTargets(targets []string) {
+	b.bp.AppendMandatoryAnalysisTargets(targets)
 }
 
 func bpModulesToModules(bpModules []blueprint.Module) []Module {
