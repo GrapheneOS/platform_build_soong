@@ -15,8 +15,6 @@
 package fsgen
 
 import (
-	"strings"
-
 	"android/soong/android"
 	"android/soong/filesystem"
 	"android/soong/genrule"
@@ -118,11 +116,9 @@ func createDesktopImages(ctx android.LoadHookContext, partitions allGeneratedPar
 	setPartition("pvmfw", partitionVars.BoardUsesPvmfwImage, &desktopPartitions.Pvmfw)
 	setPartition("dtbo", android.InList("dtbo", partitionVars.AbOtaPartitions), &desktopPartitions.Dtbo)
 
-	for _, pType := range partitions.types() {
-		if strings.HasPrefix(pType, "ota_recovery_") {
-			if modName := partitions.nameForType(pType); modName != "" {
-				desktopPartitions.Ota_recovery = proptools.StringPtr(":" + modName)
-			}
+	if ctx.DeviceConfig().BuildingOtaRecoveryImage() {
+		if modName := generatedModuleName(ctx.Config(), "ota_recovery_container_image"); modName != "" {
+			desktopPartitions.Ota_recovery = proptools.StringPtr(":" + modName)
 		}
 	}
 
