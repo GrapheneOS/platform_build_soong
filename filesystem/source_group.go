@@ -1,6 +1,9 @@
 package filesystem
 
 import (
+	"path/filepath"
+	"strings"
+
 	"android/soong/android"
 	"github.com/google/blueprint"
 )
@@ -46,6 +49,40 @@ func (p *sourceGroupModule) GenerateAndroidBuildActions(ctx android.ModuleContex
 	groupName := p.Name()
 	if p.properties.Group_name != nil && *p.properties.Group_name != "" {
 		groupName = *p.properties.Group_name
+	}
+
+	for _, proj := range p.properties.Projects {
+		// Explicitly check for empty strings because ExistentPathForSource treats "" as "."
+		// (root directory) and returns Valid() == true, and IsAncestor("", "art") is false.
+		if proj == "" {
+			ctx.PropertyErrorf("projects", "empty project path is not allowed")
+			continue
+		}
+		if proj != filepath.Clean(proj) {
+			ctx.PropertyErrorf("projects", "project path %q is not normalized (should be %q)", proj, filepath.Clean(proj))
+			continue
+		}
+		if !android.ExistentPathForSource(ctx, proj).Valid() {
+			ctx.PropertyErrorf("projects", "project path %q does not exist in source tree", proj)
+		}
+	}
+
+	// In ASCII sort order, hyphens '-' (45) and dots '.' (46) sort before '/' (47).
+	// For example, ["art", "art-ext", "art/compiler"] sorts sibling directory "art-ext"
+	// between an ancestor ("art") and its descendant ("art/compiler").
+	// To ensure no descendant is shadowed by an intermediate sibling, the inner loop
+	// checks all subsequent paths that share the string prefix of sortedProjs[i]
+	// before breaking.
+	sortedProjs := android.SortedUniqueStrings(p.properties.Projects)
+	for i := 0; i < len(sortedProjs)-1; i++ {
+		for j := i + 1; j < len(sortedProjs); j++ {
+			if !strings.HasPrefix(sortedProjs[j], sortedProjs[i]) {
+				break
+			}
+			if android.IsAncestor(sortedProjs[i], sortedProjs[j]) {
+				ctx.PropertyErrorf("projects", "overlapping project directories in source_group: %q is a subdirectory of %q", sortedProjs[j], sortedProjs[i])
+			}
+		}
 	}
 
 	android.SetProvider(ctx, sourceGroupInfoProvider, sourceGroupInfo{
