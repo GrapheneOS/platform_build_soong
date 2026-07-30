@@ -13684,12 +13684,16 @@ func (r PackagingSpec) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error 
 	if err = r.extraZip.Encode(ctx, buf); err != nil {
 		return err
 	}
+
+	if err = gobtools.EncodeString(buf, r.ownerDir); err != nil {
+		return err
+	}
 	return err
 }
 
 func (r PackagingSpec) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":android.PackagingSpec")
-	hasher.WriteInt(17)
+	hasher.WriteInt(18)
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.relPathInPackage)
 	hasher.WriteString(":android.Path")
@@ -13831,6 +13835,8 @@ func (r PackagingSpec) CustomHash(hasher *proptools.Hasher) error {
 	if err := r.extraZip.CustomHash(hasher); err != nil {
 		return err
 	}
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.ownerDir)
 	return nil
 }
 
@@ -14000,6 +14006,11 @@ func (r *PackagingSpec) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error
 	}
 
 	if err = r.extraZip.Decode(ctx, buf); err != nil {
+		return err
+	}
+
+	err = gobtools.DecodeString(buf, &r.ownerDir)
+	if err != nil {
 		return err
 	}
 

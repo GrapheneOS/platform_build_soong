@@ -201,6 +201,9 @@ type FilesystemProperties struct {
 	// checks, and will be used in the future for API surface checks.
 	Partition_type *string
 
+	// The source_group module that defines the allowed projects for this filesystem.
+	Source_group *string
+
 	// file_contexts file to make image. Currently, only ext4 is supported. These file contexts
 	// will be compiled with sefcontext_compile
 	File_contexts *string `android:"path"`
@@ -425,6 +428,12 @@ type microdroidVendorDepTagStruct struct {
 
 var microdroidVendorDepTag = microdroidVendorDepTagStruct{}
 
+type sourceGroupDepTagStruct struct {
+	blueprint.BaseDependencyTag
+}
+
+var sourceGroupDependencyTag = sourceGroupDepTagStruct{}
+
 func (t interPartitionDepTag) IncludeVintfs() bool {
 	return false
 }
@@ -503,6 +512,10 @@ func (f *filesystem) DepsMutator(ctx android.BottomUpMutatorContext) {
 	ctx.AddHostToolDependencies("conv_linker_config", "soong_zip", "sbox", "sefcontext_compile", "fileslist", "apexd_host", "checkvintf", "merge_sysconfig", "zipsync", "build_image", "host_init_verifier", "mkbootfs", "lz4", "avbtool", "fec", "avb_openssl")
 	if f.properties.Fsverity.Inputs.GetOrDefault(ctx, nil) != nil {
 		ctx.AddHostToolDependencies("aapt2", "apksigner")
+	}
+
+	if f.properties.Source_group != nil {
+		ctx.AddFarVariationDependencies(nil, sourceGroupDependencyTag, *f.properties.Source_group)
 	}
 }
 
@@ -816,6 +829,20 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	builder.Command().BuiltTool("rm").Flag("-rf").Text(stagingDir.String())
 	builder.Command().BuiltTool("mkdir").Flag("-p").Text(stagingDir.String())
 	specs := f.gatherFilteredPackagingSpecs(ctx)
+
+	if f.properties.Source_group != nil {
+		validationSpecs := f.gatherSpecsIncludingApex(ctx)
+		found := false
+		ctx.VisitDirectDepsProxyWithTag(sourceGroupDependencyTag, func(depProxy android.ModuleProxy) {
+			if info, ok := android.OtherModuleProvider(ctx, depProxy, sourceGroupInfoProvider); ok {
+				found = true
+				verifyImageBoundary(ctx, validationSpecs, info)
+			}
+		})
+		if !found {
+			ctx.ModuleErrorf("source_group module %q not found or does not provide sourceGroupInfoProvider", *f.properties.Source_group)
+		}
+	}
 
 	var sysconfigInputs android.Paths
 	// We currently restrict the merging feature to preinstalled-packages-*.xml allowlist
@@ -1561,6 +1588,10 @@ func (f *filesystem) verifyGenericConfig(ctx android.ModuleContext) {
 	}
 
 	ctx.WalkDepsProxy(func(child, parent android.ModuleProxy) bool {
+		depTag := ctx.OtherModuleDependencyTag(child)
+		if depTag == sourceGroupDependencyTag {
+			return false
+		}
 		moduleName := child.Name()
 		if visitedModules[moduleName] {
 			return false
@@ -1574,7 +1605,6 @@ func (f *filesystem) verifyGenericConfig(ctx android.ModuleContext) {
 
 		// Dynamic dependencies can be installed in a non-system partition
 		isDynamicDependency := false
-		depTag := ctx.OtherModuleDependencyTag(child)
 		if java.IsOptionalUsesLibraryDepTag(depTag) || java.IsLibDepTag(depTag) || java.IsTraceReferencesDepTag(depTag) || cc.IsSharedDepTag(depTag) {
 			isDynamicDependency = true
 		}
@@ -2340,6 +2370,19 @@ func (f *filesystem) SignedOutputPath() android.Path {
 // them using ModifyPackagingSpec.
 func (f *filesystem) gatherFilteredPackagingSpecs(ctx android.ModuleContext) map[string]android.PackagingSpec {
 	return f.PackagingBase.GatherPackagingSpecsWithFilterAndModifier(ctx, f.filesystemBuilder.FilterPackagingSpec, f.filesystemBuilder.ModifyPackagingSpec)
+}
+
+// gatherSpecsIncludingApex gathers all packaging specs including APEX modules without filtering them out.
+// This is used by image boundary verification (VerifyImageBoundary) to ensure APEX modules and their
+// contents are fully evaluated against allowed source groups.
+func (f *filesystem) gatherSpecsIncludingApex(ctx android.ModuleContext) map[string]android.PackagingSpec {
+	filter := func(ps android.PackagingSpec) bool {
+		if ps.SkipInstall() {
+			return false
+		}
+		return true
+	}
+	return f.PackagingBase.GatherPackagingSpecsWithFilterAndModifier(ctx, filter, f.filesystemBuilder.ModifyPackagingSpec)
 }
 
 func (f *filesystem) gatherOwners(specs map[string]android.PackagingSpec) []InstalledModuleInfo {
