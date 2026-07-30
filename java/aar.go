@@ -1203,11 +1203,6 @@ func (a *AndroidLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) 
 		setExtraJavaInfo(ctx, a, javaInfo)
 		javaInfo.LocalRJars = android.PathsIfNonNil(a.rJar)
 		android.SetProvider(ctx, JavaInfoProvider, javaInfo)
-	} else {
-		fmt.Printf("%s\n", ctx.ModuleName())
-		for k, v := range a.kSnapshotFiles {
-			fmt.Printf("%s: %s\n", k, v)
-		}
 	}
 
 	if a.dexJarFile.IsSet() {
