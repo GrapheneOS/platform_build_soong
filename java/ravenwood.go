@@ -618,6 +618,10 @@ func (r *ravenwoodLibgroup) DepsMutator(ctx android.BottomUpMutatorContext) {
 		ctx.AddVariationDependencies(nil, ravenwoodLibSubruntimeTag, lib)
 	}
 
+	for _, data := range r.ravenwoodLibgroupProperties.Data {
+		android.ExtractSourcesDeps(ctx, data.Srcs)
+	}
+
 	if r.Name() == ravenwoodRuntimeName {
 		ctx.AddVariationDependencies(nil, allAconfigModuleTag, aconfig.AllAconfigModule)
 	}
