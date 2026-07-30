@@ -489,6 +489,15 @@ func SortedUniqueStrings(list []string) []string {
 	return unique
 }
 
+// IsAncestor returns true if p1 is an ancestor of p2
+func IsAncestor(p1 string, p2 string) bool {
+	// Equivalent to strings.HasPrefix(p2+"/", p1+"/"), but without the string copies.
+	// The check for a trailing slash prevents treating sibling directories with
+	// common prefixes as ancestors, e.g. "fooo/bar" should not be considered a
+	// descendant of "foo".
+	return strings.HasPrefix(p2, p1) && (len(p2) == len(p1) || p2[len(p1)] == '/')
+}
+
 // checkCalledFromInit panics if a Go package's init function is not on the
 // call stack.
 func checkCalledFromInit() {

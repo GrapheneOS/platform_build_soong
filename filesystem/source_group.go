@@ -1,8 +1,6 @@
 package filesystem
 
 import (
-	"strings"
-
 	"android/soong/android"
 	"github.com/google/blueprint"
 )
@@ -81,10 +79,8 @@ func sourceGroupDefaultsFactory() android.Module {
 // matching terminates immediately upon the first prefix match.
 func getProjectPath(moduleDir string, allowedProjects map[string]bool) string {
 	for projPath := range allowedProjects {
-		if strings.HasPrefix(moduleDir, projPath) {
-			if len(moduleDir) == len(projPath) || moduleDir[len(projPath)] == '/' {
-				return projPath
-			}
+		if android.IsAncestor(projPath, moduleDir) {
+			return projPath
 		}
 	}
 	return ""
