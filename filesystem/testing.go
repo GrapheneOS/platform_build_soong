@@ -74,6 +74,10 @@ var PrepareForTestWithAndroidDeviceComponents = android.GroupFixturePreparers(
 		"aconfig",
 		"acp",
 		"add_img_to_target_files",
+		"fs_config",
+		"mkfs.erofs",
+		"mkbootimg",
+		"libcutils",
 	),
 	android.SetBuildDateFileEnvVarForTests(),
 	android.PrepareForTestWithHostTools(

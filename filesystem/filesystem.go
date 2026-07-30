@@ -124,6 +124,7 @@ type filesystem struct {
 
 	selinuxFc android.Path
 	avbKey    android.Path
+	rootDir   android.WritableDirectoryPath
 
 	microdroidVendorRootDigest android.Path
 
@@ -900,8 +901,16 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		}
 	}
 
-	// Assemeble the staging dir and output a timestamp
-	builder.Command().BuiltTool("touch").Output(f.fileystemStagingDirTimestamp(ctx)).ImplicitDirectoryOutput(stagingDir)
+	// Assemble the staging dir and output a timestamp.
+	// We use the root staging directory (stagingDir/root for recovery partition) as the
+	// ImplicitDirectoryOutput, matching fsInfo.RootDir exactly. This is required for
+	// sandboxing so that the build engine can link the producer and consumer directories
+	// and mount the staging files successfully inside the container.
+	dirOutput := stagingDir
+	if f.partitionName() == "recovery" {
+		dirOutput = stagingDir.Join(ctx, "root")
+	}
+	builder.Command().BuiltTool("touch").Output(f.fileystemStagingDirTimestamp(ctx)).ImplicitDirectoryOutput(dirOutput)
 	builder.Build("assemble_filesystem_staging_dir", fmt.Sprintf("Assemble filesystem staging dir %s", f.BaseModuleName()))
 
 	// Create a new rule builder for build_image
@@ -938,6 +947,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		rootDir = stagingDir.Join(ctx, "root")
 		rebasedDir = rootDir
 	}
+	f.rootDir = rootDir
 
 	configFile := f.generateFilesystemConfig(ctx, rootDir, rebasedDir)
 
@@ -997,7 +1007,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	var installedFilesStructList []InstalledFilesStruct
 	if !usePrebuilt {
-		installedFilesStructList = []InstalledFilesStruct{buildInstalledFiles(ctx, partitionNameForInstalledFiles, stagingDir, rebasedDir)}
+		installedFilesStructList = []InstalledFilesStruct{buildInstalledFiles(ctx, partitionNameForInstalledFiles, rootDir, rebasedDir)}
 		if f.partitionName() == "system" {
 			// For system partition, also list files in root directory (excluding the system/ subdirectory which is already listed separately).
 			installedFilesStructList = append(installedFilesStructList, buildInstalledFiles(ctx, "root", stagingDir, stagingDir, "system"))
@@ -1673,7 +1683,7 @@ func (f *filesystem) buildImageUsingBuildImage(
 		Input(params.propFile).
 		Implicits(params.toolDeps).
 		Implicit(f.fileystemStagingDirTimestamp(ctx)). // assemble the staging directory
-		ImplicitDirectory(android.PathForModuleOutDir(ctx, f.rootDirString())).
+		ImplicitDirectory(params.rootDir).
 		ImplicitBuiltTool("du").
 		ImplicitBuiltTool("fec").
 		ImplicitBuiltTool("find").
@@ -2105,7 +2115,7 @@ func (f *filesystem) buildCpioImage(
 		BuiltTool("mkbootfs").
 		FlagWithInput("-f ", configFile).
 		Implicit(f.fileystemStagingDirTimestamp(ctx)).
-		ImplicitDirectory(android.PathForModuleOutDir(ctx, f.rootDirString())).
+		ImplicitDirectory(rootDir).
 		Text(rootDir.String()) // input directory
 
 	for i := range len(rootDirs) {
