@@ -11521,12 +11521,22 @@ func (r AidlIdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 	if err = gobtools.EncodeString(buf, r.Stability); err != nil {
 		return err
 	}
+
+	val2 := r.Unstable == nil
+	if err = gobtools.EncodeBool(buf, val2); err != nil {
+		return err
+	}
+	if !val2 {
+		if err = gobtools.EncodeBool(buf, (*r.Unstable)); err != nil {
+			return err
+		}
+	}
 	return err
 }
 
 func (r AidlIdeInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":android.AidlIdeInfo")
-	hasher.WriteInt(2)
+	hasher.WriteInt(3)
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.Srcs))
 	for val1 := 0; val1 < len(r.Srcs); val1++ {
@@ -11535,6 +11545,24 @@ func (r AidlIdeInfo) CustomHash(hasher *proptools.Hasher) error {
 	}
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.Stability)
+	hasher.WriteString(":.*bool")
+	val2 := r.Unstable == nil
+	if val2 {
+		hasher.WriteByte(0)
+	} else {
+		val3 := func(hasher *proptools.Hasher) error {
+			hasher.WriteString(":.bool")
+			if *r.Unstable {
+				hasher.WriteByte(1)
+			} else {
+				hasher.WriteByte(0)
+			}
+			return nil
+		}
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Unstable)), val3); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -11559,6 +11587,19 @@ func (r *AidlIdeInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 	err = gobtools.DecodeString(buf, &r.Stability)
 	if err != nil {
 		return err
+	}
+
+	var val7 bool
+	if err = gobtools.DecodeBool(buf, &val7); err != nil {
+		return err
+	}
+	if !val7 {
+		var val6 bool
+		err = gobtools.DecodeBool(buf, &val6)
+		if err != nil {
+			return err
+		}
+		r.Unstable = &val6
 	}
 
 	return err
