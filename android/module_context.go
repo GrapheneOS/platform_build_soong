@@ -208,6 +208,7 @@ type ModuleContext interface {
 	InstallInOdm() bool
 	InstallInProduct() bool
 	InstallInVendor() bool
+	InstallInSystemOther() bool
 	InstallInSystemDlkm() bool
 	InstallInVendorDlkm() bool
 	InstallInOdmDlkm() bool
@@ -645,6 +646,10 @@ func (m *moduleContext) InstallInProduct() bool {
 
 func (m *moduleContext) InstallInVendor() bool {
 	return m.module.InstallInVendor()
+}
+
+func (m *moduleContext) InstallInSystemOther() bool {
+	return m.module.InstallInSystemOther()
 }
 
 func (m *moduleContext) InstallInSystemDlkm() bool {

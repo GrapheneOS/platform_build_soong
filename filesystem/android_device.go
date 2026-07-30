@@ -56,6 +56,8 @@ type PartitionNameProperties struct {
 	System_partition_name *string
 	// Name of the system_ext partition filesystem module
 	System_ext_partition_name *string
+	// Name of the system_other partition filesystem module
+	System_other_partition_name *string
 	// Name of the product partition filesystem module
 	Product_partition_name *string
 	// Name of the vendor partition filesystem module
@@ -336,6 +338,7 @@ func (a *androidDevice) DepsMutator(ctx android.BottomUpMutatorContext) {
 	addDependencyIfDefined(a.partitionProps.Vendor_kernel_boot_partition_name)
 	addDependencyIfDefined(a.partitionProps.System_partition_name)
 	addDependencyIfDefined(a.partitionProps.System_ext_partition_name)
+	addDependencyIfDefined(a.partitionProps.System_other_partition_name)
 	addDependencyIfDefined(a.partitionProps.Product_partition_name)
 	addDependencyIfDefined(a.partitionProps.Vendor_partition_name)
 	addDependencyIfDefined(a.partitionProps.Odm_partition_name)
@@ -530,7 +533,7 @@ func (a *androidDevice) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 			case "system_dlkm":
 				assertUnset(a.partitionProps.System_dlkm_partition_name, "system_dlkm_partition_name")
 			case "system_other":
-				// TODO
+				assertUnset(a.partitionProps.System_other_partition_name, "system_other_partition_name")
 			case "product":
 				assertUnset(a.partitionProps.Product_partition_name, "product_partition_name")
 			case "vendor":
@@ -960,6 +963,7 @@ func (a *androidDevice) buildTargetFilesZip(ctx android.ModuleContext, allInstal
 	toCopy := []targetFilesZipCopy{
 		targetFilesZipCopy{a.partitionProps.System_partition_name, "SYSTEM"},
 		targetFilesZipCopy{a.partitionProps.System_ext_partition_name, "SYSTEM_EXT"},
+		targetFilesZipCopy{a.partitionProps.System_other_partition_name, "SYSTEM_OTHER"},
 		targetFilesZipCopy{a.partitionProps.Product_partition_name, "PRODUCT"},
 		targetFilesZipCopy{a.partitionProps.Vendor_partition_name, "VENDOR"},
 		targetFilesZipCopy{a.partitionProps.Odm_partition_name, "ODM"},

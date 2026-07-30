@@ -160,6 +160,7 @@ type ModuleInstallPathContext interface {
 	InstallInOdm() bool
 	InstallInProduct() bool
 	InstallInVendor() bool
+	InstallInSystemOther() bool
 	InstallInSystemDlkm() bool
 	InstallInVendorDlkm() bool
 	InstallInOdmDlkm() bool
@@ -234,6 +235,10 @@ func (ctx *baseModuleContextToModuleInstallPathContext) InstallInProduct() bool 
 
 func (ctx *baseModuleContextToModuleInstallPathContext) InstallInVendor() bool {
 	return ctx.Module().InstallInVendor()
+}
+
+func (ctx *baseModuleContextToModuleInstallPathContext) InstallInSystemOther() bool {
+	return ctx.Module().InstallInSystemOther()
 }
 
 func (ctx *baseModuleContextToModuleInstallPathContext) InstallInSystemDlkm() bool {
@@ -2281,6 +2286,8 @@ func modulePartition(ctx ModuleInstallPathContext, device bool) string {
 			partition = "vendor_kernel_ramdisk"
 		} else if ctx.InstallInTestHarnessRamdisk() {
 			partition = "test_harness_ramdisk"
+		} else if ctx.InstallInSystemOther() {
+			partition = "system_other"
 		} else {
 			partition = "system"
 		}
@@ -2491,6 +2498,7 @@ type testModuleInstallPathContext struct {
 	inOdm                bool
 	inProduct            bool
 	inVendor             bool
+	inSystemOther        bool
 	inSystemDlkm         bool
 	inVendorDlkm         bool
 	inOdmDlkm            bool
@@ -2574,6 +2582,10 @@ func (m testModuleInstallPathContext) InstallInSystemDlkm() bool {
 
 func (m testModuleInstallPathContext) InstallInVendorDlkm() bool {
 	return m.inVendorDlkm
+}
+
+func (m testModuleInstallPathContext) InstallInSystemOther() bool {
+	return m.inSystemOther
 }
 
 func (m testModuleInstallPathContext) InstallInOdmDlkm() bool {
