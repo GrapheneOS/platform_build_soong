@@ -19,8 +19,6 @@ import (
 	"strings"
 
 	"android/soong/android"
-
-	"github.com/google/blueprint/pathtools"
 )
 
 func init() {
@@ -87,22 +85,20 @@ func findToolchain(os android.OsType, arch android.Arch, lfi bool) (Toolchain, e
 
 type ToolchainFlagsContext interface {
 	android.CreateNinjaPhonyOnceContext
-	Config() android.Config
-	AddNinjaFileDeps(deps ...string)
-	Glob(args pathtools.GlobArgs) ([]string, error)
+	android.PathGlobContext
 }
 
 type Toolchain interface {
 	Name() string
 
-	IncludeFlags(ctx ToolchainFlagsContext) FlagsWithDeps
+	IncludeFlags() string
 
 	ClangTriple() string
-	ToolchainCflags() FlagsWithDeps
+	ToolchainCflags() string
 	ToolchainLdflags() FlagsWithDeps
 	Asflags() string
-	Cflags(ctx ToolchainFlagsContext) FlagsWithDeps
-	Cppflags(ctx ToolchainFlagsContext) FlagsWithDeps
+	Cflags() string
+	Cppflags() string
 	Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps
 	InstructionSetFlags(string) (string, error)
 
@@ -160,8 +156,8 @@ func (toolchainBase) InstructionSetFlags(s string) (string, error) {
 	return "", nil
 }
 
-func (toolchainBase) ToolchainCflags() FlagsWithDeps {
-	return FlagsWithDeps{}
+func (toolchainBase) ToolchainCflags() string {
+	return ""
 }
 
 func (toolchainBase) ToolchainLdflags() FlagsWithDeps {
