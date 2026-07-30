@@ -608,6 +608,8 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 				dex2oatCmd = append(dex2oatCmd, "--very-large-app-threshold="+vlat)
 			}
 			dex2oatCmd = append(dex2oatCmd, "--runtime-arg", "-Xhidden-api-policy:enabled")
+			dex2oatCmd = append(dex2oatCmd, "--avoid-storing-invocation")
+			dex2oatCmd = append(dex2oatCmd, "--write-invocation-to="+appSymbolsOutDir+"/"+appId+".invocation")
 
 			commands = append(commands, command{
 				OutDir:        appOutDir,
