@@ -24,6 +24,11 @@ func RegisterTestModuleConfigBuildComponents(ctx android.RegistrationContext) {
 	ctx.RegisterModuleType("test_module_config_host", TestModuleConfigHostFactory)
 }
 
+var PrepareForTestWithTestModuleConfig = android.GroupFixturePreparers(
+	android.FixtureRegisterWithContext(RegisterTestModuleConfigBuildComponents),
+	android.PrepareForTestWithHostTools("test_config_fixer"),
+)
+
 type testModuleConfigModule struct {
 	android.ModuleBase
 	android.DefaultableModuleBase
@@ -97,6 +102,7 @@ func (m *testModuleConfigModule) DepsMutator(ctx android.BottomUpMutatorContext)
 		return
 	}
 	ctx.AddDependency(ctx.Module(), testModuleConfigTag, *m.Base)
+	ctx.AddHostToolDependencies("test_config_fixer")
 }
 
 // Takes base's Tradefed Config xml file and generates a new one with the test properties
@@ -315,6 +321,7 @@ func (m *testModuleConfigHostModule) DepsMutator(ctx android.BottomUpMutatorCont
 		return
 	}
 	ctx.AddVariationDependencies(ctx.Config().BuildOSCommonTarget.Variations(), testModuleConfigHostTag, *m.Base)
+	ctx.AddHostToolDependencies("test_config_fixer")
 }
 
 // File to write:

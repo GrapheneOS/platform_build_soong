@@ -126,7 +126,6 @@ type configImpl struct {
 	incrementalBuildActionsExplicitlySet bool
 	incrementalProviderTest              bool
 	partialAnalysisTargets               string
-	ensureAllowlistIntegrity             bool // For CI builds - make sure modules are mixed-built
 	runCIPDProxyServer                   bool
 	runCIPDProxyServerControlledByFlags  bool
 
@@ -1343,8 +1342,6 @@ func (c *configImpl) parseArgs(ctx Context, args []string) {
 			} else {
 				ctx.Fatalf("Error parsing build-time-started-unix-millis", err)
 			}
-		} else if arg == "--ensure-allowlist-integrity" {
-			c.ensureAllowlistIntegrity = true
 		} else if arg == "--enforce-no-env-changes" {
 			c.enforceNoEnvChanges = true
 		} else if arg == "--run-cipd-proxy-server" {
@@ -2278,10 +2275,6 @@ func (c *configImpl) SkipMetricsUpload() bool {
 	}
 
 	return c.skipMetricsUpload
-}
-
-func (c *configImpl) EnsureAllowlistIntegrity() bool {
-	return c.ensureAllowlistIntegrity
 }
 
 func (c *configImpl) RunCIPDProxyServer() bool {

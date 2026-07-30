@@ -368,3 +368,9 @@ genrule {
     out: ["force_debuggable"],
     cmd: "touch $(out)",
 }
+
+// A sentinel soong module for building devices using partial analysis.
+phony {
+    name: "droid",
+    use_generic_config: false,
+}

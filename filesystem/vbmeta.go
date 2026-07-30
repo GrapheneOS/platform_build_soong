@@ -141,6 +141,8 @@ type vbmetaPartitionInfo struct {
 	// The path to the public key of the private key used to sign this partition. Derived from
 	// the private key.
 	PublicKey android.Path
+	// The path to the private key used to sign this vbmeta image.
+	PrivateKey android.Path
 
 	// The output of the vbmeta module
 	Output android.Path
@@ -416,12 +418,12 @@ func (v *vbmeta) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		Input:  key,
 		Output: extractedPublicKey,
 	})
-
 	android.SetProvider(ctx, vbmetaPartitionProvider, vbmetaPartitionInfo{
 		Name:                    v.partitionName(),
 		FilesystemPartitionType: proptools.String(v.properties.Filesystem_partition_type),
 		RollbackIndexLocation:   ril,
 		PublicKey:               extractedPublicKey,
+		PrivateKey:              key,
 		Output:                  output,
 		PropFileForMiscInfo:     v.buildPropFileForMiscInfo(ctx),
 	})

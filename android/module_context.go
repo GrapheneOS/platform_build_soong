@@ -778,6 +778,7 @@ func (m *moduleContext) packageFile(fullInstallPath InstallPath, srcPath Path, e
 		variation:             m.ModuleSubDir(),
 		prebuilt:              IsModulePrebuilt(m, m.Module()),
 		extraZip:              zip,
+		ownerDir:              m.ModuleDir(),
 	}
 	m.packagingSpecs = append(m.packagingSpecs, spec)
 	return spec
@@ -801,6 +802,7 @@ func (m *moduleContext) packageSymlink(fullInstallPath InstallPath, target strin
 		installInSanitizerDir: m.InstallInSanitizerDir(),
 		variation:             m.ModuleSubDir(),
 		prebuilt:              IsModulePrebuilt(m, m.Module()),
+		ownerDir:              m.ModuleDir(),
 	}
 	m.packagingSpecs = append(m.packagingSpecs, spec)
 	return spec

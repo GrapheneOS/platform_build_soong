@@ -274,12 +274,14 @@ func (b *bootimg) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		HeaderVersion:       proptools.String(b.commonProperties.Header_version),
 	})
 
-	extractedPublicKey := android.PathForModuleOut(ctx, b.partitionName()+".avbpubkey")
+	var privateKey android.Path
+	var extractedPublicKey android.WritablePath
 	if b.commonProperties.Avb_private_key != nil {
-		key := android.PathForModuleSrc(ctx, proptools.String(b.commonProperties.Avb_private_key))
+		privateKey = android.PathForModuleSrc(ctx, proptools.String(b.commonProperties.Avb_private_key))
+		extractedPublicKey = android.PathForModuleOut(ctx, b.partitionName()+".avbpubkey")
 		ctx.Build(pctx, android.BuildParams{
 			Rule:   extractPublicKeyRule,
-			Input:  key,
+			Input:  privateKey,
 			Output: extractedPublicKey,
 		})
 	}
@@ -292,6 +294,7 @@ func (b *bootimg) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		Name:                  b.partitionName(),
 		RollbackIndexLocation: ril,
 		PublicKey:             extractedPublicKey,
+		PrivateKey:            privateKey,
 		Output:                output,
 	})
 
@@ -757,12 +760,14 @@ func (b *prebuiltBootImg) GenerateAndroidBuildActions(ctx android.ModuleContext)
 		IsPrebuilt:          true,
 	})
 
-	extractedPublicKey := android.PathForModuleOut(ctx, b.bootImageType.String()+".avbpubkey")
+	var privateKey android.Path
+	var extractedPublicKey android.WritablePath
 	if b.commonProperties.Avb_private_key != nil {
-		key := android.PathForModuleSrc(ctx, proptools.String(b.commonProperties.Avb_private_key))
+		privateKey = android.PathForModuleSrc(ctx, proptools.String(b.commonProperties.Avb_private_key))
+		extractedPublicKey = android.PathForModuleOut(ctx, b.bootImageType.String()+".avbpubkey")
 		ctx.Build(pctx, android.BuildParams{
 			Rule:   extractPublicKeyRule,
-			Input:  key,
+			Input:  privateKey,
 			Output: extractedPublicKey,
 		})
 	}
@@ -775,6 +780,7 @@ func (b *prebuiltBootImg) GenerateAndroidBuildActions(ctx android.ModuleContext)
 		Name:                  b.bootImageType.String(),
 		RollbackIndexLocation: ril,
 		PublicKey:             extractedPublicKey,
+		PrivateKey:            privateKey,
 		Output:                b.output,
 	})
 }

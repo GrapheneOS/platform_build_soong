@@ -2246,6 +2246,7 @@ type CommonModuleInfo struct {
 type NinjaPhoniesGlobsInfo struct {
 	Globs                  uniquelist.UniqueList[string]
 	FilterDanglingSymlinks bool
+	Deps                   uniquelist.UniqueList[Path]
 }
 
 func (n *NinjaPhoniesGlobsInfo) String() string {
@@ -3894,6 +3895,7 @@ type ProtoIdeInfo struct {
 type AidlIdeInfo struct {
 	Srcs      []string `json:"srcs,omitempty"`
 	Stability string   `json:"stability,omitempty"`
+	Unstable  *bool    `json:"unstable,omitempty"`
 }
 
 // RavenwoodIdeInfo contains Ravenwood (android_ravenwood_test) specific fields.
@@ -4005,6 +4007,7 @@ func (a *AidlIdeInfo) merge(other *AidlIdeInfo) *AidlIdeInfo {
 	return &AidlIdeInfo{
 		Srcs:      mergeStringLists(a.Srcs, other.Srcs),
 		Stability: mergeString(a.Stability, other.Stability),
+		Unstable:  mergeBool(a.Unstable, other.Unstable),
 	}
 }
 

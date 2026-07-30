@@ -73,11 +73,9 @@ func (toolchainLinuxBionicArm64) ClangTriple() string {
 	return "aarch64-linux"
 }
 
-func (toolchainLinuxBionicArm64) Cflags(ctx ToolchainFlagsContext) FlagsWithDeps {
+func (toolchainLinuxBionicArm64) Cflags() string {
 	// The inherited flags + extra flags
-	return FlagsWithDeps{
-		Flags: []string{"${config.Arm64Cflags}", "${config.LinuxBionicArm64Cflags}"},
-	}
+	return "${config.Arm64Cflags} ${config.LinuxBionicArm64Cflags}"
 }
 
 func (toolchainLinuxBionicArm64) CrtBeginSharedBinary() []string {

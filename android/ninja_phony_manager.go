@@ -39,13 +39,14 @@ type CreateNinjaPhonyOnceContext interface {
 type CNPOArgs struct {
 	Name                   string
 	Globs                  []string
+	Deps                   Paths
 	FilterDanglingSymlinks bool
 }
 
 // CreateNinjaPhonyOnce creates a ninja phony with the given name and the dependencies
-// returned from globbing all files with the given globs. It will only create the phony once even
-// if this function is called multiple times. Thus you have to ensure that the mapping
-// from name -> globs remains consistent.
+// returned from globbing all files with the given globs, or from explicit Deps.
+// It will only create the phony once even if this function is called multiple times.
+// Thus you have to ensure that the mapping from name -> globs and name -> deps remains consistent.
 //
 // This can be used to make the ninja file smaller, by creating aliases for many dependency files.
 // Then many different modules can reuse the same alias.
@@ -54,33 +55,38 @@ type CNPOArgs struct {
 func (m *moduleContext) CreateNinjaPhonyOnce(args CNPOArgs) Path {
 	name := args.Name
 	globs := args.Globs
+	deps := args.Deps
 
-	for _, glob := range globs {
-		if strings.HasPrefix(glob, m.Config().soongOutDir) {
-			panic(fmt.Errorf("globs in output directory not allowed: %q", glob))
-		}
+	if len(globs) == 0 && len(deps) == 0 {
+		return nil
+	}
 
-		// Prevent whole-tree globs because they are very slow.
-		// Exempt unit tests because there are many existing unit tests that place modules at the
-		// root of the virtual filesystem, which leads to whole-tree globs.
-		if !m.bp.IsUnitTest() {
+	if len(globs) == 0 {
+		return nil
+	}
+
+	// Prevent whole-tree globs because they are very slow.
+	// Exempt unit tests because there are many existing unit tests that place modules at the root
+	// of the virtual filesystem, which leads to whole-tree globs.
+	if !m.bp.IsUnitTest() {
+		for _, glob := range globs {
 			if strings.HasPrefix(glob, "**") || strings.HasPrefix(glob, "./**") {
 				panic(fmt.Sprintf("%s: Whole tree globs are not allowed: %s", m.ModuleName(), glob))
 			}
 		}
 	}
 
-	depsUnique := uniquelist.Make(globs)
 	info := NinjaPhoniesGlobsInfo{
-		Globs:                  depsUnique,
+		Globs:                  uniquelist.Make(globs),
 		FilterDanglingSymlinks: args.FilterDanglingSymlinks,
+		Deps:                   uniquelist.Make(deps),
 	}
 	if m.ninjaPhonies == nil {
 		m.ninjaPhonies = make(map[string]NinjaPhoniesGlobsInfo)
 	} else if oldInfo, ok := m.ninjaPhonies[name]; ok {
 		if oldInfo != info {
 			m.ModuleErrorf("CreateNinjaPhonyOnce called twice with different parameters for phony %q:\n  %s\nand:\n  %s\n",
-				name, oldInfo.String(), info.String())
+				name, oldInfo, info)
 		}
 		return PathForPhony(m, name)
 	}
@@ -154,8 +160,9 @@ func (n *ninjaPhonyManager) GenerateBuildActions(ctx SingletonContext) {
 					// if there are no other deps.
 					deps = append(deps, placeholderFile)
 				}
+				deps = append(deps, phonyInfo.args.Deps.ToSlice()...)
 
-				phonyInfo.deps = deps
+				phonyInfo.deps = FirstUniquePaths(deps)
 			}
 		})
 	}
@@ -169,7 +176,7 @@ func (n *ninjaPhonyManager) GenerateBuildActions(ctx SingletonContext) {
 			if oldInfo, ok := seenPhonies[name]; ok {
 				if oldInfo.args != info {
 					ctx.Errorf("CreateNinjaPhonyOnce called twice with different parameters for phony %q:\n  %s\nand:\n  %s\n",
-						name, oldInfo.args.String(), info.String())
+						name, oldInfo.args, info)
 				}
 				continue
 			}

@@ -8980,12 +8980,39 @@ func (r NinjaPhoniesGlobsInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer
 	if err = gobtools.EncodeBool(buf, r.FilterDanglingSymlinks); err != nil {
 		return err
 	}
+
+	val4 := r.Deps.Len() == 0
+	if err = gobtools.EncodeBool(buf, val4); err != nil {
+		return err
+	}
+	if !val4 {
+		if err = gobtools.EncodeReference(ctx, r.Deps, buf, func(v uniquelist.UniqueList[Path], buf *bytes.Buffer) error {
+			val5 := v.ToSlice()
+			if val5 == nil {
+				if err = gobtools.EncodeInt(buf, -1); err != nil {
+					return err
+				}
+			} else {
+				if err = gobtools.EncodeInt(buf, len(val5)); err != nil {
+					return err
+				}
+				for val6 := 0; val6 < len(val5); val6++ {
+					if err = gobtools.EncodeInterface(ctx, buf, val5[val6]); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
 	return err
 }
 
 func (r NinjaPhoniesGlobsInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":android.NinjaPhoniesGlobsInfo")
-	hasher.WriteInt(2)
+	hasher.WriteInt(3)
 	hasher.WriteString(":.uniquelist.UniqueList[string]")
 	val2 := func(hasher *proptools.Hasher, val1 string) error {
 		hasher.WriteString(":.string")
@@ -9000,6 +9027,36 @@ func (r NinjaPhoniesGlobsInfo) CustomHash(hasher *proptools.Hasher) error {
 		hasher.WriteByte(1)
 	} else {
 		hasher.WriteByte(0)
+	}
+	hasher.WriteString(":.uniquelist.UniqueList[Path]")
+	val7 := func(hasher *proptools.Hasher, val3 Path) error {
+		hasher.WriteString(":android.Path")
+		val4 := val3 == nil
+		if val4 {
+			hasher.WriteByte(0)
+		} else {
+			if v := reflect.ValueOf(val3); v.Kind() == reflect.Ptr {
+				if v.IsNil() {
+					panic(fmt.Errorf("nil pointer is not supported in interface"))
+				} else {
+					val5 := val3 == nil
+					if val5 {
+						hasher.WriteByte(0)
+					} else {
+						val6 := func(hasher *proptools.Hasher) error { return val3.(proptools.CustomHash).CustomHash(hasher) }
+						if err := proptools.HashReference(hasher, uintptr(v.Pointer()), val6); err != nil {
+							return err
+						}
+					}
+				}
+			} else {
+				val3.(proptools.CustomHash).CustomHash(hasher)
+			}
+		}
+		return nil
+	}
+	if err := r.Deps.Hash(hasher, "Path", val7); err != nil {
+		return err
 	}
 	return nil
 }
@@ -9040,6 +9097,39 @@ func (r *NinjaPhoniesGlobsInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reade
 	err = gobtools.DecodeBool(buf, &r.FilterDanglingSymlinks)
 	if err != nil {
 		return err
+	}
+
+	var val9 bool
+	if err = gobtools.DecodeBool(buf, &val9); err != nil {
+		return err
+	}
+	if !val9 {
+		tmp, err := gobtools.DecodeReference(ctx, &r.Deps, buf, func(value *uniquelist.UniqueList[Path], buf *bytes.Reader) error {
+			var val10 []Path
+			var val11 int
+			err = gobtools.DecodeInt(buf, &val11)
+			if err != nil {
+				return err
+			}
+			if val11 != -1 {
+				val10 = make([]Path, val11)
+				for val12 := 0; val12 < int(val11); val12++ {
+					if val14, err := gobtools.DecodeInterface(ctx, buf); err != nil {
+						return err
+					} else if val14 == nil {
+						val10[val12] = nil
+					} else {
+						val10[val12] = val14.(Path)
+					}
+				}
+			}
+			*value = uniquelist.Make(val10)
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		r.Deps = *tmp
 	}
 
 	return err
@@ -11431,12 +11521,22 @@ func (r AidlIdeInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 	if err = gobtools.EncodeString(buf, r.Stability); err != nil {
 		return err
 	}
+
+	val2 := r.Unstable == nil
+	if err = gobtools.EncodeBool(buf, val2); err != nil {
+		return err
+	}
+	if !val2 {
+		if err = gobtools.EncodeBool(buf, (*r.Unstable)); err != nil {
+			return err
+		}
+	}
 	return err
 }
 
 func (r AidlIdeInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":android.AidlIdeInfo")
-	hasher.WriteInt(2)
+	hasher.WriteInt(3)
 	hasher.WriteString(":.[]string")
 	hasher.WriteInt(len(r.Srcs))
 	for val1 := 0; val1 < len(r.Srcs); val1++ {
@@ -11445,6 +11545,24 @@ func (r AidlIdeInfo) CustomHash(hasher *proptools.Hasher) error {
 	}
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.Stability)
+	hasher.WriteString(":.*bool")
+	val2 := r.Unstable == nil
+	if val2 {
+		hasher.WriteByte(0)
+	} else {
+		val3 := func(hasher *proptools.Hasher) error {
+			hasher.WriteString(":.bool")
+			if *r.Unstable {
+				hasher.WriteByte(1)
+			} else {
+				hasher.WriteByte(0)
+			}
+			return nil
+		}
+		if err := proptools.HashReference(hasher, uintptr(unsafe.Pointer(r.Unstable)), val3); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -11469,6 +11587,19 @@ func (r *AidlIdeInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 	err = gobtools.DecodeString(buf, &r.Stability)
 	if err != nil {
 		return err
+	}
+
+	var val7 bool
+	if err = gobtools.DecodeBool(buf, &val7); err != nil {
+		return err
+	}
+	if !val7 {
+		var val6 bool
+		err = gobtools.DecodeBool(buf, &val6)
+		if err != nil {
+			return err
+		}
+		r.Unstable = &val6
 	}
 
 	return err
@@ -13594,12 +13725,16 @@ func (r PackagingSpec) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error 
 	if err = r.extraZip.Encode(ctx, buf); err != nil {
 		return err
 	}
+
+	if err = gobtools.EncodeString(buf, r.ownerDir); err != nil {
+		return err
+	}
 	return err
 }
 
 func (r PackagingSpec) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":android.PackagingSpec")
-	hasher.WriteInt(17)
+	hasher.WriteInt(18)
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.relPathInPackage)
 	hasher.WriteString(":android.Path")
@@ -13741,6 +13876,8 @@ func (r PackagingSpec) CustomHash(hasher *proptools.Hasher) error {
 	if err := r.extraZip.CustomHash(hasher); err != nil {
 		return err
 	}
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.ownerDir)
 	return nil
 }
 
@@ -13910,6 +14047,11 @@ func (r *PackagingSpec) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error
 	}
 
 	if err = r.extraZip.Decode(ctx, buf); err != nil {
+		return err
+	}
+
+	err = gobtools.DecodeString(buf, &r.ownerDir)
+	if err != nil {
 		return err
 	}
 

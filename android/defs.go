@@ -489,3 +489,16 @@ func toyboxToolDeps(ctx PathContext, name string) Paths {
 	}
 	return deps
 }
+
+var allToyboxToolDepsOnceKey = NewOnceKey("allToyboxToolDepsOnceKey")
+
+// AllToyboxToolDeps returns all toybox tools and their dependencies.
+func AllToyboxToolDeps(ctx PathContext) Paths {
+	return ctx.Config().Once(allToyboxToolDepsOnceKey, func() interface{} {
+		var deps Paths
+		for _, name := range SortedKeys(commonToyboxSymlinks) {
+			deps = append(deps, toyboxToolDeps(ctx, name)...)
+		}
+		return FirstUniquePaths(deps)
+	}).(Paths)
+}

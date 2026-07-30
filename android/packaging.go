@@ -86,10 +86,17 @@ type PackagingSpec struct {
 
 	// Extra files zip to be installed with this packaging spec.
 	extraZip OptionalPath
+
+	// The directory of the module that owns this packaging spec
+	ownerDir string
 }
 
 func (p *PackagingSpec) Owner() string {
 	return p.owner
+}
+
+func (p *PackagingSpec) OwnerDir() string {
+	return p.ownerDir
 }
 
 func (p *PackagingSpec) Variation() string {
@@ -484,6 +491,7 @@ const (
 
 // See PackageModule.AddDeps
 func (p *PackagingBase) AddDeps(ctx BottomUpMutatorContext, depTag blueprint.DependencyTag) {
+	ctx.AddHostToolDependencies("soong_zip", "zipsync")
 	addDep := func(t Target, dep string, depType depType) {
 		if p.IgnoreMissingDependencies && !ctx.OtherModuleExists(dep) {
 			return

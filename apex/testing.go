@@ -14,14 +14,18 @@
 
 package apex
 
-import "android/soong/android"
+import (
+	"android/soong/android"
+	"android/soong/genrule"
+)
 
 const testDefaultUpdatableModuleVersion = "340090000"
 
 var PrepareForTestWithApexBuildComponents = android.GroupFixturePreparers(
 	android.FixtureRegisterWithContext(registerApexBuildComponents),
 	android.FixtureRegisterWithContext(registerApexKeyBuildComponents),
-	android.PrepareForTestWithHostTools("cp_if_changed", "soong_zip", "lint_strict_updatability_checks"),
+	genrule.PrepareForTestWithGenRuleBuildComponents,
+	android.PrepareForTestWithHostTools("cp_if_changed", "soong_zip", "lint_strict_updatability_checks", "verify_overlaps", "zip2zip", "zipalign", "dir_to_depfile", "textnotice", "htmlnotice", "xmlnotice", "sbox", "dep_fixer"),
 	android.FixtureAddTextFile("all_apex_certs/Android.bp", `
 		all_apex_certs { name: "all_apex_certs" }
 	`),
@@ -52,5 +56,10 @@ var PrepareForTestWithApexBuildComponents = android.GroupFixturePreparers(
 		"sort",
 		"zipinfo",
 		"zipsync",
+		"textnotice",
+		"htmlnotice",
+		"xmlnotice",
+		"sbox",
+		"dep_fixer",
 	),
 )

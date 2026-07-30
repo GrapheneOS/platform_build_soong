@@ -124,6 +124,7 @@ type filesystem struct {
 
 	selinuxFc android.Path
 	avbKey    android.Path
+	rootDir   android.WritableDirectoryPath
 
 	microdroidVendorRootDigest android.Path
 
@@ -200,6 +201,9 @@ type FilesystemProperties struct {
 	// Identifies which partition this is for //visibility:any_system_image (and others) visibility
 	// checks, and will be used in the future for API surface checks.
 	Partition_type *string
+
+	// The source_group module that defines the allowed projects for this filesystem.
+	Source_group *string
 
 	// file_contexts file to make image. Currently, only ext4 is supported. These file contexts
 	// will be compiled with sefcontext_compile
@@ -425,6 +429,12 @@ type microdroidVendorDepTagStruct struct {
 
 var microdroidVendorDepTag = microdroidVendorDepTagStruct{}
 
+type sourceGroupDepTagStruct struct {
+	blueprint.BaseDependencyTag
+}
+
+var sourceGroupDependencyTag = sourceGroupDepTagStruct{}
+
 func (t interPartitionDepTag) IncludeVintfs() bool {
 	return false
 }
@@ -500,9 +510,13 @@ func (f *filesystem) DepsMutator(ctx android.BottomUpMutatorContext) {
 		ctx.AddHostToolDependencies("aconfig")
 	}
 
-	ctx.AddHostToolDependencies("conv_linker_config", "soong_zip", "sbox", "sefcontext_compile", "fileslist", "apexd_host", "checkvintf", "merge_sysconfig", "zipsync", "build_image", "host_init_verifier", "mkbootfs", "lz4", "avbtool", "fec")
+	ctx.AddHostToolDependencies("conv_linker_config", "soong_zip", "sbox", "sefcontext_compile", "fileslist", "apexd_host", "checkvintf", "merge_sysconfig", "zipsync", "build_image", "host_init_verifier", "mkbootfs", "lz4", "avbtool", "fec", "avb_openssl")
 	if f.properties.Fsverity.Inputs.GetOrDefault(ctx, nil) != nil {
 		ctx.AddHostToolDependencies("aapt2", "apksigner")
+	}
+
+	if f.properties.Source_group != nil {
+		ctx.AddFarVariationDependencies(nil, sourceGroupDependencyTag, *f.properties.Source_group)
 	}
 }
 
@@ -817,6 +831,20 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	builder.Command().BuiltTool("mkdir").Flag("-p").Text(stagingDir.String())
 	specs := f.gatherFilteredPackagingSpecs(ctx)
 
+	if f.properties.Source_group != nil {
+		validationSpecs := f.gatherSpecsIncludingApex(ctx)
+		found := false
+		ctx.VisitDirectDepsProxyWithTag(sourceGroupDependencyTag, func(depProxy android.ModuleProxy) {
+			if info, ok := android.OtherModuleProvider(ctx, depProxy, sourceGroupInfoProvider); ok {
+				found = true
+				verifyImageBoundary(ctx, validationSpecs, info)
+			}
+		})
+		if !found {
+			ctx.ModuleErrorf("source_group module %q not found or does not provide sourceGroupInfoProvider", *f.properties.Source_group)
+		}
+	}
+
 	var sysconfigInputs android.Paths
 	// We currently restrict the merging feature to preinstalled-packages-*.xml allowlist
 	// files rather than all sysconfig XML files.
@@ -873,8 +901,16 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		}
 	}
 
-	// Assemeble the staging dir and output a timestamp
-	builder.Command().BuiltTool("touch").Output(f.fileystemStagingDirTimestamp(ctx)).ImplicitDirectoryOutput(stagingDir)
+	// Assemble the staging dir and output a timestamp.
+	// We use the root staging directory (stagingDir/root for recovery partition) as the
+	// ImplicitDirectoryOutput, matching fsInfo.RootDir exactly. This is required for
+	// sandboxing so that the build engine can link the producer and consumer directories
+	// and mount the staging files successfully inside the container.
+	dirOutput := stagingDir
+	if f.partitionName() == "recovery" {
+		dirOutput = stagingDir.Join(ctx, "root")
+	}
+	builder.Command().BuiltTool("touch").Output(f.fileystemStagingDirTimestamp(ctx)).ImplicitDirectoryOutput(dirOutput)
 	builder.Build("assemble_filesystem_staging_dir", fmt.Sprintf("Assemble filesystem staging dir %s", f.BaseModuleName()))
 
 	// Create a new rule builder for build_image
@@ -911,6 +947,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		rootDir = stagingDir.Join(ctx, "root")
 		rebasedDir = rootDir
 	}
+	f.rootDir = rootDir
 
 	configFile := f.generateFilesystemConfig(ctx, rootDir, rebasedDir)
 
@@ -970,7 +1007,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	var installedFilesStructList []InstalledFilesStruct
 	if !usePrebuilt {
-		installedFilesStructList = []InstalledFilesStruct{buildInstalledFiles(ctx, partitionNameForInstalledFiles, stagingDir, rebasedDir)}
+		installedFilesStructList = []InstalledFilesStruct{buildInstalledFiles(ctx, partitionNameForInstalledFiles, rootDir, rebasedDir)}
 		if f.partitionName() == "system" {
 			// For system partition, also list files in root directory (excluding the system/ subdirectory which is already listed separately).
 			installedFilesStructList = append(installedFilesStructList, buildInstalledFiles(ctx, "root", stagingDir, stagingDir, "system"))
@@ -1561,6 +1598,10 @@ func (f *filesystem) verifyGenericConfig(ctx android.ModuleContext) {
 	}
 
 	ctx.WalkDepsProxy(func(child, parent android.ModuleProxy) bool {
+		depTag := ctx.OtherModuleDependencyTag(child)
+		if depTag == sourceGroupDependencyTag {
+			return false
+		}
 		moduleName := child.Name()
 		if visitedModules[moduleName] {
 			return false
@@ -1574,7 +1615,6 @@ func (f *filesystem) verifyGenericConfig(ctx android.ModuleContext) {
 
 		// Dynamic dependencies can be installed in a non-system partition
 		isDynamicDependency := false
-		depTag := ctx.OtherModuleDependencyTag(child)
 		if java.IsOptionalUsesLibraryDepTag(depTag) || java.IsLibDepTag(depTag) || java.IsTraceReferencesDepTag(depTag) || cc.IsSharedDepTag(depTag) {
 			isDynamicDependency = true
 		}
@@ -1643,7 +1683,7 @@ func (f *filesystem) buildImageUsingBuildImage(
 		Input(params.propFile).
 		Implicits(params.toolDeps).
 		Implicit(f.fileystemStagingDirTimestamp(ctx)). // assemble the staging directory
-		ImplicitDirectory(android.PathForModuleOutDir(ctx, f.rootDirString())).
+		ImplicitDirectory(params.rootDir).
 		ImplicitBuiltTool("du").
 		ImplicitBuiltTool("fec").
 		ImplicitBuiltTool("find").
@@ -2075,7 +2115,7 @@ func (f *filesystem) buildCpioImage(
 		BuiltTool("mkbootfs").
 		FlagWithInput("-f ", configFile).
 		Implicit(f.fileystemStagingDirTimestamp(ctx)).
-		ImplicitDirectory(android.PathForModuleOutDir(ctx, f.rootDirString())).
+		ImplicitDirectory(rootDir).
 		Text(rootDir.String()) // input directory
 
 	for i := range len(rootDirs) {
@@ -2342,6 +2382,19 @@ func (f *filesystem) gatherFilteredPackagingSpecs(ctx android.ModuleContext) map
 	return f.PackagingBase.GatherPackagingSpecsWithFilterAndModifier(ctx, f.filesystemBuilder.FilterPackagingSpec, f.filesystemBuilder.ModifyPackagingSpec)
 }
 
+// gatherSpecsIncludingApex gathers all packaging specs including APEX modules without filtering them out.
+// This is used by image boundary verification (VerifyImageBoundary) to ensure APEX modules and their
+// contents are fully evaluated against allowed source groups.
+func (f *filesystem) gatherSpecsIncludingApex(ctx android.ModuleContext) map[string]android.PackagingSpec {
+	filter := func(ps android.PackagingSpec) bool {
+		if ps.SkipInstall() {
+			return false
+		}
+		return true
+	}
+	return f.PackagingBase.GatherPackagingSpecsWithFilterAndModifier(ctx, filter, f.filesystemBuilder.ModifyPackagingSpec)
+}
+
 func (f *filesystem) gatherOwners(specs map[string]android.PackagingSpec) []InstalledModuleInfo {
 	var owners []InstalledModuleInfo
 	for _, p := range android.SortedKeys(specs) {
@@ -2560,13 +2613,13 @@ func addAutogeneratedRroDeps(ctx android.BottomUpMutatorContext) {
 		}
 		if apexInfo, ok := android.OtherModuleProvider(ctx, child, android.ApexInfoProvider); !ok || apexInfo.ApexVariationName == "" {
 			if vendorOverlay := overlayModuleName(child, "vendor"); ctx.OtherModuleExists(vendorOverlay) && thisPartition == "vendor" {
-				ctx.AddFarVariationDependencies(nil, dependencyTagWithVisibilityEnforcementBypass, vendorOverlay)
+				ctx.AddFarVariationDependencies(ctx.Config().AndroidFirstDeviceTarget.Variations(), dependencyTagWithVisibilityEnforcementBypass, vendorOverlay)
 			}
 			if productOverlay := overlayModuleName(child, "product"); ctx.OtherModuleExists(productOverlay) && thisPartition == "product" {
-				ctx.AddFarVariationDependencies(nil, dependencyTagWithVisibilityEnforcementBypass, productOverlay)
+				ctx.AddFarVariationDependencies(ctx.Config().AndroidFirstDeviceTarget.Variations(), dependencyTagWithVisibilityEnforcementBypass, productOverlay)
 			}
 			if productCharacteristics := productCharacteristicsOverlayModuleName(child); ctx.OtherModuleExists(productCharacteristics) && thisPartition == "product" {
-				ctx.AddFarVariationDependencies(nil, dependencyTagWithVisibilityEnforcementBypass, productCharacteristics)
+				ctx.AddFarVariationDependencies(ctx.Config().AndroidFirstDeviceTarget.Variations(), dependencyTagWithVisibilityEnforcementBypass, productCharacteristics)
 			}
 		}
 
