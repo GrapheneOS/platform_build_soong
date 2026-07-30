@@ -92,9 +92,31 @@ func (j *GenruleCombiner) GenerateAndroidBuildActions(ctx android.ModuleContext)
 	var stubsLinkType StubsLinkType
 	moduleWithSdkDepInfo := &ModuleWithSdkDepInfo{}
 
+	var transitiveProguardFlags []depset.DepSet[android.Path]
+	var transitiveIncludedProguardFlags []depset.DepSet[android.Path]
+	var transitiveUnconditionalExportedFlags []depset.DepSet[android.Path]
+	var transitiveIncludedUnconditionalExportedFlags []depset.DepSet[android.Path]
+
+	// Normally we would reuse collectDepProguardSpecInfo(ctx). However, this only collects
+	// flags from dependencies with staticLibTag. In standard Java modules, header jars are
+	// compile-time-only and never propagate Proguard flags. However, java_genrule_combiner has
+	// special semantics: the original library (which declares Proguard flags) is passed via
+	// headers while the bytecode-modified genrule is passed via static_libs. Therefore, we must
+	// treat both genruleCombinerHeaderDepTag and staticLibTag as static dependencies for
+	// Proguard flags.
+	collectProguardFromDep := func(m android.ModuleProxy) {
+		if dep, ok := android.OtherModuleProvider(ctx, m, ProguardSpecInfoProvider); ok {
+			transitiveProguardFlags = append(transitiveProguardFlags, dep.ProguardFlagsFiles)
+			transitiveIncludedProguardFlags = append(transitiveIncludedProguardFlags, dep.IncludedProguardFlagsFiles)
+			transitiveUnconditionalExportedFlags = append(transitiveUnconditionalExportedFlags, dep.UnconditionallyExportedProguardFlags)
+			transitiveIncludedUnconditionalExportedFlags = append(transitiveIncludedUnconditionalExportedFlags, dep.IncludedUnconditionallyExportedProguardFlags)
+		}
+	}
+
 	// Collect the headers first, so that aconfig flag values for the libraries will override
 	// values from the headers (if they are different).
 	ctx.VisitDirectDepsProxyWithTag(genruleCombinerHeaderDepTag, func(m android.ModuleProxy) {
+		collectProguardFromDep(m)
 		if dep, ok := android.OtherModuleProvider(ctx, m, JavaInfoProvider); ok {
 			j.headerJars = append(j.headerJars, dep.HeaderJars...)
 
@@ -117,6 +139,7 @@ func (j *GenruleCombiner) GenerateAndroidBuildActions(ctx android.ModuleContext)
 		}
 	})
 	ctx.VisitDirectDepsProxyWithTag(staticLibTag, func(m android.ModuleProxy) {
+		collectProguardFromDep(m)
 		if dep, ok := android.OtherModuleProvider(ctx, m, JavaInfoProvider); ok {
 			j.implementationJars = append(j.implementationJars, dep.ImplementationJars...)
 			j.implementationAndResourceJars = append(j.implementationAndResourceJars, dep.ImplementationAndResourcesJars...)
@@ -185,6 +208,29 @@ func (j *GenruleCombiner) GenerateAndroidBuildActions(ctx android.ModuleContext)
 	ctx.SetOutputFiles(javaInfo.ImplementationAndResourcesJars, ".jar")
 	ctx.SetOutputFiles(javaInfo.HeaderJars, ".hjar")
 	android.SetProvider(ctx, JavaInfoProvider, javaInfo)
+
+	android.SetProvider(ctx, ProguardSpecInfoProvider, ProguardSpecInfo{
+		ProguardFlagsFiles: depset.New[android.Path](
+			depset.POSTORDER,
+			nil,
+			transitiveProguardFlags,
+		),
+		IncludedProguardFlagsFiles: depset.New[android.Path](
+			depset.POSTORDER,
+			nil,
+			transitiveIncludedProguardFlags,
+		),
+		UnconditionallyExportedProguardFlags: depset.New[android.Path](
+			depset.POSTORDER,
+			nil,
+			transitiveUnconditionalExportedFlags,
+		),
+		IncludedUnconditionallyExportedProguardFlags: depset.New[android.Path](
+			depset.POSTORDER,
+			nil,
+			transitiveIncludedUnconditionalExportedFlags,
+		),
+	})
 
 	moduleInfoJSON := ctx.ModuleInfoJSON()
 	moduleInfoJSON.Class = []string{"JAVA_LIBRARIES"}
