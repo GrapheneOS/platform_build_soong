@@ -270,7 +270,6 @@ func TestRavenwoodTest(t *testing.T) {
 				include_resources: false,
 			},
 			instrumentation_target_package: "x.y.z",
-			instrumentation_class: "androidx.test.runner.AndroidJUnitRunner",
 		}
 		android_ravenwood_test {
 			name: "ravenwood-test-empty",

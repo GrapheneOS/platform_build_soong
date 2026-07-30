@@ -63,10 +63,6 @@ func getLibPath(archType android.ArchType) string {
 }
 
 type ravenwoodTestProperties struct {
-	// Specify the name of the Instrumentation subclass to use.
-	// (e.g. "androidx.test.runner.AndroidJUnitRunner")
-	Instrumentation_class *string
-
 	// The name of the android_app module that the tests will run against.
 	Instrumentation_for *string
 
@@ -304,6 +300,28 @@ func (r *ravenwoodTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		resourceApk = r.aapt.exportPackage
 	}
 
+	// Validate target_sdk_version settings on android_ravenwood_test modules.
+	if proptools.String(r.deviceProperties.Target_sdk_version) != "" {
+		if imp := r.ravenwoodTestProperties.Import; imp != nil && proptools.BoolDefault(imp.Include_resources, true) {
+			// Disallow setting target_sdk_version on a Ravenwood module when importing resources from an app module.
+			ctx.PropertyErrorf("target_sdk_version", "target_sdk_version cannot be set on android_ravenwood_test when importing resources from module %q.", imp.Name)
+		} else if !proptools.Bool(r.ravenwoodTestProperties.Build_resources) && resourceApk == nil {
+			// Disallow setting target_sdk_version on a Ravenwood module when build_resources is false (and no resource import).
+			ctx.PropertyErrorf("target_sdk_version", "target_sdk_version cannot be set on android_ravenwood_test when build_resources is false and no resources are imported.")
+		}
+	}
+
+	// Validate package_name settings on android_ravenwood_test modules.
+	if packageNameProp := r.aapt.aaptProperties.Package_name.Get(ctx); packageNameProp.IsPresent() {
+		if imp := r.ravenwoodTestProperties.Import; imp != nil && proptools.BoolDefault(imp.Include_resources, true) {
+			// Disallow setting package_name on a Ravenwood module when importing resources from an app module.
+			ctx.PropertyErrorf("package_name", "package_name cannot be set on android_ravenwood_test when importing resources from module %q.", imp.Name)
+		} else if !proptools.Bool(r.ravenwoodTestProperties.Build_resources) && resourceApk == nil {
+			// Disallow setting package_name on a Ravenwood module when build_resources is false (and no resource import).
+			ctx.PropertyErrorf("package_name", "package_name cannot be set on android_ravenwood_test when build_resources is false and no resources are imported.")
+		}
+	}
+
 	r.Library.GenerateAndroidBuildActions(ctx)
 	// r.Library.GenerateAndroidBuildActions() may fail, stop here to avoid overwriting its errors
 	// with new ones.
@@ -362,25 +380,23 @@ func (r *ravenwoodTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	var targetResApkName string
 
 	if resourceApk != nil {
-		installResApk := ctx.InstallFile(resApkInstallPath, "ravenwood-res.apk", resourceApk)
+		alignedResApk := android.PathForModuleOut(ctx, "ravenwood-res-aligned.apk")
+		TransformZipAlign(ctx, alignedResApk, resourceApk, nil)
+		installResApk := ctx.InstallFile(resApkInstallPath, "ravenwood-res.apk", alignedResApk)
 		installDeps = append(installDeps, installResApk)
 		resApkName = "ravenwood-res.apk"
 	}
 
 	if targetResourceApk != nil {
-		installTargetResApk := ctx.InstallFile(resApkInstallPath, "ravenwood-target-res.apk", targetResourceApk)
+		alignedTargetResApk := android.PathForModuleOut(ctx, "ravenwood-target-res-aligned.apk")
+		TransformZipAlign(ctx, alignedTargetResApk, targetResourceApk, nil)
+		installTargetResApk := ctx.InstallFile(resApkInstallPath, "ravenwood-target-res.apk", alignedTargetResApk)
 		installDeps = append(installDeps, installTargetResApk)
 		targetResApkName = "ravenwood-target-res.apk"
 	}
 
 	// Generate manifest properties
 	propertiesOutputPath := android.PathForModuleGen(ctx, "ravenwood.properties")
-
-	targetSdkVersion := proptools.StringDefault(r.deviceProperties.Target_sdk_version, "")
-	targetSdkVersionInt := r.TargetSdkVersion(ctx).FinalOrFutureInt() // FinalOrFutureInt may be 10000.
-	packageName := r.aapt.aaptProperties.Package_name.GetOrDefault(ctx, "")
-	targetPackageName := proptools.StringDefault(r.ravenwoodTestProperties.Instrumentation_target_package, "")
-	instClassName := proptools.StringDefault(r.ravenwoodTestProperties.Instrumentation_class, "")
 
 	resApkPath := ""
 	if resApkName != "" {
@@ -392,15 +408,10 @@ func (r *ravenwoodTest) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	}
 
 	propertiesContents := fmt.Sprintf(`
-targetSdkVersionInt=%d
-targetSdkVersionRaw=%s
-packageName=%s
-targetPackageName=%s
-instrumentationClass=%s
 moduleName=%s
 resourceApk=%s
 targetResourceApk=%s
-`, targetSdkVersionInt, targetSdkVersion, packageName, targetPackageName, instClassName, ctx.ModuleName(), resApkPath, targetResApkPath)
+`, ctx.ModuleName(), resApkPath, targetResApkPath)
 
 	propertiesContents = strings.TrimPrefix(propertiesContents, "\n")
 
