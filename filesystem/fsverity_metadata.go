@@ -23,25 +23,7 @@ import (
 	javaconfig "android/soong/java/config"
 
 	"android/soong/fsverity"
-	"github.com/google/blueprint"
 	"github.com/google/blueprint/proptools"
-)
-
-func init() {
-	pctx.HostBinToolVariable("fsverity_metadata_generator", "fsverity_metadata_generator")
-	pctx.HostBinToolVariable("fsverity_manifest_generator", "fsverity_manifest_generator")
-	pctx.HostBinToolVariable("fsverity", "fsverity")
-}
-
-var (
-	buildFsverityMeta = pctx.AndroidStaticRule("build_fsverity_meta", blueprint.RuleParams{
-		Command:     `$fsverity_metadata_generator --fsverity-path $fsverity --signature none --hash-alg sha256 --output $out $in`,
-		CommandDeps: []string{"$fsverity_metadata_generator", "$fsverity"},
-	})
-	buildFsverityManifest = pctx.AndroidStaticRule("build_fsverity_manifest", blueprint.RuleParams{
-		Command:     `$fsverity_manifest_generator --fsverity-path $fsverity --output $out @$in`,
-		CommandDeps: []string{"$fsverity_manifest_generator", "$fsverity"},
-	})
 )
 
 type fsverityProperties struct {
