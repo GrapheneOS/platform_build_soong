@@ -23,15 +23,15 @@ import (
 func assertHasOutput(t *testing.T, ctx android.OtherModuleProviderContext, mod android.ModuleOrProxy, output string) {
 	t.Helper()
 	found := false
-	for _, path := range android.GetInstallFiles(ctx, mod).InstallFiles {
-		if strings.HasSuffix(path.String(), output) {
+	for _, ps := range android.GetInstallFiles(ctx, mod).PackagingSpecs {
+		if ps.RelPathInPackage() == output {
 			found = true
 		}
 	}
 	if !found {
-		outputs := []android.InstallPath{}
-		for _, ps := range android.GetInstallFiles(ctx, mod).InstallFiles {
-			outputs = append(outputs, ps)
+		outputs := []string{}
+		for _, ps := range android.GetInstallFiles(ctx, mod).PackagingSpecs {
+			outputs = append(outputs, ps.RelPathInPackage())
 		}
 		t.Errorf("output %q not found in %v", output, outputs)
 	}
@@ -39,8 +39,8 @@ func assertHasOutput(t *testing.T, ctx android.OtherModuleProviderContext, mod a
 
 func assertHasNoOutput(t *testing.T, ctx android.OtherModuleProviderContext, mod android.ModuleOrProxy, output string) {
 	t.Helper()
-	for _, path := range android.GetInstallFiles(ctx, mod).InstallFiles {
-		if strings.HasSuffix(path.String(), output) {
+	for _, ps := range android.GetInstallFiles(ctx, mod).PackagingSpecs {
+		if ps.RelPathInPackage() == output {
 			t.Errorf("output %q found", output)
 		}
 	}
@@ -64,19 +64,6 @@ func assertHasSymlinkOutput(t *testing.T, ctx android.OtherModuleProviderContext
 			outputs = append(outputs, ps.RelPathInPackage())
 		}
 		t.Errorf("symlink %q not found in %v", symlink, outputs)
-	}
-}
-
-func assertHasNoPackagingSpec(t *testing.T, ctx android.OtherModuleProviderContext, mod android.ModuleOrProxy, path string) {
-	t.Helper()
-	found := false
-	for _, ps := range android.GetInstallFiles(ctx, mod).PackagingSpecs {
-		if ps.RelPathInPackage() == path {
-			found = true
-		}
-	}
-	if found {
-		t.Errorf("output %q found", path)
 	}
 }
 
@@ -134,7 +121,7 @@ func TestBundleLibrary_InstallBundleAndSymlink(t *testing.T) {
 	}`)
 
 	libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
-	assertHasSymlinkOutput(t, ctx, libbundle.Module(), "lib64/libfoo.so", "libbundle.so")
+	assertHasSymlinkOutput(t, ctx, libbundle.Module(), "lib64/bundles/libfoo.so", "libbundle.so")
 }
 
 func TestBundleLibrary_CollectBundledLibs_FromBinary(t *testing.T) {
@@ -176,11 +163,7 @@ func TestBundleLibrary_CollectLibsFrom64Binary(t *testing.T) {
 	ctx := testCc(t, `
 	cc_library_bundle {
 		name: "libbundle",
-		multilib: {
-			lib64: {
-				root_modules: ["mybin"],
-			},
-		},
+		root_modules: ["mybin"],
 	}
 
 	cc_binary {
@@ -298,12 +281,8 @@ func TestBundleLibrary_ExcludeRootModules(t *testing.T) {
 	ctx := testCc(t, `
 	cc_library_bundle {
 		name: "libbundle",
-		multilib: {
-			lib64: {
-				root_modules: ["app"],
-				exclude_root_modules: ["init"],
-			},
-		},
+		root_modules: ["app"],
+		exclude_root_modules: ["init"],
 	}
 
 	cc_binary {
@@ -426,7 +405,7 @@ func TestBundleLibrary_Stem(t *testing.T) {
 	}`)
 
 	libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
-	assertHasSymlinkOutput(t, ctx, libbundle.Module(), "lib64/libfoo_alt.so", "libbundle.so")
+	assertHasSymlinkOutput(t, ctx, libbundle.Module(), "lib64/bundles/libfoo_alt.so", "libbundle.so")
 }
 
 func TestBundleLibrary_RelativeInstallPathError(t *testing.T) {
@@ -659,17 +638,12 @@ func TestBundleLibrary_DedupSharedLib(t *testing.T) {
 	assertLinked(t, libbundle, "libbaz.so")    // collected via libbar
 }
 
-func TestBundleLibrary_BundlingTargetSpecific(t *testing.T) {
+func TestBundleLibrary_NoErrorWithDisabledModule(t *testing.T) {
 	t.Parallel()
 	ctx := testCc(t, `
 		cc_library_bundle {
 			name: "libbundle",
-			root_modules: ["libfoo"],
-			target: {
-				android_arm: {
-					root_modules: ["libbar"],
-				},
-			},
+			root_modules: ["libfoo", "libbar"],
 		}
 
 		cc_library {
@@ -689,14 +663,7 @@ func TestBundleLibrary_BundlingTargetSpecific(t *testing.T) {
 		}
 	`)
 
-	{
-		libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
-		assertHasSymlinkOutput(t, ctx, libbundle.Module(), "lib64/libfoo.so", "libbundle.so")
-		assertHasNoOutput(t, ctx, libbundle.Module(), "lib64/libbar.so")
-	}
-	{
-		libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm_armv7-a-neon_shared")
-		assertHasSymlinkOutput(t, ctx, libbundle.Module(), "lib/libfoo.so", "libbundle.so")
-		assertHasSymlinkOutput(t, ctx, libbundle.Module(), "lib/libbar.so", "libbundle.so")
-	}
+	libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+	assertHasOutput(t, ctx, libbundle.Module(), "lib64/bundles/libfoo.so")
+	assertHasNoOutput(t, ctx, libbundle.Module(), "lib64/bundles/libbar.so")
 }

@@ -89,10 +89,6 @@ type PackagingSpec struct {
 
 	// The directory of the module that owns this packaging spec
 	ownerDir string
-
-	// Use this packaging spec as "high priority", which can override "regular priority" at the same
-	// install path. This is reserved for the internal usages only: fsgen, cc_library_bundle.
-	highPriority bool
 }
 
 func (p *PackagingSpec) Owner() string {
@@ -614,8 +610,6 @@ func (p *PackagingBase) GatherPackagingSpecsWithFilterAndModifier(ctx ModuleCont
 			}
 
 			if _, ok := depTag.(highPriorityDepTag); ok {
-				highPriorities = append(highPriorities, ps)
-			} else if ps.highPriority {
 				highPriorities = append(highPriorities, ps)
 			} else {
 				regularPriorities = append(regularPriorities, ps)
