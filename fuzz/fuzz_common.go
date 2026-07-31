@@ -415,6 +415,9 @@ type FuzzProperties struct {
 	// directory.
 	Corpus []string `android:"path"`
 
+	// Optional list of zip files containing seed corpus files.
+	Corpus_zip []string `android:"path"`
+
 	// Same as corpus, but adds dependencies on module references using the device's os variant
 	// and the common arch variant.
 	Device_common_corpus []string `android:"path_device_common"`
@@ -450,6 +453,7 @@ type FuzzPackagedModule struct {
 	FuzzProperties FuzzProperties
 	Dictionary     android.Path
 	Corpus         android.Paths
+	Corpus_zip     android.Paths
 	Config         android.Path
 	Data           android.Paths
 }
@@ -483,6 +487,7 @@ type FuzzPackagedModuleInfo struct {
 	FuzzConfig *FuzzConfigInfo
 	Dictionary android.Path
 	Corpus     android.Paths
+	Corpus_zip android.Paths
 	Config     android.Path
 	Data       android.Paths
 }
@@ -494,6 +499,7 @@ func SetFuzzPackagedModuleInfo(ctx android.ModuleContext, fm *FuzzPackagedModule
 		Dictionary: fm.Dictionary,
 		Config:     fm.Config,
 		Corpus:     fm.Corpus,
+		Corpus_zip: fm.Corpus_zip,
 		Data:       fm.Data,
 	}
 	if fm.FuzzProperties.Fuzz_config != nil {
@@ -576,13 +582,27 @@ func IsValid(ctx android.ConfigurableEvaluatorContext, fuzzModule FuzzModule) bo
 func (s *FuzzPackager) PackageArtifacts(ctx android.SingletonContext, module android.ModuleProxy, fuzzModule *FuzzPackagedModuleInfo, archDir android.OutputPath, builder *android.RuleBuilder) []FileToZip {
 	// Package the corpora into a zipfile.
 	var files []FileToZip
-	if len(fuzzModule.Corpus) > 0 {
+	if len(fuzzModule.Corpus) > 0 || len(fuzzModule.Corpus_zip) > 0 {
 		corpusZip := archDir.Join(ctx, module.Name()+"_seed_corpus.zip")
-		command := builder.Command().BuiltTool("soong_zip").
-			Flag("-j").
-			FlagWithOutput("-o ", corpusZip)
-		rspFile := corpusZip.ReplaceExtension(ctx, "rsp")
-		command.FlagWithRspFileInputList("-r ", rspFile, fuzzModule.Corpus)
+
+		var partialZips android.Paths
+
+		if len(fuzzModule.Corpus) > 0 {
+			partialCorpusZip := archDir.Join(ctx, module.Name()+"_partial_seed_corpus.zip")
+			command := builder.Command().BuiltTool("soong_zip").
+				Flag("-j").
+				FlagWithOutput("-o ", partialCorpusZip)
+			rspFile := partialCorpusZip.ReplaceExtension(ctx, "rsp")
+			command.FlagWithRspFileInputList("-r ", rspFile, fuzzModule.Corpus)
+			partialZips = append(partialZips, partialCorpusZip)
+		}
+
+		partialZips = append(partialZips, fuzzModule.Corpus_zip...)
+
+		builder.Command().BuiltTool("merge_zips").
+			Output(corpusZip).
+			Inputs(partialZips)
+
 		files = append(files, FileToZip{SourceFilePath: corpusZip})
 	}
 
