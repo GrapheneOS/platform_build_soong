@@ -44,6 +44,7 @@ func testContext() Context {
 
 func TestConfigParseArgsJK(t *testing.T) {
 	ctx := testContext()
+	defaultJ := runtime.NumCPU() + 2
 
 	testCases := []struct {
 		args []string
@@ -52,29 +53,31 @@ func TestConfigParseArgsJK(t *testing.T) {
 		keepGoing int
 		remaining []string
 	}{
-		{nil, -1, -1, nil},
+		{nil, defaultJ, -1, nil},
 
-		{[]string{"-j"}, -1, -1, nil},
+		{[]string{"-j"}, defaultJ, -1, nil},
 		{[]string{"-j1"}, 1, -1, nil},
+		{[]string{"-j1", "--force-low-j"}, 1, -1, nil},
 		{[]string{"-j1234"}, 1234, -1, nil},
 
 		{[]string{"-j", "1"}, 1, -1, nil},
+		{[]string{"-j", "1", "--force-low-j"}, 1, -1, nil},
 		{[]string{"-j", "1234"}, 1234, -1, nil},
 		{[]string{"-j", "1234", "abc"}, 1234, -1, []string{"abc"}},
-		{[]string{"-j", "abc"}, -1, -1, []string{"abc"}},
-		{[]string{"-j", "1abc"}, -1, -1, []string{"1abc"}},
+		{[]string{"-j", "abc"}, defaultJ, -1, []string{"abc"}},
+		{[]string{"-j", "1abc"}, defaultJ, -1, []string{"1abc"}},
 
-		{[]string{"-k"}, -1, 0, nil},
-		{[]string{"-k0"}, -1, 0, nil},
-		{[]string{"-k1"}, -1, 1, nil},
-		{[]string{"-k1234"}, -1, 1234, nil},
+		{[]string{"-k"}, defaultJ, 0, nil},
+		{[]string{"-k0"}, defaultJ, 0, nil},
+		{[]string{"-k1"}, defaultJ, 1, nil},
+		{[]string{"-k1234"}, defaultJ, 1234, nil},
 
-		{[]string{"-k", "0"}, -1, 0, nil},
-		{[]string{"-k", "1"}, -1, 1, nil},
-		{[]string{"-k", "1234"}, -1, 1234, nil},
-		{[]string{"-k", "1234", "abc"}, -1, 1234, []string{"abc"}},
-		{[]string{"-k", "abc"}, -1, 0, []string{"abc"}},
-		{[]string{"-k", "1abc"}, -1, 0, []string{"1abc"}},
+		{[]string{"-k", "0"}, defaultJ, 0, nil},
+		{[]string{"-k", "1"}, defaultJ, 1, nil},
+		{[]string{"-k", "1234"}, defaultJ, 1234, nil},
+		{[]string{"-k", "1234", "abc"}, defaultJ, 1234, []string{"abc"}},
+		{[]string{"-k", "abc"}, defaultJ, 0, []string{"abc"}},
+		{[]string{"-k", "1abc"}, defaultJ, 0, []string{"1abc"}},
 
 		// TODO: These are supported in Make, should we support them?
 		//{[]string{"-kj"}, -1, 0},
@@ -111,6 +114,40 @@ func TestConfigParseArgsJK(t *testing.T) {
 				t.Errorf("for %q, remaining arguments:\nwant: %q\n got: %q\n",
 					strings.Join(tc.args, " "),
 					tc.remaining, c.arguments)
+			}
+		})
+	}
+}
+
+func TestValidateParallelThreads(t *testing.T) {
+	ctx := testContext()
+	defaultJ := runtime.NumCPU() + 2
+	numCPU := runtime.NumCPU()
+
+	testCases := []struct {
+		name       string
+		requestedJ int
+		totalRAM   uint64
+		forceLowJ  bool
+		want       int
+	}{
+		{"default when not requested", -1, 128 * 1024 * 1024 * 1024, false, defaultJ},
+		{"equal to numCPU", numCPU, 128 * 1024 * 1024 * 1024, false, numCPU},
+		{"greater than numCPU", numCPU + 4, 128 * 1024 * 1024 * 1024, false, numCPU + 4},
+		{"less than numCPU ample RAM", 2, 128 * 1024 * 1024 * 1024, false, 2},
+		{"less than numCPU low RAM", 2, 8 * 1024 * 1024 * 1024, false, 2},
+		{"less than numCPU with forceLowJ", 2, 128 * 1024 * 1024 * 1024, true, 2},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &configImpl{
+				totalRAM:  tc.totalRAM,
+				forceLowJ: tc.forceLowJ,
+			}
+			got := c.validateParallelThreads(ctx, tc.requestedJ)
+			if got != tc.want {
+				t.Errorf("validateParallelThreads() = %d, want %d", got, tc.want)
 			}
 		})
 	}
