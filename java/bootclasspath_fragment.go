@@ -1289,6 +1289,9 @@ var _ commonBootclasspathFragment = (*PrebuiltBootclasspathFragmentModule)(nil)
 // If there are no files required from this fragment then it returns nil. Otherwise,
 // it returns the list of required files.
 func (module *PrebuiltBootclasspathFragmentModule) RequiredFilesFromPrebuiltApex(ctx android.BaseModuleContext) []string {
+	if !dexpreopt.IsDex2oatNeeded(ctx) {
+		return nil
+	}
 	if module.prebuiltProperties.Dex_preopt.Profile_guided {
 		return []string{ProfileInstallPathInApex}
 	}
