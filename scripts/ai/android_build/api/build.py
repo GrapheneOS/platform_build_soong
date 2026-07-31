@@ -16,6 +16,7 @@ import subprocess
 import re
 import dataclasses
 import tempfile
+import fcntl
 from typing import Any, Callable, Optional
 from pathlib import Path
 from .env import BuildContext
@@ -103,8 +104,49 @@ def parse_build_error_proto(binary_content: bytes, temp_dir: Optional[Path] = No
     # Fallback if the list is empty
     return [BuildFailure(message="Build failed with no action errors or general messages in protobuf.")]
 
+def get_lock_file_path(ctx: BuildContext) -> Path:
+    """Returns the absolute path to the out/.lock file for the given BuildContext."""
+    env = ctx.env
+    android_build_top = env.get('ANDROID_BUILD_TOP', "")
+    out_dir = env.get("OUT_DIR", "out")
+    lock_file = Path(out_dir)
+    if not lock_file.is_absolute():
+        if not android_build_top:
+            raise ToolError("ANDROID_BUILD_TOP not found in environment.")
+        lock_file = Path(android_build_top) / out_dir
+    return lock_file / ".lock"
+
+def check_build_lock(ctx: BuildContext) -> None:
+    """
+    Checks if a build lock file (out/.lock) exists and is currently locked by another Soong process.
+    If an exclusive lock cannot be acquired (fcntl raises BlockingIOError / PermissionError),
+    it means a build is currently in progress, so we raise BuildError with structured BuildFailure details.
+    """
+    lock_file = get_lock_file_path(ctx)
+    if not lock_file.exists():
+        return
+    try:
+        f = open(lock_file, "r")
+    except (PermissionError, OSError):
+        return
+    try:
+        try:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            msg = (
+                f"A build is already in progress (lock file '{lock_file}' is locked by another Soong process). "
+                "Concurrent build invocations are not allowed in the same workspace. "
+                "Please wait for the active build to finish before requesting another build."
+            )
+            failure = BuildFailure(message=msg, target="out/.lock", outputs=str(lock_file))
+            raise BuildError(message=msg, exit_code=1, logs="", failures=[failure])
+    finally:
+        f.close()
+
 def _execute_build_command(ctx: BuildContext, targets: list[str], enforce_no_reanalysis: bool = False, progress_callback: Optional[ProgressCallbackType] = None) -> int:
     """Helper to run a single Soong build command."""
+    check_build_lock(ctx)
     env = ctx.env
     android_build_top = env.get('ANDROID_BUILD_TOP')
     if not android_build_top:

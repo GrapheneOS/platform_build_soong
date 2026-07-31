@@ -339,5 +339,78 @@ target:
         mod_info = get_module_info(self.ctx, "SystemUI")
         self.assertEqual(mod_info.name, "SystemUI")
 
+    def test_get_lock_file_path_relative(self) -> None:
+        from api.build import get_lock_file_path
+        lock_path = get_lock_file_path(self.ctx)
+        expected = Path(self._test_root) / "out/.lock"
+        self.assertEqual(lock_path, expected)
+
+    def test_get_lock_file_path_absolute(self) -> None:
+        from api.build import get_lock_file_path
+        abs_out = Path(self._test_root) / "custom_out"
+        old_out = self.mock_env.return_value.get("OUT_DIR")
+        try:
+            self.mock_env.return_value["OUT_DIR"] = str(abs_out)
+            lock_path = get_lock_file_path(self.ctx)
+            self.assertEqual(lock_path, abs_out / ".lock")
+        finally:
+            self.mock_env.return_value["OUT_DIR"] = old_out
+
+    def test_check_build_lock_no_lock(self) -> None:
+        from api.build import check_build_lock
+        check_build_lock(self.ctx)
+
+    def test_check_build_lock_unlocked_file_passes(self) -> None:
+        from api.build import check_build_lock
+        lock_file = Path(self._test_root) / "out/.lock"
+        lock_file.touch()
+        try:
+            check_build_lock(self.ctx)
+        finally:
+            if lock_file.exists():
+                lock_file.unlink()
+
+    def test_check_build_lock_with_lock_raises_build_error(self) -> None:
+        import fcntl
+        from api.build import check_build_lock, BuildError
+        lock_file = Path(self._test_root) / "out/.lock"
+        lock_file.touch()
+        f = open(lock_file, "w")
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            with self.assertRaises(BuildError) as cm:
+                check_build_lock(self.ctx)
+            err = cm.exception
+            self.assertEqual(err.exit_code, 1)
+            self.assertIn("A build is already in progress", str(err))
+            self.assertIsNotNone(err.failures)
+            assert err.failures is not None
+            self.assertEqual(len(err.failures), 1)
+            self.assertEqual(err.failures[0].target, "out/.lock")
+            self.assertEqual(err.failures[0].outputs, str(lock_file))
+        finally:
+            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+            f.close()
+            if lock_file.exists():
+                lock_file.unlink()
+
+    @patch("subprocess.Popen")
+    def test_build_targets_fails_fast_when_locked(self, mock_popen: MagicMock) -> None:
+        import fcntl
+        from api.build import build_targets, BuildError
+        lock_file = Path(self._test_root) / "out/.lock"
+        lock_file.touch()
+        f = open(lock_file, "w")
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            with self.assertRaises(BuildError):
+                build_targets(self.ctx, ["SystemUI"])
+            mock_popen.assert_not_called()
+        finally:
+            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+            f.close()
+            if lock_file.exists():
+                lock_file.unlink()
+
 if __name__ == "__main__":
     unittest.main()
