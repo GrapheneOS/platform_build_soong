@@ -179,15 +179,7 @@ type subpackagesRule struct {
 var _ visibilityRule = subpackagesRule{}
 
 func (r subpackagesRule) matches(m visibilityModuleReference) bool {
-	return isAncestor(r.pkgPrefix, m.name.pkg)
-}
-
-func isAncestor(p1 string, p2 string) bool {
-	// Equivalent to strings.HasPrefix(p2+"/", p1+"/"), but without the string copies
-	// The check for a trailing slash is so that we don't consider sibling
-	// directories with common prefixes to be ancestors, e.g. "fooo/bar" should not be
-	// a descendant of "foo".
-	return strings.HasPrefix(p2, p1) && (len(p2) == len(p1) || p2[len(p1)] == '/')
+	return IsAncestor(r.pkgPrefix, m.name.pkg)
 }
 
 func (r subpackagesRule) String() string {
@@ -361,7 +353,7 @@ func checkRules(ctx BaseModuleContext, currentPkg, property string, visibility [
 
 		// If the current directory is not in the vendor tree then there are some additional
 		// restrictions on the rules.
-		if !isAncestor("vendor", currentPkg) {
+		if !IsAncestor("vendor", currentPkg) {
 			if !isAllowedFromOutsideVendor(pkg, name) {
 				ctx.PropertyErrorf(property,
 					"%q is not allowed. Packages outside //vendor cannot make themselves visible to specific"+
@@ -495,7 +487,7 @@ func isAllowedFromOutsideVendor(pkg string, name string) bool {
 		return name == "__subpackages__"
 	}
 
-	return !isAncestor("vendor", pkg)
+	return !IsAncestor("vendor", pkg)
 }
 
 func splitRule(ctx BaseModuleContext, ruleExpression string, currentPkg, property string) (bool, string, string) {

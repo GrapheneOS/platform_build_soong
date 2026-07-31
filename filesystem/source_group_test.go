@@ -81,6 +81,100 @@ func TestSourceGroupModule(t *testing.T) {
 }
 
 var prepareForTestWithSourceGroup = android.GroupFixturePreparers(
+	android.MockFS{
+		"art/foo.txt":             nil,
+		"bionic/foo.txt":          nil,
+		"frameworks/base/foo.txt": nil,
+	}.AddToFixture(),
 	android.PrepareForTestWithDefaults,
 	android.FixtureRegisterWithContext(registerSourceGroupComponents),
 )
+
+func TestSourceGroupModuleOverlap(t *testing.T) {
+	bp := `
+		source_group {
+			name: "overlapping_group",
+			projects: [
+				"art",
+				"art/runtime",
+			],
+		}
+	`
+	android.GroupFixturePreparers(
+		android.MockFS{"art/runtime/foo.txt": nil}.AddToFixture(),
+		android.PrepareForTestWithDefaults,
+		android.FixtureRegisterWithContext(registerSourceGroupComponents),
+	).ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(`overlapping project directories in source_group: "art/runtime" is a subdirectory of "art"`)).
+		RunTestWithBp(t, bp)
+}
+
+func TestSourceGroupModuleMissingDir(t *testing.T) {
+	bp := `
+		source_group {
+			name: "missing_dir_group",
+			projects: [
+				"nonexistent/dir",
+			],
+		}
+	`
+	android.GroupFixturePreparers(
+		android.PrepareForTestWithDefaults,
+		android.FixtureRegisterWithContext(registerSourceGroupComponents),
+	).ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(`project path "nonexistent/dir" does not exist in source tree`)).
+		RunTestWithBp(t, bp)
+}
+
+func TestSourceGroupModuleEmptyPath(t *testing.T) {
+	bp := `
+		source_group {
+			name: "empty_path_group",
+			projects: [
+				"",
+			],
+		}
+	`
+	android.GroupFixturePreparers(
+		android.PrepareForTestWithDefaults,
+		android.FixtureRegisterWithContext(registerSourceGroupComponents),
+	).ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(`empty project path is not allowed`)).
+		RunTestWithBp(t, bp)
+}
+
+func TestSourceGroupModuleOverlapWithHyphenSibling(t *testing.T) {
+	bp := `
+		source_group {
+			name: "hyphen_sibling_group",
+			projects: [
+				"art",
+				"art-extension",
+				"art/runtime",
+			],
+		}
+	`
+	android.GroupFixturePreparers(
+		android.MockFS{
+			"art/foo.txt":           nil,
+			"art-extension/foo.txt": nil,
+			"art/runtime/foo.txt":   nil,
+		}.AddToFixture(),
+		android.PrepareForTestWithDefaults,
+		android.FixtureRegisterWithContext(registerSourceGroupComponents),
+	).ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(`overlapping project directories in source_group: "art/runtime" is a subdirectory of "art"`)).
+		RunTestWithBp(t, bp)
+}
+
+func TestSourceGroupModuleNonNormalizedPath(t *testing.T) {
+	bp := `
+		source_group {
+			name: "non_normalized_group",
+			projects: [
+				"art/",
+			],
+		}
+	`
+	android.GroupFixturePreparers(
+		android.PrepareForTestWithDefaults,
+		android.FixtureRegisterWithContext(registerSourceGroupComponents),
+	).ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(`project path "art/" is not normalized \(should be "art"\)`)).
+		RunTestWithBp(t, bp)
+}
