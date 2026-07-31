@@ -5155,12 +5155,20 @@ func (r TransitiveSharedLibsInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buf
 	if err = r.StubLibs.EncodeString(ctx, buf); err != nil {
 		return err
 	}
+
+	if err = r.ApexDependentLibs.EncodeString(ctx, buf); err != nil {
+		return err
+	}
+
+	if err = gobtools.EncodeBool(buf, r.IsApexLibrary); err != nil {
+		return err
+	}
 	return err
 }
 
 func (r TransitiveSharedLibsInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":cc.TransitiveSharedLibsInfo")
-	hasher.WriteInt(2)
+	hasher.WriteInt(4)
 	val2 := func(hasher *proptools.Hasher, val1 string) error {
 		hasher.WriteString(":.string")
 		hasher.WriteString(val1)
@@ -5177,6 +5185,20 @@ func (r TransitiveSharedLibsInfo) CustomHash(hasher *proptools.Hasher) error {
 	if err := r.StubLibs.Hash(hasher, "string", val4); err != nil {
 		return err
 	}
+	val6 := func(hasher *proptools.Hasher, val5 string) error {
+		hasher.WriteString(":.string")
+		hasher.WriteString(val5)
+		return nil
+	}
+	if err := r.ApexDependentLibs.Hash(hasher, "string", val6); err != nil {
+		return err
+	}
+	hasher.WriteString(":.bool")
+	if r.IsApexLibrary {
+		hasher.WriteByte(1)
+	} else {
+		hasher.WriteByte(0)
+	}
 	return nil
 }
 
@@ -5188,6 +5210,15 @@ func (r *TransitiveSharedLibsInfo) Decode(ctx gobtools.EncContext, buf *bytes.Re
 	}
 
 	if err = r.StubLibs.DecodeString(ctx, buf); err != nil {
+		return err
+	}
+
+	if err = r.ApexDependentLibs.DecodeString(ctx, buf); err != nil {
+		return err
+	}
+
+	err = gobtools.DecodeBool(buf, &r.IsApexLibrary)
+	if err != nil {
 		return err
 	}
 
