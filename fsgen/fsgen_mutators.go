@@ -1137,6 +1137,7 @@ func fsPrePartialMutator(ctx android.BottomUpMutatorContext) {
 		if isDroidRequestedByUser {
 			fsGenState := ctx.Config().Get(fsGenStateOnceKey).(*FsGenState)
 			ctx.AppendMandatoryAnalysisTargets(slices.Collect(maps.Keys(fsGenState.depCandidatesMap)))
+			ctx.AppendMandatoryAnalysisTargets(ctx.Config().ProductVariables().ProductHostPackages)
 		}
 	}
 }
