@@ -12,9 +12,6 @@ python_defaults {
         "soong_build_error_proto_py",
         "soong_build_progress_proto_py",
     ],
-    data: [
-        "settings.json",
-    ],
     enable_mypy: true,
 }
 
