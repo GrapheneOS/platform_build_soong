@@ -518,9 +518,9 @@ func init() {
 	})
 
 	pctx.VariableFunc("NoOverrideGlobalCflags", func(ctx android.PackageVarContext) string {
-		flags := noOverrideGlobalCflags
+		flags := slices.Clone(noOverrideGlobalCflags)
 		if ctx.Config().IsEnvTrue("LLVM_NEXT") {
-			flags = append(noOverrideGlobalCflags, llvmNextExtraCommonGlobalCflags...)
+			flags = append(flags, llvmNextExtraCommonGlobalCflags...)
 			IllegalFlags = []string{} // Don't fail build while testing a new compiler.
 		}
 		return strings.Join(flags, " ")
@@ -529,13 +529,26 @@ func init() {
 	pctx.StaticVariable("NoOverride64GlobalCflags", strings.Join(noOverride64GlobalCflags, " "))
 	pctx.StaticVariable("HostGlobalCflags", strings.Join(hostGlobalCflags, " "))
 	pctx.VariableFunc("NoOverrideExternalGlobalCflags", func(ctx android.PackageVarContext) string {
-		flags := noOverrideExternalGlobalCflags
+		flags := slices.Clone(noOverrideExternalGlobalCflags)
 		if !ctx.Config().ReleaseUseFnoCommonFor3pCode() {
 			flags = append(flags, "-fcommon")
 		}
 		return strings.Join(flags, " ")
 	})
-	pctx.StaticVariable("CommonGlobalCppflags", strings.Join(commonGlobalCppflags, " "))
+	pctx.VariableFunc("CommonGlobalCppflags", func(ctx android.PackageVarContext) string {
+		flags := slices.Clone(commonGlobalCppflags)
+		mode := ctx.Config().ReleaseLibcxxHardeningMode()
+		switch mode {
+		case "":
+			// do nothing
+		case "FAST":
+			flags = append(flags, "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST")
+		default:
+			ctx.Errorf("Unknown RELEASE_LIBCXX_HARDENING_MODE: %q", mode)
+		}
+		return strings.Join(flags, " ")
+	})
+
 	pctx.StaticVariable("NoOverrideTestsGlobalCflags", strings.Join(noOverrideTestsGlobalCflags, " "))
 	pctx.StaticVariable("TestsCflags", strings.Join(extraTestsCflags, " "))
 	pctx.StaticVariable("ExternalCflags", strings.Join(extraExternalCflags, " "))

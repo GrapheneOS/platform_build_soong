@@ -268,6 +268,13 @@ func (c Config) ReleaseBuildCppStdVersion(defaultVersion string) string {
 	return defaultVersion
 }
 
+func (c Config) ReleaseLibcxxHardeningMode() string {
+	if val, exists := c.GetBuildFlag("RELEASE_LIBCXX_HARDENING_MODE"); exists {
+		return val
+	}
+	return ""
+}
+
 // The flag indicating behavior for the tree wrt building modules or using prebuilts
 // derived from RELEASE_DEFAULT_MODULE_BUILD_FROM_SOURCE
 func (c Config) ReleaseDefaultModuleBuildFromSource() bool {

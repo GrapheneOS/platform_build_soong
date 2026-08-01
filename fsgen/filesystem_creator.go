@@ -42,6 +42,7 @@ func init() {
 
 func registerBuildComponents(ctx android.RegistrationContext) {
 	ctx.RegisterModuleType("soong_filesystem_creator", filesystemCreatorFactory)
+	ctx.PrePartialMutators(registerFsgenPrePartialMutators)
 	ctx.PreDepsMutators(RegisterCollectFileSystemDepsMutators)
 }
 
