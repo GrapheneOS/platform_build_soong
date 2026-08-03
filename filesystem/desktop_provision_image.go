@@ -54,6 +54,9 @@ type DesktopProvisionImageProperties struct {
 	Avb_add_hash_footer_args         *string
 	Provision_properties             []string
 
+	Cmdline    []string `android:"arch_variant"`
+	Bootconfig *string  `android:"path"`
+
 	Partitions      DesktopPartitionsProperties
 	Partition_image *string `android:"path"`
 
@@ -246,11 +249,25 @@ func (p *desktopProvisionImage) GenerateAndroidBuildActions(ctx android.ModuleCo
 		FlagWithInput("--build_number_file ", buildNumberFile).
 		FlagWithInput("--build_datetime_file ", buildDateFile)
 
+	if p.properties.Bootconfig != nil && *p.properties.Bootconfig != "" {
+		vendorBootCmd.FlagWithInput("--bootconfig ", android.PathForModuleSrc(ctx, *p.properties.Bootconfig))
+	}
+
+	if len(p.properties.Cmdline) > 0 {
+		cmdlineStr := strings.Join(p.properties.Cmdline, " ")
+		bootimageArgs := fmt.Sprintf("--vendor_cmdline %q", cmdlineStr)
+		vendorBootCmd.FlagWithArg("--bootimage_args ", proptools.ShellEscapeIncludingSpaces(bootimageArgs))
+	}
+
 	if p.properties.Console_port != nil && *p.properties.Console_port != "" {
 		vendorBootCmd.FlagWithArg("--console_port ", *p.properties.Console_port)
+		consoleBaud := "115200n8"
 		if p.properties.Console_baud != nil && *p.properties.Console_baud != "" {
-			vendorBootCmd.FlagWithArg("--console_baud ", *p.properties.Console_baud)
+			consoleBaud = *p.properties.Console_baud
+			vendorBootCmd.FlagWithArg("--console_baud ", consoleBaud)
 		}
+		bootconfigArgs := fmt.Sprintf("kernel.console=%s,%s", *p.properties.Console_port, consoleBaud)
+		vendorBootCmd.FlagWithArg("--bootconfig_args ", proptools.ShellEscapeIncludingSpaces(bootconfigArgs))
 	}
 
 	if p.properties.Board_mkbootimg_args != nil && *p.properties.Board_mkbootimg_args != "" {
