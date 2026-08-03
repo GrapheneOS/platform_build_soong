@@ -2378,6 +2378,10 @@ func (c *configImpl) IsActionSandboxedBuild() bool {
 	return ok && sandboxing == "nsjail"
 }
 
+func (c *configImpl) UsesExtraDevBuildRbeActions() bool {
+	return c.Environment().IsEnvTrue("SOONG_EXTRA_DEV_BUILD_RBE_ACTIONS")
+}
+
 func GetMetricsUploader(topDir string, env *Environment) string {
 	if p, ok := env.Get("METRICS_UPLOADER"); ok {
 		metricsUploader := filepath.Join(topDir, p)
