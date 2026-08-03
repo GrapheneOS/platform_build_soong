@@ -111,14 +111,14 @@ func (p *prebuiltFilesystem) GenerateAndroidBuildActions(ctx android.ModuleConte
 			Text("\\) 2>/dev/null |").BuiltTool("sort").Text(">").
 			Output(fileList).
 			Implicit(rootdirTimestamp).
-			ImplicitDirectory(rebasedDir)
+			ImplicitDirectory(rootDir)
 		zipBuilder.Command().
 			BuiltTool("soong_zip").
 			FlagWithArg("-symlinks=", "false").
 			FlagWithOutput("-o ", dexoptSourceZip).
 			FlagWithArg("-C ", rebasedDir.String()).
 			FlagWithInput("-l ", fileList).
-			ImplicitDirectory(rebasedDir)
+			ImplicitDirectory(rootDir)
 		zipBuilder.Build("dexopt_source_zip", "Create dexopt source zip")
 	}
 
@@ -141,11 +141,12 @@ func (p *prebuiltFilesystem) GenerateAndroidBuildActions(ctx android.ModuleConte
 	android.SetProvider(ctx, FilesystemProvider, fsInfo)
 
 	ctx.Build(pctx, android.BuildParams{
-		Rule:        android.CpRule,
-		Description: "install prebuilt filesystem",
-		Output:      output,
-		Input:       input,
-		Implicit:    rootdirTimestamp,
+		Rule:               android.CpRule,
+		Description:        "install prebuilt filesystem",
+		Output:             output,
+		Input:              input,
+		Implicit:           rootdirTimestamp,
+		DirectoryImplicits: android.DirectoryPaths{rootDir},
 	})
 }
 

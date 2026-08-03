@@ -1044,6 +1044,13 @@ func (a *androidDevice) buildTargetFilesZip(ctx android.ModuleContext, allInstal
 			rootDirBuilder.Build("assemble_root_dir_for_fs_config", "Assemble ROOT/ for fs_config")
 			a.rootDirForFsConfigTimestamp = rootDirForFsConfigTimestamp
 		}
+		if toCopy.fsInfo.Prebuilt {
+			builder.Command().Textf("mkdir -p %s/IMAGES", targetFilesDir)
+			partitionName := toCopy.fsInfo.PartitionName
+			if partitionName != "" {
+				builder.Command().BuiltTool("cp").Input(toCopy.fsInfo.Output).Textf("%s/IMAGES/%s.img", targetFilesDir, partitionName)
+			}
+		}
 	}
 
 	// Copy cmdline, kernel etc. files of boot images
