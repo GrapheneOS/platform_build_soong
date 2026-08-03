@@ -211,14 +211,15 @@ func makeEnvFileData(envVars map[string]string, usedEnvVarFiles []string) (share
 // A tiny struct used to tell Blueprint that it's in bootstrap mode. It would
 // probably be nicer to use a flag in bootstrap.Args instead.
 type BlueprintConfig struct {
-	toolDir                   string
-	soongOutDir               string
-	outDir                    string
-	runGoTests                bool
-	debugCompilation          bool
-	subninjas                 []string
-	primaryBuilderInvocations []bootstrap.PrimaryBuilderInvocation
-	isActionSandboxedBuild    bool
+	toolDir                     string
+	soongOutDir                 string
+	outDir                      string
+	runGoTests                  bool
+	debugCompilation            bool
+	subninjas                   []string
+	primaryBuilderInvocations   []bootstrap.PrimaryBuilderInvocation
+	isActionSandboxedBuild      bool
+	usesExtraDevBuildRbeActions bool
 }
 
 func (c BlueprintConfig) HostToolDir() string {
@@ -255,6 +256,10 @@ func (c BlueprintConfig) IsBootstrap() bool {
 
 func (c BlueprintConfig) IsActionSandboxedBuild() bool {
 	return c.isActionSandboxedBuild
+}
+
+func (c BlueprintConfig) UsesExtraDevBuildRbeActions() bool {
+	return c.usesExtraDevBuildRbeActions
 }
 
 func writeEmptyFile(ctx Context, path string) {
@@ -514,9 +519,10 @@ func bootstrapBlueprint(ctx Context, config Config) {
 		outDir:      config.OutDir(),
 		runGoTests:  !config.skipSoongTests,
 		// If we want to debug soong_build, we need to compile it for debugging
-		debugCompilation:          delvePort != "",
-		primaryBuilderInvocations: invocations,
-		isActionSandboxedBuild:    config.IsActionSandboxedBuild(),
+		debugCompilation:            delvePort != "",
+		primaryBuilderInvocations:   invocations,
+		isActionSandboxedBuild:      config.IsActionSandboxedBuild(),
+		usesExtraDevBuildRbeActions: config.UsesExtraDevBuildRbeActions(),
 	}
 
 	// since `bootstrap.ninja` is regenerated unconditionally, we ignore the deps, i.e. little
