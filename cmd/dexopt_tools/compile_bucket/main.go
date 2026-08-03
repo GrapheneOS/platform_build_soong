@@ -152,7 +152,7 @@ func compile(commonZipPath, bucketZipPath, outZipPath, symbolsZipPath, dex2oatPa
 		if strings.Contains(filepath.ToSlash(relPath), "/oat/") {
 			if (strings.HasSuffix(info.Name(), ".odex") && !strings.HasSuffix(info.Name(), ".symbols.odex")) || strings.HasSuffix(info.Name(), ".vdex") || strings.HasSuffix(info.Name(), ".art") {
 				outputFiles = append(outputFiles, relPath)
-			} else if strings.HasSuffix(info.Name(), ".symbols.odex") {
+			} else if strings.HasSuffix(info.Name(), ".symbols.odex") || strings.HasSuffix(info.Name(), ".invocation") {
 				symbolFiles = append(symbolFiles, relPath)
 			}
 		}
