@@ -43,6 +43,7 @@ bootstrap_go_package {
         "soong-finder-fs",
         "soong-remoteexec",
         "soong-shared",
+        "soong-ui-bonsai",
         "soong-ui-build-paths",
         "soong-ui-execution-metrics",
         "soong-ui-logger",
