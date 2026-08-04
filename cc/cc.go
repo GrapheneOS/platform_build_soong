@@ -4261,6 +4261,9 @@ func (c *Module) depsToPaths(ctx ModuleContext) PathDeps {
 						if c.CcLibrary() && c.Shared() {
 							c.WholeRustStaticlib = true
 						}
+					} else if c.bundleStatic() {
+						// Whether it's whole_static or just static, "bundle" variant should re-export the rust lib
+						depPaths.ReexportedRustRlibDeps = append(depPaths.ReexportedRustRlibDeps, rlibDep)
 					}
 
 				} else {

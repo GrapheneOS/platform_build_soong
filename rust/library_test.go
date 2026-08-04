@@ -1292,3 +1292,32 @@ func TestRustSabiDumpPropagation(t *testing.T) {
 	android.AssertStringListContains(t, "lsdump inputs", lsdump.Inputs.Strings(),
 		"out/soong/.intermediates/libffi_static/android_arm64_armv8-a_rlib_rlib-std_sabi/obj/abi_check/include/foo.sdump")
 }
+
+func TestBundleLibrary_RustFFIStatic(t *testing.T) {
+	result := android.GroupFixturePreparers(
+		prepareForRustTest,
+		rustMockedFiles.AddToFixture(),
+	).RunTestWithBp(t, `
+		rust_ffi_static {
+			name: "libffi_static",
+			srcs: ["foo.rs"],
+			crate_name: "ffi_static",
+		}
+
+		cc_library {
+			name: "libcc_with_rust",
+			srcs: ["foo.c"],
+			static_libs: ["libffi_static"],
+		}
+
+		cc_library_bundle {
+			name: "libbundle",
+			bundled_libs: ["libcc_with_rust"],
+		}
+	`)
+
+	libbundle := result.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+	rustlibs := libbundle.Output("generated_rust_staticlib/librustlibs.a")
+	android.AssertStringListContains(t, "librustlibs inputs", rustlibs.Implicits.Strings(),
+		"out/soong/.intermediates/libffi_static/android_arm64_armv8-a_rlib_rlib-std/libffi_static.rlib")
+}
