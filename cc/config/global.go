@@ -553,21 +553,6 @@ func init() {
 	pctx.StaticVariable("TestsCflags", strings.Join(extraTestsCflags, " "))
 	pctx.StaticVariable("ExternalCflags", strings.Join(extraExternalCflags, " "))
 
-	// Everything in these lists is a crime against abstraction and dependency tracking.
-	// Do not add anything to this list.
-	commonGlobalIncludes := []string{
-		"system/core/include",
-		"system/logging/liblog/include",
-		"system/media/audio/include",
-		"hardware/libhardware/include",
-		"hardware/libhardware_legacy/include",
-		"hardware/ril/include",
-		"frameworks/native/include",
-		"frameworks/native/opengl/include",
-		"frameworks/av/include",
-	}
-	pctx.PrefixedExistentPathsForSourcesVariable("CommonGlobalIncludes", "-I", commonGlobalIncludes)
-
 	pctx.StaticVariableWithEnvOverride("ClangBase", "LLVM_PREBUILTS_BASE", ClangDefaultBase)
 	pctx.VariableFunc("ClangVersion", func(ctx android.PackageVarContext) string {
 		if override := ctx.Config().Getenv("LLVM_PREBUILTS_VERSION"); override != "" {
@@ -667,4 +652,48 @@ func ClangVersionAtLeast(ctx android.PathContext, minRev int) bool {
 		return false
 	}
 	return curRev >= minRev
+}
+
+func CommonGlobalIncludes(ctx ToolchainFlagsContext) FlagsWithDeps {
+	commonGlobalIncludes := CommonGlobalIncludeDirs()
+
+	flags := make([]string, 0, len(commonGlobalIncludes))
+	phonies := make(android.Paths, 0, len(commonGlobalIncludes))
+
+	for _, dir := range commonGlobalIncludes {
+		flags = append(flags, "-I"+dir)
+		phonies = append(phonies, CCIncludeDirPhony(ctx, dir))
+	}
+
+	return FlagsWithDeps{
+		Flags:      flags,
+		OrderOnlys: phonies,
+	}
+}
+
+func CCIncludeDirPhony(ctx android.CreateNinjaPhonyOnceContext, dir string) android.Path {
+	return ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
+		Name:  "cc_include_dir_" + strings.ReplaceAll(dir, "/", "_"),
+		Globs: []string{filepath.Join(dir, "**/*.h")},
+		// Some include dirs have dangling symlinks. IMO we should eventually transition
+		// to having all deps be lstat-deps, so it's not a problem.
+		FilterDanglingSymlinks: true,
+	})
+}
+
+// Exposed for tests, use CommonGlobalIncludes() instead.
+func CommonGlobalIncludeDirs() []string {
+	// Everything in these lists is a crime against abstraction and dependency tracking.
+	// Do not add anything to this list.
+	return []string{
+		"system/core/include",
+		"system/logging/liblog/include",
+		"system/media/audio/include",
+		"hardware/libhardware/include",
+		"hardware/libhardware_legacy/include",
+		"hardware/ril/include",
+		"frameworks/native/include",
+		"frameworks/native/opengl/include",
+		"frameworks/av/include",
+	}
 }

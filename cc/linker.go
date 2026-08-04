@@ -575,45 +575,43 @@ func CommonLinkerFlags(ctx android.ModuleContext, flags Flags, toolchain config.
 		ctx.ModuleErrorf("trying to add CommonLinkerFlags to non-LinkableInterface module.")
 		return flags
 	}
-	flags.Global.LdFlags = append(flags.Global.LdFlags, fmt.Sprintf("${config.%sGlobalLdflags}", hod))
+	flags.Global.LdFlags = flags.Global.LdFlags.AppendNoDeps(fmt.Sprintf("${config.%sGlobalLdflags}", hod))
 
 	if allow_undefined_symbols {
 		if ctx.Darwin() {
 			// darwin defaults to treating undefined symbols as errors
-			flags.Global.LdFlags = append(flags.Global.LdFlags, "-Wl,-undefined,dynamic_lookup")
+			flags.Global.LdFlags = flags.Global.LdFlags.AppendNoDeps("-Wl,-undefined,dynamic_lookup")
 		}
 	} else if !ctx.Darwin() && !ctx.Windows() {
-		flags.Global.LdFlags = append(flags.Global.LdFlags, "-Wl,--no-undefined")
+		flags.Global.LdFlags = flags.Global.LdFlags.AppendNoDeps("-Wl,--no-undefined")
 	}
 
 	ldFlags := toolchain.Ldflags(ctx)
-	flags.Global.LdFlags = append(flags.Global.LdFlags, ldFlags.Flags...)
-	flags.LdFlagsDeps = append(flags.LdFlagsDeps, ldFlags.Deps...)
+	flags.Global.LdFlags = flags.Global.LdFlags.Append(ldFlags)
 
 	if !toolchain.Bionic() && ctx.Os() != android.LinuxMusl && !toolchain.Lfi() {
 		if !ctx.Windows() {
 			// Add -ldl, -lpthread, -lm and -lrt to host builds to match the default behavior of device
 			// builds
-			flags.Global.LdFlags = append(flags.Global.LdFlags,
+			flags.Global.LdFlags = flags.Global.LdFlags.AppendNoDeps(
 				"-ldl",
 				"-lpthread",
 				"-lm",
 			)
 			if !ctx.Darwin() {
-				flags.Global.LdFlags = append(flags.Global.LdFlags, "-lrt")
+				flags.Global.LdFlags = flags.Global.LdFlags.AppendNoDeps("-lrt")
 			}
 		}
 	}
 	staticLib := mod.CcLibraryInterface() && mod.Static()
 	if ctx.Host() && !ctx.Windows() && !staticLib {
-		flags.Global.LdFlags = append(flags.Global.LdFlags, RpathFlags(ctx)...)
+		flags.Global.LdFlags = flags.Global.LdFlags.AppendNoDeps(RpathFlags(ctx)...)
 	}
 	if ctx.Device() {
-		flags.Local.LdFlags = append(flags.Local.LdFlags, XomFlags(ctx)...)
+		flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps(XomFlags(ctx)...)
 	}
 	toolchainLdFlags := toolchain.ToolchainLdflags()
-	flags.Global.LdFlags = append(flags.Global.LdFlags, toolchainLdFlags.Flags...)
-	flags.LdFlagsDeps = append(flags.LdFlagsDeps, toolchainLdFlags.Deps...)
+	flags.Global.LdFlags = flags.Global.LdFlags.Append(toolchainLdFlags)
 	return flags
 }
 
@@ -625,7 +623,7 @@ func (linker *baseLinker) linkerFlags(ctx ModuleContext, flags Flags) Flags {
 
 	if toolchain.Glibc() || ctx.Os() == android.Windows || ctx.Os() == android.Darwin {
 		CheckBadHostLdlibs(ctx, "host_ldlibs", linker.Properties.Host_ldlibs)
-		flags.Local.LdFlags = append(flags.Local.LdFlags, linker.Properties.Host_ldlibs...)
+		flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps(linker.Properties.Host_ldlibs...)
 	}
 
 	ldflags := linker.Properties.Ldflags.GetOrDefault(ctx, nil)
@@ -637,13 +635,15 @@ func (linker *baseLinker) linkerFlags(ctx ModuleContext, flags Flags) Flags {
 		// TODO(b/475013705): Remove after vendor code switches to linker_scripts property.
 		// (see CheckBadLinkerFlags)
 		if noLinkerFilesRe.MatchString(flag) {
-			flags.LdFlagsDeps = append(flags.LdFlagsDeps, android.PathForSource(ctx, strings.TrimPrefix(flag, "-Wl,")))
+			flags.Local.LdFlags.Deps = append(flags.Local.LdFlags.Deps, android.PathForSource(ctx, strings.TrimPrefix(flag, "-Wl,")))
 		}
 	}
 
+	flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps(proptools.NinjaAndShellEscapeList(ldflags)...)
+
 	if !BoolDefault(linker.Properties.Pack_relocations, packRelocationsDefault) {
 		// bionic disables relocation packing for compatibility with old apps.
-		flags.Global.LdFlags = append(flags.Global.LdFlags, "-Wl,--pack-dyn-relocs=none")
+		flags.Global.LdFlags = flags.Global.LdFlags.AppendNoDeps("-Wl,--pack-dyn-relocs=none")
 	} else if ctx.Device() {
 		// SHT_RELR relocations are only supported at API level >= 30.
 		// ANDROID_RELR relocations were supported at API level >= 28.
@@ -651,17 +651,15 @@ func (linker *baseLinker) linkerFlags(ctx ModuleContext, flags Flags) Flags {
 		// Do the best we can...
 		// TODO: delete this when our llvm prebuilts have https://github.com/llvm/llvm-project/pull/189758
 		if (!ctx.useSdk() && ctx.minSdkVersion() == "") || CheckSdkVersionAtLeast(ctx, android.FirstShtRelrVersion) {
-			flags.Global.LdFlags = append(flags.Global.LdFlags, "-Wl,--pack-dyn-relocs=android+relr")
+			flags.Global.LdFlags = flags.Global.LdFlags.AppendNoDeps("-Wl,--pack-dyn-relocs=android+relr")
 		} else if CheckSdkVersionAtLeast(ctx, android.FirstAndroidRelrVersion) {
-			flags.Global.LdFlags = append(flags.Global.LdFlags,
+			flags.Global.LdFlags = flags.Global.LdFlags.AppendNoDeps(
 				"-Wl,--pack-dyn-relocs=android+relr",
 				"-Wl,--use-android-relr-tags")
 		} else if CheckSdkVersionAtLeast(ctx, android.FirstPackedRelocationsVersion) {
-			flags.Global.LdFlags = append(flags.Global.LdFlags, "-Wl,--pack-dyn-relocs=android")
+			flags.Global.LdFlags = flags.Global.LdFlags.AppendNoDeps("-Wl,--pack-dyn-relocs=android")
 		}
 	}
-
-	flags.Local.LdFlags = append(flags.Local.LdFlags, proptools.NinjaAndShellEscapeList(ldflags)...)
 
 	// Version_script is not needed when linking stubs lib where the version
 	// script is created from the symbol map file.
@@ -683,15 +681,15 @@ func (linker *baseLinker) linkerFlags(ctx ModuleContext, flags Flags) Flags {
 			if ctx.Darwin() {
 				ctx.AddMissingDependencies([]string{"version_script_not_supported_on_darwin"})
 			} else {
-				flags.Local.LdFlags = append(flags.Local.LdFlags,
-					config.VersionScriptFlagPrefix+versionScript.String())
-				flags.LdFlagsDeps = append(flags.LdFlagsDeps, versionScript.Path())
+				flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps(
+					config.VersionScriptFlagPrefix + versionScript.String())
+				flags.Local.LdFlags.Deps = append(flags.Local.LdFlags.Deps, versionScript.Path())
 
 				if linker.sanitize.isSanitizerEnabled(cfi) {
 					cfiExportsMap := android.PathForSource(ctx, cfiExportsMapPath+"/"+cfiExportsMapFilename)
-					flags.Local.LdFlags = append(flags.Local.LdFlags,
-						config.VersionScriptFlagPrefix+cfiExportsMap.String())
-					flags.LdFlagsDeps = append(flags.LdFlagsDeps, cfiExportsMap)
+					flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps(
+						config.VersionScriptFlagPrefix + cfiExportsMap.String())
+					flags.Local.LdFlags.Deps = append(flags.Local.LdFlags.Deps, cfiExportsMap)
 				}
 			}
 		}
@@ -701,9 +699,9 @@ func (linker *baseLinker) linkerFlags(ctx ModuleContext, flags Flags) Flags {
 			if ctx.Darwin() {
 				ctx.AddMissingDependencies([]string{"dynamic_list_not_supported_on_darwin"})
 			} else {
-				flags.Local.LdFlags = append(flags.Local.LdFlags,
-					"-Wl,--dynamic-list,"+dynamicList.String())
-				flags.LdFlagsDeps = append(flags.LdFlagsDeps, dynamicList.Path())
+				flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps(
+					"-Wl,--dynamic-list," + dynamicList.String())
+				flags.Local.LdFlags.Deps = append(flags.Local.LdFlags.Deps, dynamicList.Path())
 			}
 		}
 
@@ -715,9 +713,9 @@ func (linker *baseLinker) linkerFlags(ctx ModuleContext, flags Flags) Flags {
 				ctx.PropertyErrorf("linker_scripts", "Only supported for ELF files")
 			} else {
 				for _, linkerScriptPath := range linkerScriptPaths {
-					flags.Local.LdFlags = append(flags.Local.LdFlags,
-						"-Wl,--script,"+linkerScriptPath.String())
-					flags.LdFlagsDeps = append(flags.LdFlagsDeps, linkerScriptPath)
+					flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps(
+						"-Wl,--script," + linkerScriptPath.String())
+					flags.Local.LdFlags.Deps = append(flags.Local.LdFlags.Deps, linkerScriptPath)
 				}
 			}
 		}

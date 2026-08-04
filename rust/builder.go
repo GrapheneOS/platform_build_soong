@@ -168,23 +168,21 @@ func TransformSrctoRlib(ctx ModuleContext, mainSrc android.Path, deps PathDeps, 
 }
 
 func TransformHeaderToAbiDump(ctx android.ModuleContext,
-	srcFile android.Path, exportedHeaderFlags string, ccFlags cc.Flags,
+	srcFile android.Path, exportedHeaderFlags cc_config.FlagsWithDeps, ccFlags cc.Flags,
 	depGeneratedHeaders, orderOnly android.Paths, outputFile android.WritablePath) {
 
-	var cFlags []string
-	cFlags = append(cFlags, ccFlags.Global.CommonFlags...)
-	cFlags = append(cFlags, ccFlags.Global.CFlags...)
-	cFlags = append(cFlags, ccFlags.Local.CommonFlags...)
-	cFlags = append(cFlags, ccFlags.Local.CFlags...)
-	cFlags = append(cFlags, ccFlags.SystemIncludeFlags...)
-	cFlags = append(cFlags, ccFlags.NoOverrideFlags...)
-
-	cFlagsStr := strings.Join(cFlags, " ")
+	var cFlags cc_config.FlagsWithDeps
+	cFlags = cFlags.Append(ccFlags.Global.CommonFlags)
+	cFlags = cFlags.Append(ccFlags.Global.CFlags)
+	cFlags = cFlags.Append(ccFlags.Local.CommonFlags)
+	cFlags = cFlags.Append(ccFlags.Local.CFlags)
+	cFlags = cFlags.Append(ccFlags.SystemIncludeFlags)
+	cFlags = cFlags.AppendNoDeps(ccFlags.NoOverrideFlags...)
 
 	cc.TransformSourceToAbiDump(
 		ctx,
 		srcFile,
-		cFlagsStr,
+		cFlags,
 		exportedHeaderFlags,
 		"--dump-function-declarations",
 		depGeneratedHeaders,
