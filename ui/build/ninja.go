@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -150,6 +151,28 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 				args = append(args, "--reapi_address", "unix://"+ctx.RBEProxyAddr.Name)
 			}
 			args = append(args, "--reapi_insecure")
+
+			if config.Environment().IsEnvTrue("SOONG_SISO_COLLECTOR") {
+				if ctx.SisoCollectorAddr == nil {
+					ctx.SisoCollectorAddr = getSisoCollectorSocket(ctx, config)
+				}
+				args = append(args, "--collector_address", "unix://"+ctx.SisoCollectorAddr.Name)
+				metricsLabels, ok := config.Environment().Get("SISO_METRICS_LABELS")
+				if !ok || metricsLabels == "" {
+					labels := []string{
+						"type=developer",
+						"tool=siso",
+						"host_os=" + runtime.GOOS,
+					}
+					metricsLabels = strings.Join(labels, ",")
+				}
+				args = append(args, "--metrics_labels", metricsLabels)
+				args = append(args,
+					"--enable_cloud_monitoring",
+					"--enable_cloud_profiler",
+					"--enable_cloud_trace",
+				)
+			}
 
 			if config.FallbackOnExecError() {
 				sisoExperiments = append(sisoExperiments,
@@ -329,6 +352,7 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 			"RBE_remote_accept_cache",
 			"RBE_remote_update_cache",
 			"RBE_server_address",
+			"RBE_metrics_project",
 			// TODO: remove old FLAG_ variables.
 			"FLAG_compare",
 			"FLAG_exec_root",
