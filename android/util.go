@@ -666,6 +666,16 @@ func AppendIfNotZero[T comparable](slice []T, value T) []T {
 	return slice
 }
 
+// IsSubsetOf returns true if the subset is a subset of the superset.
+func IsSubsetOf[T comparable](subset, superset []T) bool {
+	for _, s := range subset {
+		if !InList(s, superset) {
+			return false
+		}
+	}
+	return true
+}
+
 type bufferedStringWriterCloser struct {
 	*bufio.Writer
 	f *os.File
