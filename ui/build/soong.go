@@ -992,7 +992,7 @@ func loadSoongBuildMetrics(ctx Context, config Config, oldTimestamp time.Time) {
 		if dot := strings.LastIndexByte(desc, '.'); dot >= 0 {
 			desc = desc[dot+1:]
 		}
-		ctx.Tracer.Complete(desc, ctx.Thread,
+		ctx.Tracer.Complete(desc, getThreadID(),
 			event.GetStartTime(), event.GetStartTime()+event.GetRealTime())
 	}
 	for _, event := range soongBuildMetrics.PerfCounters {
@@ -1005,7 +1005,7 @@ func loadSoongBuildMetrics(ctx Context, config Config, oldTimestamp time.Time) {
 					Value: counter.GetValue(),
 				})
 			}
-			ctx.Tracer.CountersAtTime(group.GetName(), ctx.Thread, timestamp, counters)
+			ctx.Tracer.CountersAtTime(group.GetName(), getThreadID(), timestamp, counters)
 		}
 	}
 }

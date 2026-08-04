@@ -37,6 +37,7 @@ bootstrap_go_package {
         "blueprint-microfactory",
         "blueprint-pathtools",
         "blueprint-prebuiltos",
+        "blueprint-syncmap",
         "golang-protobuf-proto",
         "soong-elf",
         "soong-finder",

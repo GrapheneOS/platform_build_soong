@@ -28,6 +28,7 @@ import (
 	"sync/atomic"
 
 	"android/soong/ui/build/paths"
+	"android/soong/ui/metrics"
 )
 
 const (
@@ -63,6 +64,9 @@ func shouldRunCIPDProxy(ctx Context, config Config) bool {
 }
 
 func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
+	e := ctx.BeginTrace(metrics.RunSetupTool, "cipdProxy")
+	defer e.End()
+
 	ctx.Status.Status("Starting CIPD proxy server...")
 
 	socketPath := absPath(ctx, filepath.Join(config.SoongOutDir(), "cipd_proxy.sock"))
