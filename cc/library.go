@@ -317,6 +317,18 @@ type BundleProperties struct {
 	Exclude_root_modules proptools.Configurable[[]string] `android:"arch_variant"`
 	// Exclude_bundled_libs is a list of individual libraries that should be excluded from this bundle.
 	Exclude_bundled_libs proptools.Configurable[[]string] `android:"arch_variant"`
+
+	// Multilib properties allow specifying root modules targeting specific multilib architectures.
+	Multilib struct {
+		// First specifies root modules that apply only to the primary architecture of the device
+		// (e.g. 64-bit on 64-bit devices, or 32-bit on 32-bit devices).
+		First struct {
+			// Root_modules specifies seed entry point modules for the primary architecture.
+			Root_modules []string
+			// Exclude_root_modules specifies excluded entry point modules for the primary architecture.
+			Exclude_root_modules []string
+		}
+	}
 }
 
 // bundleLibraryDecorator is a decorator for cc_library that supports bundling multiple libraries
@@ -329,15 +341,15 @@ type bundleLibraryDecorator struct {
 
 type bundleRootDependencyTag struct {
 	blueprint.BaseDependencyTag
-	// While the list of root modules is generic, modules can be "disabled" on certain device types.
-	// e.g. librs_jni on riscv64
-	android.AlwaysAllowDisabledModuleDependencyTag
-
 	// To distinguish root_modules and exclude_root_modules
 	name string
 }
 
-var _ android.AllowDisabledModuleDependency = (*bundleRootDependencyTag)(nil)
+// Bundles should remain as "platform" available even when root_modules/exclude_modules contain APEX libs,
+// which can be simply ignored.
+func (b bundleRootDependencyTag) ExcludeFromApexContents() {}
+
+var _ android.ExcludeFromApexContentsTag = bundleRootDependencyTag{}
 
 // Used by cc_library_bundle.root_modules
 var bundleRootDepTag = bundleRootDependencyTag{name: "include"}
@@ -351,13 +363,20 @@ func (bundle *bundleLibraryDecorator) linkerDeps(ctx DepsContext, deps Deps) Dep
 	variations := append(ctx.Target().Variations(), ctx.Module().ImageVariation())
 	includeRoots := bundle.BundleProperties.Root_modules.GetOrDefault(ctx, nil)
 	excludeRoots := bundle.BundleProperties.Exclude_root_modules.GetOrDefault(ctx, nil)
+
+	targets := ctx.Config().Targets[android.Android]
+	if len(targets) > 0 && ctx.Target().Arch.ArchType == targets[0].Arch.ArchType {
+		includeRoots = append(includeRoots, bundle.BundleProperties.Multilib.First.Root_modules...)
+		excludeRoots = append(excludeRoots, bundle.BundleProperties.Multilib.First.Exclude_root_modules...)
+	}
+
 	for _, root := range android.RemoveListFromList(includeRoots, excludeRoots) {
-		if ctx.OtherModuleFarDependencyVariantExists(variations, root) {
+		if ctx.OtherModuleExists(root) {
 			ctx.AddFarVariationDependencies(variations, bundleRootDepTag, root)
 		}
 	}
 	for _, root := range excludeRoots {
-		if ctx.OtherModuleFarDependencyVariantExists(variations, root) {
+		if ctx.OtherModuleExists(root) {
 			ctx.AddFarVariationDependencies(variations, bundleExcludeRootDepTag, root)
 		}
 	}
@@ -476,10 +495,9 @@ func (bundle *bundleLibraryDecorator) link(ctx ModuleContext,
 
 // Installs the bundle along with the symlinks to the bundled libraries.
 func (bundle *bundleLibraryDecorator) install(ctx ModuleContext, file android.Path) {
-	// They are installed in subdir("bundles").
-	bundle.baseInstaller.subDir = "bundles"
+	// Bundled libraries are overridden by the symlinks that point to the bundle
 	for _, symlink := range bundle.bundledLibNames {
-		ctx.InstallAbsoluteSymlink(bundle.baseInstaller.installDir(ctx), symlink, file.Base())
+		ctx.PackageAbsoluteSymlinkWithHighPriority(bundle.baseInstaller.installDir(ctx), symlink, file.Base())
 	}
 
 	bundle.baseInstaller.install(ctx, file)
@@ -582,10 +600,15 @@ func bundleDepsMutator(ctx android.BottomUpMutatorContext) {
 			if c.NotInPlatform() {
 				return
 			}
+			isBinary := c.Binary()
+			isShared := c.CcLibraryInterface() && c.Shared()
+			if !isBinary && !isShared {
+				return
+			}
 
 			sharedLibsBuilder := depset.NewBuilder[string](depset.POSTORDER)
 			stubLibsBuilder := depset.NewBuilder[string](depset.POSTORDER)
-			if c.CcLibraryInterface() {
+			if isShared {
 				sharedLibsBuilder.Direct(ctx.ModuleName())
 			}
 			// Automatically register NDK, LLNDK, and Stubs variants as non-bundleable stub libraries
