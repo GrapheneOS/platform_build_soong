@@ -1464,7 +1464,7 @@ func (c *RuleBuilderCommand) getToolModule(tool string) ModuleProxy {
 		}
 	}
 
-	if !c.rule.sandboxDisabled && !ctxInfo.allowlisted && toolModule.IsNil() {
+	if !ctxInfo.allowlisted && toolModule.IsNil() {
 		if ctx.Config().AllowMissingDependencies() {
 			c.rule.MissingDeps([]string{tool})
 		} else {

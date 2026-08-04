@@ -177,7 +177,7 @@ class ArtlessDenylistGeneratorTest(unittest.TestCase):
                                                         version_file,
                                                         blocked_symbol_list_file,
                                                         self.filter,
-                                                        'libfoo.map.txt')
+                                                        'libfoo')
 
         versions = [
             symbolfile.Version('VERSION_1', None, Tags(), [
@@ -208,7 +208,7 @@ class ArtlessDenylistGeneratorTest(unittest.TestCase):
         self.assertEqual(expected_src, src_file.getvalue())
 
         expected_blocked = textwrap.dedent("""\
-            # libfoo.map.txt
+            # libfoo
             foo
         """)
         self.assertEqual(expected_blocked, blocked_symbol_list_file.getvalue())

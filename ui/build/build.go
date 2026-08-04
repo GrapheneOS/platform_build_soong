@@ -26,6 +26,7 @@ import (
 	"text/template"
 
 	"android/soong/elf"
+	"android/soong/ui/bonsai"
 	"android/soong/ui/metrics"
 )
 
@@ -384,6 +385,11 @@ func Build(ctx Context, config Config) {
 	genKatiSuffix(ctx, config)
 
 	if what&RunSoong != 0 {
+		func() {
+			e := ctx.BeginTrace(metrics.Total, "bonsai_generator")
+			defer e.End()
+			bonsai.RunGenerator(ctx, config)
+		}()
 		runSoong(ctx, config, what&RunBuildTests != 0)
 	}
 

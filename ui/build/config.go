@@ -201,6 +201,9 @@ type configImpl struct {
 
 	// Paths to all the soong_used_env_vars.txt files in the tree
 	usedEnvVarFiles []string
+
+	// Paths to all the TEST_MAPPING files in the tree
+	testMappingFiles []string
 }
 
 type NinjaWeightListSource uint
@@ -2375,6 +2378,10 @@ func (c *configImpl) IsActionSandboxedBuild() bool {
 	return ok && sandboxing == "nsjail"
 }
 
+func (c *configImpl) UsesExtraDevBuildRbeActions() bool {
+	return c.Environment().IsEnvTrue("SOONG_EXTRA_DEV_BUILD_RBE_ACTIONS")
+}
+
 func GetMetricsUploader(topDir string, env *Environment) string {
 	if p, ok := env.Get("METRICS_UPLOADER"); ok {
 		metricsUploader := filepath.Join(topDir, p)
@@ -2487,4 +2494,8 @@ func readReleaseConfigJSON(ctx Context, config *configImpl, path string) {
 		ctx.Fatalf("failed to parse json file %q: %s", path, err.Error())
 	}
 	config.releaseConfigVars = data.BuildFlags
+}
+
+func (c *configImpl) TestMappingFiles() []string {
+	return c.testMappingFiles
 }

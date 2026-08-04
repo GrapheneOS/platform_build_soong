@@ -277,6 +277,11 @@ func createDesktopImages(ctx android.LoadHookContext, partitions allGeneratedPar
 			futilityModule = "futility-wrapper"
 		}
 
+		var bootconfig *string
+		if name := getVendorBootConfigImgName(ctx); name != "" {
+			bootconfig = proptools.StringPtr(":" + name)
+		}
+
 		ctx.CreateModule(
 			filesystem.DesktopProvisionImageFactory,
 			&struct{ Name *string }{Name: proptools.StringPtr(packProvisionImageName)},
@@ -286,6 +291,8 @@ func createDesktopImages(ctx android.LoadHookContext, partitions allGeneratedPar
 				Fragments:          fragments,
 				Out:                proptools.StringPtr("provision.bin"),
 
+				Cmdline:                          partitionVars.InternalKernelCmdline,
+				Bootconfig:                       bootconfig,
 				Console_port:                     proptools.StringPtr(partitionVars.ProvisionConsolePort),
 				Console_baud:                     proptools.StringPtr(partitionVars.ProvisionConsoleBaud),
 				Board_mkbootimg_args:             proptools.StringPtr(boardMkbootimgArgs),

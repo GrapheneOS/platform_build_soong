@@ -226,8 +226,8 @@ func FindSources(ctx Context, config Config, f *finder.Finder) {
 	}
 
 	// Recursively look for all TEST_MAPPING files.
-	testMappings := f.FindNamedAt(".", "TEST_MAPPING")
-	err = dumpListToFile(ctx, config, testMappings, filepath.Join(dumpDir, "TEST_MAPPING.list"))
+	config.testMappingFiles = f.FindNamedAt(".", "TEST_MAPPING")
+	err = dumpListToFile(ctx, config, config.testMappingFiles, filepath.Join(dumpDir, "TEST_MAPPING.list"))
 	if err != nil {
 		ctx.Fatalf("Could not find TEST_MAPPING: %v", err)
 	}

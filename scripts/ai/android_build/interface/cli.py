@@ -40,41 +40,12 @@ from api.build import ProgressCallbackType, BuildError
 # Import defs to ensure tools are registered
 import interface.defs
 from interface.registry import TOOLS
-from interface.server import MCPServer
-
-def generate_mcp_config_data() -> dict[str, Any]:
-    """Generates the MCP configuration dictionary."""
-    # Note: We do not need to list tools here. The Agent discovers tools dynamically at runtime.
-    # The output structure is for mcpServers configuration.
-
-    return {
-      "mcpServers": {
-        "android_build": {
-          "command": "python3",
-          "args": [
-            "${ANDROID_BUILD_TOP}/build/soong/scripts/ai/android_build/interface/cli.py"
-          ],
-          "env": {
-            "PYTHONPATH": "${ANDROID_BUILD_TOP}/build/soong/scripts/ai/android_build"
-          }
-        }
-      }
-    }
-
-
 
 def main() -> None:
     android_build_top = find_repo_root()
-    # If no arguments are provided, run as MCP Server
-    if len(sys.argv) == 1:
-        server = MCPServer()
-        server.run()
-        sys.exit(0)
 
     parser = argparse.ArgumentParser(description="Android Build AI Agent Interface")
     parser.add_argument("--debug", action="store_true", help="Enable debug output (tracebacks)")
-    parser.add_argument("--print-registration-cmd", action="store_true", help="Print the command to register this MCP server")
-    parser.add_argument("--generate-mcp-config", action="store_true", help="Generate the mcp.json configuration file")
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
     # Dynamically generate subcommands from the registry
@@ -87,42 +58,6 @@ def main() -> None:
     progress_parser.add_argument("--watch", action="store_true", help="Stream a live, animating progress bar on the console")
 
     args = parser.parse_args()
-
-    # settings.json location: Current Working Directory for output
-    settings_file = Path.cwd() / "settings.json"
-
-    if args.generate_mcp_config:
-        config_data = generate_mcp_config_data()
-        with open(settings_file, "w") as f:
-            json.dump(config_data, f, indent=2)
-        print(f"Generated {settings_file}")
-        sys.exit(0)
-
-    if args.print_registration_cmd:
-        # Generate config in-memory
-        config_data = generate_mcp_config_data()
-
-        server_config = config_data.get("mcpServers", {}).get("android_build")
-        if not server_config:
-            print("Error: Invalid configuration (missing 'mcpServers.android_build').", file=sys.stderr)
-            sys.exit(1)
-
-        cmd = server_config["command"]
-        script_args = [arg.replace("${ANDROID_BUILD_TOP}", str(android_build_top)) for arg in server_config["args"]]
-        env_vars = {k: v.replace("${ANDROID_BUILD_TOP}", str(android_build_top)) for k, v in server_config.get("env", {}).items()}
-        # Format the command according to gemini mcp add help:
-        # gemini mcp add [options] <name> <commandOrUrl> [args...]
-
-        # Positional arguments: name, commandOrUrl, args...
-        name = "android_build"
-        command_or_url = cmd
-        args_str = " ".join([f"'{arg}'" for arg in script_args])
-
-        # Options
-        env_str = " ".join([f"-e {k}='{v}'" for k, v in env_vars.items()])
-
-        print(f"gemini mcp add {name} {command_or_url} {args_str} {env_str} --trust")
-        sys.exit(0)
 
     if not args.command:
         parser.print_help()
