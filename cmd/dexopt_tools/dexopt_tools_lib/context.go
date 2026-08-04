@@ -225,12 +225,6 @@ type permissionsXml struct {
 	ApexLibraries []libraryXmlNode `xml:"apex-library"`
 }
 
-type configXml struct {
-	XMLName       xml.Name         `xml:"config"`
-	Libraries     []libraryXmlNode `xml:"library"`
-	ApexLibraries []libraryXmlNode `xml:"apex-library"`
-}
-
 type libraryXmlNode struct {
 	Name                  string `xml:"name,attr"`
 	File                  string `xml:"file,attr"`
@@ -309,11 +303,6 @@ func (ctx *Context) InitSharedLibraries() (map[string]*SharedLibrary, error) {
 		var permXml permissionsXml
 		if err := xml.Unmarshal(data, &permXml); err == nil && permXml.XMLName.Local == "permissions" {
 			nodes = append(permXml.Libraries, permXml.ApexLibraries...)
-		} else {
-			var cfgXml configXml
-			if err := xml.Unmarshal(data, &cfgXml); err == nil && cfgXml.XMLName.Local == "config" {
-				nodes = append(cfgXml.Libraries, cfgXml.ApexLibraries...)
-			}
 		}
 
 		for _, node := range nodes {
