@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/ioutil"
 	"math/rand"
 	"os"
 	"os/exec"
@@ -264,15 +263,16 @@ func loadEnvConfig(ctx Context, config *configImpl, bc string) error {
 	}
 	for _, dir := range configDirs {
 		cfgFile := filepath.Join(os.Getenv("TOP"), dir, fmt.Sprintf("%s.%s", bc, jsonSuffix))
-		envVarsJSON, err := ioutil.ReadFile(cfgFile)
-		if err != nil {
+		envVarsJSON, err := os.ReadFile(cfgFile)
+		if os.IsNotExist(err) {
 			continue
+		} else if err != nil {
+			return err
 		}
 		ctx.Verbosef("Loading config file %v\n", cfgFile)
 		var envVars map[string]map[string]string
 		if err := json.Unmarshal(envVarsJSON, &envVars); err != nil {
-			fmt.Fprintf(os.Stderr, "Env vars config file %s did not parse correctly: %s", cfgFile, err.Error())
-			continue
+			return fmt.Errorf("Env vars config file %s did not parse correctly: %s", cfgFile, err.Error())
 		}
 		for k, v := range envVars["env"] {
 			if os.Getenv(k) != "" {
@@ -422,7 +422,7 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 
 	if bc != "" {
 		if err := loadEnvConfig(ctx, ret, bc); err != nil {
-			ctx.Fatalln("Failed to parse env config files: %v", err)
+			ctx.Fatalln("Failed to parse env config files:", err)
 		}
 		if !ret.canSupportRBE() {
 			// Explicitly set USE_RBE env variable to false when we cannot run
