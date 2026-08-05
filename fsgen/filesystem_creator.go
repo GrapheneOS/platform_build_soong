@@ -475,6 +475,16 @@ func (f *filesystemCreator) createInternalModules(ctx android.LoadHookContext) {
 	var systemOtherImageName string
 	if buildingSystemOtherImage(partitionVars) {
 		systemOtherImageName = generatedModuleNameForPartition(ctx.Config(), "system_other")
+		validPartitions = append(validPartitions, generatedPartitionData{
+			partitionType: "system_other",
+			moduleName:    systemOtherImageName,
+			supported:     true,
+		})
+		partitions = append(partitions, generatedPartitionData{
+			partitionType: "system_other",
+			moduleName:    systemOtherImageName,
+			supported:     true,
+		})
 	}
 
 	var superImageSubpartitions []string
@@ -672,6 +682,9 @@ func (f *filesystemCreator) createDeviceModule(
 	}
 	if modName := partitions.nameForType("vendor"); modName != "" && !android.InList("vendor", superImageSubPartitions) {
 		partitionProps.Vendor_partition_name = proptools.StringPtr(modName)
+	}
+	if modName := partitions.nameForType("system_other"); modName != "" && !android.InList("system_other", superImageSubPartitions) {
+		partitionProps.System_other_partition_name = proptools.StringPtr(modName)
 	}
 	if modName := partitions.nameForType("product"); modName != "" && !android.InList("product", superImageSubPartitions) {
 		if buildingProductImage(partitionVars) {
@@ -2229,8 +2242,9 @@ func (f *filesystemCreator) GenerateAndroidBuildActions(ctx android.ModuleContex
 			"pvmfw",
 			"ota_recovery_ramdisk",
 			"ota_recovery_dlkm",
+			"system_other",
 		}) {
-			continue // Make packaging does not create a filter file for this partition.
+			continue // Make packaging does not create a filter file for this partition or it is exported dynamically.
 		}
 		diffTestFile := f.createSoongMakeFileListDiffTest(ctx, partitionType, partitions.nameForType(partitionType))
 		diffTestFiles = append(diffTestFiles, diffTestFile)

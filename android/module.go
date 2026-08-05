@@ -92,6 +92,7 @@ type Module interface {
 	InstallInProduct() bool
 	InstallInVendor() bool
 	InstallInSystemExt() bool
+	InstallInSystemOther() bool
 	InstallInSystemDlkm() bool
 	InstallInVendorDlkm() bool
 	InstallInOdmDlkm() bool
@@ -413,6 +414,11 @@ type commonProperties struct {
 	// whether this module extends system. When set to true, it is installed into /system_ext
 	// (or /system/system_ext if system_ext partition does not exist).
 	System_ext_specific *bool
+
+	// whether this module is installed into /system_other.
+	// This is restricted by a neverallow rule and can only be set by modules auto-generated from
+	// PRODUCT_COPY_FILES to prevent people from installing arbitrary packages onto system_other.
+	System_other_specific *bool
 
 	// Whether this module is installed to recovery partition
 	Recovery *bool
@@ -1523,6 +1529,8 @@ func (m *ModuleBase) PartitionTag(config DeviceConfig) string {
 		if config.SystemExtPath() == "system_ext" {
 			partition = "system_ext"
 		}
+	} else if m.InstallInSystemOther() {
+		partition = "system_other"
 	} else if m.InstallInRamdisk() {
 		partition = "ramdisk"
 	} else if m.InstallInVendorRamdisk() {
@@ -1719,6 +1727,10 @@ func (m *ModuleBase) InstallInVendor() bool {
 
 func (m *ModuleBase) InstallInSystemExt() bool {
 	return Bool(m.commonProperties.System_ext_specific)
+}
+
+func (m *ModuleBase) InstallInSystemOther() bool {
+	return Bool(m.commonProperties.System_other_specific)
 }
 
 func (m *ModuleBase) InstallInRoot() bool {
