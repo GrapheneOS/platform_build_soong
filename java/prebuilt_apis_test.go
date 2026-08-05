@@ -79,9 +79,9 @@ func TestPrebuiltApis_WithExtensions(t *testing.T) {
 				"2": {"foo", "bar"},
 			}),
 		).RunTest(t)
-		foo_input = result.ModuleForTests(t, "foo.api.public.latest", "").Rule("generator").Implicits[0].String()
-		bar_input = result.ModuleForTests(t, "bar.api.public.latest", "").Rule("generator").Implicits[0].String()
-		baz_input = result.ModuleForTests(t, "baz.api.public.latest", "").Rule("generator").Implicits[0].String()
+		foo_input = result.ModuleForTests(t, "foo.api.public.latest", "").Rule("generator").Implicits[1].String()
+		bar_input = result.ModuleForTests(t, "bar.api.public.latest", "").Rule("generator").Implicits[1].String()
+		baz_input = result.ModuleForTests(t, "baz.api.public.latest", "").Rule("generator").Implicits[1].String()
 		return
 	}
 	// Extension 2 is the latest for both foo and bar, finalized after the base extension version.
@@ -115,9 +115,9 @@ func TestPrebuiltApis_WithMixedVersionCodes(t *testing.T) {
 				"current": {"foo", "bar"},
 			}),
 		).RunTest(t)
-		foo_input = result.ModuleForTests(t, "foo.api.public.latest", "").Rule("generator").Implicits[0].String()
-		bar_input = result.ModuleForTests(t, "bar.api.public.latest", "").Rule("generator").Implicits[0].String()
-		baz_input = result.ModuleForTests(t, "baz.api.public.latest", "").Rule("generator").Implicits[0].String()
+		foo_input = result.ModuleForTests(t, "foo.api.public.latest", "").Rule("generator").Implicits[1].String()
+		bar_input = result.ModuleForTests(t, "bar.api.public.latest", "").Rule("generator").Implicits[1].String()
+		baz_input = result.ModuleForTests(t, "baz.api.public.latest", "").Rule("generator").Implicits[1].String()
 		return
 	}
 	// 34 is the latest for baz, 34.1 is the latest for both foo & bar
@@ -154,7 +154,7 @@ func TestPrebuiltApis_NextApiDir(t *testing.T) {
 
 		mod := result.ModuleForTests(t, "foo-incompatibilities.api.public.latest", "")
 		rule := mod.Rule("generator")
-		src := rule.Implicits[0].String()
+		src := rule.Implicits[1].String()
 
 		expectedPath := "prebuilts/sdk/dev/public/api/foo-incompatibilities.txt"
 		android.AssertStringEquals(t, "Expected incompatibilities source", expectedPath, src)

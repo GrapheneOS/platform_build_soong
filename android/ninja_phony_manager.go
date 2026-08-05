@@ -61,10 +61,6 @@ func (m *moduleContext) CreateNinjaPhonyOnce(args CNPOArgs) Path {
 		return nil
 	}
 
-	if len(globs) == 0 {
-		return nil
-	}
-
 	// Prevent whole-tree globs because they are very slow.
 	// Exempt unit tests because there are many existing unit tests that place modules at the root
 	// of the virtual filesystem, which leads to whole-tree globs.

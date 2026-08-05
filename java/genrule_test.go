@@ -15,7 +15,6 @@
 package java
 
 import (
-	"reflect"
 	"strings"
 	"testing"
 
@@ -65,7 +64,7 @@ func TestGenruleCmd(t *testing.T) {
 
 	gen := ctx.ModuleForTests(t, "gen", "android_common").Output("out")
 	expected := []string{"foo"}
-	if !reflect.DeepEqual(expected, gen.Implicits.Strings()[:len(expected)]) {
+	if !android.IsSubsetOf(expected, gen.Implicits.Strings()) {
 		t.Errorf(`want arm inputs %v, got %v`, expected, gen.Implicits.Strings())
 	}
 }

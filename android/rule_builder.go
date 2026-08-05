@@ -309,11 +309,6 @@ func (r *RuleBuilder) Inputs() Paths {
 	for _, c := range r.commands {
 		cmdInputs := append(c.inputs, c.implicits...)
 		for _, input := range cmdInputs {
-			if r.sbox || r.nsjail {
-				if _, isPhony := input.(PhonyPath); isPhony {
-					continue
-				}
-			}
 			inputStr := input.String()
 			if _, isOutput := outputs[inputStr]; !isOutput {
 				if _, isDepFile := depFiles[inputStr]; !isDepFile {
@@ -595,6 +590,14 @@ func (r *RuleBuilder) Remote(options ...RuleBuilderRemoteOptions) *RuleBuilder {
 
 var sandboxEnvOnceKey = NewOnceKey("sandbox_environment_variables")
 
+func filterPhonyPaths(paths Paths) Paths {
+	_, realPaths := FilterPathListPredicate(paths, func(p Path) bool {
+		_, isPhony := p.(PhonyPath)
+		return !isPhony
+	})
+	return realPaths
+}
+
 // Build adds the built command line to the build graph, with dependencies on Inputs and Tools, and output files for
 // Outputs.
 func (r *RuleBuilder) Build(name string, desc string) {
@@ -701,7 +704,7 @@ func (r *RuleBuilder) Build(name string, desc string) {
 		}
 		allNsjailBindmounts := []nsjailMounts{}
 
-		for _, input := range inputs {
+		for _, input := range filterPhonyPaths(inputs) {
 			allNsjailBindmounts = append(allNsjailBindmounts, nsjailMounts{src: input.String(), dst: r.nsjailPathForInputRel(input)})
 		}
 		for _, input := range r.OrderOnlys() {
@@ -788,7 +791,7 @@ func (r *RuleBuilder) Build(name string, desc string) {
 		}
 
 		// add copy rules to the manifest to copy each input into the sbox directory.
-		for _, input := range inputs {
+		for _, input := range filterPhonyPaths(inputs) {
 			command.CopyBefore = append(command.CopyBefore, &sbox_proto.Copy{
 				From: proto.String(input.String()),
 				To:   proto.String(r.sboxPathForInputRel(input)),
@@ -963,7 +966,7 @@ func (r *RuleBuilder) Build(name string, desc string) {
 			var remoteRspFiles Paths
 			var remoteInputs Paths
 
-			remoteInputs = append(remoteInputs, inputs...)
+			remoteInputs = append(remoteInputs, filterPhonyPaths(inputs)...)
 			remoteInputs = append(remoteInputs, tools...)
 
 			for _, rspFile := range rspFiles {
