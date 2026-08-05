@@ -972,7 +972,11 @@ func buildCompatibilitySuitePackage(
 			cmd.
 				FlagWithArg("-e ", subdir+"/testcases/"+testSuiteName+".dynamic").
 				FlagWithInput("-f ", suite.DynamicConfig)
-			builder.Command().BuiltTool("cp").Input(suite.DynamicConfig).Output(hostOutTestCases.Join(ctx, testSuiteName+".dynamic"))
+			ctx.Build(pctx, android.BuildParams{
+				Rule:   android.CpRule,
+				Input:  suite.DynamicConfig,
+				Output: hostOutTestCases.Join(ctx, testSuiteName+".dynamic"),
+			})
 		}
 
 		cmd.FlagWithArg("-C ", hostOutSuite.String())
