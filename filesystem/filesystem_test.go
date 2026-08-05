@@ -1220,6 +1220,64 @@ func TestCrossPartitionVintfInstalls(t *testing.T) {
 	}
 }
 
+func TestCrossPartitionVintfInstalls_PhonySystemToSystemExt(t *testing.T) {
+	t.Parallel()
+	result := fixture.RunTestWithBp(t, `
+		android_filesystem {
+			name: "my_system_image",
+			is_auto_generated: true,
+			deps: [
+				"myphony",
+			],
+		}
+
+		android_filesystem {
+			name: "my_system_ext_image",
+			partition_type: "system_ext",
+			deps: [
+				"system_ext_bin",
+			],
+		}
+
+		phony {
+			name: "myphony",
+			required: [
+				"system_ext_bin",
+			],
+		}
+
+		cc_binary {
+			name: "system_ext_bin",
+			stl: "none",
+			system_ext_specific: true,
+			vintf_fragments: [
+				"system_ext_manifest.xml",
+			],
+		}
+	`)
+
+	systemImage := result.ModuleForTests(t, "my_system_image", "android_common")
+	inputs := systemImage.Output("staging_dir.timestamp").Implicits
+	for _, input := range inputs {
+		android.AssertStringDoesNotContain(t,
+			"my_system_image should not include vintf manifest of a system_ext binary",
+			input.String(),
+			"system_ext_manifest.xml",
+		)
+	}
+
+	systemExtImage := result.ModuleForTests(t, "my_system_ext_image", "android_common")
+	inputs = systemExtImage.Output("staging_dir.timestamp").Implicits
+	found := false
+	for _, input := range inputs {
+		if input.Base() == "system_ext_manifest.xml" {
+			found = true
+			break
+		}
+	}
+	android.AssertBoolEquals(t, "my_system_ext_image must include system_ext_manifest.xml", true, found)
+}
+
 func TestRamdiskFragmentInBootImg(t *testing.T) {
 	t.Parallel()
 	result := fixture.RunTestWithBp(t, `

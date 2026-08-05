@@ -655,6 +655,17 @@ func (p *PackagingBase) GatherPackagingSpecsWithFilterAndModifier(ctx ModuleCont
 		if interPartitionDepTag, ok := depTag.(InterPartitionIncludeVintfsInterface); ok {
 			return interPartitionDepTag.IncludeVintfs()
 		}
+		if filter != nil {
+			childPartition := OtherModulePointerProviderOrDefault(ctx, child, CommonModuleInfoProvider).PartitionTag
+			if childPartition == "" {
+				childPartition = "system"
+			}
+			var ps PackagingSpec
+			ps.SetPartition(childPartition)
+			if !filter(ps) {
+				return true
+			}
+		}
 		owner := OtherModuleNameWithPossibleOverride(ctx, child)
 		modulesToVintfFragmentsPaths[owner] = getVintFragmentsPaths(ctx, child)
 		return true
