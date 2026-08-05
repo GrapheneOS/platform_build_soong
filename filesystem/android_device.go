@@ -428,6 +428,10 @@ func (a *androidDevice) getCustomPartitionFilesystemInfos(ctx android.ModuleCont
 	var fsInfos []FilesystemInfo
 	for _, customPartition := range a.partitionProps.Custom_partitions {
 		customPartitionModule := ctx.GetDirectDepProxyWithTag(customPartition, customPartitionDepTag)
+		if customPartitionModule.IsNil() {
+			ctx.PropertyErrorf("custom_partitions", "custom partition %s module not found", customPartition)
+			continue
+		}
 		if info, ok := android.OtherModuleProvider(ctx, customPartitionModule, FilesystemProvider); ok {
 			fsInfos = append(fsInfos, info)
 		} else {
