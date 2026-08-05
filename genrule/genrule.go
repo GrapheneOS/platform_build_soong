@@ -728,8 +728,12 @@ func (g *Module) generateCommonBuildActions(ctx android.ModuleContext) {
 			// zip all the per-shard directories into a single zip.
 			outputFiles = append(outputFiles, task.copyTo...)
 			copyFrom = append(copyFrom, task.out.Paths()...)
-			zipArgs.WriteString(" -C " + task.genDir.String())
-			zipArgs.WriteString(android.JoinWithPrefix(task.out.Strings(), " -f "))
+			zipArgs.WriteString(" -C ")
+			zipArgs.WriteString(task.genDir.String())
+			for _, out := range task.out.Strings() {
+				zipArgs.WriteString(" -f ")
+				zipArgs.WriteString(out)
+			}
 		} else {
 			outputFiles = append(outputFiles, task.out...)
 		}
