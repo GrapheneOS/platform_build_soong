@@ -342,9 +342,21 @@ func Build(ctx Context, config Config) {
 		close(rbeCh)
 	}
 
+	cipdCh := make(chan bool)
 	if config.RunCIPDProxyServer() && shouldRunCIPDProxy(ctx, config) {
-		cipdProxy := startCIPDProxyServer(ctx, config)
-		defer cipdProxy.Stop(ctx)
+		var cipdProxy *cipdProxy
+		go func() {
+			cipdProxy = startCIPDProxyServer(ctx, config)
+			close(cipdCh)
+		}()
+		defer func() {
+			<-cipdCh
+			if cipdProxy != nil {
+				cipdProxy.Stop(ctx)
+			}
+		}()
+	} else {
+		close(cipdCh)
 	}
 
 	CollectEarlyReleaseConfig(ctx, config, mapsCh)
@@ -423,6 +435,9 @@ func Build(ctx Context, config Config) {
 		// If there was a ctx.Fatal in startReproxy, rethrow it.
 		panic(rbePanic)
 	}
+
+	// Wait for cipdProxy to finish launching
+	<-cipdCh
 
 	if what&RunNinja != 0 {
 		if what&RunKati != 0 {
