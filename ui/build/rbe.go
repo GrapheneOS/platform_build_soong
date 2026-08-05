@@ -349,6 +349,52 @@ func getRBEProject(ctx Context, config Config) string {
 	return project
 }
 
+func startSisoCollector(ctx Context, config Config) {
+	project := getRBEProject(ctx, config)
+	if project == "" {
+		return
+	}
+	if !config.Environment().IsEnvTrue("SOONG_SISO_COLLECTOR") {
+		return
+	}
+
+	e := ctx.BeginTrace(metrics.RunSetupTool, "siso_collector")
+	defer e.End()
+
+	ctx.Status.Status("Starting siso collector...")
+	executable := config.SisoBin()
+	sisoCollectorAddr := getSisoCollectorSocket(ctx, config)
+	ctx.SisoCollectorAddr = sisoCollectorAddr
+	args := []string{
+		"collector",
+		"--collector_address", fmt.Sprintf("unix://%s", sisoCollectorAddr.Name),
+		"--project", project,
+	}
+
+	cmd := Command(ctx, config, e, "startSisoCollector bootstrap", executable, args...)
+	ctx.Printf("Starting siso collector\n")
+	ctx.Verbosef("siso collector command: %s\n", cmd)
+	cmd.Stdin = strings.NewReader("")
+
+	if err := cmd.Start(); err != nil {
+		ctx.Fatalf("Unable to start siso collector\nFAILED: siso collector failed with: %v\n%s\n", err)
+	}
+	ctx.SisoCollectorCmd = cmd
+}
+
+func getSisoCollectorSocket(ctx Context, config Config) *paths.SocketAddr {
+	rel_socket := filepath.Join(config.OutDir(), "siso_collector.socket")
+	abs_socket, err := filepath.Abs(rel_socket)
+	if err != nil {
+		ctx.Fatalf("Could not resolve %s to an absolute path: %v\n", rel_socket, err)
+	}
+	addr, err := paths.SocketAddrFactory(abs_socket, paths.UsedInNsjail)
+	if err != nil {
+		ctx.Fatalf("Error creating socket address: %v", err)
+	}
+	return addr
+}
+
 func startReproxy(ctx Context, config Config) {
 	e := ctx.BeginTrace(metrics.RunSetupTool, "rbe_bootstrap")
 	defer e.End()
@@ -385,6 +431,15 @@ func stopRBE(ctx Context, config Config) {
 				ctx.Printf("failed to clean up rbe proxy socket %s: %v.\n", ctx.RBEProxyAddr.OriginalName, err)
 			}
 			ctx.RBEProxyAddr.Cleanup()
+		}
+		if ctx.SisoCollectorCmd != nil {
+			ctx.SisoCollectorCmd.Kill()
+		}
+		if ctx.SisoCollectorAddr != nil {
+			if err := os.Remove(ctx.SisoCollectorAddr.OriginalName); err != nil && !os.IsNotExist(err) {
+				ctx.Printf("failed to clean up siso collector socket %s: %v.\n", ctx.SisoCollectorAddr.OriginalName, err)
+			}
+			ctx.SisoCollectorAddr.Cleanup()
 		}
 	}
 

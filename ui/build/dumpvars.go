@@ -323,6 +323,9 @@ func Banner(config Config, make_vars map[string]string) string {
 		fmt.Fprintf(b, "SOONG_PARTIAL_ANALYSIS=%s\n", config.partialAnalysisTargets)
 	}
 
+	if config.Environment().IsEnvTrue("SOONG_SISO_COLLECTOR") {
+		fmt.Fprintf(b, "SOONG_SISO_COLLECTOR=%t\n", true)
+	}
 	if config.EnableTwoPhaseCaching() {
 		fmt.Fprintf(b, "SOONG_TWO_PHASE_CACHING=%t\n", true)
 	}

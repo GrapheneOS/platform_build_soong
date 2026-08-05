@@ -879,6 +879,120 @@ func TestCrossPartitionRequiredModules(t *testing.T) {
 	)
 }
 
+func TestBuildingSystemOtherImage(t *testing.T) {
+	result := android.GroupFixturePreparers(
+		android.PrepareForIntegrationTestWithAndroid,
+		android.PrepareForTestWithAndroidBuildComponents,
+		android.PrepareForTestWithAllowMissingDependencies,
+		filesystem.PrepareForTestWithFilesystemBuildComponents,
+		prepareForTestWithFsgenBuildComponents,
+		java.PrepareForTestWithJavaBuildComponents,
+		prepareMockRamdiksNodeList,
+		prepareForTestWithDefaultSystemDeps,
+		android.PrepareForTestWithHostTools("conv_linker_config", "aconfig", "soong_zip", "sbox", "sefcontext_compile", "fileslist", "apexd_host", "checkvintf", "merge_sysconfig", "build_image", "host_init_verifier", "mkbootfs", "lz4", "avbtool", "fec"),
+		android.FixtureMergeMockFs(android.MockFS{
+			"external/avb/test/data/testkey_rsa4096.pem": nil,
+			"build/soong/fsgen/Android.bp": []byte(`
+			soong_filesystem_creator {
+				name: "foo",
+			}
+			`),
+			"A.java": nil,
+		}),
+		android.FixtureModifyConfig(func(config android.Config) {
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductPackagesSet = createProductPackagesSet([]string{"libfoo", "libbar"})
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BuildingSystemOtherImage = true
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.PartitionQualifiedVariables =
+				map[string]android.PartitionQualifiedVariablesType{
+					"system": {
+						BoardFileSystemType: "ext4",
+						BuildingImage:       true,
+					},
+					"system_other": {
+						BoardFileSystemType: "ext4",
+						BuildingImage:       true,
+					},
+				}
+		}),
+	).RunTestWithBp(t, `
+java_library {
+	name: "libfoo",
+	srcs: ["A.java"],
+	installable: true,
+	system_other_specific: true,
+}
+java_library {
+	name: "libbar",
+	srcs: ["A.java"],
+	installable: true,
+	system_other_specific: true,
+	overrides: ["libfoo"],
+}
+	`)
+	systemOtherImg := result.ModuleForTests(t, "test_product_generated_system_other_image", "android_common")
+	var packagingProps android.PackagingProperties
+	for _, prop := range systemOtherImg.Module().GetProperties() {
+		if packagingPropStruct, ok := prop.(*android.PackagingProperties); ok {
+			packagingProps = *packagingPropStruct
+		}
+	}
+	android.AssertStringListContains(t, "Overridden module expected to be in overridden_deps", packagingProps.Overridden_deps, "libfoo")
+}
+
+func TestBuildingSystemOtherImageWithBuildTimeDexopt(t *testing.T) {
+	result := android.GroupFixturePreparers(
+		android.PrepareForIntegrationTestWithAndroid,
+		android.PrepareForTestWithAndroidBuildComponents,
+		android.PrepareForTestWithAllowMissingDependencies,
+		filesystem.PrepareForTestWithFilesystemBuildComponents,
+		prepareForTestWithFsgenBuildComponents,
+		java.PrepareForTestWithJavaBuildComponents,
+		prepareMockRamdiksNodeList,
+		prepareForTestWithDefaultSystemDeps,
+		android.PrepareForTestWithHostTools("conv_linker_config", "aconfig", "soong_zip", "sbox", "sefcontext_compile", "fileslist", "apexd_host", "checkvintf", "merge_sysconfig", "build_image", "host_init_verifier", "mkbootfs", "lz4", "avbtool", "fec"),
+		android.FixtureMergeMockFs(android.MockFS{
+			"external/avb/test/data/testkey_rsa4096.pem": nil,
+			"build/soong/fsgen/Android.bp": []byte(`
+			soong_filesystem_creator {
+				name: "foo",
+			}
+			`),
+			"A.java": nil,
+		}),
+		android.FixtureModifyConfig(func(config android.Config) {
+			config.TestProductVariables.UseBuildTimeDexopt = proptools.BoolPtr(true)
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductPackagesSet = createProductPackagesSet([]string{"libfoo", "libbar"})
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BuildingSystemOtherImage = true
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.PartitionQualifiedVariables =
+				map[string]android.PartitionQualifiedVariablesType{
+					"system": {
+						BoardFileSystemType: "ext4",
+						BuildingImage:       true,
+					},
+					"system_other": {
+						BoardFileSystemType: "ext4",
+						BuildingImage:       true,
+					},
+				}
+		}),
+	).RunTestWithBp(t, `
+java_library {
+	name: "libfoo",
+	srcs: ["A.java"],
+	installable: true,
+	system_other_specific: true,
+}
+java_library {
+	name: "libbar",
+	srcs: ["A.java"],
+	installable: true,
+	system_other_specific: true,
+	overrides: ["libfoo"],
+}
+	`)
+	_ = result
+}
+
 func TestOverriddenDepsAreAddedToFilesystemModuleOverriddenDeps(t *testing.T) {
 	result := android.GroupFixturePreparers(
 		android.PrepareForIntegrationTestWithAndroid,

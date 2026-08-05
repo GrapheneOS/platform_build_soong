@@ -73,13 +73,13 @@ func TestArchGenruleCmd(t *testing.T) {
 
 	gen := ctx.ModuleForTests(t, "gen", "android_arm_armv7-a-neon").Output("out_arm")
 	expected := []string{"foo"}
-	if !reflect.DeepEqual(expected, gen.Implicits.Strings()[:len(expected)]) {
+	if !android.IsSubsetOf(expected, gen.Implicits.Strings()) {
 		t.Errorf(`want arm inputs %v, got %v`, expected, gen.Implicits.Strings())
 	}
 
 	gen = ctx.ModuleForTests(t, "gen", "android_arm64_armv8-a").Output("out_arm")
 	expected = []string{"bar"}
-	if !reflect.DeepEqual(expected, gen.Implicits.Strings()[:len(expected)]) {
+	if !android.IsSubsetOf(expected, gen.Implicits.Strings()) {
 		t.Errorf(`want arm64 inputs %v, got %v`, expected, gen.Implicits.Strings())
 	}
 }

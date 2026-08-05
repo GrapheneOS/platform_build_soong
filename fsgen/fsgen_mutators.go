@@ -266,7 +266,8 @@ func createFsGenState(ctx android.LoadHookContext, generatedPrebuiltEtcModuleNam
 				"system_ext": {
 					"notice_xml_system_ext": defaultDepCandidateProps(ctx.Config()),
 				},
-				"userdata": {},
+				"system_other": {},
+				"userdata":     {},
 				"system_dlkm": {
 					// these are phony required deps of the phony fs_config_dirs_nonsystem
 					"fs_config_dirs_system_dlkm":  defaultDepCandidateProps(ctx.Config()),
@@ -697,16 +698,23 @@ func setDepsMutator(mctx android.BottomUpMutatorContext) {
 			overriddenDeps = deps
 		}
 
-		if partition == "tzsw" {
+		if partition == "tzsw" || (partition == "system_other" && mctx.Config().UseBuildTimeDexopt()) {
 			// tzsw is a prebuilt file, and does not use android_filesystem module type.
+			// When UseBuildTimeDexopt is enabled, system_other is created as a system_other_dex2oat
+			// module rather than a standard system_other image module, and does not accept packaging deps.
 			return
 		}
 
-		backgroundRecoveryImageGenerator, _ := getRecoveryBackgroundPicturesGeneratorModuleName(mctx)
+		var highPriorityDeps []string
+		if partition == "recovery" {
+			backgroundRecoveryImageGenerator, _ := getRecoveryBackgroundPicturesGeneratorModuleName(mctx)
+			highPriorityDeps = append(highPriorityDeps, backgroundRecoveryImageGenerator)
+		}
+		highPriorityDeps = append(highPriorityDeps, fsGenState.generatedPrebuiltEtcModuleNames...)
 		// backgroundRecoveryImageGenerator generates additional images which takes precedence over images files
 		// created by other deps of recovery.img.
 		// Use this in highPriorityDeps
-		depsStruct := generateDepStruct(*fsDeps[partition], append([]string{backgroundRecoveryImageGenerator}, fsGenState.generatedPrebuiltEtcModuleNames...), overriddenDeps)
+		depsStruct := generateDepStruct(*fsDeps[partition], highPriorityDeps, overriddenDeps)
 		if err := proptools.AppendMatchingProperties(m.GetProperties(), depsStruct, nil); err != nil {
 			mctx.ModuleErrorf(err.Error())
 		}

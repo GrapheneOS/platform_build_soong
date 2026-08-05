@@ -51,9 +51,11 @@ type ContextImpl struct {
 
 	SigNumFunc func() os.Signal
 
-	RBEConnAddr  *paths.SocketAddr
-	RBEProxyAddr *paths.SocketAddr
-	RBEProxyCmd  *Cmd
+	RBEConnAddr       *paths.SocketAddr
+	RBEProxyAddr      *paths.SocketAddr
+	RBEProxyCmd       *Cmd
+	SisoCollectorAddr *paths.SocketAddr
+	SisoCollectorCmd  *Cmd
 
 	FinalStdout []string
 }

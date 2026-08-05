@@ -54,6 +54,8 @@ type SystemOtherImageProperties struct {
 type systemOtherImage struct {
 	android.ModuleBase
 	android.DefaultableModuleBase
+	android.PackagingBase
+	blueprint.ModuleUsesIncrementalWalkDeps
 	properties SystemOtherImageProperties
 }
 
@@ -64,8 +66,10 @@ type systemOtherImage struct {
 func SystemOtherImageFactory() android.Module {
 	module := &systemOtherImage{}
 	module.AddProperties(&module.properties)
+	module.PackagingBase.AllowHighPriorityDeps = true
 	android.InitAndroidArchModule(module, android.DeviceSupported, android.MultilibCommon)
 	android.InitDefaultableModule(module)
+	android.InitPackageModule(module)
 	return module
 }
 
@@ -89,6 +93,7 @@ func (m *systemOtherImage) DepsMutator(ctx android.BottomUpMutatorContext) {
 	ctx.AddDependency(ctx.Module(), systemImageDependencyTag, *m.properties.System_image)
 	ctx.AddDependency(ctx.Module(), dexpreoptDependencyTag, m.properties.Preinstall_dexpreopt_files_from...)
 	ctx.AddHostToolDependencies("build_image", "fec", "fileslist")
+	m.AddDeps(ctx, dependencyTag)
 }
 
 func (m *systemOtherImage) GenerateAndroidBuildActions(ctx android.ModuleContext) {
@@ -107,7 +112,7 @@ func (m *systemOtherImage) GenerateAndroidBuildActions(ctx android.ModuleContext
 	builder.Command().BuiltTool("rm").Flag("-rf").Text(stagingDir.String())
 	builder.Command().BuiltTool("mkdir").Flag("-p").Text(stagingDir.String())
 
-	specs := make(map[string]android.PackagingSpec)
+	specs := m.GatherPackagingSpecs(ctx)
 	for _, otherPartition := range m.properties.Preinstall_dexpreopt_files_from {
 		dexModule := ctx.GetDirectDepProxyWithTag(otherPartition, dexpreoptDependencyTag)
 		fsInfo, ok := android.OtherModuleProvider(ctx, dexModule, FilesystemProvider)
@@ -125,8 +130,7 @@ func (m *systemOtherImage) GenerateAndroidBuildActions(ctx android.ModuleContext
 		}
 	}
 
-	// TOOD: CopySpecsToDir only exists on PackagingBase, but doesn't use any fields from it. Clean this up.
-	(&android.PackagingBase{}).CopySpecsToDir(ctx, builder, specs, stagingDir)
+	m.CopySpecsToDir(ctx, builder, specs, stagingDir)
 
 	fullInstallPaths := []FullInstallPathInfo{}
 	for _, mod := range android.SortedKeys(specs) {

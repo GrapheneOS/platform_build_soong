@@ -375,6 +375,19 @@ var neverallowTests = []struct {
 			regexp.QuoteMeta("module \"foo\": violates neverallow requirements. Not allowed:\n\tproperties matching: \"Unchecked_module\" matches: .is-set"),
 		},
 	},
+	{
+		name: "system_other_specific not allowed",
+		fs: map[string][]byte{
+			"my/dir/Android.bp": []byte(`
+				cc_library {
+					name: "foo",
+					system_other_specific: true,
+				}`),
+		},
+		expectedErrors: []string{
+			"system_other_specific can only be used by PRODUCT_COPY_FILES",
+		},
+	},
 }
 
 var prepareForNeverAllowTest = GroupFixturePreparers(

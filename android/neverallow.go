@@ -69,6 +69,7 @@ func init() {
 	AddNeverAllowRules(createAutogenRroBpDefineRule())
 	AddNeverAllowRules(createNoSha1HashRule())
 	AddNeverAllowRules(createUncheckedModuleRule())
+	AddNeverAllowRules(createSystemOtherRule())
 }
 
 // Add a NeverAllow rule to the set of rules to apply.
@@ -414,6 +415,16 @@ func createUncheckedModuleRule() Rule {
 		NotIn("build/soong").
 		WithoutMatcher("name", InAllowedList(allowedModuleNameList)).
 		WithMatcher("unchecked_module", isSetMatcherInstance)
+}
+
+// system_other_specific is intended only to be set by modules that are auto-generated
+// from PRODUCT_COPY_FILES in filesystem_creator (prebuilt_etc_modules_gen.go), to prevent
+// users from manually defining arbitrary modules in .bp files and installing them onto system_other.
+func createSystemOtherRule() Rule {
+	return NeverAllow().
+		WithMatcher("system_other_specific", isSetMatcherInstance).
+		DefinedInBpFile().
+		Because("system_other_specific can only be used by PRODUCT_COPY_FILES to prevent installing arbitrary packages onto system_other.")
 }
 
 func neverallowMutator(ctx BottomUpMutatorContext) {

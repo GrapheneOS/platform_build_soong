@@ -5772,6 +5772,10 @@ func (c *commonProperties) CopyFrom(src interface{}) bool {
 		val := *s.System_ext_specific
 		c.System_ext_specific = &val
 	}
+	if s.System_other_specific != nil {
+		val := *s.System_other_specific
+		c.System_other_specific = &val
+	}
 	if s.Recovery != nil {
 		val := *s.Recovery
 		c.Recovery = &val

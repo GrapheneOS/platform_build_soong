@@ -329,6 +329,7 @@ func Build(ctx Context, config Config) {
 				close(rbeCh)
 			}()
 			startRBEproxy(ctx, config)
+			startSisoCollector(ctx, config)
 		}()
 		// Siso does not need to run DumpRBEMetrics() since Siso itself generates
 		// the metrics file under config.LogsDir() rather than the proxy does.

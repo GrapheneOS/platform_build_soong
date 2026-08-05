@@ -37,6 +37,7 @@ type srcBaseFileInstallBaseFileTuple struct {
 type prebuiltSrcGroupByInstallPartition struct {
 	system               map[string][]srcBaseFileInstallBaseFileTuple
 	system_ext           map[string][]srcBaseFileInstallBaseFileTuple
+	system_other         map[string][]srcBaseFileInstallBaseFileTuple
 	product              map[string][]srcBaseFileInstallBaseFileTuple
 	vendor               map[string][]srcBaseFileInstallBaseFileTuple
 	recovery             map[string][]srcBaseFileInstallBaseFileTuple
@@ -49,6 +50,7 @@ func newPrebuiltSrcGroupByInstallPartition() *prebuiltSrcGroupByInstallPartition
 	return &prebuiltSrcGroupByInstallPartition{
 		system:               map[string][]srcBaseFileInstallBaseFileTuple{},
 		system_ext:           map[string][]srcBaseFileInstallBaseFileTuple{},
+		system_other:         map[string][]srcBaseFileInstallBaseFileTuple{},
 		product:              map[string][]srcBaseFileInstallBaseFileTuple{},
 		vendor:               map[string][]srcBaseFileInstallBaseFileTuple{},
 		recovery:             map[string][]srcBaseFileInstallBaseFileTuple{},
@@ -79,11 +81,12 @@ func appendIfCorrectInstallPartition(partitionToInstallPathList []partitionToIns
 				srcMap = srcGroup.system
 			case "system_ext":
 				srcMap = srcGroup.system_ext
+			case "system_other":
+				srcMap = srcGroup.system_other
 			case "product":
 				srcMap = srcGroup.product
 			case "vendor":
 				srcMap = srcGroup.vendor
-
 			case "recovery":
 				srcMap = srcGroup.recovery
 			case "vendor_dlkm":
@@ -168,6 +171,7 @@ func getPartitionToInstallPathList(ctx android.LoadHookContext) []partitionToIns
 		{name: "vendor_ramdisk", installPath: "vendor_ramdisk"},
 		{name: "product", installPath: ctx.DeviceConfig().ProductPath()},
 		{name: "system_ext", installPath: ctx.DeviceConfig().SystemExtPath()},
+		{name: "system_other", installPath: "system_other"},
 		{name: "system", installPath: "system"},
 		{name: "system", installPath: "root"},
 	}
@@ -236,6 +240,7 @@ type prebuiltModuleProperties struct {
 	Soc_specific                              *bool
 	Product_specific                          *bool
 	System_ext_specific                       *bool
+	System_other_specific                     *bool
 	Vendor_dlkm_specific                      *bool
 	Recovery                                  *bool
 	Ramdisk                                   *bool
@@ -353,6 +358,8 @@ func prebuiltEtcModuleProps(ctx android.LoadHookContext, moduleName, partition, 
 	switch partition {
 	case "system_ext":
 		moduleProps.System_ext_specific = proptools.BoolPtr(true)
+	case "system_other":
+		moduleProps.System_other_specific = proptools.BoolPtr(true)
 	case "product":
 		moduleProps.Product_specific = proptools.BoolPtr(true)
 	case "vendor":
@@ -517,6 +524,7 @@ func createPrebuiltEtcModules(ctx android.LoadHookContext) (ret []string) {
 		groupedSource := groupedSources[srcDir]
 		ret = append(ret, createPrebuiltEtcModulesForPartition(ctx, "system", srcDir, groupedSource.system)...)
 		ret = append(ret, createPrebuiltEtcModulesForPartition(ctx, "system_ext", srcDir, groupedSource.system_ext)...)
+		ret = append(ret, createPrebuiltEtcModulesForPartition(ctx, "system_other", srcDir, groupedSource.system_other)...)
 		ret = append(ret, createPrebuiltEtcModulesForPartition(ctx, "product", srcDir, groupedSource.product)...)
 		ret = append(ret, createPrebuiltEtcModulesForPartition(ctx, "vendor", srcDir, groupedSource.vendor)...)
 		ret = append(ret, createPrebuiltEtcModulesForPartition(ctx, "recovery", srcDir, groupedSource.recovery)...)
