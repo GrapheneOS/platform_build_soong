@@ -754,6 +754,7 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 					value = createSisoConfigDir(ctx, config, value)
 					ninjaArgs = append(ninjaArgs, fmt.Sprintf("--config_repo_dir=%s", value))
 				}
+
 				if value := config.CartFSEndpoint(); value != "" {
 					ninjaArgs = append(ninjaArgs, fmt.Sprintf("--cartfs_endpoint=%s", value))
 				}
@@ -767,10 +768,37 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 				if config.EnableSisoRacing() {
 					sisoExperiments = append(sisoExperiments, "racing")
 				}
-				if exps, ok := ninjaEnv.Get("SISO_EXPERIMENTS"); ok {
+				if exps, ok := config.Environment().Get("SISO_EXPERIMENTS"); ok {
 					sisoExperiments = append(sisoExperiments, exps)
 				}
 				ninjaEnv.Set("SISO_EXPERIMENTS", strings.Join(sisoExperiments, ","))
+				if helper, ok := config.Environment().Get("SISO_CREDENTIAL_HELPER"); ok {
+					ninjaEnv.Set("SISO_CREDENTIAL_HELPER", helper)
+				}
+				if config.Environment().IsEnvTrue("SOONG_SISO_COLLECTOR") {
+					if ctx.SisoCollectorAddr == nil {
+						ctx.SisoCollectorAddr = getSisoCollectorSocket(ctx, config)
+					}
+					ninjaArgs = append(ninjaArgs, "--collector_address", "unix://"+ctx.SisoCollectorAddr.Name)
+					metricsLabels, ok := config.Environment().Get("SISO_METRICS_LABELS")
+					if !ok || metricsLabels == "" {
+						labels := []string{
+							"type=developer",
+							"tool=siso",
+							"host_os=" + runtime.GOOS,
+						}
+						metricsLabels = strings.Join(labels, ",")
+					}
+					ninjaArgs = append(ninjaArgs, "--metrics_labels", metricsLabels)
+					ninjaArgs = append(ninjaArgs,
+						"--enable_cloud_monitoring",
+						"--enable_cloud_profiler",
+						"--enable_cloud_trace",
+					)
+					if metricsProject, ok := config.Environment().Get("RBE_metrics_project"); ok {
+						ninjaEnv.Set("RBE_metrics_project", metricsProject)
+					}
+				}
 
 				if config.IsVerbose() {
 					// Output `siso version`.
