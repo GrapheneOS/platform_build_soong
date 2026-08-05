@@ -1058,7 +1058,7 @@ func (c *config) DepsPathsFromHostTool(ctx PathContext, tool blueprint.HostTool)
 // found is true if the tool was found.
 func (c *config) DepsPathsFromHostToolName(ctx ModuleContext, toolName string) (paths Paths, orderOnlyPaths Paths, found bool) {
 	// 1. Check if the tool is a "special" tool, toybox or other prebuilt
-	if tool, ok := getSpecialHostTool(toolName); ok {
+	if tool, ok := GetSpecialHostTool(toolName); ok {
 		deps, orderOnlys, err := c.DepsPathsFromHostTool(ctx, tool)
 		if err != nil {
 			ctx.ModuleErrorf("%s", err)

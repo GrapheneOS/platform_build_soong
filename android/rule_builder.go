@@ -1545,7 +1545,7 @@ func (c *RuleBuilderCommand) builtToolImpl(tool string, implicit bool) *RuleBuil
 		addTool = c.Tool
 	}
 
-	if tool, ok := getSpecialHostTool(tool); ok {
+	if tool, ok := GetSpecialHostTool(tool); ok {
 		depPaths, orderOnlys, err := ctx.Config().DepsPathsFromHostTool(ctx, tool)
 		if err != nil {
 			panic(err)
