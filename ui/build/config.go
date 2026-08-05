@@ -772,6 +772,9 @@ func ConfigJavaEnvironment(ctx Context, config *configImpl) {
 	absJavaHome := absPath(ctx, javaHome)
 
 	newPath := []string{filepath.Join(absJavaHome, "bin")}
+	if config.IsActionSandboxedBuild() {
+		newPath = append(newPath, filepath.Join("/src", javaHome, "bin"))
+	}
 	if path, ok := config.environ.Get("PATH"); ok && path != "" {
 		newPath = append(newPath, path)
 	}
