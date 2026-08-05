@@ -2661,6 +2661,10 @@ func (c *config) UseDexV41() bool {
 	return c.productVariables.GetBuildFlagBool("RELEASE_USE_DEX_V41")
 }
 
+func (c *config) ReleaseStripUnusedJniArchByDefault() bool {
+	return c.productVariables.GetBuildFlagBool("RELEASE_STRIP_UNUSED_JNI_ARCH_BY_DEFAULT")
+}
+
 func (c *config) OmitR8GlobalEnumKeeps() bool {
 	return c.productVariables.GetBuildFlagBool("RELEASE_R8_OMIT_GLOBAL_ENUM_KEEPS")
 }

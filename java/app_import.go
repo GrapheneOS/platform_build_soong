@@ -464,7 +464,12 @@ func (a *AndroidAppImport) generateAndroidBuildActions(ctx android.ModuleContext
 	a.uncompressEmbeddedJniLibs(ctx, srcApk, jnisUncompressed)
 
 	// Strip all embedded JNI libs and include only required ones accordingly to the module's compile_multilib
-	if Bool(a.properties.Strip_unused_jni_arch) {
+	isPresignedOrPreprocessed := a.properties.Presigned.GetOrDefault(ctx, false) || a.properties.Preprocessed.GetOrDefault(ctx, false)
+	if isPresignedOrPreprocessed && Bool(a.properties.Strip_unused_jni_arch) {
+		ctx.PropertyErrorf("strip_unused_jni_arch", "strip_unused_jni_arch cannot be set to true for presigned or preprocessed apks")
+	}
+	defaultStripUnusedJniArch := ctx.Config().ReleaseStripUnusedJniArchByDefault() && !isPresignedOrPreprocessed
+	if proptools.BoolDefault(a.properties.Strip_unused_jni_arch, defaultStripUnusedJniArch) {
 		jnisStripped := android.PathForModuleOut(ctx, "jnis-stripped", ctx.ModuleName()+".apk")
 		a.stripEmbeddedJniLibsUnusedArch(ctx, jnisUncompressed, jnisStripped)
 		jnisUncompressed = jnisStripped
