@@ -56,9 +56,9 @@ func (i *stringList) Set(value string) error {
 }
 
 var (
-	para      = flag.Int("para", defaultPara(), "Number of goroutines")
-	zips      stringList
-	zipPrefix = flag.String("zip-prefix", "", "Prefix to prepend to zip entry paths")
+	para        = flag.Int("para", defaultPara(), "Number of goroutines")
+	zips        stringList
+	zipPrefix   = flag.String("zip-prefix", "", "Prefix to prepend to zip entry paths")
 	excludeDirs stringList
 )
 
