@@ -70,6 +70,7 @@ func testIncrementalBuildParity(t *TestContext) {
 
 	// Now run clean build with incremental enabled
 	t.rm("out")
+	writeSoongApiJson(t, "aosp_arm-eng/config-1.json")
 	t.runSoongWithEnv(map[string]string{"SOONG_INCREMENTAL_ANALYSIS": "true"})
 
 	dirAfter := testDir + "/after"
