@@ -126,6 +126,7 @@ type configImpl struct {
 	incrementalBuildActionsExplicitlySet bool
 	incrementalProviderTest              bool
 	partialAnalysisTargets               string
+	partialAnalysisTargetsFromFile       string
 	runCIPDProxyServer                   bool
 	runCIPDProxyServerControlledByFlags  bool
 
@@ -387,6 +388,22 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 
 	if value, ok := ret.environ.Get("SOONG_PARTIAL_ANALYSIS"); ok {
 		ret.partialAnalysisTargets = value
+	} else if ret.environ.IsEnvTrue("SOONG_ATTEMPT_PARTIAL_ANALYSIS") {
+		// When true, soong will try to create a partial build graph.
+		// TODO: Remove one of these knobs for partial analysis.
+		ret.partialAnalysisTargetsFromFile = ret.PartialAnalysisRequestedModulesFromFile()
+		writeValueIfChanged(ctx, ret.PartialAnalysisRequestedModulesFromFile(), strings.Join(ret.arguments, ","))
+	} else {
+		// Clean the args file
+		for _, filePath := range []string{
+			ret.PartialAnalysisRequestedModulesFromFile(),
+			ret.PartialAnalysisAvailableModulesFromFile(),
+			ret.PartialAnalysisTimestamp(),
+		} {
+			if err := os.Remove(filePath); err != nil && !os.IsNotExist(err) {
+				ctx.Fatalf("Failed to remove file %s: %v", filePath, err)
+			}
+		}
 	}
 
 	if ret.ninjaWeightListSource == HINT_FROM_SOONG {
@@ -2501,4 +2518,17 @@ func readReleaseConfigJSON(ctx Context, config *configImpl, path string) {
 
 func (c *configImpl) TestMappingFiles() []string {
 	return c.testMappingFiles
+}
+
+// Modules requested by the user via `m` (modulo internal args like --no-skip-soong-tests)
+func (c *configImpl) PartialAnalysisRequestedModulesFromFile() string {
+	return filepath.Join(c.OutDir(), "partial_analysis_requested_modules.txt")
+}
+
+func (c *configImpl) PartialAnalysisAvailableModulesFromFile() string {
+	return filepath.Join(c.OutDir(), "partial_analysis_available_modules.txt")
+}
+
+func (c *configImpl) PartialAnalysisTimestamp() string {
+	return filepath.Join(c.OutDir(), "partial_analysis_timestamp.txt")
 }
