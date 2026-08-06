@@ -75,8 +75,8 @@ type artlessDenylistDecorator struct {
 
 func AddArtlessDenylistLibraryCompilerFlags(flags Flags) Flags {
 	// All symbols in the stubs library should be visible.
-	if inList("-fvisibility=hidden", flags.Local.CFlags) {
-		flags.Local.CFlags = append(flags.Local.CFlags, "-fvisibility=default")
+	if inList("-fvisibility=hidden", flags.Local.CFlags.Flags) {
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps("-fvisibility=default")
 	}
 	return flags
 }
@@ -200,7 +200,7 @@ func (c *allArtlessDenylistsDecorator) linkerDeps(ctx DepsContext, deps Deps) De
 
 func (c *allArtlessDenylistsDecorator) linkerFlags(ctx ModuleContext, flags Flags) Flags {
 	flags = c.libraryDecorator.linkerFlags(ctx, flags)
-	flags.Local.LdFlags = append(flags.Local.LdFlags, "-Wl,-z,global")
+	flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps("-Wl,-z,global")
 	return flags
 }
 

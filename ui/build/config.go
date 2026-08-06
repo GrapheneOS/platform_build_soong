@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/ioutil"
 	"math/rand"
 	"os"
 	"os/exec"
@@ -127,6 +126,7 @@ type configImpl struct {
 	incrementalBuildActionsExplicitlySet bool
 	incrementalProviderTest              bool
 	partialAnalysisTargets               string
+	partialAnalysisTargetsFromFile       string
 	runCIPDProxyServer                   bool
 	runCIPDProxyServerControlledByFlags  bool
 
@@ -264,15 +264,16 @@ func loadEnvConfig(ctx Context, config *configImpl, bc string) error {
 	}
 	for _, dir := range configDirs {
 		cfgFile := filepath.Join(os.Getenv("TOP"), dir, fmt.Sprintf("%s.%s", bc, jsonSuffix))
-		envVarsJSON, err := ioutil.ReadFile(cfgFile)
-		if err != nil {
+		envVarsJSON, err := os.ReadFile(cfgFile)
+		if os.IsNotExist(err) {
 			continue
+		} else if err != nil {
+			return err
 		}
 		ctx.Verbosef("Loading config file %v\n", cfgFile)
 		var envVars map[string]map[string]string
 		if err := json.Unmarshal(envVarsJSON, &envVars); err != nil {
-			fmt.Fprintf(os.Stderr, "Env vars config file %s did not parse correctly: %s", cfgFile, err.Error())
-			continue
+			return fmt.Errorf("Env vars config file %s did not parse correctly: %s", cfgFile, err.Error())
 		}
 		for k, v := range envVars["env"] {
 			if os.Getenv(k) != "" {
@@ -387,6 +388,22 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 
 	if value, ok := ret.environ.Get("SOONG_PARTIAL_ANALYSIS"); ok {
 		ret.partialAnalysisTargets = value
+	} else if ret.environ.IsEnvTrue("SOONG_ATTEMPT_PARTIAL_ANALYSIS") {
+		// When true, soong will try to create a partial build graph.
+		// TODO: Remove one of these knobs for partial analysis.
+		ret.partialAnalysisTargetsFromFile = ret.PartialAnalysisRequestedModulesFromFile()
+		writeValueIfChanged(ctx, ret.PartialAnalysisRequestedModulesFromFile(), strings.Join(ret.arguments, ","))
+	} else {
+		// Clean the args file
+		for _, filePath := range []string{
+			ret.PartialAnalysisRequestedModulesFromFile(),
+			ret.PartialAnalysisAvailableModulesFromFile(),
+			ret.PartialAnalysisTimestamp(),
+		} {
+			if err := os.Remove(filePath); err != nil && !os.IsNotExist(err) {
+				ctx.Fatalf("Failed to remove file %s: %v", filePath, err)
+			}
+		}
 	}
 
 	if ret.ninjaWeightListSource == HINT_FROM_SOONG {
@@ -422,7 +439,7 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 
 	if bc != "" {
 		if err := loadEnvConfig(ctx, ret, bc); err != nil {
-			ctx.Fatalln("Failed to parse env config files: %v", err)
+			ctx.Fatalln("Failed to parse env config files:", err)
 		}
 		if !ret.canSupportRBE() {
 			// Explicitly set USE_RBE env variable to false when we cannot run
@@ -772,6 +789,9 @@ func ConfigJavaEnvironment(ctx Context, config *configImpl) {
 	absJavaHome := absPath(ctx, javaHome)
 
 	newPath := []string{filepath.Join(absJavaHome, "bin")}
+	if config.IsActionSandboxedBuild() {
+		newPath = append(newPath, filepath.Join("/src", javaHome, "bin"))
+	}
 	if path, ok := config.environ.Get("PATH"); ok && path != "" {
 		newPath = append(newPath, path)
 	}
@@ -2498,4 +2518,17 @@ func readReleaseConfigJSON(ctx Context, config *configImpl, path string) {
 
 func (c *configImpl) TestMappingFiles() []string {
 	return c.testMappingFiles
+}
+
+// Modules requested by the user via `m` (modulo internal args like --no-skip-soong-tests)
+func (c *configImpl) PartialAnalysisRequestedModulesFromFile() string {
+	return filepath.Join(c.OutDir(), "partial_analysis_requested_modules.txt")
+}
+
+func (c *configImpl) PartialAnalysisAvailableModulesFromFile() string {
+	return filepath.Join(c.OutDir(), "partial_analysis_available_modules.txt")
+}
+
+func (c *configImpl) PartialAnalysisTimestamp() string {
+	return filepath.Join(c.OutDir(), "partial_analysis_timestamp.txt")
 }

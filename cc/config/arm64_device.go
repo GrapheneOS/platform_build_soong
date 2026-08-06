@@ -34,18 +34,18 @@ var (
 	}
 
 	arm64ArchVariantCflags = map[string][]string{
-		"armv8-a":            {"-march=armv8-a"},
-		"armv8-a-branchprot": {"-march=armv8-a"},
-		"armv8-2a":           {"-march=armv8.2-a"},
-		"armv8-2a-dotprod":   {"-march=armv8.2-a+dotprod"},
-		"armv8-5a":           {"-march=armv8.5-a"},
-		"armv8-7a":           {"-march=armv8.7-a"},
-		"armv9-a":            {"-march=armv9-a"},
-		"armv9-2a":           {"-march=armv9.2-a"},
-		"armv9-2a-sme2-nosve-sme":  {"-march=armv9.2-a+sme2+nosve+sme"},
-		"armv9-3a":           {"-march=armv9.3-a"},
-		"armv9-3a-nomops":    {"-march=armv9.3-a+nomops"},
-		"armv9-4a":           {"-march=armv9.4-a"},
+		"armv8-a":                 {"-march=armv8-a"},
+		"armv8-a-branchprot":      {"-march=armv8-a"},
+		"armv8-2a":                {"-march=armv8.2-a"},
+		"armv8-2a-dotprod":        {"-march=armv8.2-a+dotprod"},
+		"armv8-5a":                {"-march=armv8.5-a"},
+		"armv8-7a":                {"-march=armv8.7-a"},
+		"armv9-a":                 {"-march=armv9-a"},
+		"armv9-2a":                {"-march=armv9.2-a"},
+		"armv9-2a-sme2-nosve-sme": {"-march=armv9.2-a+sme2+nosve+sme"},
+		"armv9-3a":                {"-march=armv9.3-a"},
+		"armv9-3a-nomops":         {"-march=armv9.3-a+nomops"},
+		"armv9-4a":                {"-march=armv9.4-a"},
 	}
 
 	arm64ArchFeatureCflags = map[string][]string{
@@ -176,20 +176,24 @@ func (t *toolchainArm64) Name() string {
 	return "arm64"
 }
 
-func (t *toolchainArm64) IncludeFlags() string {
-	return ""
+func (t *toolchainArm64) IncludeFlags(ctx ToolchainFlagsContext) FlagsWithDeps {
+	return FlagsWithDeps{}
 }
 
 func (t *toolchainArm64) ClangTriple() string {
 	return "aarch64-linux-android"
 }
 
-func (t *toolchainArm64) Cflags() string {
-	return "${config.Arm64Cflags}"
+func (t *toolchainArm64) Cflags(ctx ToolchainFlagsContext) FlagsWithDeps {
+	return FlagsWithDeps{
+		Flags: []string{"${config.Arm64Cflags}"},
+	}
 }
 
-func (t *toolchainArm64) Cppflags() string {
-	return "${config.Arm64Cppflags}"
+func (t *toolchainArm64) Cppflags(ctx ToolchainFlagsContext) FlagsWithDeps {
+	return FlagsWithDeps{
+		Flags: []string{"${config.Arm64Cppflags}"},
+	}
 }
 
 func (t *toolchainArm64) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
@@ -198,8 +202,10 @@ func (t *toolchainArm64) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	}
 }
 
-func (t *toolchainArm64) ToolchainCflags() string {
-	return strings.Join(t.toolchainCflags, " ")
+func (t *toolchainArm64) ToolchainCflags() FlagsWithDeps {
+	return FlagsWithDeps{
+		Flags: t.toolchainCflags,
+	}
 }
 
 func (t *toolchainArm64) ToolchainLdflags() FlagsWithDeps {

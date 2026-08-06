@@ -647,7 +647,7 @@ func packageTestSuite(
 		FlagWithArg("-P ", "host").
 		FlagWithArg("-C ", hostOut)
 
-	testsConfigsZipBuilder := android.NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	testsConfigsZipBuilder := android.NewRuleBuilder(pctx, ctx)
 	testsConfigsZipCmd := testsConfigsZipBuilder.Command().
 		BuiltTool("soong_zip").
 		Flag("-d").

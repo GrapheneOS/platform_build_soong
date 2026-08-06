@@ -354,11 +354,47 @@ func (pb PrimaryBuilderFactory) primaryBuilderInvocation(config Config) bootstra
 	}
 	allArgs = append(allArgs, "Android.bp")
 
+	implicits := []string{
+		pb.output + ".glob_results",
+		availableEnvFile,
+	}
+	if pb.config.partialAnalysisTargetsFromFile != "" {
+		timestamp := pb.config.PartialAnalysisTimestamp()
+		implicits = append(implicits, timestamp)
+		retriggerPartialAnalysis := false
+		if exists, err := fileExists(timestamp); err != nil && !exists {
+			// timestamp does not exist, likely first build.
+			retriggerPartialAnalysis = true
+		} else if exists, err := fileExists(pb.config.PartialAnalysisAvailableModulesFromFile()); err != nil && !exists {
+			// module names from previous partial analysis does not exist, likely first build.
+			retriggerPartialAnalysis = true
+		} else {
+			// retrigger analysis if the requested module could not be found in the partial analysis grah from previous build.
+			availableTargetsData, err := os.ReadFile(pb.config.PartialAnalysisAvailableModulesFromFile())
+			if err != nil {
+				fmt.Errorf("Failed to open partial analysis available modules file %s: %v\n", pb.config.PartialAnalysisAvailableModulesFromFile(), err)
+			}
+			availableTargetsMap := make(map[string]bool)
+			for _, available := range strings.Split(string(availableTargetsData), ",") {
+				availableTargetsMap[available] = true
+			}
+			for _, requested := range config.arguments {
+				if _, exists := availableTargetsMap[requested]; !exists {
+					retriggerPartialAnalysis = true
+					break
+				}
+			}
+		}
+
+		if retriggerPartialAnalysis {
+			if err := os.WriteFile(timestamp, nil, 0666); err != nil {
+				fmt.Errorf("Failed to create partial analysis timestamp file %s: %v", timestamp, err)
+			}
+		}
+	}
+
 	return bootstrap.PrimaryBuilderInvocation{
-		Implicits: []string{
-			pb.output + ".glob_results",
-			availableEnvFile,
-		},
+		Implicits:   implicits,
 		Outputs:     []string{pb.output},
 		Args:        allArgs,
 		Description: pb.description,
@@ -429,6 +465,8 @@ func bootstrapBlueprint(ctx Context, config Config) {
 	}
 	if len(config.partialAnalysisTargets) > 0 {
 		mainSoongBuildExtraArgs = append(mainSoongBuildExtraArgs, fmt.Sprintf("%s=\"%s\"", "--partial-analysis-targets", config.partialAnalysisTargets))
+	} else if config.partialAnalysisTargetsFromFile != "" {
+		mainSoongBuildExtraArgs = append(mainSoongBuildExtraArgs, fmt.Sprintf("%s=\"%s\"", "--partial-analysis-targets-from-file", config.partialAnalysisTargetsFromFile))
 	}
 	if config.incrementalProviderTest {
 		mainSoongBuildExtraArgs = append(mainSoongBuildExtraArgs, "--incremental-provider-test")
@@ -1026,7 +1064,7 @@ func loadSoongBuildMetrics(ctx Context, config Config, oldTimestamp time.Time) {
 		if dot := strings.LastIndexByte(desc, '.'); dot >= 0 {
 			desc = desc[dot+1:]
 		}
-		ctx.Tracer.Complete(desc, ctx.Thread,
+		ctx.Tracer.Complete(desc, getThreadID(),
 			event.GetStartTime(), event.GetStartTime()+event.GetRealTime())
 	}
 	for _, event := range soongBuildMetrics.PerfCounters {
@@ -1039,7 +1077,7 @@ func loadSoongBuildMetrics(ctx Context, config Config, oldTimestamp time.Time) {
 					Value: counter.GetValue(),
 				})
 			}
-			ctx.Tracer.CountersAtTime(group.GetName(), ctx.Thread, timestamp, counters)
+			ctx.Tracer.CountersAtTime(group.GetName(), getThreadID(), timestamp, counters)
 		}
 	}
 }

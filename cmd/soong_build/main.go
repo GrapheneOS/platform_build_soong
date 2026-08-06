@@ -87,6 +87,7 @@ func init() {
 	flag.BoolVar(&cmdlineArgs.RunGoTests, "t", false, "build and run go tests during bootstrap")
 	flag.BoolVar(&cmdlineArgs.IncrementalBuildActions, "incremental-build-actions", false, "generate build actions incrementally")
 	flag.StringVar(&cmdlineArgs.PartialAnalysisTargets, "partial-analysis-targets", "", "partial analysis targets")
+	flag.StringVar(&cmdlineArgs.PartialAnalysisTargetsFromFile, "partial-analysis-targets-from-file", "", "partial analysis targets from file")
 	flag.BoolVar(&cmdlineArgs.IncrementalProviderTest, "incremental-provider-test", false, "test incremental providers restoring")
 	flag.StringVar(&cmdlineArgs.IncrementalDebugFile, "incremental-debug-file", "", "incremental debug file")
 
@@ -323,6 +324,7 @@ func main() {
 	}
 	ctx.SetIncrementalAnalysis(incremental)
 	ctx.SetPartialAnalysisTargets(cmdlineArgs.PartialAnalysisTargets)
+	ctx.SetPartialAnalysisTargetsFromFile(cmdlineArgs.PartialAnalysisTargetsFromFile)
 	ctx.SetMandatoryAnalysisTargets(android.FirstUniqueStrings(android.MandatoryTargets()))
 	ctx.SetIncrementalDebugFile(cmdlineArgs.IncrementalDebugFile)
 

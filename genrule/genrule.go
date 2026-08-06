@@ -280,6 +280,9 @@ func toolDepsMutator(ctx android.BottomUpMutatorContext) {
 			if m := android.SrcIsModule(tool); m != "" {
 				tool = m
 			}
+			if _, ok := android.GetSpecialHostTool(tool); ok {
+				continue
+			}
 			ctx.AddFarVariationDependencies(ctx.Config().BuildOSTarget.Variations(), tag, tool)
 		}
 		useNsjail := false
@@ -423,6 +426,7 @@ func (g *Module) generateCommonBuildActions(ctx android.ModuleContext) {
 	}
 
 	var tools android.Paths
+	var toolsOrderOnlys android.Paths
 	var packagedTools []android.PackagingSpec
 	if len(g.properties.Tools) > 0 {
 		seenTools := make(map[string]bool)
@@ -476,6 +480,17 @@ func (g *Module) generateCommonBuildActions(ctx android.ModuleContext) {
 				seenTools[tag.label] = true
 			}
 		})
+
+		for _, toolName := range g.properties.Tools {
+			if !seenTools[toolName] {
+				if paths, orderOnlys, found := ctx.Config().DepsPathsFromHostToolName(ctx, toolName); found {
+					tools = append(tools, paths...)
+					toolsOrderOnlys = append(toolsOrderOnlys, orderOnlys...)
+					addLocationLabel(toolName, toolLocation{paths})
+					seenTools[toolName] = true
+				}
+			}
+		}
 
 		// If AllowMissingDependencies is enabled, the build will not have stopped when
 		// AddFarVariationDependencies was called on a missing tool, which will result in nonsensical
@@ -696,6 +711,7 @@ func (g *Module) generateCommonBuildActions(ctx android.ModuleContext) {
 		cmd.ImplicitOutputs(task.out)
 		cmd.Implicits(task.in)
 		cmd.ImplicitTools(tools)
+		cmd.OrderOnlys(toolsOrderOnlys)
 		cmd.ImplicitPackagedTools(packagedTools)
 		if proptools.Bool(g.properties.Uses_order_only_build_number_file) {
 			if !isModuleInBuildNumberAllowlist(ctx) {
@@ -728,8 +744,12 @@ func (g *Module) generateCommonBuildActions(ctx android.ModuleContext) {
 			// zip all the per-shard directories into a single zip.
 			outputFiles = append(outputFiles, task.copyTo...)
 			copyFrom = append(copyFrom, task.out.Paths()...)
-			zipArgs.WriteString(" -C " + task.genDir.String())
-			zipArgs.WriteString(android.JoinWithPrefix(task.out.Strings(), " -f "))
+			zipArgs.WriteString(" -C ")
+			zipArgs.WriteString(task.genDir.String())
+			for _, out := range task.out.Strings() {
+				zipArgs.WriteString(" -f ")
+				zipArgs.WriteString(out)
+			}
 		} else {
 			outputFiles = append(outputFiles, task.out...)
 		}

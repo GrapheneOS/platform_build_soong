@@ -321,6 +321,8 @@ func Banner(config Config, make_vars map[string]string) string {
 
 	if len(config.partialAnalysisTargets) > 0 {
 		fmt.Fprintf(b, "SOONG_PARTIAL_ANALYSIS=%s\n", config.partialAnalysisTargets)
+	} else if config.partialAnalysisTargetsFromFile != "" {
+		fmt.Fprintf(b, "SOONG_ATTEMPT_PARTIAL_ANALYSIS=true\n")
 	}
 
 	if config.Environment().IsEnvTrue("SOONG_SISO_COLLECTOR") {

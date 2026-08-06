@@ -255,8 +255,8 @@ func (t *toolchainArm) Name() string {
 	return name
 }
 
-func (t *toolchainArm) IncludeFlags() string {
-	return ""
+func (t *toolchainArm) IncludeFlags(ctx ToolchainFlagsContext) FlagsWithDeps {
+	return FlagsWithDeps{}
 }
 
 func (t *toolchainArm) ClangTriple() string {
@@ -269,16 +269,22 @@ func (t *toolchainArm) ndkTriple() string {
 	return ndkTriple
 }
 
-func (t *toolchainArm) ToolchainCflags() string {
-	return strings.Join(t.toolchainCflags, " ")
+func (t *toolchainArm) ToolchainCflags() FlagsWithDeps {
+	return FlagsWithDeps{
+		Flags: t.toolchainCflags,
+	}
 }
 
-func (t *toolchainArm) Cflags() string {
-	return "${config.ArmCflags}"
+func (t *toolchainArm) Cflags(ctx ToolchainFlagsContext) FlagsWithDeps {
+	return FlagsWithDeps{
+		Flags: []string{"${config.ArmCflags}"},
+	}
 }
 
-func (t *toolchainArm) Cppflags() string {
-	return "${config.ArmCppflags}"
+func (t *toolchainArm) Cppflags(ctx ToolchainFlagsContext) FlagsWithDeps {
+	return FlagsWithDeps{
+		Flags: []string{"${config.ArmCppflags}"},
+	}
 }
 
 func (t *toolchainArm) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
