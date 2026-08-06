@@ -249,10 +249,10 @@ func init() {
 }
 
 func AddStubLibraryCompilerFlags(flags Flags) Flags {
-	flags.Global.CFlags = append(flags.Global.CFlags, stubLibraryCompilerFlags...)
+	flags.Global.CFlags = flags.Global.CFlags.AppendNoDeps(stubLibraryCompilerFlags...)
 	// All symbols in the stubs library should be visible.
-	if inList("-fvisibility=hidden", flags.Local.CFlags) {
-		flags.Local.CFlags = append(flags.Local.CFlags, "-fvisibility=default")
+	if inList("-fvisibility=hidden", flags.Local.CFlags.Flags) {
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps("-fvisibility=default")
 	}
 	return flags
 }
@@ -302,9 +302,9 @@ func CompileStubLibrary(ctx android.ModuleContext, flags Flags, src android.Path
 	// libc/libm stubs libraries end up mismatching with clang's internal definition of these
 	// functions (which have noreturn attributes and other things). Because we just want to create a
 	// stub with symbol definitions, and types aren't important in C, ignore the mismatch.
-	flags.Local.ConlyFlags = append(flags.Local.ConlyFlags, "-fno-builtin")
+	flags.Local.ConlyFlags = flags.Local.ConlyFlags.AppendNoDeps("-fno-builtin")
 	return compileObjs(ctx, flagsToBuilderFlags(flags), "",
-		android.Paths{src}, nil, nil, nil, nil, sharedFlags)
+		android.Paths{src}, nil, nil, nil, sharedFlags)
 }
 
 func (this *stubDecorator) findImplementationLibrary(ctx ModuleContext) android.Path {
@@ -543,7 +543,7 @@ func AddStubLibraryLinkerFlags(ctx android.ModuleContext, flags Flags) Flags {
 	// bti-report option than it is to actually add BTI.
 	if ctx.Target().Arch.ArchType == android.Arm64 &&
 		slices.Contains(ctx.Target().Arch.ArchFeatures, "branchprot") {
-		flags.Local.LdFlags = append(flags.Local.LdFlags, "-Wl,-z,bti-report=none")
+		flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps("-Wl,-z,bti-report=none")
 	}
 	return flags
 }
@@ -565,8 +565,8 @@ func (stub *stubDecorator) link(ctx ModuleContext, flags Flags, deps PathDeps,
 
 	if shouldUseVersionScript(ctx, stub) {
 		linkerScriptFlag := "-Wl,--version-script," + stub.versionScriptPath.String()
-		flags.Local.LdFlags = append(flags.Local.LdFlags, linkerScriptFlag)
-		flags.LdFlagsDeps = append(flags.LdFlagsDeps, stub.versionScriptPath)
+		flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps(linkerScriptFlag)
+		flags.Local.LdFlags.Deps = append(flags.Local.LdFlags.Deps, stub.versionScriptPath)
 	}
 
 	stub.libraryDecorator.skipAPIDefine = true

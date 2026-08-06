@@ -872,7 +872,7 @@ func CommonLibraryLinkerFlags(ctx android.ModuleContext, flags Flags,
 	// all code is position independent, and then those warnings get promoted to
 	// errors.
 	if !ctx.Windows() {
-		flags.Global.CFlags = append(flags.Global.CFlags, "-fPIC")
+		flags.Global.CFlags = flags.Global.CFlags.AppendNoDeps("-fPIC")
 	}
 	if mod.Shared() {
 		var f []string
@@ -898,7 +898,7 @@ func CommonLibraryLinkerFlags(ctx android.ModuleContext, flags Flags,
 				f = append(f, "-Wl,-soname,"+libName+toolchain.ShlibSuffix())
 			}
 		}
-		flags.Global.LdFlags = append(flags.Global.LdFlags, f...)
+		flags.Global.LdFlags = flags.Global.LdFlags.AppendNoDeps(f...)
 	}
 
 	return flags
@@ -911,9 +911,9 @@ func (library *libraryDecorator) linkerFlags(ctx ModuleContext, flags Flags) Fla
 	flags = library.baseLinker.linkerFlags(ctx, flags)
 	flags = CommonLibraryLinkerFlags(ctx, flags, ctx.toolchain(), library.getLibName(ctx))
 	if library.static() {
-		flags.Local.CFlags = append(flags.Local.CFlags, library.StaticProperties.Static.Cflags.GetOrDefault(ctx, nil)...)
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps(library.StaticProperties.Static.Cflags.GetOrDefault(ctx, nil)...)
 	} else if library.shared() {
-		flags.Local.CFlags = append(flags.Local.CFlags, library.SharedProperties.Shared.Cflags.GetOrDefault(ctx, nil)...)
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps(library.SharedProperties.Shared.Cflags.GetOrDefault(ctx, nil)...)
 	}
 
 	return flags
@@ -925,9 +925,9 @@ func (library *libraryDecorator) linkerFlags(ctx ModuleContext, flags Flags) Fla
 func (library *libraryDecorator) compilerFlags(ctx ModuleContext, flags Flags, deps PathDeps) Flags {
 	exportIncludeDirs := library.flagExporter.exportedIncludes(ctx)
 	if len(exportIncludeDirs) > 0 {
-		f := includeDirsToFlags(exportIncludeDirs)
-		flags.Local.CommonFlags = append(flags.Local.CommonFlags, f)
-		flags.Local.YasmFlags = append(flags.Local.YasmFlags, f)
+		f := IncludeDirsToFlags(ctx, exportIncludeDirs.Strings(), IncludeDirTypeRegular)
+		flags.Local.CommonFlags = flags.Local.CommonFlags.Append(f)
+		flags.Local.YasmFlags = flags.Local.YasmFlags.Append(f)
 	}
 
 	flags = library.baseCompiler.compilerFlags(ctx, flags, deps)
@@ -953,8 +953,8 @@ func (library *libraryDecorator) compilerFlags(ctx ModuleContext, flags Flags, d
 			}
 			return ret
 		}
-		flags.Local.CommonFlags = removeInclude(flags.Local.CommonFlags)
-		flags.Local.CFlags = removeInclude(flags.Local.CFlags)
+		flags.Local.CommonFlags.Flags = removeInclude(flags.Local.CommonFlags.Flags)
+		flags.Local.CFlags.Flags = removeInclude(flags.Local.CFlags.Flags)
 
 		flags = AddStubLibraryCompilerFlags(flags)
 	}
@@ -1040,16 +1040,15 @@ func (library *libraryDecorator) compile(ctx ModuleContext, flags Flags, deps Pa
 	}
 	if library.sabi.shouldCreateSourceAbiDump() {
 		dirs := library.exportedIncludeDirsForAbiCheck(ctx)
-		flags.SAbiFlags = make([]string, 0, len(dirs)+1)
-		for _, dir := range dirs {
-			flags.SAbiFlags = append(flags.SAbiFlags, "-I"+dir)
-		}
+		// TODO(b/475013705): Should track these dependencies, but some of the include dirs are
+		// generated, so we can't just use IncludeDirsToFlags.
+		flags.SAbiFlags = flags.SAbiFlags.AppendNoDeps(android.JoinWithPrefix(dirs, "-I"))
 		// If this library does not export any include directory, do not append the flags
 		// so that the ABI tool dumps everything without filtering by the include directories.
 		// requiresGlobalIncludes returns whether this library can include CommonGlobalIncludes.
 		// If the library cannot include them, it cannot export them.
 		if len(dirs) > 0 && requiresGlobalIncludes(ctx) {
-			flags.SAbiFlags = append(flags.SAbiFlags, "${config.CommonGlobalIncludes}")
+			flags.SAbiFlags = flags.SAbiFlags.Append(config.CommonGlobalIncludes(ctx))
 		}
 		totalLength := len(srcs) + len(deps.GeneratedSources) +
 			len(sharedSrcs) + len(staticSrcs)
@@ -1066,13 +1065,13 @@ func (library *libraryDecorator) compile(ctx ModuleContext, flags Flags, deps Pa
 		objs = objs.Append(compileObjs(ctx, buildFlags, android.DeviceStaticLibrary, srcs,
 			android.PathsForModuleSrc(ctx, library.StaticProperties.Static.Tidy_disabled_srcs),
 			android.PathsForModuleSrc(ctx, library.StaticProperties.Static.Tidy_timeout_srcs),
-			library.baseCompiler.pathDeps, library.baseCompiler.cFlagsDeps, sharedFlags))
+			library.baseCompiler.pathDeps, sharedFlags))
 	} else if library.shared() {
 		srcs := android.PathsForModuleSrc(ctx, sharedSrcs)
 		objs = objs.Append(compileObjs(ctx, buildFlags, android.DeviceSharedLibrary, srcs,
 			android.PathsForModuleSrc(ctx, library.SharedProperties.Shared.Tidy_disabled_srcs),
 			android.PathsForModuleSrc(ctx, library.SharedProperties.Shared.Tidy_timeout_srcs),
-			library.baseCompiler.pathDeps, library.baseCompiler.cFlagsDeps, sharedFlags))
+			library.baseCompiler.pathDeps, sharedFlags))
 	}
 
 	return objs
@@ -1611,7 +1610,6 @@ func (library *libraryDecorator) linkShared(ctx ModuleContext,
 	flags Flags, deps PathDeps, objs Objects) android.Path {
 
 	var linkerDeps android.Paths
-	linkerDeps = append(linkerDeps, flags.LdFlagsDeps...)
 	linkerDeps = append(linkerDeps, ndkSharedLibDeps(ctx)...)
 
 	exportedSymbols := ctx.ExpandOptionalSource(library.Properties.Exported_symbols_list, "exported_symbols_list")
@@ -1633,26 +1631,25 @@ func (library *libraryDecorator) linkShared(ctx ModuleContext,
 		}
 	} else {
 		if exportedSymbols.Valid() {
-			flags.Local.LdFlags = append(flags.Local.LdFlags, "-Wl,-exported_symbols_list,"+exportedSymbols.String())
-			linkerDeps = append(linkerDeps, exportedSymbols.Path())
+			flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps("-Wl,-exported_symbols_list,", exportedSymbols.String())
+			flags.Local.LdFlags.Deps = append(flags.Local.LdFlags.Deps, exportedSymbols.Path())
 		}
 		if unexportedSymbols.Valid() {
-			flags.Local.LdFlags = append(flags.Local.LdFlags, "-Wl,-unexported_symbols_list,"+unexportedSymbols.String())
-			linkerDeps = append(linkerDeps, unexportedSymbols.Path())
+			flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps("-Wl,-unexported_symbols_list,", unexportedSymbols.String())
+			flags.Local.LdFlags.Deps = append(flags.Local.LdFlags.Deps, unexportedSymbols.Path())
 		}
 		if forceNotWeakSymbols.Valid() {
-			flags.Local.LdFlags = append(flags.Local.LdFlags, "-Wl,-force_symbols_not_weak_list,"+forceNotWeakSymbols.String())
-			linkerDeps = append(linkerDeps, forceNotWeakSymbols.Path())
+			flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps("-Wl,-force_symbols_not_weak_list,", forceNotWeakSymbols.String())
+			flags.Local.LdFlags.Deps = append(flags.Local.LdFlags.Deps, forceNotWeakSymbols.Path())
 		}
 		if forceWeakSymbols.Valid() {
-			flags.Local.LdFlags = append(flags.Local.LdFlags, "-Wl,-force_symbols_weak_list,"+forceWeakSymbols.String())
-			linkerDeps = append(linkerDeps, forceWeakSymbols.Path())
+			flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps("-Wl,-force_symbols_weak_list,", forceWeakSymbols.String())
+			flags.Local.LdFlags.Deps = append(flags.Local.LdFlags.Deps, forceWeakSymbols.Path())
 		}
 	}
 	if library.versionScriptPath.Valid() {
-		linkerScriptFlags := "-Wl,--version-script," + library.versionScriptPath.String()
-		flags.Local.LdFlags = append(flags.Local.LdFlags, linkerScriptFlags)
-		linkerDeps = append(linkerDeps, library.versionScriptPath.Path())
+		flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps("-Wl,--version-script," + library.versionScriptPath.String())
+		flags.Local.LdFlags.Deps = append(flags.Local.LdFlags.Deps, library.versionScriptPath.Path())
 	}
 
 	fileName := library.getLibName(ctx) + flags.Toolchain.ShlibSuffix()
@@ -1663,7 +1660,7 @@ func (library *libraryDecorator) linkShared(ctx ModuleContext,
 	if ctx.Windows() {
 		importLibraryPath := android.PathForModuleOut(ctx, pathtools.ReplaceExtension(fileName, "lib"))
 
-		flags.Local.LdFlags = append(flags.Local.LdFlags, "-Wl,--out-implib="+importLibraryPath.String())
+		flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps("-Wl,--out-implib=" + importLibraryPath.String())
 		implicitOutputs = append(implicitOutputs, importLibraryPath)
 	}
 

@@ -264,7 +264,6 @@ func NewBaseCompiler() *baseCompiler {
 type baseCompiler struct {
 	Properties BaseCompilerProperties
 	Proto      android.ProtoProperties
-	cFlagsDeps android.Paths
 	pathDeps   android.Paths
 	flags      builderFlags
 
@@ -433,9 +432,9 @@ func AddTargetFlags(ctx android.ModuleContext, flags Flags, tc config.Toolchain,
 		target = "--target=bpf"
 	}
 
-	flags.Global.CFlags = append(flags.Global.CFlags, target)
-	flags.Global.AsFlags = append(flags.Global.AsFlags, target)
-	flags.Global.LdFlags = append(flags.Global.LdFlags, target)
+	flags.Global.CFlags = flags.Global.CFlags.AppendNoDeps(target)
+	flags.Global.AsFlags = flags.Global.AsFlags.AppendNoDeps(target)
+	flags.Global.LdFlags = flags.Global.LdFlags.AppendNoDeps(target)
 
 	return flags
 }
@@ -487,43 +486,47 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 
 	esc := proptools.NinjaAndShellEscapeList
 
-	flags.Local.CFlags = append(flags.Local.CFlags, esc(cflags)...)
-	flags.Local.CppFlags = append(flags.Local.CppFlags, esc(cppflags)...)
-	flags.Local.ConlyFlags = append(flags.Local.ConlyFlags, esc(compiler.Properties.Conlyflags)...)
-	flags.Local.AsFlags = append(flags.Local.AsFlags, esc(compiler.Properties.Asflags)...)
-	flags.Local.YasmFlags = append(flags.Local.YasmFlags, esc(compiler.Properties.Asflags)...)
+	flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps(esc(cflags)...)
+	flags.Local.CppFlags = flags.Local.CppFlags.AppendNoDeps(esc(cppflags)...)
+	flags.Local.ConlyFlags = flags.Local.ConlyFlags.AppendNoDeps(esc(compiler.Properties.Conlyflags)...)
+	flags.Local.AsFlags = flags.Local.AsFlags.AppendNoDeps(esc(compiler.Properties.Asflags)...)
+	flags.Local.YasmFlags = flags.Local.YasmFlags.AppendNoDeps(esc(compiler.Properties.Asflags)...)
 
 	flags.Yacc = compiler.Properties.Yacc
 	flags.Lex = compiler.Properties.Lex
 
 	flags.ClangVerify = compiler.Properties.Clang_verify
 	if compiler.Properties.Clang_verify {
-		flags.Local.CFlags = append(flags.Local.CFlags, "-Xclang", "-verify")
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps("-Xclang", "-verify")
 	}
 
 	// Include dir cflags
 	localIncludeDirs := android.PathsForModuleSrc(ctx, compiler.Properties.Local_include_dirs.GetOrDefault(ctx, nil))
 	if len(localIncludeDirs) > 0 {
-		f := includeDirsToFlags(localIncludeDirs)
-		flags.Local.CommonFlags = append(flags.Local.CommonFlags, f)
-		flags.Local.YasmFlags = append(flags.Local.YasmFlags, f)
+		f := IncludeDirsToFlags(ctx, localIncludeDirs.Strings(), IncludeDirTypeRegular)
+		flags.Local.CommonFlags = flags.Local.CommonFlags.Append(f)
+		flags.Local.YasmFlags = flags.Local.YasmFlags.Append(f)
 	}
 	rootIncludeDirs := android.PathsForSource(ctx, compiler.Properties.Include_dirs.GetOrDefault(ctx, nil))
 	if len(rootIncludeDirs) > 0 {
-		f := includeDirsToFlags(rootIncludeDirs)
-		flags.Local.CommonFlags = append(flags.Local.CommonFlags, f)
-		flags.Local.YasmFlags = append(flags.Local.YasmFlags, f)
+		// TODO(b/475013705): Should track these dependencies, but some bp files use
+		// include_dirs: ["."], which creates a whole-tree glob, which is too slow.
+		f := android.JoinWithPrefix(rootIncludeDirs.Strings(), "-I")
+		flags.Local.CommonFlags = flags.Local.CommonFlags.AppendNoDeps(f)
+		flags.Local.YasmFlags = flags.Local.YasmFlags.AppendNoDeps(f)
 	}
 
 	if compiler.includeBuildDirectory() {
-		flags.Local.CommonFlags = append(flags.Local.CommonFlags, "-I"+modulePath)
-		flags.Local.YasmFlags = append(flags.Local.YasmFlags, "-I"+modulePath)
+		f := IncludeDirsToFlags(ctx, []string{modulePath}, IncludeDirTypeRegular)
+		flags.Local.CommonFlags = flags.Local.CommonFlags.Append(f)
+		flags.Local.YasmFlags = flags.Local.YasmFlags.Append(f)
 	}
 
 	if requiresGlobalIncludes(ctx) {
-		flags.SystemIncludeFlags = append(flags.SystemIncludeFlags,
-			"${config.CommonGlobalIncludes}",
-			tc.IncludeFlags())
+		flags.SystemIncludeFlags = config.ConcatFlagsWithDeps(
+			flags.SystemIncludeFlags,
+			config.CommonGlobalIncludes(ctx),
+			tc.IncludeFlags(ctx))
 	}
 
 	if ctx.useSdk() {
@@ -531,18 +534,19 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 		// typical Soong approach would be to only make the headers for the
 		// library you're using available, we're trying to emulate the NDK
 		// behavior here, and the NDK always has all the NDK headers available.
-		flags.SystemIncludeFlags = append(flags.SystemIncludeFlags,
-			"--sysroot "+getNdkSysrootBase(ctx).String())
+		// TODO(b/475013705): track dependencies
+		flags.SystemIncludeFlags = flags.SystemIncludeFlags.AppendNoDeps(
+			"--sysroot " + getNdkSysrootBase(ctx).String())
 	} else if ctx.Device() {
-		flags.Global.CommonFlags = append(flags.Global.CFlags, "-nostdlibinc")
+		flags.Global.CommonFlags = flags.Global.CommonFlags.AppendNoDeps("-nostdlibinc")
 	}
 
 	if ctx.InVendorOrProduct() {
-		flags.Global.CommonFlags = append(flags.Global.CommonFlags, "-D__ANDROID_VNDK__")
+		flags.Global.CommonFlags = flags.Global.CommonFlags.AppendNoDeps("-D__ANDROID_VNDK__")
 		if ctx.inVendor() {
-			flags.Global.CommonFlags = append(flags.Global.CommonFlags, "-D__ANDROID_VENDOR__")
+			flags.Global.CommonFlags = flags.Global.CommonFlags.AppendNoDeps("-D__ANDROID_VENDOR__")
 		} else if ctx.inProduct() {
-			flags.Global.CommonFlags = append(flags.Global.CommonFlags, "-D__ANDROID_PRODUCT__")
+			flags.Global.CommonFlags = flags.Global.CommonFlags.AppendNoDeps("-D__ANDROID_PRODUCT__")
 		}
 
 		// Define __ANDROID_VENDOR_API__ for both product and vendor variants
@@ -554,19 +558,19 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 			// from this source tree.
 			vendorApiLevel = ctx.Config().PlatformSdkVersion().String()
 		}
-		flags.Global.CommonFlags = append(flags.Global.CommonFlags, "-D__ANDROID_VENDOR_API__="+vendorApiLevel)
+		flags.Global.CommonFlags = flags.Global.CommonFlags.AppendNoDeps("-D__ANDROID_VENDOR_API__=" + vendorApiLevel)
 	}
 
 	if ctx.inRecovery() || ctx.inOtaRecoveryRamdisk() {
-		flags.Global.CommonFlags = append(flags.Global.CommonFlags, "-D__ANDROID_RECOVERY__")
+		flags.Global.CommonFlags = flags.Global.CommonFlags.AppendNoDeps("-D__ANDROID_RECOVERY__")
 	}
 
 	if ctx.inRecovery() || ctx.inRamdisk() || ctx.inVendorRamdisk() || ctx.inOtaRecoveryRamdisk() {
-		flags.Global.CommonFlags = append(flags.Global.CommonFlags, "-D__ANDROID_RAMDISK__")
+		flags.Global.CommonFlags = flags.Global.CommonFlags.AppendNoDeps("-D__ANDROID_RAMDISK__")
 	}
 
 	if ctx.apexVariationName() != "" {
-		flags.Global.CommonFlags = append(flags.Global.CommonFlags, "-D__ANDROID_APEX__")
+		flags.Global.CommonFlags = flags.Global.CommonFlags.AppendNoDeps("-D__ANDROID_APEX__")
 
 		// As APEX modules ship to a variety of ARM64 devices, some with PAC/BTI and some without,
 		// enable both mitigations to ensure that devices which support PAC/BTI benefit from it,
@@ -580,20 +584,20 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 			// Some of these flags are intentionally duplicated from globals as some
 			// targets disable them. Duplicating them here ensures that no matter the
 			// build target for APEXes, these flags are enabled.
-			flags.Global.CFlags = append(flags.Global.CFlags, "-fstack-protector-strong")
-			flags.Global.CFlags = append(flags.Global.CFlags, "-mbranch-protection=standard")
+			flags.Global.CFlags = flags.Global.CFlags.AppendNoDeps("-fstack-protector-strong")
+			flags.Global.CFlags = flags.Global.CFlags.AppendNoDeps("-mbranch-protection=standard")
 
 			// -fstack-protector uses the TLS register but LFI does not support TLS for now. We
 			// force stack-protector to use global variable rather than the TLS register which is
 			// a good solution since every sandbox has their own global region allowing it.
 			if ctx.Target().LFI {
-				flags.Global.CFlags = append(flags.Global.CFlags, "-mstack-protector-guard=global")
+				flags.Global.CFlags = flags.Global.CFlags.AppendNoDeps("-mstack-protector-guard=global")
 			}
 		}
 	}
 
 	if ctx.Target().NativeBridge == android.NativeBridgeEnabled {
-		flags.Global.CommonFlags = append(flags.Global.CommonFlags, "-D__ANDROID_NATIVE_BRIDGE__")
+		flags.Global.CommonFlags = flags.Global.CommonFlags.AppendNoDeps("-D__ANDROID_NATIVE_BRIDGE__")
 	}
 
 	instructionSet := String(compiler.Properties.Instruction_set)
@@ -618,10 +622,10 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 
 	flags.Local.CFlags = config.ClangFilterUnknownCflags(flags.Local.CFlags)
 	if !ctx.DeviceConfig().BuildBrokenClangCFlags() {
-		flags.Local.CFlags = append(flags.Local.CFlags, esc(compiler.Properties.Clang_cflags)...)
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps(esc(compiler.Properties.Clang_cflags)...)
 	}
 	if !ctx.DeviceConfig().BuildBrokenClangAsFlags() {
-		flags.Local.AsFlags = append(flags.Local.AsFlags, esc(compiler.Properties.Clang_asflags)...)
+		flags.Local.AsFlags = flags.Local.AsFlags.AppendNoDeps(esc(compiler.Properties.Clang_asflags)...)
 	}
 	flags.Local.CppFlags = config.ClangFilterUnknownCflags(flags.Local.CppFlags)
 	flags.Local.ConlyFlags = config.ClangFilterUnknownCflags(flags.Local.ConlyFlags)
@@ -634,44 +638,51 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 		hod = "Device"
 	}
 
-	flags.Global.CommonFlags = append(flags.Global.CommonFlags, instructionSetFlags)
-	flags.Global.ConlyFlags = append([]string{"${config.CommonGlobalConlyflags}"}, flags.Global.ConlyFlags...)
-	flags.Global.CppFlags = append([]string{fmt.Sprintf("${config.%sGlobalCppflags}", hod)}, flags.Global.CppFlags...)
+	flags.Global.CommonFlags = flags.Global.CommonFlags.AppendNoDeps(instructionSetFlags)
+	flags.Global.ConlyFlags = flags.Global.ConlyFlags.PrependNoDeps("${config.CommonGlobalConlyflags}")
+	flags.Global.CppFlags = flags.Global.CppFlags.PrependNoDeps(fmt.Sprintf("${config.%sGlobalCppflags}", hod))
 
-	flags.Global.AsFlags = append(flags.Global.AsFlags, tc.Asflags())
-	flags.Global.CppFlags = append([]string{"${config.CommonGlobalCppflags}"}, flags.Global.CppFlags...)
+	flags.Global.AsFlags = flags.Global.AsFlags.AppendNoDeps(tc.Asflags())
+	flags.Global.CppFlags = flags.Global.CppFlags.PrependNoDeps("${config.CommonGlobalCppflags}")
 
 	// bpf targets don't need the target specific toolchain cflags. b/308826679
 	if !proptools.Bool(compiler.Properties.Bpf_target) {
-		flags.Global.CommonFlags = append(flags.Global.CommonFlags, tc.Cflags())
+		tcCflags := tc.Cflags(ctx)
+		flags.Global.CommonFlags = flags.Global.CommonFlags.Append(tcCflags)
 	}
-	flags.Global.CommonFlags = append(flags.Global.CommonFlags,
-		"${config.CommonGlobalCflags}",
-		fmt.Sprintf("${config.%sGlobalCflags}", hod))
+	flags.Global.CommonFlags = flags.Global.CommonFlags.Append(config.FlagsWithDeps{
+		Flags: []string{"${config.CommonGlobalCflags}", fmt.Sprintf("${config.%sGlobalCflags}", hod)},
+	})
 
 	if ctx.testBinary() || ctx.testLibrary() {
-		flags.Global.CommonFlags = append(flags.Global.CommonFlags, "${config.TestsCflags}")
+		flags.Global.CommonFlags = flags.Global.CommonFlags.Append(config.FlagsWithDeps{
+			Flags: []string{"${config.TestsCflags}"},
+		})
 	}
 
 	if android.IsThirdPartyPath(modulePath) {
-		flags.Global.CommonFlags = append(flags.Global.CommonFlags, "${config.ExternalCflags}")
+		flags.Global.CommonFlags = flags.Global.CommonFlags.Append(config.FlagsWithDeps{
+			Flags: []string{"${config.ExternalCflags}"},
+		})
 	}
 
 	if Bool(compiler.Properties.Rtti) {
-		flags.Local.CppFlags = append(flags.Local.CppFlags, "-frtti")
+		flags.Local.CppFlags = flags.Local.CppFlags.AppendNoDeps("-frtti")
 	} else {
-		flags.Local.CppFlags = append(flags.Local.CppFlags, "-fno-rtti")
+		flags.Local.CppFlags = flags.Local.CppFlags.AppendNoDeps("-fno-rtti")
 	}
 
-	flags.Global.AsFlags = append(flags.Global.AsFlags, "${config.CommonGlobalAsflags}")
+	flags.Global.AsFlags = flags.Global.AsFlags.AppendNoDeps("${config.CommonGlobalAsflags}")
 
-	flags.Global.CppFlags = append(flags.Global.CppFlags, tc.Cppflags())
+	tcCppflags := tc.Cppflags(ctx)
+	flags.Global.CppFlags = flags.Global.CppFlags.Append(tcCppflags)
 
-	flags.Global.YasmFlags = append(flags.Global.YasmFlags, tc.YasmFlags())
+	flags.Global.YasmFlags = flags.Global.YasmFlags.AppendNoDeps(tc.YasmFlags())
 
 	// bpf targets don't need the target specific toolchain cflags. b/308826679
 	if !proptools.Bool(compiler.Properties.Bpf_target) {
-		flags.Global.CommonFlags = append(flags.Global.CommonFlags, tc.ToolchainCflags())
+		tcToolchainCflags := tc.ToolchainCflags()
+		flags.Global.CommonFlags = flags.Global.CommonFlags.Append(tcToolchainCflags)
 	}
 
 	cStd := parseCStd(compiler.Properties.C_std)
@@ -679,35 +690,35 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 
 	cStd, cppStd = maybeReplaceGnuToC(compiler.Properties.Gnu_extensions, cStd, cppStd)
 
-	flags.Local.ConlyFlags = append([]string{"-std=" + cStd}, flags.Local.ConlyFlags...)
-	flags.Local.CppFlags = append([]string{"-std=" + cppStd}, flags.Local.CppFlags...)
+	flags.Local.ConlyFlags = flags.Local.ConlyFlags.PrependNoDeps("-std=" + cStd)
+	flags.Local.CppFlags = flags.Local.CppFlags.PrependNoDeps("-std=" + cppStd)
 
 	if ctx.inVendor() {
-		flags.Local.CFlags = append(flags.Local.CFlags, esc(vendorcflags)...)
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps(esc(vendorcflags)...)
 	}
 
 	if ctx.inProduct() {
-		flags.Local.CFlags = append(flags.Local.CFlags, esc(productcflags)...)
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps(esc(productcflags)...)
 	}
 
 	if ctx.Module().ImageVariation().Variation == android.OtaRecoveryRamdiskVariation {
-		flags.Local.CFlags = append(flags.Local.CFlags, "-DOTA_RECOVERY")
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps("-DOTA_RECOVERY")
 		if compiler.Properties.Target.Ota_recovery_ramdisk.Cflags == nil {
-			flags.Local.CFlags = append(flags.Local.CFlags, esc(compiler.Properties.Target.Recovery.Cflags)...)
+			flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps(esc(compiler.Properties.Target.Recovery.Cflags)...)
 		}
-		flags.Local.CFlags = append(flags.Local.CFlags, esc(compiler.Properties.Target.Ota_recovery_ramdisk.Cflags)...)
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps(esc(compiler.Properties.Target.Ota_recovery_ramdisk.Cflags)...)
 	} else if ctx.inRecovery() {
-		flags.Local.CFlags = append(flags.Local.CFlags, esc(compiler.Properties.Target.Recovery.Cflags)...)
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps(esc(compiler.Properties.Target.Recovery.Cflags)...)
 	}
 
 	if ctx.inVendorRamdisk() {
-		flags.Local.CFlags = append(flags.Local.CFlags, esc(compiler.Properties.Target.Vendor_ramdisk.Cflags)...)
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps(esc(compiler.Properties.Target.Vendor_ramdisk.Cflags)...)
 	}
 	if ctx.inRamdisk() {
-		flags.Local.CFlags = append(flags.Local.CFlags, esc(compiler.Properties.Target.Ramdisk.Cflags)...)
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps(esc(compiler.Properties.Target.Ramdisk.Cflags)...)
 	}
 	if !ctx.useSdk() {
-		flags.Local.CFlags = append(flags.Local.CFlags, esc(compiler.Properties.Target.Platform.Cflags)...)
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps(esc(compiler.Properties.Target.Platform.Cflags)...)
 	}
 
 	// We can enforce some rules more strictly in the code we own. strict
@@ -723,7 +734,7 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 	// Can be used to make some annotations stricter for code we can fix
 	// (such as when we mark functions as deprecated).
 	if strict {
-		flags.Global.CFlags = append(flags.Global.CFlags, "-DANDROID_STRICT")
+		flags.Global.CFlags = flags.Global.CFlags.AppendNoDeps("-DANDROID_STRICT")
 	}
 
 	if compiler.hasSrcExt(ctx, ".proto") {
@@ -731,8 +742,8 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 	}
 
 	if compiler.hasSrcExt(ctx, ".y") || compiler.hasSrcExt(ctx, ".yy") {
-		flags.Local.CommonFlags = append(flags.Local.CommonFlags,
-			"-I"+android.PathForModuleGen(ctx, "yacc", ctx.ModuleDir()).String())
+		// TODO(b/475013705): Should track these dependencies
+		flags.Local.CommonFlags = flags.Local.CommonFlags.AppendNoDeps("-I" + android.PathForModuleGen(ctx, "yacc", ctx.ModuleDir()).String())
 	}
 
 	if len(compiler.Properties.Aidl.Libs) > 0 &&
@@ -744,14 +755,20 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 		flags.aidlFlags = append(flags.aidlFlags, compiler.Properties.Aidl.Flags...)
 		if len(compiler.Properties.Aidl.Local_include_dirs) > 0 {
 			localAidlIncludeDirs := android.PathsForModuleSrc(ctx, compiler.Properties.Aidl.Local_include_dirs)
-			flags.aidlFlags = append(flags.aidlFlags, includeDirsToFlags(localAidlIncludeDirs))
+			for _, dir := range localAidlIncludeDirs {
+				// TODO(b/475013705): Should track these dependencies
+				flags.aidlFlags = append(flags.aidlFlags, "-I"+dir.String())
+			}
 			for _, includeDir := range localAidlIncludeDirs {
 				flags.aidlFlagsDeps = append(flags.aidlFlagsDeps, ctx.GlobFiles(pathtools.GlobArgs{Pattern: filepath.Join(includeDir.String(), "**/*.aidl")})...)
 			}
 		}
 		if len(compiler.Properties.Aidl.Include_dirs) > 0 {
 			rootAidlIncludeDirs := android.PathsForSource(ctx, compiler.Properties.Aidl.Include_dirs)
-			flags.aidlFlags = append(flags.aidlFlags, includeDirsToFlags(rootAidlIncludeDirs))
+			for _, dir := range rootAidlIncludeDirs {
+				// TODO(b/475013705): Should track these dependencies
+				flags.aidlFlags = append(flags.aidlFlags, "-I"+dir.String())
+			}
 			for _, includeDir := range rootAidlIncludeDirs {
 				flags.aidlFlagsDeps = append(flags.aidlFlagsDeps, ctx.GlobFilesOutsideModuleDir(pathtools.GlobArgs{Pattern: filepath.Join(includeDir.String(), "**/*.aidl")})...)
 			}
@@ -764,7 +781,10 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 			aidlLibraryHdrs = append(aidlLibraryHdrs, aidlLibraryInfo.Hdrs)
 		}
 		if len(rootAidlIncludeDirs) > 0 {
-			flags.aidlFlags = append(flags.aidlFlags, includeDirsToFlags(rootAidlIncludeDirs))
+			for _, dir := range rootAidlIncludeDirs {
+				// TODO(b/475013705): Should track these dependencies
+				flags.aidlFlags = append(flags.aidlFlags, "-I"+dir.String())
+			}
 			hdrs := depset.New(depset.PREORDER, nil, aidlLibraryHdrs).ToList()
 			flags.aidlFlagsDeps = append(flags.aidlFlagsDeps, hdrs...)
 		}
@@ -780,43 +800,46 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 		flags.aidlFlags = append(flags.aidlFlags, "--min_sdk_version="+aidlMinSdkVersion)
 
 		if compiler.hasSrcExt(ctx, ".aidl") {
-			flags.Local.CommonFlags = append(flags.Local.CommonFlags,
-				"-I"+android.PathForModuleGen(ctx, "aidl").String())
+			// TODO(b/475013705): Should track these dependencies
+			flags.Local.CommonFlags = flags.Local.CommonFlags.AppendNoDeps(
+				"-I" + android.PathForModuleGen(ctx, "aidl").String())
 		}
 		if len(deps.AidlLibraryInfos) > 0 {
-			flags.Local.CommonFlags = append(flags.Local.CommonFlags,
-				"-I"+android.PathForModuleGen(ctx, "aidl_library").String())
+			// TODO(b/475013705): Should track these dependencies
+			flags.Local.CommonFlags = flags.Local.CommonFlags.AppendNoDeps(
+				"-I" + android.PathForModuleGen(ctx, "aidl_library").String())
 		}
 	}
 
 	if compiler.hasSrcExt(ctx, ".sysprop") {
-		flags.Local.CommonFlags = append(flags.Local.CommonFlags,
-			"-I"+android.PathForModuleGen(ctx, "sysprop", "include").String())
+		// TODO(b/475013705): Should track these dependencies
+		flags.Local.CommonFlags = flags.Local.CommonFlags.AppendNoDeps(
+			"-I" + android.PathForModuleGen(ctx, "sysprop", "include").String())
 	}
 
 	if len(compiler.srcsBeforeGen) > 0 {
 		module := ctx.ModuleDir() + "/Android.bp:" + ctx.ModuleName()
-		if inList("-Wno-error", flags.Local.CFlags) || inList("-Wno-error", flags.Local.CppFlags) {
+		if inList("-Wno-error", flags.Local.CFlags.Flags) || inList("-Wno-error", flags.Local.CppFlags.Flags) {
 			ctx.getOrCreateMakeVarsInfo().UsingWnoError = module
-		} else if !inList("-Werror", flags.Local.CFlags) && !inList("-Werror", flags.Local.CppFlags) {
+		} else if !inList("-Werror", flags.Local.CFlags.Flags) && !inList("-Werror", flags.Local.CppFlags.Flags) {
 			if warningsAreAllowed(ctx.ModuleDir()) {
 				ctx.getOrCreateMakeVarsInfo().WarningsAllowed = module
 			} else {
-				flags.Local.CFlags = append([]string{"-Werror"}, flags.Local.CFlags...)
+				flags.Local.CFlags = flags.Local.CFlags.PrependNoDeps("-Werror")
 			}
 		}
 	}
 
 	if Bool(compiler.Properties.Openmp) {
-		flags.Local.CFlags = append(flags.Local.CFlags, "-fopenmp")
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps("-fopenmp")
 	}
 
 	if ctx.optimizeForSize() {
-		flags.Local.CFlags = append(flags.Local.CFlags, "-Oz")
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps("-Oz")
 		if !ctx.Config().IsEnvFalse("THINLTO_USE_MLGO") && toolchainSupportsMLGO(ctx) {
 			if ctx.Arch().ArchType == android.Arm64 {
-				flags.Local.LdFlags = append(flags.Local.LdFlags, "-Wl,-mllvm,-enable-ml-inliner=release")
-				flags.Local.LdFlags = append(flags.Local.LdFlags, "-Wl,-mllvm,-ml-inliner-model-selector=arm64-mixed")
+				flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps("-Wl,-mllvm,-enable-ml-inliner=release")
+				flags.Local.LdFlags = flags.Local.LdFlags.AppendNoDeps("-Wl,-mllvm,-ml-inliner-model-selector=arm64-mixed")
 			}
 		}
 	}
@@ -824,7 +847,7 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 	// Exclude directories from manual binder interface allowed list.
 	//TODO(b/145621474): Move this check into IInterface.h when clang-tidy no longer uses absolute paths.
 	if android.HasAnyPrefix(ctx.ModuleDir(), allowedManualInterfacePaths) {
-		flags.Local.CFlags = append(flags.Local.CFlags, "-DDO_NOT_CHECK_MANUAL_BINDER_INTERFACES")
+		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps("-DDO_NOT_CHECK_MANUAL_BINDER_INTERFACES")
 	}
 
 	flags.NoOverrideFlags = append(flags.NoOverrideFlags, "${config.NoOverrideGlobalCflags}")
@@ -895,7 +918,6 @@ func (compiler *baseCompiler) compile(ctx ModuleContext, flags Flags, deps PathD
 
 	compiler.pathDeps = pathDeps
 	compiler.generatedSourceInfo = info
-	compiler.cFlagsDeps = flags.CFlagsDeps
 
 	// Save src, buildFlags and context
 	compiler.srcs = srcs
@@ -904,7 +926,7 @@ func (compiler *baseCompiler) compile(ctx ModuleContext, flags Flags, deps PathD
 	objs := compileObjs(ctx, buildFlags, "", srcs,
 		append(android.PathsForModuleSrc(ctx, compiler.Properties.Tidy_disabled_srcs), compiler.generatedSources...),
 		android.PathsForModuleSrc(ctx, compiler.Properties.Tidy_timeout_srcs),
-		pathDeps, compiler.cFlagsDeps, ctx.getSharedFlags())
+		pathDeps, ctx.getSharedFlags())
 
 	if ctx.Failed() {
 		return Objects{}
@@ -915,10 +937,10 @@ func (compiler *baseCompiler) compile(ctx ModuleContext, flags Flags, deps PathD
 
 // Compile a list of source files into objects a specified subdirectory
 func compileObjs(ctx android.ModuleContext, flags builderFlags, subdir string,
-	srcFiles, noTidySrcs, timeoutTidySrcs, pathDeps android.Paths, cFlagsDeps android.Paths,
+	srcFiles, noTidySrcs, timeoutTidySrcs, pathDeps android.Paths,
 	sharedFlags *SharedFlags) Objects {
 
-	return transformSourceToObj(ctx, subdir, srcFiles, noTidySrcs, timeoutTidySrcs, flags, pathDeps, cFlagsDeps,
+	return transformSourceToObj(ctx, subdir, srcFiles, noTidySrcs, timeoutTidySrcs, flags, pathDeps,
 		sharedFlags)
 }
 

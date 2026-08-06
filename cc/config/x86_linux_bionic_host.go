@@ -92,8 +92,8 @@ func (t *toolchainLinuxBionic) Name() string {
 	return "x86_64"
 }
 
-func (t *toolchainLinuxBionic) IncludeFlags() string {
-	return ""
+func (t *toolchainLinuxBionic) IncludeFlags(ctx ToolchainFlagsContext) FlagsWithDeps {
+	return FlagsWithDeps{}
 }
 
 func (t *toolchainLinuxBionic) ClangTriple() string {
@@ -101,12 +101,14 @@ func (t *toolchainLinuxBionic) ClangTriple() string {
 	return "x86_64-linux-android"
 }
 
-func (t *toolchainLinuxBionic) Cflags() string {
-	return "${config.LinuxBionicCflags}"
+func (t *toolchainLinuxBionic) Cflags(ctx ToolchainFlagsContext) FlagsWithDeps {
+	return FlagsWithDeps{
+		Flags: []string{"${config.LinuxBionicCflags}"},
+	}
 }
 
-func (t *toolchainLinuxBionic) Cppflags() string {
-	return ""
+func (t *toolchainLinuxBionic) Cppflags(ctx ToolchainFlagsContext) FlagsWithDeps {
+	return FlagsWithDeps{}
 }
 
 func (t *toolchainLinuxBionic) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
@@ -115,10 +117,15 @@ func (t *toolchainLinuxBionic) Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps 
 	}
 }
 
-func (t *toolchainLinuxBionic) ToolchainCflags() string {
-	return "-m64 -march=x86-64" +
-		// TODO: We're not really android, but we don't have a triple yet b/31393676
-		" -U__ANDROID__"
+func (t *toolchainLinuxBionic) ToolchainCflags() FlagsWithDeps {
+	return FlagsWithDeps{
+		Flags: []string{
+			"-m64",
+			"-march=x86-64",
+			// TODO: We're not really android, but we don't have a triple yet b/31393676
+			"-U__ANDROID__",
+		},
+	}
 }
 
 func (t *toolchainLinuxBionic) ToolchainLdflags() FlagsWithDeps {

@@ -122,11 +122,11 @@ func makeVarsProvider(ctx android.MakeVarsContext) {
 
 	ctx.Strict("HWADDRESS_SANITIZER_CONFIG_EXTRA_CFLAGS", strings.Join(hwasanCflags, " "))
 
-	ctx.Strict("CFI_EXTRA_CFLAGS", strings.Join(cfiCflags, " "))
+	ctx.Strict("CFI_EXTRA_CFLAGS", strings.Join(cfiCFlags(ctx).Flags, " "))
 	ctx.Strict("CFI_EXTRA_ASFLAGS", strings.Join(cfiAsflags, " "))
 	ctx.Strict("CFI_EXTRA_LDFLAGS", strings.Join(cfiLdflags, " "))
 
-	ctx.Strict("INTEGER_OVERFLOW_EXTRA_CFLAGS", strings.Join(intOverflowCflags, " "))
+	ctx.Strict("INTEGER_OVERFLOW_EXTRA_CFLAGS", strings.Join(intOverflowCflags(ctx).Flags, " "))
 
 	ctx.Strict("DEFAULT_C_STD_VERSION", config.CStdVersion)
 	ctx.Strict("DEFAULT_CPP_STD_VERSION", config.CppStdVersion(ctx))
@@ -147,11 +147,9 @@ func makeVarsProvider(ctx android.MakeVarsContext) {
 	ctx.Strict("XZ", "${xzCmd}")
 	ctx.Strict("CREATE_MINIDEBUGINFO", createMiniDebugInfoPath)
 
-	includeFlags, err := ctx.Eval("${config.CommonGlobalIncludes}")
-	if err != nil {
-		panic(err)
-	}
-	includes, systemIncludes := splitSystemIncludes(ctx, includeFlags)
+	fakeCtx := &FakeToolchainFlagsContext{ctx}
+	includeFlags := config.CommonGlobalIncludes(fakeCtx)
+	includes, systemIncludes := splitSystemIncludes(ctx, strings.Join(includeFlags.Flags, " "))
 	ctx.StrictRaw("SRC_HEADERS", strings.Join(includes, " "))
 	ctx.StrictRaw("SRC_SYSTEM_HEADERS", strings.Join(systemIncludes, " "))
 
@@ -210,7 +208,10 @@ func makeVarsToolchain(ctx android.MakeVarsContext, secondPrefix string,
 		productExtraLdflags += "-static"
 	}
 
-	includeFlags, err := ctx.Eval(toolchain.IncludeFlags())
+	flagsCtx := &FakeToolchainFlagsContext{ctx}
+
+	flagsDeps := toolchain.IncludeFlags(flagsCtx)
+	includeFlags, err := ctx.Eval(strings.Join(flagsDeps.Flags, " "))
 	if err != nil {
 		panic(err)
 	}
@@ -235,19 +236,20 @@ func makeVarsToolchain(ctx android.MakeVarsContext, secondPrefix string,
 	clangPrefix := secondPrefix + "CLANG_" + typePrefix
 
 	ctx.Strict(clangPrefix+"TRIPLE", toolchain.ClangTriple())
-	ctx.Strict(clangPrefix+"GLOBAL_CFLAGS", strings.Join([]string{
-		toolchain.Cflags(),
-		"${config.CommonGlobalCflags}",
-		fmt.Sprintf("${config.%sGlobalCflags}", hod),
-		toolchain.ToolchainCflags(),
-		productExtraCflags,
-	}, " "))
-	ctx.Strict(clangPrefix+"GLOBAL_CPPFLAGS", strings.Join([]string{
-		"${config.CommonGlobalCppflags}",
-		fmt.Sprintf("${config.%sGlobalCppflags}", hod),
-		toolchain.Cppflags(),
-	}, " "))
-	ldFlags := toolchain.Ldflags(&FakeToolchainFlagsContext{ctx})
+	var allCflags []string
+	allCflags = append(allCflags, toolchain.Cflags(flagsCtx).Flags...)
+	allCflags = append(allCflags, "${config.CommonGlobalCflags}")
+	allCflags = append(allCflags, fmt.Sprintf("${config.%sGlobalCflags}", hod))
+	allCflags = append(allCflags, toolchain.ToolchainCflags().Flags...)
+	allCflags = append(allCflags, productExtraCflags)
+	ctx.Strict(clangPrefix+"GLOBAL_CFLAGS", strings.Join(allCflags, " "))
+
+	var allCppflags []string
+	allCppflags = append(allCppflags, "${config.CommonGlobalCppflags}")
+	allCppflags = append(allCppflags, fmt.Sprintf("${config.%sGlobalCppflags}", hod))
+	allCppflags = append(allCppflags, toolchain.Cppflags(flagsCtx).Flags...)
+	ctx.Strict(clangPrefix+"GLOBAL_CPPFLAGS", strings.Join(allCppflags, " "))
+	ldFlags := toolchain.Ldflags(flagsCtx)
 	toolchainLdFlags := toolchain.ToolchainLdflags()
 	var allLdFlags []string
 	allLdFlags = append(allLdFlags, fmt.Sprintf("${config.%sGlobalLdflags}", hod))
