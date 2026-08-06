@@ -42,7 +42,6 @@ var (
 				` ${mainline-beta-namespace-config}`,
 				` ${force-read-only}`,
 				` ${group_caches}`,
-				` --out-finalization-overrides ${out}.overrides.txt`,
 				` --cache ${out}.tmp`,
 				` && `, android.CpIfChanged, ` ${out}.tmp ${out}`,
 			//				` --build-id ${release_version}` +

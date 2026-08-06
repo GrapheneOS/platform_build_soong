@@ -256,11 +256,8 @@ func (module *DeclarationsModule) GenerateAndroidBuildActions(ctx android.Module
 			args["container"] = "--container " + module.properties.Container
 		}
 		ctx.Build(pctx, android.BuildParams{
-			Rule:   aconfigRule,
-			Output: intermediateCacheFilePath,
-			ImplicitOutputs: android.WritablePaths{
-				android.PathForModuleOut(ctx, assembleFileName(config, ctx.ModuleName()+".aconfig.pb.overrides.txt")),
-			},
+			Rule:        aconfigRule,
+			Output:      intermediateCacheFilePath,
 			Inputs:      inputFiles,
 			Description: "aconfig_declarations",
 			Args:        args,
