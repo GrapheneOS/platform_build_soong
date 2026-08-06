@@ -339,5 +339,3 @@ func TestJarGenruleCombinerProguardPropagation(t *testing.T) {
 	}
 	android.AssertIntEquals(t, "expected foo.flags to be deduplicated in implicits", 1, fooCount)
 }
-
-
