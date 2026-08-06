@@ -15,12 +15,14 @@
 package android
 
 import (
+	"os"
+	"strings"
+
 	"github.com/google/blueprint"
 )
 
 func init() {
 	RegisterOtatoolsPackageBuildComponents(InitRegistrationContext)
-	pctx.HostBinToolVariable("SoongZipCmd", "soong_zip")
 }
 
 func RegisterOtatoolsPackageBuildComponents(ctx RegistrationContext) {
@@ -39,11 +41,10 @@ func OtatoolsPackageFactory() Module {
 
 var (
 	otatoolsPackageCertRule = pctx.AndroidStaticRule("otatools_package_cert_files", blueprint.RuleParams{
-		Command:         "echo '$out : ' $$(cat $in) > ${out}.d && ${SoongZipCmd} -o $out -l $in",
-		CommandDeps:     []string{"${SoongZipCmd}"},
-		Depfile:         "${out}.d",
-		Description:     "Zip otatools-package cert files",
-		SandboxDisabled: true,
+		Command2: blueprint.NewCommand(
+			SoongZip, ` -o $out -l $in`,
+		),
+		Description: "Zip otatools-package cert files",
 	})
 )
 
@@ -54,10 +55,29 @@ func (fg *OtatoolsPackage) GenerateAndroidBuildActions(ctx ModuleContext) {
 	}
 	fileListFile := PathForArbitraryOutput(ctx, ".module_paths", "OtaToolsCertFiles.list")
 	otatoolsPackageCertZip := PathForModuleOut(ctx, "otatools_package_cert_files.zip")
+
+	// Read cert files list so that all the source inputs can be mounted in the sandbox
+	ctx.AddNinjaFileDeps(fileListFile.String())
+	var implicits Paths
+	if data, err := os.ReadFile(absolutePath(fileListFile.String())); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if line != "" {
+				if certPath := ExistentPathForSource(ctx, line); certPath.Valid() {
+					implicits = append(implicits, certPath.Path())
+				}
+			}
+		}
+	} else if !os.IsNotExist(err) {
+		ctx.ModuleErrorf("failed to read cert file list %s: %v", fileListFile.String(), err)
+		return
+	}
+
 	ctx.Build(pctx, BuildParams{
-		Rule:   otatoolsPackageCertRule,
-		Input:  fileListFile,
-		Output: otatoolsPackageCertZip,
+		Rule:      otatoolsPackageCertRule,
+		Input:     fileListFile,
+		Implicits: implicits,
+		Output:    otatoolsPackageCertZip,
 	})
 	ctx.SetOutputFiles([]Path{otatoolsPackageCertZip}, "")
 }
