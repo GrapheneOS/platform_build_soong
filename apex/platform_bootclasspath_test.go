@@ -402,6 +402,7 @@ func TestPlatformBootclasspathDependencies(t *testing.T) {
 
 		// Needed for generating the boot image.
 		`platform:dex2oatd`,
+		`platform:profman`,
 
 		// The configured contents of BootJars, via their apexes if necessary.
 		`platform:com.android.art`,

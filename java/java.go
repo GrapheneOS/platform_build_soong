@@ -3480,6 +3480,10 @@ func (j *Import) DepsMutator(ctx android.BottomUpMutatorContext) {
 		sdkDeps(ctx, android.SdkContext(j), addR8DexDeps, j.protectApiSurface())
 	}
 
+	if proptools.Bool(j.properties.Jetifier) {
+		ctx.AddHostToolDependencies("jetifier")
+	}
+
 	j.EmbeddableSdkLibraryComponent.setComponentDependencyInfoProvider(ctx)
 }
 
