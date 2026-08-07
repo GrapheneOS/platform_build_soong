@@ -24,8 +24,16 @@ bootstrap_go_package {
     ],
     srcs: [
         "bonsai.go",
+        "build_context.go",
+        "change_info.go",
+        "test_mapping.go",
+        "types.go",
     ],
     testSrcs: [
         "bonsai_test.go",
+        "build_context_test.go",
+        "change_info_test.go",
+        "mock_test.go",
+        "test_mapping_test.go",
     ],
 }
