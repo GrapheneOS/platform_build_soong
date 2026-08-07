@@ -573,6 +573,21 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 		ret.environ.Unset("LUCI_AUTH_CREDENTIAL_HELPER")
 	}
 
+	// BUG(b/538203306) - Temporarially absolutize LUCI_AUTH_CREDENTIAL_HELPER
+	// to work around an old version of the credential helper package which
+	// set this to a $PATH relative value.
+	if val, has := ret.environ.Get("LUCI_AUTH_CREDENTIAL_HELPER"); has {
+		if !filepath.IsAbs(val) {
+			credHelperAbs, err := exec.LookPath(val)
+			if err != nil {
+				ctx.Printf("b/538203306: failed to absolutize $LUCI_AUTH_CREDENTIAL_HELPER: %s", err)
+				ctx.Println("b/538203306: It is likely that CIPD commands will fail.")
+			} else {
+				ret.environ.Set("LUCI_AUTH_CREDENTIAL_HELPER", credHelperAbs)
+			}
+		}
+	}
+
 	ret.environ.Unset(
 		// We're already using it
 		"USE_SOONG_UI",
