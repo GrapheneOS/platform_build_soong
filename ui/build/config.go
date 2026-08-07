@@ -83,6 +83,42 @@ func (n NinjaCommandType) String() string {
 	}
 }
 
+// CipdAuthConfigType configures the type of auth check Soong UI will do
+// for CIPD.
+//
+// This is controlled by $SOONG_CIPD_AUTH_CONFIG.
+type CipdAuthConfigType string
+
+// CipdAuthConfigEnvVar is the envvar which controls how Soong UI checks
+// CIPD auth at startup.
+//
+// It should have one of the following values:
+//   - skip
+//   - check
+//   - require
+//   - disable
+const CipdAuthConfigEnvVar = "SOONG_CIPD_AUTH_CONFIG"
+
+const (
+	// Soong will do no checking or enforcement of auth at startup time, and will
+	// trust that the environment is properly configured, launching the proxy
+	// with "-application-default-credentials=allow".
+	CIPD_AUTH_SKIP CipdAuthConfigType = "skip"
+
+	// Soong will check that CIPD auth is configured, and the current account
+	// has access to the `android/cipd_access_check` package, logging if not.
+	CIPD_AUTH_CHECK = "check"
+
+	// Soong will check that CIPD auth is configured, and the current account
+	// has access to the `android/cipd_access_check` package, failing if not.
+	CIPD_AUTH_REQUIRE = "require"
+
+	// Soong will actively disable auth for CIPD:
+	//   * Unsets $LUCI_AUTH_CREDENTIAL_HELPER
+	//   * Launches cipd proxy without google ADC support.
+	CIPD_AUTH_DISABLE = "disable"
+)
+
 type Config struct{ *configImpl }
 
 type configImpl struct {
@@ -129,6 +165,7 @@ type configImpl struct {
 	partialAnalysisTargetsFromFile       string
 	runCIPDProxyServer                   bool
 	runCIPDProxyServerControlledByFlags  bool
+	cipdAuthConfig                       CipdAuthConfigType
 
 	// From the product config
 	katiArgs        []string
@@ -539,6 +576,19 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 		}
 	}
 
+	ret.cipdAuthConfig = CIPD_AUTH_SKIP
+	if value, ok := ret.environ.Get(CipdAuthConfigEnvVar); ok && value != "" {
+		switch value {
+		case "skip", "check", "require", "disable":
+			ret.cipdAuthConfig = CipdAuthConfigType(value)
+		default:
+			ctx.Verbosef("%s: ignoring unknown value %q", CipdAuthConfigEnvVar, value)
+		}
+	}
+	if ret.cipdAuthConfig == CIPD_AUTH_DISABLE {
+		ret.environ.Unset("LUCI_AUTH_CREDENTIAL_HELPER")
+	}
+
 	ret.environ.Unset(
 		// We're already using it
 		"USE_SOONG_UI",
@@ -714,6 +764,16 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 	ret.distFileNameTag = distFileNameTag
 
 	ret.configureLocale(ctx)
+
+	if _, ok := ret.environ.Get("GRPC_GO_EXPERIMENTAL_CONTROL_BUFFER_THROTTLE_LIMIT"); !ok {
+		ret.environ.Set("GRPC_GO_EXPERIMENTAL_CONTROL_BUFFER_THROTTLE_LIMIT", "10000")
+	}
+
+	if sisoLimits, ok := ret.environ.Get("SISO_LIMITS"); ok && sisoLimits != "" {
+		ret.environ.Set("SISO_LIMITS", "cache=9000,"+sisoLimits)
+	} else {
+		ret.environ.Set("SISO_LIMITS", "cache=9000")
+	}
 
 	c := Config{ret}
 	storeConfigMetrics(ctx, c)

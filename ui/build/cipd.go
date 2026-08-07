@@ -16,13 +16,13 @@ package build
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -67,6 +67,82 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 	e := ctx.BeginTrace(metrics.RunSetupTool, "cipdProxy")
 	defer e.End()
 
+	const (
+		// This package is configured so that any credential (but not anonymous) can
+		// read it. It contains no instance data at all
+		testPkg = "android/cipd_access/general"
+
+		// ADC=allow will prefer:
+		//   * LUCI_AUTH_CREDENTIAL_HELPER, if it is in the environment.
+		//   * Application Default Credentials, if available via GCE metadata service
+		//     or via `gcloud auth application-default login`.
+		//   * CIPD native auth (e.g. `cipd auth-login`). We don't instruct folks
+		//     to log in this way in android, but it will work if someone already
+		//     has this auth, e.g. from chromium development.
+		authArg = "-application-default-credentials=allow"
+	)
+
+	// Prints every line in `out` prefixed with `>>`.
+	printPrefixed := func(out []byte) {
+		for line := range bytes.SplitSeq(bytes.TrimSuffix(out, []byte("\n")), []byte("\n")) {
+			ctx.Printf(">> %s", bytes.TrimSpace(line))
+		}
+	}
+
+	cipdExe := cipdPath(config)
+	switch config.cipdAuthConfig {
+	case CIPD_AUTH_CHECK, CIPD_AUTH_REQUIRE:
+		// anonymous function call so we can scope the trace.
+		func() {
+			e := ctx.BeginTrace(metrics.RunSetupTool, "cipdAuthCheck")
+			defer e.End()
+
+			ctx.Status.Status("Checking CIPD Access...")
+			aclCheckCmd := Command(ctx, config, nil, "cipd acl-check", cipdExe,
+				"acl-check", "-reader", authArg, testPkg)
+
+			if out, err := aclCheckCmd.CombinedOutput(); err != nil {
+				ctx.Printf("$ %s acl-check -reader %s %s", cipdExe, authArg, testPkg)
+				printPrefixed(out)
+
+				if aclCheckCmd.Cmd.ProcessState != nil && aclCheckCmd.Cmd.ProcessState.ExitCode() == 2 {
+					// Pass; the output already shows the account does not have access.
+				} else {
+					ctx.Printf("Unknown error: %s", err)
+				}
+
+				ctx.Println()
+				ctx.Printf("$ %s auth-info", cipdExe)
+				out, _ = Command(ctx, config, nil, "cipd auth-info", cipdExe, "auth-info", authArg).CombinedOutput()
+				printPrefixed(out)
+
+				ctx.Println()
+				ctx.Printf("For Googlers see go/android-cipd-auth.")
+				ctx.Println()
+				ctx.Printf("Otherwise, if you are using `gcloud` for auth, run:")
+				ctx.Printf("   gcloud auth application-default login --disable-quota-project")
+				ctx.Println()
+				ctx.Printf("And try again.")
+				ctx.Println()
+
+				if config.cipdAuthConfig == CIPD_AUTH_REQUIRE {
+					ctx.Printf("To make this check non-blocking, set $%s=%s",
+						CipdAuthConfigEnvVar, CIPD_AUTH_CHECK)
+					ctx.Println()
+					ctx.Fatalf("CIPD auth check was required.\n")
+				} else {
+					ctx.Printf("To skip this check entirely, set $%s=%s",
+						CipdAuthConfigEnvVar, CIPD_AUTH_SKIP)
+				}
+			}
+		}()
+	case CIPD_AUTH_SKIP, CIPD_AUTH_DISABLE:
+		// Nothing to do here.
+
+	default:
+		ctx.Fatalf("Unknown cipdAuthConfig: %s", config.cipdAuthConfig)
+	}
+
 	ctx.Status.Status("Starting CIPD proxy server...")
 
 	socketPath := absPath(ctx, filepath.Join(config.SoongOutDir(), "cipd_proxy.sock"))
@@ -87,60 +163,14 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 		"-log-level", "warning",
 		"-unix-socket", unixsock.Name,
 	}
-
-	// RBE instructions for non-corp machines set both RBE_credentials_helper and
-	// RBE_use_application_default_credentials, so check explicitly for the latter.
-	// Even if USE_RBE=false, CIPD can still use ADC.
-	useAdc := false
-	if useAdcStr, ok := config.environ.Get("RBE_use_application_default_credentials"); ok {
-		parsedVal, err := strconv.ParseBool(useAdcStr)
-		if err == nil && parsedVal {
-			useAdc = true
-		}
-	}
-
-	// If ADC is explicitly requested, bypass credshelper entirely for CIPD.
-	// CIPD supports ADC natively, and routing it through credshelper breaks
-	// for users in the mTLS rollout (b/477648382).
-	if useAdc {
-		cipdArgs = append(cipdArgs, "-application-default-credentials=always")
-	} else {
-		// Determine RBE authentication mechanism and propagate to CIPD flags.
-		// Some build configurations like ABFS may disable RBE for compilation while
-		// still relying on RBE auth config being present.
-		authType, authValue := config.rbeAuth()
-		switch authType {
-		case "RBE_credential_file":
-			cipdArgs = append(cipdArgs, "-service-account-json", authValue)
-		case "RBE_credentials_helper", "RBE_use_google_prod_creds":
-			helperPath := filepath.Join(config.rbeDir(), "credshelper")
-
-			var credHelperArgsParts []string
-			// RBE_credentials_helper_args contains space-separated arguments for the helper
-			// and need to be formatted as repeated 'args:"..."' for the -credential-helper spec.
-			// e.g. "--f=foo --b=bar" -> 'args:"--f=foo" args:"--b=bar"'.
-			if rbeArgsStr, ok := config.environ.Get("RBE_credentials_helper_args"); ok && rbeArgsStr != "" {
-				argList := strings.Fields(rbeArgsStr)
-				for _, arg := range argList {
-					credHelperArgsParts = append(credHelperArgsParts, fmt.Sprintf("args:%q", arg))
-				}
-			} else {
-				credHelperArgsParts = append(credHelperArgsParts, fmt.Sprintf("args:%q", "--auth_source=automaticAuth"))
-				credHelperArgsParts = append(credHelperArgsParts, fmt.Sprintf("args:%q", "--gcert_refresh_timeout=20"))
-			}
-			helperSpec := fmt.Sprintf("protocol:RECLIENT exec:'%s' %s", helperPath, strings.Join(credHelperArgsParts, " "))
-			cipdArgs = append(cipdArgs, "-credential-helper", helperSpec)
-		case "RBE_use_application_default_credentials", "RBE_use_gce_credentials":
-			fallthrough
-		default:
-			cipdArgs = append(cipdArgs, "-application-default-credentials=always")
-		}
+	if config.cipdAuthConfig != CIPD_AUTH_DISABLE {
+		cipdArgs = append(cipdArgs, authArg)
 	}
 
 	cipdCmd := fmt.Sprintf("cipd %s", strings.Join(cipdArgs, " "))
 	ctx.Verbosef("Starting CIPD proxy server with: %s", cipdCmd)
 
-	cmd := Command(ctx, config, nil, "cipd", cipdPath(config), cipdArgs...)
+	cmd := Command(ctx, config, nil, "cipd proxy", cipdExe, cipdArgs...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		ctx.Fatal(err)

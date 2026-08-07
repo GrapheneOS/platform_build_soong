@@ -53,6 +53,7 @@ func newTestContextForFixture(config Config) *TestContext {
 	return ctx
 }
 
+// Deprecated: Use GroupFixturePreparers instead.
 func NewTestContext(config Config) *TestContext {
 	ctx := newTestContextForFixture(config)
 
@@ -233,6 +234,7 @@ var PrepareForNativeBridgeEnabled = FixtureModifyConfig(
 	},
 )
 
+// Deprecated: Use GroupFixturePreparers instead.
 func NewTestArchContext(config Config) *TestContext {
 	ctx := NewTestContext(config)
 	ctx.preDeps = append(ctx.preDeps, registerArchMutator)
@@ -555,6 +557,7 @@ func globallyRegisteredComponentsOrder() *registrationSorter {
 	return &globalRegistrationSorter
 }
 
+// Deprecated: Use GroupFixturePreparers instead.
 func (ctx *TestContext) Register() {
 	globalOrder := globallyRegisteredComponentsOrder()
 

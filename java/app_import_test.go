@@ -1127,3 +1127,111 @@ func TestApkCerts_Filename(t *testing.T) {
 	expectedContent := strings.Join(expectedLines, "\n") + "\n"
 	android.AssertStringEquals(t, "apkcerts_without_app_sets.txt content", expectedContent, content)
 }
+
+func TestAndroidAppImport_DefaultStripUnusedJniArch(t *testing.T) {
+	t.Parallel()
+
+	bp := `
+		android_app_import {
+			name: "default_app",
+			apk: "prebuilts/apk/app.apk",
+			certificate: "platform",
+		}
+		android_app_import {
+			name: "signed_app",
+			apk: "prebuilts/apk/app.apk",
+			presigned: true,
+		}
+		android_app_import {
+			name: "preprocessed_app",
+			apk: "prebuilts/apk/app.apk",
+			preprocessed: true,
+		}
+		android_app_import {
+			name: "explicit_strip_app",
+			apk: "prebuilts/apk/app.apk",
+			certificate: "platform",
+			strip_unused_jni_arch: true,
+		}
+		android_app_import {
+			name: "explicit_dontstrip_app",
+			apk: "prebuilts/apk/app.apk",
+			certificate: "platform",
+			strip_unused_jni_arch: false,
+		}
+	`
+
+	allApps := []string{"default_app", "signed_app", "preprocessed_app", "explicit_strip_app", "explicit_dontstrip_app"}
+
+	testCases := []struct {
+		name                 string
+		stripDefault         bool
+		expectedStripTargets []string
+	}{
+		{
+			name:                 "default strip false",
+			stripDefault:         false,
+			expectedStripTargets: []string{"explicit_strip_app"},
+		},
+		{
+			name:                 "default strip true",
+			stripDefault:         true,
+			expectedStripTargets: []string{"default_app", "explicit_strip_app"},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			result := android.GroupFixturePreparers(
+				prepareForJavaTest,
+				android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+					if tc.stripDefault {
+						variables.BuildFlags = map[string]string{
+							"RELEASE_STRIP_UNUSED_JNI_ARCH_BY_DEFAULT": "true",
+						}
+					}
+				}),
+			).RunTestWithBp(t, bp)
+
+			for _, name := range allApps {
+				variant := result.ModuleForTests(t, name, "android_common")
+				output := variant.MaybeOutput("jnis-stripped/" + name + ".apk")
+				shouldBeStripped := android.InList(name, tc.expectedStripTargets)
+				if shouldBeStripped && output.Rule == nil {
+					t.Errorf("expected jnis-stripped/%s.apk to be generated, but was not", name)
+				} else if !shouldBeStripped && output.Rule != nil {
+					t.Errorf("expected jnis-stripped/%s.apk NOT to be generated, but it was", name)
+				}
+			}
+		})
+	}
+}
+
+func TestAndroidAppImport_StripUnusedJniArch_PresignedError(t *testing.T) {
+	t.Parallel()
+	prepareForJavaTest.
+		ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern("strip_unused_jni_arch cannot be set to true for presigned or preprocessed apks")).
+		RunTestWithBp(t, `
+			android_app_import {
+				name: "foo",
+				apk: "prebuilts/apk/app.apk",
+				presigned: true,
+				strip_unused_jni_arch: true,
+			}
+		`)
+}
+
+func TestAndroidAppImport_StripUnusedJniArch_PreprocessedError(t *testing.T) {
+	t.Parallel()
+	prepareForJavaTest.
+		ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern("strip_unused_jni_arch cannot be set to true for presigned or preprocessed apks")).
+		RunTestWithBp(t, `
+			android_app_import {
+				name: "foo",
+				apk: "prebuilts/apk/app.apk",
+				preprocessed: true,
+				strip_unused_jni_arch: true,
+			}
+		`)
+}
+
