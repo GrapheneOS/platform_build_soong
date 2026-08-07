@@ -200,6 +200,8 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 		testSuiteMergedMappingProtoFile := android.PathForHostInstall(ctx, fmt.Sprintf("%s-symbols-mapping.textproto", testSuite))
 		android.BuildSymbolsZip(ctx, testSuiteModules[testSuite], nil, testSuiteSymbolsZipFile, testSuiteMergedMappingProtoFile)
 
+		ctx.Phony(fmt.Sprintf("%s-symbols", testSuite), testSuiteSymbolsZipFile, testSuiteMergedMappingProtoFile)
+
 		ctx.DistForGoalWithFilenameTag(testSuite, testSuiteSymbolsZipFile, testSuiteSymbolsZipFile.Base())
 		ctx.DistForGoalWithFilenameTag(testSuite, testSuiteMergedMappingProtoFile, testSuiteMergedMappingProtoFile.Base())
 	}
