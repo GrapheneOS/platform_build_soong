@@ -22,7 +22,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -48,12 +47,6 @@ func cipdPath(config Config) string {
 }
 
 func shouldRunCIPDProxy(ctx Context, config Config) bool {
-	if runtime.GOOS == "darwin" {
-		// Disable CIPD proxy on Mac until we have it working, see b/425932171.
-		ctx.Verbosef("Disabling CIPD proxy server on Mac for b/425932171")
-		return false
-	}
-
 	cipdPath := cipdPath(config)
 	_, err := os.Stat(cipdPath)
 	if err != nil {
@@ -225,7 +218,7 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 				ctx.Fatalf("unexpected unix socket returned by cipd proxy: %s, expected unix://%s", proxyUrl, unixsock.Name)
 			}
 			config.environ.Set(cipdProxyUrlKey, proxyUrl)
-			config.environ.Set("SOONG_USE_CIPD_PROXY", "true")
+			config.environ.Set("CIPD_READ_ONLY_CACHE_DIR", absPath(ctx, "cipd_cache"))
 			ctx.Verbosef("Started CIPD proxy listening on %s", proxyUrl)
 			break
 		}

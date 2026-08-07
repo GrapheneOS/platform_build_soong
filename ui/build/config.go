@@ -163,8 +163,6 @@ type configImpl struct {
 	incrementalProviderTest              bool
 	partialAnalysisTargets               string
 	partialAnalysisTargetsFromFile       string
-	runCIPDProxyServer                   bool
-	runCIPDProxyServerControlledByFlags  bool
 	cipdAuthConfig                       CipdAuthConfigType
 
 	// From the product config
@@ -560,20 +558,6 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 			value = ""
 		}
 		ret.environ.Set("SOONG_USE_PARTIAL_COMPILE", value)
-	}
-
-	if !ret.runCIPDProxyServerControlledByFlags {
-		if value, ok := ret.environ.Get("SOONG_RUN_CIPD_PROXY_SERVER"); ok {
-			parsedVal, err := strconv.ParseBool(value)
-			if err == nil {
-				ret.runCIPDProxyServer = parsedVal
-				if !ret.runCIPDProxyServer {
-					ctx.Verbosef("SOONG_RUN_CIPD_PROXY_SERVER=%q, disabling proxy", value)
-				}
-			} else {
-				ctx.Verbosef("SOONG_RUN_CIPD_PROXY_SERVER (%q) is not a valid boolean", value)
-			}
-		}
 	}
 
 	ret.cipdAuthConfig = CIPD_AUTH_SKIP
@@ -1431,13 +1415,6 @@ func (c *configImpl) parseArgs(ctx Context, args []string) {
 			c.forceLowJ = true
 		} else if arg == "--enforce-no-env-changes" {
 			c.enforceNoEnvChanges = true
-		} else if arg == "--run-cipd-proxy-server" {
-			c.runCIPDProxyServer = true
-			c.runCIPDProxyServerControlledByFlags = true
-		} else if arg == "--no-run-cipd-proxy-server" {
-			c.runCIPDProxyServer = false
-			c.runCIPDProxyServerControlledByFlags = true
-			ctx.Verbosef("Disabling CIPD proxy due to --no-run-cipd-proxy-server")
 		} else if strings.HasPrefix(arg, "--release-config-json=") {
 			c.releaseConfigJSON = strings.TrimPrefix(arg, "--release-config-json=")
 		} else if len(arg) > 0 && arg[0] == '-' {
@@ -2393,10 +2370,6 @@ func (c *configImpl) SkipMetricsUpload() bool {
 	}
 
 	return c.skipMetricsUpload
-}
-
-func (c *configImpl) RunCIPDProxyServer() bool {
-	return c.runCIPDProxyServer
 }
 
 // Siso logs and metrics files.
