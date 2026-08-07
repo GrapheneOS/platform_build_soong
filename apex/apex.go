@@ -1794,7 +1794,7 @@ func (a *apexBundle) setSystemLibLink(ctx android.ModuleContext) {
 	// dependencies (which are bloated compared to individual libraries) into the APEX's
 	// isolated namespace, causing linker failures.
 	// Disable symlink optimization when ZAPTS is enabled to preserve APEX isolation.
-	if ctx.Config().GetBuildFlagBool("RELEASE_ZYGOTE_AWARE_PAGE_TABLE_SHARING_REDIRECT") {
+	if ctx.Config().GetBuildFlagBool("RELEASE_ZYGOTE_AWARE_PAGE_TABLE_SHARING") {
 		a.linkToSystemLib = false
 	}
 

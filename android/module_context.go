@@ -175,14 +175,15 @@ type ModuleContext interface {
 	// dependency tags for which IsInstallDepNeeded returns true.
 	PackageFile(installPath InstallPath, name string, srcPath Path) PackagingSpec
 
-	// PackageAbsoluteSymlink creates a PackagingSpec as if InstallAbsoluteSymlink was called, but without creating
-	// the rule to create an absolute symlink.  This is useful to define how a module would be packaged
+	// PackageAbsoluteSymlinkWithHighPriority creates a PackagingSpec and sets is as "high priority"
+	// so that it override the other PackagingSpec at the same install path. This doesn't create the
+	// rule to create an absolute symlink.  This is useful to define how a module would be packaged
 	// without installing it into the global installation directories.
 	//
 	// The created PackagingSpec can be accessed by InstallFilesInfo.PackagingSpecs on this module
 	// or by InstallFilesInfo.TransitivePackagingSpecs on modules that depend on this module through
 	// dependency tags for which IsInstallDepNeeded returns true.
-	PackageAbsoluteSymlink(installPath InstallPath, name string, absPath string) PackagingSpec
+	PackageAbsoluteSymlinkWithHighPriority(installPath InstallPath, name string, absPath string) PackagingSpec
 
 	// PackageFileWithFakeFullInstall creates a PackagingSpec, but does not require a full
 	// install by android_device.
@@ -726,9 +727,9 @@ func (m *moduleContext) PackageFile(installPath InstallPath, name string, srcPat
 	return m.packageFile(fullInstallPath, srcPath, false, false, nil)
 }
 
-func (m *moduleContext) PackageAbsoluteSymlink(installPath InstallPath, name string, absPath string) PackagingSpec {
+func (m *moduleContext) PackageAbsoluteSymlinkWithHighPriority(installPath InstallPath, name string, absPath string) PackagingSpec {
 	fullInstallPath := installPath.Join(m, name)
-	return m.packageSymlink(fullInstallPath, absPath)
+	return m.packageSymlink(fullInstallPath, absPath, true)
 }
 
 func (m *moduleContext) PackageFileWithFakeFullInstall(installPath InstallPath, name string, srcPath Path) PackagingSpec {
@@ -789,7 +790,7 @@ func (m *moduleContext) packageFile(fullInstallPath InstallPath, srcPath Path, e
 	return spec
 }
 
-func (m *moduleContext) packageSymlink(fullInstallPath InstallPath, target string) PackagingSpec {
+func (m *moduleContext) packageSymlink(fullInstallPath InstallPath, target string, highPriority bool) PackagingSpec {
 	owner, overrides := m.getOwnerAndOverrides()
 	spec := PackagingSpec{
 		relPathInPackage:      Rel(m, fullInstallPath.PartitionDir(), fullInstallPath.String()),
@@ -808,6 +809,7 @@ func (m *moduleContext) packageSymlink(fullInstallPath InstallPath, target strin
 		variation:             m.ModuleSubDir(),
 		prebuilt:              IsModulePrebuilt(m, m.Module()),
 		ownerDir:              m.ModuleDir(),
+		highPriority:          highPriority,
 	}
 	m.packagingSpecs = append(m.packagingSpecs, spec)
 	return spec
@@ -948,7 +950,7 @@ func (m *moduleContext) InstallSymlink(installPath InstallPath, name string, src
 		m.installFiles = append(m.installFiles, fullInstallPath)
 	}
 
-	m.packageSymlink(fullInstallPath, relPath)
+	m.packageSymlink(fullInstallPath, relPath, false)
 
 	return fullInstallPath
 }
@@ -984,7 +986,7 @@ func (m *moduleContext) InstallAbsoluteSymlink(installPath InstallPath, name str
 		m.installFiles = append(m.installFiles, fullInstallPath)
 	}
 
-	m.packageSymlink(fullInstallPath, absPath)
+	m.packageSymlink(fullInstallPath, absPath, false)
 
 	return fullInstallPath
 }
