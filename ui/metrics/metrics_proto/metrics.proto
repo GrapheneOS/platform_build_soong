@@ -419,6 +419,14 @@ message SoongBuildMetrics {
 
   // Sandbox related metrics.
   optional SandboxMetrics sandbox_metrics = 12;
+
+  // Partial analysis related metrics.
+  optional PartialAnalysisInfo partial_analysis_info = 13;
+}
+
+message PartialAnalysisInfo {
+  // Targets for partial analysis.
+  optional string partial_analysis_targets = 1;
 }
 
 message IncrementalInfo {
