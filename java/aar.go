@@ -1439,6 +1439,10 @@ func (a *AARImport) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 	ctx.AddVariationDependencies(nil, exportedLibTag, exportedStaticLibs...)
 
+	if proptools.Bool(a.properties.Jetifier) {
+		ctx.AddHostToolDependencies("jetifier")
+	}
+
 	a.usesLibrary.deps(ctx, false)
 	a.EmbeddableSdkLibraryComponent.setComponentDependencyInfoProvider(ctx)
 }

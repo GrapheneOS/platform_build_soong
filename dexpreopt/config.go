@@ -222,7 +222,7 @@ func init() {
 	pctx.Import("android/soong/android")
 	android.RegisterParallelSingletonType("dexpreopt-soong-config", func() android.Singleton {
 		return &globalSoongConfigSingleton{}
-	}).AddToolDeps("construct_uffd_gc_flag")
+	}).AddToolDeps("construct_uffd_gc_flag", "profman")
 }
 
 func constructPath(ctx android.PathContext, path string) android.Path {
@@ -506,6 +506,7 @@ func RegisterToolDeps(ctx android.BottomUpMutatorContext) {
 	dex2oatBin := Dex2oatModuleName(ctx.Config())
 	v := ctx.Config().BuildOSTarget.Variations()
 	ctx.AddFarVariationDependencies(v, Dex2oatDepTag, dex2oatBin)
+	ctx.AddHostToolDependencies("profman")
 }
 
 func IsDex2oatNeeded(ctx android.PathContext) bool {
