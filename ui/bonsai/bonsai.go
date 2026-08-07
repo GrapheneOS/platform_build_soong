@@ -24,78 +24,6 @@ import (
 	"github.com/google/blueprint/pathtools"
 )
 
-type changeInfo struct {
-	Changes []struct {
-		ProjectPath string `json:"projectPath"`
-		Project     string `json:"project"`
-		Revisions   []struct {
-			FileInfos []struct {
-				Path string `json:"path"`
-			} `json:"fileInfos"`
-		} `json:"revisions"`
-	} `json:"changes"`
-}
-
-type extraOption struct {
-	Key    string   `json:"key"`
-	Values []string `json:"values"`
-}
-
-type testInfo struct {
-	TargetTestModules []string      `json:"targetTestModules"`
-	ExtraOptions      []extraOption `json:"extraOptions"`
-}
-
-type testContext struct {
-	TestInfos []testInfo `json:"testInfos"`
-}
-
-type buildContext struct {
-	TestContext testContext `json:"testContext"`
-}
-
-// parseBuildContextFilters extracts test-mapping-test-group targets, include-filter overrides, and records exclude-filter items.
-func parseBuildContextFilters(ctx Context, buildContextPath string, targetGroups, extractedTests map[string]bool) (inc, exc []string) {
-	data, err := os.ReadFile(buildContextPath)
-	if err != nil {
-		return nil, nil
-	}
-	var bc buildContext
-	if err := json.Unmarshal(data, &bc); err != nil {
-		if ctx != nil {
-			ctx.Fatalf("[Bonsai] Failed to parse BUILD_CONTEXT JSON file at %s: %v", buildContextPath, err)
-		}
-		return nil, nil
-	}
-	for _, ti := range bc.TestContext.TestInfos {
-		for _, mod := range ti.TargetTestModules {
-			if mod != "" {
-				extractedTests[mod] = true
-				inc = append(inc, mod)
-			}
-		}
-		for _, opt := range ti.ExtraOptions {
-			for _, val := range opt.Values {
-				val = strings.TrimSpace(val)
-				if val == "" {
-					continue
-				}
-				if opt.Key == "test-mapping-test-group" {
-					targetGroups[val] = true
-				} else if opt.Key == "include-filter" {
-					if baseMod := extractBaseModuleName(val); baseMod != "" {
-						extractedTests[baseMod] = true
-						inc = append(inc, baseMod)
-					}
-				} else if opt.Key == "exclude-filter" {
-					exc = append(exc, val)
-				}
-			}
-		}
-	}
-	return inc, exc
-}
-
 func resolveFile(envVal string, fallbacks ...string) string {
 	if envVal != "" {
 		if _, err := os.Stat(envVal); err == nil {
@@ -168,20 +96,7 @@ func RunBonsaiGenerator(ctx Context, config Config) {
 		return
 	}
 
-	var changedFiles []string
-	for _, ch := range ci.Changes {
-		proj := ch.ProjectPath
-		if proj == "" {
-			proj = strings.TrimPrefix(ch.Project, "platform/")
-		}
-		for _, rev := range ch.Revisions {
-			for _, fi := range rev.FileInfos {
-				if fi.Path != "" {
-					changedFiles = append(changedFiles, filepath.Join(proj, fi.Path))
-				}
-			}
-		}
-	}
+	changedFiles := extractChangedFiles(&ci)
 	if len(changedFiles) == 0 {
 		writeDisabledFilterFile(config)
 		writeDisabledSummary(config, "CHANGE_INFO contained 0 changed files")
