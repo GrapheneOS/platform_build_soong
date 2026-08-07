@@ -316,6 +316,8 @@ type BottomUpMutatorContext interface {
 	// Usage is only allowed in mutators before the pre-partial marker.
 	// This should be a noop in full analysis.
 	AppendMandatoryAnalysisTargets(targets []string)
+
+	GetPartialAnalysisTargets() []string
 }
 
 // An outgoingTransitionContextImpl and incomingTransitionContextImpl is created for every dependency of every module
@@ -673,6 +675,10 @@ func (b *bottomUpMutatorContext) ReplaceDependenciesIf(name string, predicate bl
 
 func (b *bottomUpMutatorContext) AppendMandatoryAnalysisTargets(targets []string) {
 	b.bp.AppendMandatoryAnalysisTargets(targets)
+}
+
+func (b *bottomUpMutatorContext) GetPartialAnalysisTargets() []string {
+	return b.bp.GetPartialAnalysisTargets()
 }
 
 func bpModulesToModules(bpModules []blueprint.Module) []Module {

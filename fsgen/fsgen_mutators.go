@@ -1139,7 +1139,7 @@ func generateDepStruct(deps map[string]*depCandidateProps, highPriorityDeps []st
 // partial analysis.
 func fsPrePartialMutator(ctx android.BottomUpMutatorContext) {
 	if ctx.ModuleName() == "droid" {
-		userRequestedPartialAnalysisTargets := strings.Split(ctx.Config().Getenv("SOONG_PARTIAL_ANALYSIS"), ",")
+		userRequestedPartialAnalysisTargets := ctx.GetPartialAnalysisTargets()
 		isDroidRequestedByUser := android.InList("droid", userRequestedPartialAnalysisTargets) || // via sentinel
 			android.InList(generatedModuleName(ctx.Config(), "device"), userRequestedPartialAnalysisTargets) // via $product_generated_device
 		if isDroidRequestedByUser {
