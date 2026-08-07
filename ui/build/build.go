@@ -311,7 +311,9 @@ func Build(ctx Context, config Config) {
 	var rbePanic any
 	if config.StartReproxy() {
 		cleanupRBELogsDir(ctx, config)
-		checkRBERequirements(ctx, config)
+		if err := checkRBERequirements(ctx, config); err != nil {
+			ctx.Fatal(err)
+		}
 		go func() {
 			defer func() {
 				rbePanic = recover()
@@ -322,7 +324,9 @@ func Build(ctx Context, config Config) {
 		defer DumpRBEMetrics(ctx, config, filepath.Join(config.LogsDir(), "rbe_metrics.pb"))
 	} else if config.StartRBEproxy() {
 		cleanupRBELogsDir(ctx, config)
-		checkRBERequirements(ctx, config)
+		if err := checkRBERequirements(ctx, config); err != nil {
+			ctx.Fatal(err)
+		}
 		go func() {
 			defer func() {
 				rbePanic = recover()

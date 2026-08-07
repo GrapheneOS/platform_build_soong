@@ -16,6 +16,7 @@ package build
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -43,19 +44,19 @@ const (
 	defaultOutDir = "out"
 )
 
-func rbeCommand(ctx Context, config Config, rbeCmd string) string {
+func rbeCommand(config Config, rbeCmd string) (string, error) {
 	var cmdPath string
 	if rbeDir := config.rbeDir(); rbeDir != "" {
 		cmdPath = filepath.Join(rbeDir, rbeCmd)
 	} else {
-		ctx.Fatalf("rbe command path not found")
+		return "", fmt.Errorf("rbe command path not found")
 	}
 
 	if _, err := os.Stat(cmdPath); err != nil && os.IsNotExist(err) {
-		ctx.Fatalf("rbe command %q not found", rbeCmd)
+		return "", fmt.Errorf("rbe command %q not found", rbeCmd)
 	}
 
-	return cmdPath
+	return cmdPath, nil
 }
 
 var defaultRBEPlatform = "container-image=" + remoteexec.DefaultImage
@@ -110,22 +111,31 @@ func cleanupRBELogsDir(ctx Context, config Config) {
 	}
 }
 
-func checkRBERequirements(ctx Context, config Config) {
+func checkRBERequirements(ctx Context, config Config) error {
 	if !config.GoogleProdCredsExist() && prodCredsAuthType(config) {
-		ctx.Fatalf("Unable to start RBE reproxy\nFAILED: Missing LOAS credentials.")
+		return fmt.Errorf("unable to start RBE reproxy\nFAILED: Missing LOAS credentials")
 	}
 
-	if u := ulimitOrFatal(ctx, config, "-u"); u < rbeLeastNProcs {
-		ctx.Fatalf("max user processes is insufficient: %d; want >= %d.\n", u, rbeLeastNProcs)
+	u, err := ulimit(ctx, config, "-u")
+	if err != nil {
+		return fmt.Errorf("failed to get max user processes: %w", err)
 	}
-	if n := ulimitOrFatal(ctx, config, "-n"); n < rbeLeastNFiles {
-		ctx.Fatalf("max open files is insufficient: %d; want >= %d.\n", n, rbeLeastNFiles)
+	if u < rbeLeastNProcs {
+		return fmt.Errorf("max user processes is insufficient: %d; want >= %d", u, rbeLeastNProcs)
+	}
+	n, err := ulimit(ctx, config, "-n")
+	if err != nil {
+		return fmt.Errorf("failed to get max open files: %w", err)
+	}
+	if n < rbeLeastNFiles {
+		return fmt.Errorf("max open files is insufficient: %d; want >= %d", n, rbeLeastNFiles)
 	}
 	if _, err := os.Stat(config.rbeProxyLogsDir()); os.IsNotExist(err) {
 		if err := os.MkdirAll(config.rbeProxyLogsDir(), 0744); err != nil {
-			ctx.Fatalf("Unable to create logs dir (%v) for RBE: %v", config.rbeProxyLogsDir, err)
+			return fmt.Errorf("unable to create logs dir (%v) for RBE: %w", config.rbeProxyLogsDir(), err)
 		}
 	}
+	return nil
 }
 
 var DEFAULT_SISO_CONFIG_DIR = "build/soong/siso_config"
@@ -266,8 +276,12 @@ func startRBEproxy(ctx Context, config Config) {
 
 	ctx.Status.Status("Starting rbe...")
 	executable := config.SisoBin()
-	rbeProxyAddr := getRBEproxySocket(ctx, config)
+	rbeProxyAddr, err := getRBEproxySocket(config)
+	if err != nil {
+		ctx.Fatal(err)
+	}
 	ctx.RBEProxyAddr = rbeProxyAddr
+	config.environ.Set("RBE_PROXY_ADDR", "unix://"+rbeProxyAddr.Name)
 	args := []string{
 		"proxy",
 		"--addr", fmt.Sprintf("unix://%s", rbeProxyAddr.Name),
@@ -310,22 +324,22 @@ func startRBEproxy(ctx Context, config Config) {
 	ctx.RBEProxyCmd = cmd
 }
 
-func getRBEproxySocket(ctx Context, config Config) *paths.SocketAddr {
+func getRBEproxySocket(config Config) (*paths.SocketAddr, error) {
 	service, ok := config.environ.Get("RBE_service")
 	if !ok {
-		ctx.Fatalf("RBE_service is not set")
+		return nil, fmt.Errorf("RBE_service is not set")
 	}
 	config.environ.Set("RBE_actual_service", service)
 	rel_socket := filepath.Join(config.OutDir(), "rbeproxy.socket")
 	abs_socket, err := filepath.Abs(rel_socket)
 	if err != nil {
-		ctx.Fatalf("Could not resolve %s to an absolute path: %v\n", rel_socket, err)
+		return nil, fmt.Errorf("could not resolve %s to an absolute path: %w", rel_socket, err)
 	}
 	addr, err := paths.SocketAddrFactory(abs_socket, paths.UsedInNsjail)
 	if err != nil {
-		ctx.Fatalf("Error creating socket address: %v", err)
+		return nil, fmt.Errorf("error creating socket address: %w", err)
 	}
-	return addr
+	return addr, nil
 }
 
 func getRBEProject(ctx Context, config Config) string {
@@ -363,8 +377,12 @@ func startSisoCollector(ctx Context, config Config) {
 
 	ctx.Status.Status("Starting siso collector...")
 	executable := config.SisoBin()
-	sisoCollectorAddr := getSisoCollectorSocket(ctx, config)
+	sisoCollectorAddr, err := getSisoCollectorSocket(config)
+	if err != nil {
+		ctx.Fatal(err)
+	}
 	ctx.SisoCollectorAddr = sisoCollectorAddr
+	config.environ.Set("SISO_COLLECTOR_ADDR", "unix://"+sisoCollectorAddr.Name)
 	args := []string{
 		"collector",
 		"--collector_address", fmt.Sprintf("unix://%s", sisoCollectorAddr.Name),
@@ -382,17 +400,17 @@ func startSisoCollector(ctx Context, config Config) {
 	ctx.SisoCollectorCmd = cmd
 }
 
-func getSisoCollectorSocket(ctx Context, config Config) *paths.SocketAddr {
+func getSisoCollectorSocket(config Config) (*paths.SocketAddr, error) {
 	rel_socket := filepath.Join(config.OutDir(), "siso_collector.socket")
 	abs_socket, err := filepath.Abs(rel_socket)
 	if err != nil {
-		ctx.Fatalf("Could not resolve %s to an absolute path: %v\n", rel_socket, err)
+		return nil, fmt.Errorf("could not resolve %s to an absolute path: %w", rel_socket, err)
 	}
 	addr, err := paths.SocketAddrFactory(abs_socket, paths.UsedInNsjail)
 	if err != nil {
-		ctx.Fatalf("Error creating socket address: %v", err)
+		return nil, fmt.Errorf("error creating socket address: %w", err)
 	}
-	return addr
+	return addr, nil
 }
 
 func startReproxy(ctx Context, config Config) {
@@ -400,7 +418,11 @@ func startReproxy(ctx Context, config Config) {
 	defer e.End()
 
 	ctx.Status.Status("Starting rbe...")
-	cmd := Command(ctx, config, e, "startReproxy bootstrap", rbeCommand(ctx, config, bootstrapCmd))
+	cmdPath, err := rbeCommand(config, bootstrapCmd)
+	if err != nil {
+		ctx.Fatal(err)
+	}
+	cmd := Command(ctx, config, e, "startReproxy bootstrap", cmdPath)
 
 	if output, err := cmd.CombinedOutput(); err != nil {
 		ctx.Fatalf("Unable to start RBE reproxy\nFAILED: RBE bootstrap failed with: %v\n%s\n", err, output)
@@ -409,12 +431,16 @@ func startReproxy(ctx Context, config Config) {
 
 func stopRBE(ctx Context, config Config) {
 	var output []byte
-	var err error
 	if config.StartReproxy() {
-		cmd := Command(ctx, config, nil, "stopRBE bootstrap", rbeCommand(ctx, config, bootstrapCmd), "-shutdown")
-		output, err = cmd.CombinedOutput()
+		cmdPath, err := rbeCommand(config, bootstrapCmd)
 		if err != nil {
-			ctx.Fatalf("rbe bootstrap with shutdown failed with: %v\n%s\n", err, output)
+			ctx.Fatal(err)
+		}
+		cmd := Command(ctx, config, nil, "stopRBE bootstrap", cmdPath, "-shutdown")
+		var err2 error
+		output, err2 = cmd.CombinedOutput()
+		if err2 != nil {
+			ctx.Fatalf("rbe bootstrap with shutdown failed with: %v\n%s\n", err2, output)
 		}
 		if ctx.RBEConnAddr != nil {
 			if err := os.Remove(ctx.RBEConnAddr.OriginalName); err != nil && !os.IsNotExist(err) {
@@ -471,6 +497,23 @@ func CheckProdCreds(ctx Context, config Config) {
 	}
 }
 
+func dumpRBEMetrics(config Config, filename string) error {
+	outputDir := config.rbeProxyLogsDir()
+	if outputDir == "" {
+		return errors.New("RBE output dir variable not defined. Aborting metrics dumping.")
+	}
+	metricsFile := filepath.Join(outputDir, rbeMetricsPBFilename)
+
+	if metricsFile == filename {
+		return nil
+	}
+	os.Remove(filename)
+	if _, err := copyFile(metricsFile, filename); err != nil {
+		return fmt.Errorf("failed to copy %q to %q: %w", metricsFile, filename, err)
+	}
+	return nil
+}
+
 // DumpRBEMetrics creates a metrics protobuf file containing RBE related metrics.
 // The protobuf file is created if RBE is enabled and the proxy service has
 // started. The proxy service is shutdown in order to dump the RBE metrics to the
@@ -491,20 +534,11 @@ func DumpRBEMetrics(ctx Context, config Config, filename string) {
 		return
 	}
 
-	outputDir := config.rbeProxyLogsDir()
-	if outputDir == "" {
-		ctx.Fatal("RBE output dir variable not defined. Aborting metrics dumping.")
-	}
-	metricsFile := filepath.Join(outputDir, rbeMetricsPBFilename)
-
 	// Stop the proxy first in order to generate the RBE metrics protobuf file.
 	stopRBE(ctx, config)
 
-	if metricsFile == filename {
-		return
-	}
-	if _, err := copyFile(metricsFile, filename); err != nil {
-		ctx.Fatalf("failed to copy %q to %q: %v\n", metricsFile, filename, err)
+	if err := dumpRBEMetrics(config, filename); err != nil {
+		ctx.Fatal(err)
 	}
 }
 
@@ -527,19 +561,23 @@ func PrintOutDirWarning(ctx Context, config Config) {
 //
 // Note that since go syscall package do not have RLIMIT_NPROC constant,
 // we use bash ulimit instead.
-func ulimitOrFatal(ctx Context, config Config, opt string) int {
+func ulimit(ctx Context, config Config, opt string) (int, error) {
 	commandText := fmt.Sprintf("ulimit %s", opt)
 	cmd := Command(ctx, config, nil, commandText, "bash", "-c", commandText)
-	output := strings.TrimRight(string(cmd.CombinedOutputOrFatal()), "\n")
+	outputBytes, err := cmd.CombinedOutput()
+	if err != nil {
+		return 0, fmt.Errorf("ulimit %s failed: %w", opt, err)
+	}
+	output := strings.TrimRight(string(outputBytes), "\n")
 	ctx.Verbose(output + "\n")
 	ctx.Verbose("done\n")
 
 	if output == "unlimited" {
-		return math.MaxInt32
+		return math.MaxInt32, nil
 	}
 	num, err := strconv.Atoi(output)
 	if err != nil {
-		ctx.Fatalf("ulimit returned unexpected value: %s: %v\n", opt, err)
+		return 0, fmt.Errorf("ulimit returned unexpected value: %s: %w", opt, err)
 	}
-	return num
+	return num, nil
 }
