@@ -1235,3 +1235,64 @@ func TestAndroidAppImport_StripUnusedJniArch_PreprocessedError(t *testing.T) {
 		`)
 }
 
+func TestAndroidAppImport_StripUnusedJniArch_NativeBridge(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name                     string
+		nativeBridgeEnabled      bool
+		expectedPrimaryArgs      []string
+		expectedNativeBridgeArgs []string
+	}{
+		{
+			name:                     "NativeBridge disabled",
+			nativeBridgeEnabled:      false,
+			expectedPrimaryArgs:      []string{"arm64-v8a"},
+			expectedNativeBridgeArgs: nil,
+		},
+		{
+			name:                     "NativeBridge enabled",
+			nativeBridgeEnabled:      true,
+			expectedPrimaryArgs:      []string{"arm64-v8a"},
+			expectedNativeBridgeArgs: []string{"armeabi-v7a"},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			preparer := prepareForJavaTest
+			if tc.nativeBridgeEnabled {
+				preparer = android.GroupFixturePreparers(preparer, android.PrepareForNativeBridgeEnabled)
+			}
+			result := preparer.RunTestWithBp(t, `
+				android_app_import {
+					name: "foo",
+					apk: "prebuilts/apk/app.apk",
+					certificate: "platform",
+					strip_unused_jni_arch: true,
+				}
+			`)
+
+			variant := result.ModuleForTests(t, "foo", "android_common")
+			strippedApk := variant.Output("jnis-stripped/foo.apk")
+			primaryArgs := strippedApk.Args["primaryArgs"]
+			for _, abi := range tc.expectedPrimaryArgs {
+				if !strings.Contains(primaryArgs, abi) {
+					t.Errorf("expected primaryArgs to contain %q, got: %q", abi, primaryArgs)
+				}
+			}
+			nativeBridgeArgs := strippedApk.Args["nativeBridgeArgs"]
+			if len(tc.expectedNativeBridgeArgs) == 0 {
+				if nativeBridgeArgs != "" {
+					t.Errorf("expected nativeBridgeArgs to be empty, got: %q", nativeBridgeArgs)
+				}
+			} else {
+				for _, abi := range tc.expectedNativeBridgeArgs {
+					if !strings.Contains(nativeBridgeArgs, abi) {
+						t.Errorf("expected nativeBridgeArgs to contain %q, got: %q", abi, nativeBridgeArgs)
+					}
+				}
+			}
+		})
+	}
+}
