@@ -575,28 +575,33 @@ func (ctx *TestContext) Register() {
 	ctx.singletonOrder = componentsToNames(singletons)
 }
 
+// Deprecated: Use GroupFixturePreparers instead
 func (ctx *TestContext) ParseFileList(rootDir string, filePaths []string) (deps []string, errs []error) {
 	// This function adapts the old style ParseFileList calls that are spread throughout the tests
 	// to the new style that takes a config.
 	return ctx.Context.ParseFileList(rootDir, filePaths, ctx.config)
 }
 
+// Deprecated: Use GroupFixturePreparers instead
 func (ctx *TestContext) ParseBlueprintsFiles(rootDir string) (deps []string, errs []error) {
 	// This function adapts the old style ParseBlueprintsFiles calls that are spread throughout the
 	// tests to the new style that takes a config.
 	return ctx.Context.ParseBlueprintsFiles(rootDir, ctx.config)
 }
 
+// Deprecated: Use GroupFixturePreparers instead
 func (ctx *TestContext) RegisterModuleType(name string, factory ModuleFactory) {
 	ctx.Context.RegisterModuleType(name, ModuleFactoryAdaptor(factory))
 }
 
+// Deprecated: Use GroupFixturePreparers instead
 func (ctx *TestContext) RegisterSingletonType(name string, factory SingletonFactory) SingletonHandle {
 	s := newSingleton(name, factory, false)
 	ctx.singletons = append(ctx.singletons, s)
 	return s
 }
 
+// Deprecated: Use GroupFixturePreparers instead
 func (ctx *TestContext) RegisterParallelSingletonType(name string, factory SingletonFactory) SingletonHandle {
 	s := newSingleton(name, factory, true)
 	ctx.singletons = append(ctx.singletons, s)
