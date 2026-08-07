@@ -18,25 +18,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 
 	"github.com/google/blueprint/pathtools"
 )
-
-type Config interface {
-	DistDir() string
-	OutDir() string
-	Dist() bool
-	LogsDir() string
-	TestMappingFiles() []string
-}
-
-type Context interface {
-	Verbosef(format string, args ...interface{})
-	Fatalf(format string, args ...interface{})
-}
 
 type changeInfo struct {
 	Changes []struct {
@@ -49,17 +35,6 @@ type changeInfo struct {
 		} `json:"revisions"`
 	} `json:"changes"`
 }
-
-// testMappingItem represents an individual entry in a TEST_MAPPING file array,
-// either a test module (Name) or an imported subdirectory path (Path).
-type testMappingItem struct {
-	Name string `json:"name"`
-	Path string `json:"path"`
-}
-
-// testMapping represents a parsed TEST_MAPPING JSON file.
-// Top-level keys are test group names (e.g. "presubmit", "postsubmit") or "imports".
-type testMapping map[string][]testMappingItem
 
 type extraOption struct {
 	Key    string   `json:"key"`
@@ -77,89 +52,6 @@ type testContext struct {
 
 type buildContext struct {
 	TestContext testContext `json:"testContext"`
-}
-
-var reMulti = regexp.MustCompile(`(?s)/\*.*?\*/`)
-var reSingle = regexp.MustCompile(`(?m)//.*$`)
-
-func stripComments(input []byte) []byte {
-	return reSingle.ReplaceAll(reMulti.ReplaceAll(input, nil), nil)
-}
-
-// extractBaseModuleName extracts the base Soong module name from Tradefed filter strings
-// like "arm64-v8a CtsFooTestCases com.google.android.foo.BarTest#testMethod".
-func extractBaseModuleName(filter string) string {
-	parts := strings.Fields(strings.TrimSpace(filter))
-	if len(parts) == 0 {
-		return ""
-	}
-	idx := 0
-	if len(parts) > 1 && (strings.Contains(parts[0], "-") || strings.HasPrefix(parts[0], "arm") ||
-		strings.HasPrefix(parts[0], "x86") || strings.HasPrefix(parts[0], "mips")) {
-		idx = 1
-	}
-	mod := strings.Split(parts[idx], "[")[0]
-	return strings.TrimSpace(mod)
-}
-
-// parseTestMappingFile parses any target TEST_MAPPING group (presubmit, mainline-presubmit, etc.) and imports.
-func parseTestMappingFile(ctx Context, filePath string, targetGroups, extractedTests, visitedMappings map[string]bool) {
-	if visitedMappings[filePath] {
-		return
-	}
-	visitedMappings[filePath] = true
-	data, err := os.ReadFile(filePath)
-	if err != nil {
-		return
-	}
-	var tm testMapping
-	if err := json.Unmarshal(stripComments(data), &tm); err != nil {
-		if ctx != nil {
-			ctx.Fatalf("[Bonsai] Failed to parse TEST_MAPPING JSON file at %s: %v", filePath, err)
-		}
-		return
-	}
-	for key, items := range tm {
-		if key == "imports" {
-			for _, imp := range items {
-				if imp.Path != "" {
-					parseTestMappingFile(ctx, filepath.Join(imp.Path, "TEST_MAPPING"), targetGroups, extractedTests, visitedMappings)
-				}
-			}
-		} else if targetGroups[key] {
-			for _, t := range items {
-				if name := extractBaseModuleName(t.Name); name != "" {
-					extractedTests[name] = true
-				}
-			}
-		}
-	}
-}
-
-// loadKnownTestMappings loads TEST_MAPPING paths discovered by Soong's finder.go
-// from config.TestMappingFiles() to avoid re-reading files from disk.
-func loadKnownTestMappings(config Config) map[string]bool {
-	known := make(map[string]bool)
-	for _, path := range config.TestMappingFiles() {
-		known[path] = true
-	}
-	return known
-}
-
-// getTestMappingPaths discovers applicable TEST_MAPPING files by walking up parent directories
-// and matching against the authoritative TEST_MAPPING file set from Soong's finder.go.
-func getTestMappingPaths(changedFile string, knownMappings map[string]bool) []string {
-	var paths []string
-	for dir := filepath.Dir(changedFile); dir != "/" && dir != ""; dir = filepath.Dir(dir) {
-		tmPath := filepath.Join(dir, "TEST_MAPPING")
-		if knownMappings[tmPath] {
-			paths = append(paths, tmPath)
-		}
-		if filepath.Dir(dir) == dir {
-			break
-		}
-	}
-	return paths
 }
 
 // parseBuildContextFilters extracts test-mapping-test-group targets, include-filter overrides, and records exclude-filter items.
@@ -202,17 +94,6 @@ func parseBuildContextFilters(ctx Context, buildContextPath string, targetGroups
 		}
 	}
 	return inc, exc
-}
-
-type BonsaiDebugSummary struct {
-	Active            bool     `json:"active"`
-	DisabledReason    string   `json:"disabled_reason,omitempty"`
-	ChangedFiles      []string `json:"changed_files,omitempty"`
-	TestMappingsFound []string `json:"test_mappings_found,omitempty"`
-	TestMappingGroups []string `json:"test_mapping_groups,omitempty"`
-	AllowlistedTests  []string `json:"allowlisted_tests,omitempty"`
-	IncludedFilters   []string `json:"included_filters,omitempty"`
-	ExcludedFilters   []string `json:"excluded_filters,omitempty"`
 }
 
 func resolveFile(envVal string, fallbacks ...string) string {
