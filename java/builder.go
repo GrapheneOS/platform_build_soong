@@ -287,6 +287,7 @@ var (
 			Rspfile:        "$out.rsp",
 			RspfileContent: "$in_newline",
 			Restat:         true,
+			Remote:         blueprint.RemoteEnabledDevBuilds,
 		},
 		"javacFlags", "turbineFlags", "outputFlags", "javaVersion", "outputs", "rbeOutputs")
 
