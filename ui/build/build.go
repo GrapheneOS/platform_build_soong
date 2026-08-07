@@ -307,61 +307,36 @@ func Build(ctx Context, config Config) {
 
 	what := evaluateWhatToRun(config, ctx.Verboseln)
 
-	rbeCh := make(chan bool)
-	var rbePanic any
-	if config.StartReproxy() {
-		cleanupRBELogsDir(ctx, config)
-		if err := checkRBERequirements(ctx, config); err != nil {
-			ctx.Fatal(err)
-		}
+	daemons := make(daemonSlice, 0, 3)
+	if config.StartReproxy() || config.StartRBEproxy() {
+		// Reproxy/RBEproxy have some common prerequisites. Fire them off the main
+		// thread and pass the blocker to the proxy functions.
+		prereqsChan := make(chan error)
 		go func() {
-			defer func() {
-				rbePanic = recover()
-				close(rbeCh)
-			}()
-			startReproxy(ctx, config)
+			defer close(prereqsChan)
+			e := ctx.BeginTrace(metrics.RunSetupTool, "rbePrerequisites")
+			defer e.End()
+			cleanupRBELogsDir(ctx, config)
+			prereqsChan <- checkRBERequirements(ctx, config)
 		}()
-		defer DumpRBEMetrics(ctx, config, filepath.Join(config.LogsDir(), "rbe_metrics.pb"))
-	} else if config.StartRBEproxy() {
-		cleanupRBELogsDir(ctx, config)
-		if err := checkRBERequirements(ctx, config); err != nil {
-			ctx.Fatal(err)
-		}
-		go func() {
-			defer func() {
-				rbePanic = recover()
-				close(rbeCh)
-			}()
-			startRBEproxy(ctx, config)
-			startSisoCollector(ctx, config)
-		}()
-		// Siso does not need to run DumpRBEMetrics() since Siso itself generates
-		// the metrics file under config.LogsDir() rather than the proxy does.
-		defer func() {
-			<-rbeCh
-			stopRBE(ctx, config)
-		}()
+		prereqBlocker := sync.OnceValue(func() error {
+			return <-prereqsChan
+		})
 
-	} else {
-		close(rbeCh)
+		if config.StartReproxy() {
+			daemons.add(startReproxy(ctx, prereqBlocker, config))
+		} else if config.StartRBEproxy() {
+			daemons.add(startRBEproxy(ctx, prereqBlocker, config))
+			daemons.add(startSisoCollector(ctx, prereqBlocker, config))
+		}
 	}
 
-	cipdCh := make(chan bool)
 	if shouldRunCIPDProxy(ctx, config) {
-		var cipdProxy *cipdProxy
-		go func() {
-			cipdProxy = startCIPDProxyServer(ctx, config)
-			close(cipdCh)
-		}()
-		defer func() {
-			<-cipdCh
-			if cipdProxy != nil {
-				cipdProxy.Stop(ctx)
-			}
-		}()
-	} else {
-		close(cipdCh)
+		daemons.add(startCIPDProxyServer(ctx, config))
 	}
+
+	// Make sure we stop/collect them all on the way out.
+	defer daemons.stopAll(ctx)
 
 	CollectEarlyReleaseConfig(ctx, config, mapsCh)
 	if what&RunProductConfig != 0 {
@@ -434,14 +409,7 @@ func Build(ctx Context, config Config) {
 		testForDanglingRules(ctx, config)
 	}
 
-	<-rbeCh
-	if rbePanic != nil {
-		// If there was a ctx.Fatal in startReproxy, rethrow it.
-		panic(rbePanic)
-	}
-
-	// Wait for cipdProxy to finish launching
-	<-cipdCh
+	daemons.ensureRunning(ctx, config)
 
 	if what&RunNinja != 0 {
 		if what&RunKati != 0 {

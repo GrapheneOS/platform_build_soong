@@ -63,6 +63,7 @@ bootstrap_go_package {
         "cleanbuild.go",
         "config.go",
         "context.go",
+        "daemon.go",
         "dumpvars.go",
         "environment.go",
         "exec.go",

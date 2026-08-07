@@ -119,34 +119,22 @@ func TestStartCIPDProxyServer_FailureResetsTerminal(t *testing.T) {
 	}}
 
 	expectedErr := "reading from cipd process"
-	panicOccurred := false
 
-	// Mimic main.go defer structure
-	defer func() {
-		if !mockOutput.flushed {
-			t.Errorf("Expected terminal to be reset (flushed)")
-		}
-	}()
-	defer ctx.Status.Finish()
-	defer logger.Recover(func(err error) {
-		panicOccurred = true
-		got := err.Error()
-		if !strings.Contains(got, expectedErr) {
-			t.Errorf("got %q, want %q to be contained in error", got, expectedErr)
-		}
+	d := startCIPDProxyServer(ctx, config)
+	runningErr := d.ensureRunning(config)
+	if runningErr == nil {
+		t.Errorf("Expected start error but it succeeded")
+	} else if !strings.Contains(runningErr.Error(), expectedErr) {
+		t.Errorf("got %q, want %q to be contained in error", runningErr.Error(), expectedErr)
+	}
 
-		// Check if the socket was cleaned up
-		if _, err := os.Stat(socketPath); err == nil {
-			t.Errorf("Socket file %s was NOT cleaned up after failure", socketPath)
-		} else if !os.IsNotExist(err) {
-			t.Errorf("Error checking socket file: %v", err)
-		}
-	})
+	<-d.stop()
 
-	startCIPDProxyServer(ctx, config)
-
-	if !panicOccurred {
-		t.Errorf("Expected panic but it succeeded")
+	// Check if the socket was cleaned up
+	if _, err := os.Stat(socketPath); err == nil {
+		t.Errorf("Socket file %s was NOT cleaned up after failure", socketPath)
+	} else if !os.IsNotExist(err) {
+		t.Errorf("Error checking socket file: %v", err)
 	}
 }
 
@@ -433,25 +421,21 @@ func TestStartCIPDProxyServer_AuthConfigExecution(t *testing.T) {
 			config.environ.Set("MOCK_ACL_CHECK_EXIT_CODE", fmt.Sprint(tt.aclCheckExitCode))
 			config.cipdAuthConfig = tt.authConfig
 
-			fatalOccurred := false
-			if tt.wantFatal {
-				defer ctx.Status.Finish()
-				defer logger.Recover(func(err error) {
-					fatalOccurred = true
-					if !strings.Contains(err.Error(), tt.fatalErrContains) {
-						t.Errorf("got error %q, want error containing %q", err.Error(), tt.fatalErrContains)
-					}
-				})
-			}
+			d := startCIPDProxyServer(ctx, config)
+			defer func() { <-d.stop() }()
 
-			proxy := startCIPDProxyServer(ctx, config)
+			runningErr := d.ensureRunning(config)
 			if tt.wantFatal {
-				if !fatalOccurred {
-					t.Errorf("expected fatal error but startCIPDProxyServer succeeded")
+				if runningErr == nil {
+					t.Errorf("expected start error but startCIPDProxyServer succeeded")
+				} else if !strings.Contains(runningErr.Error(), tt.fatalErrContains) {
+					t.Errorf("got error %q, want error containing %q", runningErr.Error(), tt.fatalErrContains)
 				}
 				return
 			}
-			defer proxy.Stop(ctx)
+			if runningErr != nil {
+				t.Fatalf("unexpected start error: %v", runningErr)
+			}
 
 			logBytes, err := os.ReadFile(logFile)
 			if err != nil {
@@ -659,26 +643,22 @@ func TestStartCIPDProxyServer_AuthCheckingBehaviors(t *testing.T) {
 			}
 			config.cipdAuthConfig = tt.authConfig
 
-			fatalOccurred := false
-			if tt.wantFatal {
-				defer ctx.Status.Finish()
-				defer logger.Recover(func(err error) {
-					fatalOccurred = true
-					if !strings.Contains(err.Error(), tt.fatalErrContains) {
-						t.Errorf("got fatal error %q, want containing %q", err.Error(), tt.fatalErrContains)
-					}
-					checkLogs(t, logBuf.String(), tt.wantLogs, tt.disallowLogs)
-				})
-			}
+			d := startCIPDProxyServer(ctx, config)
+			defer func() { <-d.stop() }()
 
-			proxy := startCIPDProxyServer(ctx, config)
+			runningErr := d.ensureRunning(config)
 			if tt.wantFatal {
-				if !fatalOccurred {
-					t.Errorf("expected fatal error but startCIPDProxyServer succeeded")
+				if runningErr == nil {
+					t.Errorf("expected start error but startCIPDProxyServer succeeded")
+				} else if !strings.Contains(runningErr.Error(), tt.fatalErrContains) {
+					t.Errorf("got fatal error %q, want containing %q", runningErr.Error(), tt.fatalErrContains)
 				}
+				checkLogs(t, logBuf.String(), tt.wantLogs, tt.disallowLogs)
 				return
 			}
-			defer proxy.Stop(ctx)
+			if runningErr != nil {
+				t.Fatalf("unexpected start error: %v", runningErr)
+			}
 
 			checkLogs(t, logBuf.String(), tt.wantLogs, tt.disallowLogs)
 		})

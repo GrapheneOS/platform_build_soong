@@ -35,13 +35,6 @@ const (
 	cipdProxyUrlKey     = "CIPD_PROXY_URL"
 )
 
-type cipdProxy struct {
-	cmd      *Cmd
-	wg       sync.WaitGroup
-	stopping atomic.Bool
-	unixsock *paths.SocketAddr
-}
-
 func cipdPath(config Config) string {
 	return filepath.Join("prebuilts/cipd", config.HostPrebuiltTag(), "cipd")
 }
@@ -131,16 +124,18 @@ func checkAuth(ctx Context, config Config) error {
 	}
 }
 
-func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
-	e := ctx.BeginTrace(metrics.RunSetupTool, "cipdProxy")
-	defer e.End()
+func startCIPDProxyServer(ctx Context, config Config) *daemon {
 
 	const authArg = "-application-default-credentials=allow"
-	cipdExe := cipdPath(config)
 
+	cipdExe := cipdPath(config)
 	var (
-		cp       *cipdProxy
-		proxyUrl string
+		cmd      *Cmd
+		addr     *paths.SocketAddr
+		stopping atomic.Bool
+
+		stderrDone    = make(chan struct{})
+		waitForStderr = sync.OnceFunc(func() { <-stderrDone })
 	)
 
 	startProxy := func() error {
@@ -158,7 +153,8 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 			}
 		}
 
-		addr, err := paths.SocketAddrFactory(socketPath, paths.UsedInNsjail)
+		var err error
+		addr, err = paths.SocketAddrFactory(socketPath, paths.UsedInNsjail)
 		if err != nil {
 			return fmt.Errorf("failed to create socket address for cipd proxy: %w", err)
 		}
@@ -181,7 +177,7 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 		cipdCmd := fmt.Sprintf("cipd %s", strings.Join(cipdArgs, " "))
 		ctx.Verbosef("Starting CIPD proxy server with: %s", cipdCmd)
 
-		cmd := Command(ctx, config, nil, "cipd proxy", cipdExe, cipdArgs...)
+		cmd = Command(ctx, config, nil, "cipd proxy", cipdExe, cipdArgs...)
 		stdout, err := cmd.StdoutPipe()
 		if err != nil {
 			return fmt.Errorf("failed to get stdout pipe for cipd proxy: %w", err)
@@ -196,16 +192,17 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 		}
 
 		addrNeedsCleanup = false
-		cp = &cipdProxy{cmd: cmd, unixsock: addr}
 
-		cp.wg.Go(func() {
+		go func() {
+			defer close(stderrDone)
+
 			// Log any error output from cipd until it exits.
 			bufReader := bufio.NewReader(stderr)
 			for {
 				l, err := bufReader.ReadString('\n')
 				if err != nil {
 					if errors.Is(err, io.EOF) {
-						if !cp.stopping.Load() {
+						if !stopping.Load() {
 							err := cmd.Wait()
 							ctx.Printf("cipd: unexpected EOF, process exited with %v", err)
 						}
@@ -216,7 +213,7 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 				}
 				ctx.Printf("cipd: %v", l)
 			}
-		})
+		}()
 
 		bufReader := bufio.NewReader(stdout)
 		for {
@@ -224,7 +221,7 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 			if errors.Is(err, io.EOF) {
 				ctx.Printf("cipd: unexpected EOF: %v\n", l)
 				// The stderr goroutine will handle the EOF
-				cp.wg.Wait()
+				waitForStderr()
 			}
 
 			if err != nil {
@@ -235,31 +232,60 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 				if url != "unix://"+addr.Name {
 					return fmt.Errorf("unexpected unix socket returned by cipd proxy: %s, expected unix://%s", url, addr.Name)
 				}
-				proxyUrl = url
 				return nil
 			}
 		}
 	}
 
-	if err := startProxy(); err != nil {
-		if cp != nil {
-			cp.Stop(ctx)
-		}
-		ctx.Fatal(err)
-	}
-	config.environ.Set(cipdProxyUrlKey, proxyUrl)
-	config.environ.Set("CIPD_READ_ONLY_CACHE_DIR", absPath(ctx, "cipd_cache"))
-	ctx.Verbosef("Started CIPD proxy listening on %s", proxyUrl)
+	startDone := make(chan error, 1)
+	go func() {
+		e := ctx.BeginTrace(metrics.RunSetupTool, "cipdProxyStart")
+		defer e.End()
 
-	return cp
-}
+		defer func() {
+			// If we exit startProxy without ever starting the command, then our
+			// goroutine assigned to consume stderr will never run, and will never
+			// signal that stderr is done. Close it out so that daemon.stop does not
+			// block on this.
+			if cmd == nil || cmd.Process == nil {
+				close(stderrDone)
+			}
+		}()
 
-func (c *cipdProxy) Stop(ctx Context) {
-	c.stopping.Store(true)
-	c.cmd.Process.Kill()
-	c.wg.Wait()
-	if err := os.Remove(c.unixsock.OriginalName); err != nil && !os.IsNotExist(err) {
-		ctx.Printf("failed to clean up cipd proxy socket %s: %v.\n", c.unixsock.OriginalName, err)
+		startDone <- startProxy()
+	}()
+	waitForStart := sync.OnceValue(func() error { return <-startDone })
+
+	return &daemon{
+		name: "cipd proxy",
+		ensureRunning: func(config Config) error {
+			if err := waitForStart(); err != nil {
+				return err
+			}
+			config.environ.Set(cipdProxyUrlKey, "unix://"+addr.Name)
+			config.environ.Set("CIPD_READ_ONLY_CACHE_DIR", absPath(ctx, "cipd_cache"))
+			ctx.Verbosef("Started CIPD proxy listening on %s", addr.Name)
+			return nil
+		},
+		stop: func() <-chan error {
+			done := make(chan error, 1)
+			go func() {
+				defer close(done)
+
+				_ = waitForStart()
+				stopping.Store(true)
+				if cmd != nil && cmd.Cmd != nil && cmd.Cmd.Process != nil {
+					cmd.Cmd.Process.Kill()
+				}
+				waitForStderr()
+				if addr != nil {
+					if err := os.Remove(addr.OriginalName); err != nil && !os.IsNotExist(err) {
+						done <- fmt.Errorf("failed to clean up cipd proxy socket %s: %v.\n", addr.OriginalName, err)
+					}
+					addr.Cleanup()
+				}
+			}()
+			return done
+		},
 	}
-	c.unixsock.Cleanup()
 }
