@@ -208,9 +208,10 @@ func (r *RuntimeResourceOverlay) GenerateAndroidBuildActions(ctx android.ModuleC
 	})
 
 	android.SetProvider(ctx, RuntimeResourceOverlayInfoProvider, RuntimeResourceOverlayInfo{
-		OutputFile:  r.outputFile,
-		Certificate: r.Certificate(),
-		Theme:       r.Theme(),
+		OutputFile:                    r.outputFile,
+		Certificate:                   r.Certificate(),
+		Theme:                         r.Theme(),
+		OverriddenManifestPackageName: manifestPackageName,
 	})
 
 	ctx.SetOutputFiles([]android.Path{r.outputFile}, "")
