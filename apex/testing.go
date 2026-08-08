@@ -53,6 +53,7 @@ var PrepareForTestWithApexBuildComponents = android.GroupFixturePreparers(
 		"find",
 		"fsck.erofs",
 		"gen_apex_symbols",
+		"profman",
 		"sort",
 		"zipinfo",
 		"zipsync",

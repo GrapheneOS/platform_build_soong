@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/blueprint"
@@ -198,6 +199,12 @@ func collectMetrics(ctx *Context, config Config, eventHandler *metrics.EventHand
 			RealTime:    proto.Uint64(event.RuntimeNanoseconds()),
 		}
 		metrics.Events = append(metrics.Events, &perfInfo)
+	}
+
+	if targets := ctx.GetPartialAnalysisTargets(); len(targets) > 0 {
+		metrics.PartialAnalysisInfo = &soong_metrics_proto.PartialAnalysisInfo{
+			PartialAnalysisTargets: proto.String(strings.Join(targets, ",")),
+		}
 	}
 
 	return metrics

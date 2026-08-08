@@ -19,27 +19,13 @@ import (
 	"testing"
 
 	"android/soong/android"
-	"android/soong/genrule"
 )
-
-func testGenruleContext(config android.Config) *android.TestContext {
-	ctx := android.NewTestArchContext(config)
-	genrule.RegisterGenruleBuildComponents(ctx)
-	ctx.RegisterModuleType("java_genrule", GenRuleFactory)
-	ctx.RegisterModuleType("host_mock_module", android.NewHostMockModule)
-	ctx.Register()
-
-	return ctx
-}
 
 func TestGenruleCmd(t *testing.T) {
 	t.Parallel()
-	fs := map[string][]byte{
-		"tool":                                 nil,
-		"foo":                                  nil,
-		"host_tools/sbox/Android.bp":           []byte(`host_mock_module { name: "sbox" }`),
-		"host_tools/dir_to_depfile/Android.bp": []byte(`host_mock_module { name: "dir_to_depfile" }`),
-		"host_tools/dep_fixer/Android.bp":      []byte(`host_mock_module { name: "dep_fixer" }`),
+	fs := android.MockFS{
+		"tool": nil,
+		"foo":  nil,
 	}
 	bp := `
 				java_genrule {
@@ -50,22 +36,15 @@ func TestGenruleCmd(t *testing.T) {
 					out: ["out"],
 				}
 			`
-	config := android.TestArchConfig(t.TempDir(), nil, bp, fs)
+	result := android.GroupFixturePreparers(
+		PrepareForIntegrationTestWithJava,
+		fs.AddToFixture(),
+	).RunTestWithBp(t, bp)
 
-	ctx := testGenruleContext(config)
-
-	_, errs := ctx.ParseFileList(".", []string{"Android.bp", "host_tools/sbox/Android.bp", "host_tools/dir_to_depfile/Android.bp", "host_tools/dep_fixer/Android.bp"})
-	if errs == nil {
-		_, errs = ctx.PrepareBuildActions(config)
-	}
-	if errs != nil {
-		t.Fatal(errs)
-	}
-
-	gen := ctx.ModuleForTests(t, "gen", "android_common").Output("out")
+	gen := result.ModuleForTests(t, "gen", "android_common").Output("out")
 	expected := []string{"foo"}
 	if !android.IsSubsetOf(expected, gen.Implicits.Strings()) {
-		t.Errorf(`want arm inputs %v, got %v`, expected, gen.Implicits.Strings())
+		t.Errorf(`want inputs %v, got %v`, expected, gen.Implicits.Strings())
 	}
 }
 
