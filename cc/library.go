@@ -317,6 +317,8 @@ type BundleProperties struct {
 	Exclude_root_modules proptools.Configurable[[]string] `android:"arch_variant"`
 	// Exclude_bundled_libs is a list of individual libraries that should be excluded from this bundle.
 	Exclude_bundled_libs proptools.Configurable[[]string] `android:"arch_variant"`
+	// Exclude_apex_deps automatically excludes libraries that depend on APEX libraries (excluding bootstrap bionic libraries).
+	Exclude_apex_deps proptools.Configurable[bool] `android:"arch_variant"`
 
 	// Multilib properties allow specifying root modules targeting specific multilib architectures.
 	Multilib struct {
@@ -547,6 +549,10 @@ type TransitiveSharedLibsInfo struct {
 	SharedLibs depset.DepSet[string]
 	// StubLibs is the set of NDK, LLNDK, and APEX stub library names that must not be merged into the bundle binary.
 	StubLibs depset.DepSet[string]
+	// ApexDependentLibs is the set of libraries that directly or indirectly depend on an APEX library (excluding bionic).
+	ApexDependentLibs depset.DepSet[string]
+	// IsApexLibrary indicates whether this library is an APEX-provided library.
+	IsApexLibrary bool
 }
 
 var TransitiveSharedLibsInfoProvider = blueprint.NewMutatorProvider[TransitiveSharedLibsInfo]("bundle_deps")
@@ -572,12 +578,14 @@ func bundleDepsMutator(ctx android.BottomUpMutatorContext) {
 			includeLibsBuilder.DirectSlice(b.BundleProperties.Bundled_libs.GetOrDefault(ctx, nil))
 			excludeLibsBuilder := depset.NewBuilder[string](depset.POSTORDER)
 			excludeLibsBuilder.DirectSlice(b.BundleProperties.Exclude_bundled_libs.GetOrDefault(ctx, nil))
+			apexDependentLibsBuilder := depset.NewBuilder[string](depset.POSTORDER)
 			ctx.VisitDirectDepsProxy(func(proxy android.ModuleProxy) {
 				depTag := ctx.OtherModuleDependencyTag(proxy)
 				if bundleRootDepTag == depTag {
 					info := android.OtherModuleProviderOrDefault(ctx, proxy, TransitiveSharedLibsInfoProvider)
 					includeLibsBuilder.Transitive(info.SharedLibs)
 					excludeLibsBuilder.Transitive(info.StubLibs)
+					apexDependentLibsBuilder.Transitive(info.ApexDependentLibs)
 				} else if bundleExcludeRootDepTag == depTag {
 					info := android.OtherModuleProviderOrDefault(ctx, proxy, TransitiveSharedLibsInfoProvider)
 					excludeLibsBuilder.Transitive(info.SharedLibs)
@@ -588,6 +596,10 @@ func bundleDepsMutator(ctx android.BottomUpMutatorContext) {
 			excludeLibs := excludeLibsBuilder.Build()
 			bundledLibs := includeLibs.SetMinus(excludeLibs)
 
+			if b.BundleProperties.Exclude_apex_deps.GetOrDefault(ctx, false) {
+				bundledLibs = bundledLibs.SetMinus(apexDependentLibsBuilder.Build())
+			}
+
 			// Add final collected bundle dependencies with bundleDepTag
 			ctx.AddDependency(ctx.Module(), bundleDepTag, bundledLibs.ToList()...)
 
@@ -596,18 +608,23 @@ func bundleDepsMutator(ctx android.BottomUpMutatorContext) {
 			// Add install-needed dependencies for unbundled external shared libraries
 			ctx.AddDependency(ctx.Module(), bundleSharedDepTag, externalLibs.ToList()...)
 		} else {
-			// Filter out APEX variants to ensure we only aggregate platform-native dependencies
-			if c.NotInPlatform() {
-				return
-			}
 			isBinary := c.Binary()
 			isShared := c.CcLibraryInterface() && c.Shared()
 			if !isBinary && !isShared {
 				return
 			}
 
+			// Filter out APEX variants to ensure we only aggregate platform-native dependencies
+			if c.NotInPlatform() && !InstallToBootstrap(ctx.ModuleName(), ctx.Config()) {
+				android.SetProvider(ctx, TransitiveSharedLibsInfoProvider, TransitiveSharedLibsInfo{
+					IsApexLibrary: true,
+				})
+				return
+			}
+
 			sharedLibsBuilder := depset.NewBuilder[string](depset.POSTORDER)
 			stubLibsBuilder := depset.NewBuilder[string](depset.POSTORDER)
+			apexDependentLibsBuilder := depset.NewBuilder[string](depset.POSTORDER)
 			if isShared {
 				sharedLibsBuilder.Direct(ctx.ModuleName())
 			}
@@ -616,6 +633,8 @@ func bundleDepsMutator(ctx android.BottomUpMutatorContext) {
 				stubLibsBuilder.Direct(ctx.ModuleName())
 			}
 
+			hasApexDependency := false
+
 			// Recursively gather transitive shared dependencies and stub info from direct shared deps
 			ctx.VisitDirectDepsProxy(func(proxy android.ModuleProxy) {
 				dep := ctx.OtherModuleDependencyTag(proxy)
@@ -623,11 +642,19 @@ func bundleDepsMutator(ctx android.BottomUpMutatorContext) {
 					info := android.OtherModuleProviderOrDefault(ctx, proxy, TransitiveSharedLibsInfoProvider)
 					sharedLibsBuilder.Transitive(info.SharedLibs)
 					stubLibsBuilder.Transitive(info.StubLibs)
+					apexDependentLibsBuilder.Transitive(info.ApexDependentLibs)
+					hasApexDependency = hasApexDependency || !info.ApexDependentLibs.IsEmpty() || info.IsApexLibrary
 				}
 			})
+
+			if hasApexDependency && isShared {
+				apexDependentLibsBuilder.Direct(ctx.ModuleName())
+			}
+
 			android.SetProvider(ctx, TransitiveSharedLibsInfoProvider, TransitiveSharedLibsInfo{
-				SharedLibs: sharedLibsBuilder.Build(),
-				StubLibs:   stubLibsBuilder.Build(),
+				SharedLibs:        sharedLibsBuilder.Build(),
+				StubLibs:          stubLibsBuilder.Build(),
+				ApexDependentLibs: apexDependentLibsBuilder.Build(),
 			})
 		}
 	}

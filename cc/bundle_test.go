@@ -18,6 +18,8 @@ import (
 	"android/soong/android"
 	"strings"
 	"testing"
+
+	"github.com/google/blueprint"
 )
 
 func assertHasOutput(t *testing.T, ctx android.OtherModuleProviderContext, mod android.ModuleOrProxy, output string) {
@@ -106,6 +108,15 @@ func assertNotLinked(t *testing.T, module android.TestingModule, lib string) {
 	if foundLib {
 		t.Errorf("expected %s NOT to link against %s, but found in implicits: %v", module.Module().Name(), lib, ldRule.Implicits)
 	}
+}
+
+func getDirectDepsWithTag(ctx *android.TestContext, module android.TestingModule, expectedTag blueprint.DependencyTag) (deps []string) {
+	ctx.VisitDirectDepsProxiesWithTags(module.Module(), func(m blueprint.ModuleProxy, tag blueprint.DependencyTag) {
+		if tag == expectedTag {
+			deps = append(deps, m.Name())
+		}
+	})
+	return
 }
 
 func TestBundleLibrary_InstallBundleAndSymlink(t *testing.T) {
@@ -699,4 +710,58 @@ func TestBundleLibrary_BundlingTargetSpecific(t *testing.T) {
 		assertHasSymlinkOutput(t, ctx, libbundle.Module(), "lib/libfoo.so", "libbundle.so")
 		assertHasSymlinkOutput(t, ctx, libbundle.Module(), "lib/libbar.so", "libbundle.so")
 	}
+}
+
+func TestBundleLibrary_ExcludeApexDeps(t *testing.T) {
+	t.Parallel()
+	//               libbundle
+	//                  |
+	//               libroot
+	//               /      \
+	//           libfoo   libbar
+	//            /   |
+	//  (apex)libbaz  |
+	//            \   |
+	//            libqux
+	ctx := testCc(t, `
+		cc_library_bundle {
+			name: "mybundle",
+			root_modules: ["libroot"],
+			exclude_apex_deps: true,
+		}
+
+		cc_library {
+			name: "libroot",
+			stl: "none",
+			shared_libs: ["libfoo", "libbar"],
+		}
+
+		cc_library {
+			name: "libfoo",
+			stl: "none",
+			shared_libs: ["libbaz", "libqux"],
+		}
+
+		cc_library {
+			name: "libbar",
+			stl: "none",
+		}
+
+		cc_library {
+			name: "libbaz",
+			apex_available: ["myapex"],
+			stl: "none",
+			shared_libs: ["libqux"],
+			stubs: { symbol_file: "libbaz.map.txt" },
+		}
+
+		cc_library {
+			name: "libqux",
+			stl: "none",
+			apex_available: ["//apex_available:anyapex", "//apex_available:platform"],
+		}
+	`)
+	bundle := ctx.ModuleForTests(t, "mybundle", "android_arm64_armv8-a_shared")
+	bundledLibs := getDirectDepsWithTag(ctx, bundle, bundleDepTag)
+	android.AssertArrayString(t, "", []string{"libqux", "libbar"}, bundledLibs)
 }
