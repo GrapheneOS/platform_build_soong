@@ -378,7 +378,7 @@ func (pb PrimaryBuilderFactory) primaryBuilderInvocation(config Config) bootstra
 			for _, available := range strings.Split(string(availableTargetsData), ",") {
 				availableTargetsMap[available] = true
 			}
-			for _, requested := range config.arguments {
+			for _, requested := range config.PartialAnalysisRequestedModulesFromArgs() {
 				if _, exists := availableTargetsMap[requested]; !exists {
 					retriggerPartialAnalysis = true
 					break

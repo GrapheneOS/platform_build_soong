@@ -429,7 +429,7 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 		// When true, soong will try to create a partial build graph.
 		// TODO: Remove one of these knobs for partial analysis.
 		ret.partialAnalysisTargetsFromFile = ret.PartialAnalysisRequestedModulesFromFile()
-		writeValueIfChanged(ctx, ret.PartialAnalysisRequestedModulesFromFile(), strings.Join(ret.arguments, ","))
+		writeValueIfChanged(ctx, ret.PartialAnalysisRequestedModulesFromFile(), strings.Join(ret.PartialAnalysisRequestedModulesFromArgs(), ","))
 	} else {
 		// Clean the args file
 		for _, filePath := range []string{
@@ -2591,4 +2591,13 @@ func (c *configImpl) PartialAnalysisAvailableModulesFromFile() string {
 
 func (c *configImpl) PartialAnalysisTimestamp() string {
 	return filepath.Join(c.OutDir(), "partial_analysis_timestamp.txt")
+}
+
+func (c *configImpl) PartialAnalysisRequestedModulesFromArgs() []string {
+	ret := c.arguments
+	if len(ret) == 0 {
+		// Default partial analysis to the `droid` soong device module.
+		return []string{"droid"}
+	}
+	return ret
 }
