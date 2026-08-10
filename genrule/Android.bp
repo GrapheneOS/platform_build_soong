@@ -9,7 +9,6 @@ bootstrap_go_package {
         "blueprint",
         "blueprint-gobtools",
         "blueprint-pathtools",
-        "blueprint-prebuiltos",
         "blueprint-proptools",
         "sbox_proto",
         "soong",
