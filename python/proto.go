@@ -24,7 +24,7 @@ func genProto(ctx android.ModuleContext, protoFile android.Path, flags android.P
 
 	outDir := srcsZipFile.ReplaceExtension(ctx, "tmp")
 
-	rule := android.NewRuleBuilder(pctx, ctx)
+	rule := android.NewRuleBuilder(pctx, ctx).Remote(android.RuleBuilderRemoteOptions{DevBuildsOnly: true})
 
 	rule.Command().BuiltTool("rm").Flag("-rf").Text(outDir.String())
 	rule.Command().BuiltTool("mkdir").Flag("-p").Text(outDir.String())
@@ -50,7 +50,7 @@ func genProtoStubs(ctx android.ModuleContext, protoFile android.Path, flags andr
 	stubsZipFile := android.PathForModuleGen(ctx, protoFile.Rel()+".pyistubszip")
 	outDir := stubsZipFile.ReplaceExtension(ctx, "tmp_stubs")
 
-	rule := android.NewRuleBuilder(pctx, ctx)
+	rule := android.NewRuleBuilder(pctx, ctx).Remote(android.RuleBuilderRemoteOptions{DevBuildsOnly: true})
 
 	rule.Command().BuiltTool("rm").Flag("-rf").Text(outDir.String())
 	rule.Command().BuiltTool("mkdir").Flag("-p").Text(outDir.String())
