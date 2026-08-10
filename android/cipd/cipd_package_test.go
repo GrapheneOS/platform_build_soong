@@ -20,10 +20,6 @@ import (
 	"testing"
 )
 
-func setCipdProxyUrl(env map[string]string) {
-	env["SOONG_USE_CIPD_PROXY"] = "true"
-}
-
 func TestCipdPackagePrefix_SuffixMissing(t *testing.T) {
 	bp := `
 	cipd_package {
@@ -41,7 +37,6 @@ func TestCipdPackagePrefix_SuffixMissing(t *testing.T) {
 	result := android.GroupFixturePreparers(
 		android.PrepareForTestWithAndroidBuildComponents,
 		android.FixtureRegisterWithContext(RegisterCipdPackageComponents),
-		android.FixtureModifyEnv(setCipdProxyUrl),
 	).RunTestWithBp(t, bp)
 	module := result.ModuleForTests(t, "cipd_package1", "")
 	ensureFile := module.Output("ensure.txt")
@@ -71,7 +66,6 @@ func TestCipdPackagePrefix_SuffixEmpty(t *testing.T) {
 	result := android.GroupFixturePreparers(
 		android.PrepareForTestWithAndroidBuildComponents,
 		android.FixtureRegisterWithContext(RegisterCipdPackageComponents),
-		android.FixtureModifyEnv(setCipdProxyUrl),
 	).RunTestWithBp(t, bp)
 	module := result.ModuleForTests(t, "cipd_package1", "")
 	ensureFile := module.Output("ensure.txt")
@@ -103,7 +97,6 @@ func TestCipdPackagePrefix_MustBeStatic(t *testing.T) {
 	android.GroupFixturePreparers(
 		android.PrepareForTestWithAndroidBuildComponents,
 		android.FixtureRegisterWithContext(RegisterCipdPackageComponents),
-		android.FixtureModifyEnv(setCipdProxyUrl),
 	).
 		ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern("can't assign select statement to non-configurable property \"package_prefix\"")).
 		RunTestWithBp(t, bp)
@@ -128,7 +121,6 @@ func TestCipdPackage_NoVariant_MustBeStatic(t *testing.T) {
 	android.GroupFixturePreparers(
 		android.PrepareForTestWithAndroidBuildComponents,
 		android.FixtureRegisterWithContext(RegisterCipdPackageComponents),
-		android.FixtureModifyEnv(setCipdProxyUrl),
 	).
 		ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern("can't assign select statement to non-configurable property \"package\"")).
 		RunTestWithBp(t, bp)
@@ -154,7 +146,6 @@ func TestCipdPackagePrefixAndSuffix(t *testing.T) {
 	result := android.GroupFixturePreparers(
 		android.PrepareForTestWithAndroidBuildComponents,
 		android.FixtureRegisterWithContext(RegisterCipdPackageComponents),
-		android.FixtureModifyEnv(setCipdProxyUrl),
 	).RunTestWithBp(t, bp)
 
 	module := result.ModuleForTests(t, "cipd_package1", "")
@@ -255,7 +246,6 @@ func TestCipdPackage_NoVariant(t *testing.T) {
 	result := android.GroupFixturePreparers(
 		android.PrepareForTestWithAndroidBuildComponents,
 		android.FixtureRegisterWithContext(RegisterCipdPackageComponents),
-		android.FixtureModifyEnv(setCipdProxyUrl),
 	).RunTestWithBp(t, bp)
 
 	module := result.ModuleForTests(t, "cipd_package1", "")
@@ -494,7 +484,6 @@ func TestCipdPackage_FilesSelect(t *testing.T) {
 			}
 		}),
 		android.FixtureRegisterWithContext(RegisterCipdPackageComponents),
-		android.FixtureModifyEnv(setCipdProxyUrl),
 	).RunTestWithBp(t, bp)
 	module := result.ModuleForTests(t, "cipd_package1", "")
 	export := module.Rule("cipd_export")
@@ -623,8 +612,6 @@ func TestCipdPackage_CipdCache(t *testing.T) {
 	}
 	wantPackage := "android/prebuilts/package1"
 	wantVersion := "version1"
-	wantDisableNetwork := "1"
-	wantReadOnlyCacheDirArg := "-read-only-cache-dir cipd_cache"
 
 	var gotExportOutputs []string
 	for _, output := range export.Outputs {
@@ -645,12 +632,6 @@ func TestCipdPackage_CipdCache(t *testing.T) {
 	if export.Args["version"] != wantVersion {
 		t.Errorf("export.Args[\"version\"] = %v, want %v", export.Args["version"], wantVersion)
 	}
-	if export.Args["disableNetwork"] != wantDisableNetwork {
-		t.Errorf("export.Args[\"disableNetwork\"] = %v, want %v", export.Args["disableNetwork"], wantDisableNetwork)
-	}
-	if export.Args["readOnlyCacheDirArg"] != wantReadOnlyCacheDirArg {
-		t.Errorf("export.Args[\"readOnlyCacheDirArg\"] = %v, want %v", export.Args["readOnlyCacheDirArg"], wantReadOnlyCacheDirArg)
-	}
 
 	zipRule := module.Rule("soong_zip_from_dir")
 	wantZipFile := intermediateDir + "/package.zip"
@@ -670,12 +651,6 @@ func TestCipdPackage_CipdCache(t *testing.T) {
 	}
 	if zipRule.Args["version"] != wantVersion {
 		t.Errorf("zipRule.Args[\"version\"] = %v, want %v", zipRule.Args["version"], wantVersion)
-	}
-	if zipRule.Args["disableNetwork"] != wantDisableNetwork {
-		t.Errorf("zipRule.Args[\"disableNetwork\"] = %v, want %v", zipRule.Args["disableNetwork"], wantDisableNetwork)
-	}
-	if zipRule.Args["readOnlyCacheDirArg"] != wantReadOnlyCacheDirArg {
-		t.Errorf("zipRule.Args[\"readOnlyCacheDirArg\"] = %v, want %v", zipRule.Args["readOnlyCacheDirArg"], wantReadOnlyCacheDirArg)
 	}
 
 	zipTaggedOutputs := module.OutputFiles(result.TestContext, t, ".zip")

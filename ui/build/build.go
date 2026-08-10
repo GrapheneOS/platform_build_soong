@@ -343,7 +343,7 @@ func Build(ctx Context, config Config) {
 	}
 
 	cipdCh := make(chan bool)
-	if config.RunCIPDProxyServer() && shouldRunCIPDProxy(ctx, config) {
+	if shouldRunCIPDProxy(ctx, config) {
 		var cipdProxy *cipdProxy
 		go func() {
 			cipdProxy = startCIPDProxyServer(ctx, config)
