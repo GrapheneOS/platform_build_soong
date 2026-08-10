@@ -264,6 +264,9 @@ func (t *TestContext) createMockSoong() {
 	t.symlinkDirectory("prebuilts/sdk")
 
 	t.touch("Android.bp")
+
+	writeSoongApiJson(t, "test_arm64/config-1.json")
+	writeSoongApiJson(t, "aosp_arm-eng/config-1.json")
 }
 
 func (t *TestContext) runCommand(cmdPath string, args []string, env map[string]string) (string, error) {
@@ -764,4 +767,15 @@ func (t *TestContext) assertGlobNotContainsRegex(globPattern, regexPattern strin
 	if t.globContainsRegex(globPattern, regexPattern) {
 		t.fail("Expected files matching glob %s not to match regex %q", globPattern, regexPattern)
 	}
+}
+
+func writeSoongApiJson(t *TestContext, filename string) {
+	dir := "out/soong/soong_api"
+	t.mkdir(dir)
+	content := `{
+    "product": {
+    }
+}
+`
+	t.writeFile(filepath.Join(dir, filename), content)
 }

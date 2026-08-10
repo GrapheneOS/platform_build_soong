@@ -225,6 +225,9 @@ func TestSoongApiPhysicalFqnDependencyResolution(t *testing.T) {
 				"foo/bar/a.java": nil,
 				"foo/bar/a.cc":   nil,
 			}),
+			android.FixtureModifyConfig(func(config android.Config) {
+				config.TestProductVariables.DeviceProduct = nil
+			}),
 		).RunTestWithBp(t, `
 			java_library {
 				name: "my_java_lib",
