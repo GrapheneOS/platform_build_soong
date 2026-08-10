@@ -238,6 +238,11 @@ type BottomUpMutatorContext interface {
 	// This is experimental, and might be removed in the future.
 	AddExactDependencyIf(module blueprint.Module, tag blueprint.DependencyTag, predicate blueprint.AddDependencyPredicate, name ...string) []ModuleProxy
 
+	// AddDependenciesWithPredicate adds dependencies from the current module to all modules
+	// of the specified moduleTypes that satisfy the given predicate.
+	// If predicate is nil, all modules of the given types are added.
+	AddDependenciesWithPredicate(moduleTypes []string, tag blueprint.DependencyTag, predicate blueprint.AddDependencyPredicate) []ModuleProxy
+
 	// AddReverseDependency adds a dependency from the destination to the given module.
 	// Does not affect the ordering of the current mutator pass, but will be ordered
 	// correctly for all future mutator passes.  All reverse dependencies for a destination module are
@@ -611,6 +616,13 @@ func (b *bottomUpMutatorContext) AddExactDependencyIf(module blueprint.Module, t
 		panic("Adding deps not allowed after checking for missing deps")
 	}
 	return bpModuleProxiesToModuleProxies(b.bp.AddExactDependencyIf(module, tag, predicate, name...))
+}
+
+func (b *bottomUpMutatorContext) AddDependenciesWithPredicate(moduleTypes []string, tag blueprint.DependencyTag, predicate blueprint.AddDependencyPredicate) []ModuleProxy {
+	if b.baseModuleContext.checkedMissingDeps() {
+		panic("Adding deps not allowed after checking for missing deps")
+	}
+	return bpModuleProxiesToModuleProxies(b.bp.AddDependenciesWithPredicate(moduleTypes, tag, predicate))
 }
 
 func (b *bottomUpMutatorContext) AddReverseDependency(module blueprint.Module, tag blueprint.DependencyTag, name string) {
