@@ -519,10 +519,6 @@ type apexBundle struct {
 	// File system type of apex_payload.img
 	payloadFsType fsType
 
-	// Whether to create symlink to the system file instead of having a file inside the apex or
-	// not
-	linkToSystemLib bool
-
 	// List of files to be included in this APEX. This is filled in the first part of
 	// GenerateAndroidBuildActions.
 	filesInfo []apexFile
@@ -630,6 +626,9 @@ type apexFile struct {
 	extraZip   android.OptionalPath // addition zip files to be unzipped into installDir
 
 	checkbuildTarget android.Path
+
+	// Whether to create symlink to the system file instead of having a file inside the apex or not
+	linkToSystemLib bool
 
 	// Info for Android.mk Module name of `module` in AndroidMk. Note the generated AndroidMk
 	// module for apexFile is named something like <AndroidMk module name>.<apex name>[<apex
@@ -1778,14 +1777,18 @@ func (a *apexBundle) setSystemLibLink(ctx android.ModuleContext) {
 	// Optimization. If we are building bundled APEX, for the files that are gathered due to the
 	// transitive dependencies, don't place them inside the APEX, but place a symlink pointing
 	// the same library in the system partition, thus effectively sharing the same libraries
-	// across the APEX boundary. For unbundled APEX, all the gathered files are actually placed
+	// across the APEX boundary.
+
+	// For unbundled APEX, all the gathered files are actually placed
 	// in the APEX.
-	a.linkToSystemLib = !ctx.Config().UnbundledBuild() && a.installable()
+	if ctx.Config().UnbundledBuild() || !a.installable() {
+		return
+	}
 
 	// APEXes targeting other than system/system_ext partitions use vendor/product variants.
 	// So we can't link them to /system/lib libs which are core variants.
 	if a.SocSpecific() || a.DeviceSpecific() || (a.ProductSpecific() && ctx.Config().EnforceProductPartitionInterface()) {
-		a.linkToSystemLib = false
+		return
 	}
 
 	// ZAPTS (Zygote Aware Page Table Sharing) relies on library bundling (e.g., libinit_bundle).
@@ -1795,7 +1798,7 @@ func (a *apexBundle) setSystemLibLink(ctx android.ModuleContext) {
 	// isolated namespace, causing linker failures.
 	// Disable symlink optimization when ZAPTS is enabled to preserve APEX isolation.
 	if ctx.Config().GetBuildFlagBool("RELEASE_ZYGOTE_AWARE_PAGE_TABLE_SHARING") {
-		a.linkToSystemLib = false
+		return
 	}
 
 	forced := ctx.Config().ForceApexSymlinkOptimization()
@@ -1804,7 +1807,13 @@ func (a *apexBundle) setSystemLibLink(ctx android.ModuleContext) {
 	// We don't need the optimization for updatable APEXes, as it might give false signal
 	// to the system health when the APEXes are still bundled (b/149805758).
 	if !forced && updatable {
-		a.linkToSystemLib = false
+		return
+	}
+
+	for index := range a.filesInfo {
+		if a.filesInfo[index].transitiveDep && a.filesInfo[index].availableToPlatform() {
+			a.filesInfo[index].linkToSystemLib = true
+		}
 	}
 }
 
@@ -3134,14 +3143,13 @@ func (a *apexBundle) setSymbolInfosProvider(ctx android.ModuleContext) {
 	if !a.properties.HideFromMake && a.installable() {
 		infos := &cc.SymbolInfos{}
 		for _, fi := range a.filesInfo {
-			linkToSystemLib := a.linkToSystemLib && fi.transitiveDep && fi.availableToPlatform()
-			if linkToSystemLib {
+			if fi.linkToSystemLib {
 				// No need to copy the file since it's linked to the system file
 				continue
 			}
 			moduleDir := android.PathForModuleInPartitionInstall(ctx, "apex", a.BaseModuleName(), fi.installDir)
 			info := &cc.SymbolInfo{
-				Name:          a.fullModuleName(a.BaseModuleName(), linkToSystemLib, &fi),
+				Name:          a.fullModuleName(a.BaseModuleName(), &fi),
 				ModuleDir:     moduleDir.String(),
 				Uninstallable: !a.installable(),
 			}
