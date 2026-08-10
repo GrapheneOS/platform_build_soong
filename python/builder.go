@@ -39,12 +39,14 @@ var (
 			Command2:       blueprint.NewCommand(soongZip, " -o $out @$out.rsp"),
 			Rspfile:        "$out.rsp",
 			RspfileContent: "$args",
+			Remote:         blueprint.RemoteEnabledDevBuilds,
 		},
 		"args")
 
 	combineZip = pctx.AndroidStaticRule("combineZip",
 		blueprint.RuleParams{
 			Command2: blueprint.NewCommand(mergeZips, " $out $in"),
+			Remote:   blueprint.RemoteEnabledDevBuilds,
 		},
 	)
 
@@ -59,6 +61,7 @@ var (
 				chmod, " +x $out && ", rm, " -f $out.main ${out}.prefix $out.entrypoint_zip `", dirname, " $out`/__soong_entrypoint_redirector__.py",
 			),
 			CommandDeps: []string{"build/soong/python/scripts/stub_template_host.txt", "build/soong/python/scripts/main_non_embedded.py"},
+			Remote:      blueprint.RemoteEnabledDevBuilds,
 		},
 		"interp", "main", "srcsZips")
 
@@ -72,6 +75,7 @@ var (
 				rm, ` -rf $out.main`,
 			),
 			CommandDeps: []string{"build/soong/python/scripts/main.py"},
+			Remote:      blueprint.RemoteEnabledDevBuilds,
 		},
 		"main", "srcsZips", "launcher")
 
@@ -81,6 +85,7 @@ var (
 				mergeZips, " -p --prefix $launcher $out $srcsZips && ",
 				chmod, " +x $out",
 			),
+			Remote: blueprint.RemoteEnabledDevBuilds,
 		},
 		"srcsZips", "launcher")
 
@@ -93,6 +98,7 @@ var (
 			"$launcher",
 			"build/soong/python/scripts/precompile_python.py",
 		},
+		Remote: blueprint.RemoteEnabledDevBuilds,
 	}, "stdlibZip", "stdlibPkg", "launcher", "ldLibraryPath", "flags")
 )
 
