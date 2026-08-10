@@ -56,8 +56,8 @@ func shouldRunCIPDProxy(ctx Context, config Config) bool {
 	return true
 }
 
-func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
-	e := ctx.BeginTrace(metrics.RunSetupTool, "cipdProxy")
+func checkAuth(ctx Context, config Config) error {
+	e := ctx.BeginTrace(metrics.RunSetupTool, "cipdAuthCheck")
 	defer e.End()
 
 	const (
@@ -85,144 +85,172 @@ func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
 	cipdExe := cipdPath(config)
 	switch config.cipdAuthConfig {
 	case CIPD_AUTH_CHECK, CIPD_AUTH_REQUIRE:
-		// anonymous function call so we can scope the trace.
-		func() {
-			e := ctx.BeginTrace(metrics.RunSetupTool, "cipdAuthCheck")
-			defer e.End()
+		ctx.Status.Status("Checking CIPD Access...")
+		aclCheckCmd := Command(ctx, config, nil, "cipd acl-check", cipdExe,
+			"acl-check", "-reader", authArg, testPkg)
 
-			ctx.Status.Status("Checking CIPD Access...")
-			aclCheckCmd := Command(ctx, config, nil, "cipd acl-check", cipdExe,
-				"acl-check", "-reader", authArg, testPkg)
+		if out, err := aclCheckCmd.CombinedOutput(); err != nil {
+			ctx.Printf("$ %s acl-check -reader %s %s", cipdExe, authArg, testPkg)
+			printPrefixed(out)
 
-			if out, err := aclCheckCmd.CombinedOutput(); err != nil {
-				ctx.Printf("$ %s acl-check -reader %s %s", cipdExe, authArg, testPkg)
-				printPrefixed(out)
+			if aclCheckCmd.Cmd.ProcessState != nil && aclCheckCmd.Cmd.ProcessState.ExitCode() == 2 {
+				// Pass; the output already shows the account does not have access.
+			} else {
+				ctx.Printf("Unknown error: %s", err)
+			}
 
-				if aclCheckCmd.Cmd.ProcessState != nil && aclCheckCmd.Cmd.ProcessState.ExitCode() == 2 {
-					// Pass; the output already shows the account does not have access.
-				} else {
-					ctx.Printf("Unknown error: %s", err)
-				}
+			ctx.Println()
+			ctx.Printf("$ %s auth-info", cipdExe)
+			out, _ = Command(ctx, config, nil, "cipd auth-info", cipdExe, "auth-info", authArg).CombinedOutput()
+			printPrefixed(out)
 
+			ctx.Println()
+			ctx.Printf("For Googlers see go/android-cipd-auth.")
+			ctx.Println()
+			ctx.Printf("Otherwise, if you are using `gcloud` for auth, run:")
+			ctx.Printf("   gcloud auth application-default login --disable-quota-project")
+			ctx.Println()
+			ctx.Printf("And try again.")
+			ctx.Println()
+
+			if config.cipdAuthConfig == CIPD_AUTH_REQUIRE {
+				ctx.Printf("To make this check non-blocking, set $%s=%s",
+					CipdAuthConfigEnvVar, CIPD_AUTH_CHECK)
 				ctx.Println()
-				ctx.Printf("$ %s auth-info", cipdExe)
-				out, _ = Command(ctx, config, nil, "cipd auth-info", cipdExe, "auth-info", authArg).CombinedOutput()
-				printPrefixed(out)
+				return errors.New("CIPD auth check was required.")
+			} else {
+				ctx.Printf("To skip this check entirely, set $%s=%s",
+					CipdAuthConfigEnvVar, CIPD_AUTH_SKIP)
+			}
+		}
+		return nil
+	case CIPD_AUTH_SKIP, CIPD_AUTH_DISABLE:
+		return nil
+	default:
+		return fmt.Errorf("unknown cipdAuthConfig: %s", config.cipdAuthConfig)
+	}
+}
 
-				ctx.Println()
-				ctx.Printf("For Googlers see go/android-cipd-auth.")
-				ctx.Println()
-				ctx.Printf("Otherwise, if you are using `gcloud` for auth, run:")
-				ctx.Printf("   gcloud auth application-default login --disable-quota-project")
-				ctx.Println()
-				ctx.Printf("And try again.")
-				ctx.Println()
+func startCIPDProxyServer(ctx Context, config Config) *cipdProxy {
+	e := ctx.BeginTrace(metrics.RunSetupTool, "cipdProxy")
+	defer e.End()
 
-				if config.cipdAuthConfig == CIPD_AUTH_REQUIRE {
-					ctx.Printf("To make this check non-blocking, set $%s=%s",
-						CipdAuthConfigEnvVar, CIPD_AUTH_CHECK)
-					ctx.Println()
-					ctx.Fatalf("CIPD auth check was required.\n")
-				} else {
-					ctx.Printf("To skip this check entirely, set $%s=%s",
-						CipdAuthConfigEnvVar, CIPD_AUTH_SKIP)
-				}
+	const authArg = "-application-default-credentials=allow"
+	cipdExe := cipdPath(config)
+
+	var (
+		cp       *cipdProxy
+		proxyUrl string
+	)
+
+	startProxy := func() error {
+		if err := checkAuth(ctx, config); err != nil {
+			return err
+		}
+
+		ctx.Status.Status("Starting CIPD proxy server...")
+
+		socketPath := absPath(ctx, filepath.Join(config.SoongOutDir(), "cipd_proxy.sock"))
+		if _, err := os.Stat(socketPath); err == nil {
+			ctx.Verbosef("%s was not cleaned up from the last build, deleting it.", socketPath)
+			if err := os.Remove(socketPath); err != nil {
+				return fmt.Errorf("failed to remove old cipd proxy socket %s: %w", socketPath, err)
+			}
+		}
+
+		addr, err := paths.SocketAddrFactory(socketPath, paths.UsedInNsjail)
+		if err != nil {
+			return fmt.Errorf("failed to create socket address for cipd proxy: %w", err)
+		}
+		addrNeedsCleanup := true
+		defer func() {
+			if addrNeedsCleanup {
+				addr.Cleanup()
 			}
 		}()
-	case CIPD_AUTH_SKIP, CIPD_AUTH_DISABLE:
-		// Nothing to do here.
 
-	default:
-		ctx.Fatalf("Unknown cipdAuthConfig: %s", config.cipdAuthConfig)
-	}
-
-	ctx.Status.Status("Starting CIPD proxy server...")
-
-	socketPath := absPath(ctx, filepath.Join(config.SoongOutDir(), "cipd_proxy.sock"))
-	if _, err := os.Stat(socketPath); err == nil {
-		ctx.Verbosef("%s was not cleaned up from the last build, deleting it.", socketPath)
-		if err := os.Remove(socketPath); err != nil {
-			ctx.Fatal(err)
+		cipdArgs := []string{
+			"proxy", "-proxy-policy", cipdProxyPolicyPath,
+			"-log-level", "warning",
+			"-unix-socket", addr.Name,
 		}
-	}
+		if config.cipdAuthConfig != CIPD_AUTH_DISABLE {
+			cipdArgs = append(cipdArgs, authArg)
+		}
 
-	unixsock, err := paths.SocketAddrFactory(socketPath, paths.UsedInNsjail)
-	if err != nil {
-		ctx.Fatal(err)
-	}
+		cipdCmd := fmt.Sprintf("cipd %s", strings.Join(cipdArgs, " "))
+		ctx.Verbosef("Starting CIPD proxy server with: %s", cipdCmd)
 
-	cipdArgs := []string{
-		"proxy", "-proxy-policy", cipdProxyPolicyPath,
-		"-log-level", "warning",
-		"-unix-socket", unixsock.Name,
-	}
-	if config.cipdAuthConfig != CIPD_AUTH_DISABLE {
-		cipdArgs = append(cipdArgs, authArg)
-	}
+		cmd := Command(ctx, config, nil, "cipd proxy", cipdExe, cipdArgs...)
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			return fmt.Errorf("failed to get stdout pipe for cipd proxy: %w", err)
+		}
+		stderr, err := cmd.StderrPipe()
+		if err != nil {
+			return fmt.Errorf("failed to get stderr pipe for cipd proxy: %w", err)
+		}
 
-	cipdCmd := fmt.Sprintf("cipd %s", strings.Join(cipdArgs, " "))
-	ctx.Verbosef("Starting CIPD proxy server with: %s", cipdCmd)
+		if err := cmd.Start(); err != nil {
+			return fmt.Errorf("failed to start cipd proxy: %w", err)
+		}
 
-	cmd := Command(ctx, config, nil, "cipd proxy", cipdExe, cipdArgs...)
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		ctx.Fatal(err)
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		ctx.Fatal(err)
-	}
+		addrNeedsCleanup = false
+		cp = &cipdProxy{cmd: cmd, unixsock: addr}
 
-	if err := cmd.Start(); err != nil {
-		ctx.Fatal(err)
-	}
-	cp := &cipdProxy{cmd: cmd, unixsock: unixsock}
-	cp.wg.Go(func() {
-		// Log any error output from cipd until it exits.
-
-		bufReader := bufio.NewReader(stderr)
-		for {
-			l, err := bufReader.ReadString('\n')
-			if err != nil {
-				if errors.Is(err, io.EOF) {
-					if !cp.stopping.Load() {
-						err := cmd.Wait()
-						ctx.Printf("cipd: unexpected EOF, process exited with %v", err)
+		cp.wg.Go(func() {
+			// Log any error output from cipd until it exits.
+			bufReader := bufio.NewReader(stderr)
+			for {
+				l, err := bufReader.ReadString('\n')
+				if err != nil {
+					if errors.Is(err, io.EOF) {
+						if !cp.stopping.Load() {
+							err := cmd.Wait()
+							ctx.Printf("cipd: unexpected EOF, process exited with %v", err)
+						}
+						break
 					}
+					ctx.Printf("cipd: stderr read error: %v %v", l, err)
 					break
 				}
-				ctx.Printf("cipd: stderr read error: %v %v", l, err)
-				break
+				ctx.Printf("cipd: %v", l)
 			}
-			ctx.Printf("cipd: %v", l)
-		}
-	})
+		})
 
-	bufReader := bufio.NewReader(stdout)
-	for {
-		l, err := bufReader.ReadString('\n')
-		if errors.Is(err, io.EOF) {
-			ctx.Printf("cipd: unexpected EOF: %v\n", l)
-			// The stderr goroutine will handle the EOF
-			cp.wg.Wait()
-		}
-
-		if err != nil {
-			cp.Stop(ctx)
-			ctx.Fatalf("Got %v reading from cipd process", err)
-		}
-		if strings.HasPrefix(l, cipdProxyUrlKey) {
-			proxyUrl := strings.TrimSpace(l[len(cipdProxyUrlKey)+1:])
-			if proxyUrl != "unix://"+unixsock.Name {
-				cp.Stop(ctx)
-				ctx.Fatalf("unexpected unix socket returned by cipd proxy: %s, expected unix://%s", proxyUrl, unixsock.Name)
+		bufReader := bufio.NewReader(stdout)
+		for {
+			l, err := bufReader.ReadString('\n')
+			if errors.Is(err, io.EOF) {
+				ctx.Printf("cipd: unexpected EOF: %v\n", l)
+				// The stderr goroutine will handle the EOF
+				cp.wg.Wait()
 			}
-			config.environ.Set(cipdProxyUrlKey, proxyUrl)
-			config.environ.Set("CIPD_READ_ONLY_CACHE_DIR", absPath(ctx, "cipd_cache"))
-			ctx.Verbosef("Started CIPD proxy listening on %s", proxyUrl)
-			break
+
+			if err != nil {
+				return fmt.Errorf("got %w reading from cipd process", err)
+			}
+			if strings.HasPrefix(l, cipdProxyUrlKey) {
+				url := strings.TrimSpace(l[len(cipdProxyUrlKey)+1:])
+				if url != "unix://"+addr.Name {
+					return fmt.Errorf("unexpected unix socket returned by cipd proxy: %s, expected unix://%s", url, addr.Name)
+				}
+				proxyUrl = url
+				return nil
+			}
 		}
 	}
+
+	if err := startProxy(); err != nil {
+		if cp != nil {
+			cp.Stop(ctx)
+		}
+		ctx.Fatal(err)
+	}
+	config.environ.Set(cipdProxyUrlKey, proxyUrl)
+	config.environ.Set("CIPD_READ_ONLY_CACHE_DIR", absPath(ctx, "cipd_cache"))
+	ctx.Verbosef("Started CIPD proxy listening on %s", proxyUrl)
+
 	return cp
 }
 
