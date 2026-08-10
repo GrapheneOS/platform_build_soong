@@ -32,6 +32,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"sync"
 
 	"github.com/google/blueprint"
@@ -578,7 +579,9 @@ func (c *soongApiSingleton) exportRecords(ctx android.SingletonContext, records 
 		numChunks = 32
 	}
 
-	buckets := make([][]SoongApiModuleRecord, numChunks)
+	// Two additional buckets for two config json files
+	bucketNumber := numChunks + 2
+	buckets := make([][]SoongApiModuleRecord, bucketNumber)
 	for i, rec := range records {
 		targetBucket := i % numChunks
 		buckets[targetBucket] = append(buckets[targetBucket], rec)
@@ -589,7 +592,7 @@ func (c *soongApiSingleton) exportRecords(ctx android.SingletonContext, records 
 		zipData  *bytes.Buffer // Store the compressed zip byte buffer directly for this chunk
 		err      error
 	}
-	results := make([]jsonResult, numChunks)
+	results := make([]jsonResult, bucketNumber)
 
 	var wg sync.WaitGroup
 
@@ -644,6 +647,111 @@ func (c *soongApiSingleton) exportRecords(ctx android.SingletonContext, records 
 		}(i, buckets[i])
 	}
 
+	product := "generic" // Fallback for safety
+	if ctx.Config().HasDeviceProduct() {
+		product = ctx.Config().DeviceProduct()
+	}
+
+	// Zip config json files
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		fileName := "config-1.json"
+
+		// Parallel Zip Compression
+		// Give each goroutine its own buffer and zipWriter for parallel compression
+		var localZipBuf bytes.Buffer
+		localZipWriter := zip.NewWriter(&localZipBuf)
+		localZipWriter.RegisterCompressor(zip.Deflate, func(out io.Writer) (io.WriteCloser, error) {
+			return flate.NewWriter(out, flate.BestSpeed)
+		})
+
+		idx := numChunks
+		f, err := localZipWriter.Create(fileName)
+		if err != nil {
+			results[idx] = jsonResult{err: fmt.Errorf("create zip entry failed: %w", err)}
+			return
+		}
+
+		var jsonData []byte
+		if ctx.Config().HasDeviceProduct() {
+			config1Path := absolutePath(android.PathForOutput(ctx, "soong_api", product, fileName).String())
+			data, err := os.ReadFile(absolutePath(config1Path))
+			if err != nil {
+				results[idx] = jsonResult{err: fmt.Errorf("failed to read config-1.json: %w", err)}
+				return
+			}
+			jsonData = data
+		} else {
+			data, err := buildEmptyConfig1Json()
+			if err != nil {
+				results[idx] = jsonResult{err: fmt.Errorf("failed to generate config-1.json: %w", err)}
+				return
+			}
+			jsonData = data
+		}
+
+		if _, err := f.Write(jsonData); err != nil {
+			results[idx] = jsonResult{err: fmt.Errorf("write to zip failed: %w", err)}
+			return
+		}
+
+		// Must close the writer inside the goroutine to ensure the zip directory is written to the buffer
+		if err := localZipWriter.Close(); err != nil {
+			results[idx] = jsonResult{err: fmt.Errorf("close local zip failed: %w", err)}
+			return
+		}
+
+		// Store the compressed Zip buffer in the results
+		results[idx] = jsonResult{
+			fileName: fileName,
+			zipData:  &localZipBuf,
+		}
+	}()
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		fileName := "config-2.json"
+
+		// Parallel Zip Compression
+		// Give each goroutine its own buffer and zipWriter for parallel compression
+		var localZipBuf bytes.Buffer
+		localZipWriter := zip.NewWriter(&localZipBuf)
+		localZipWriter.RegisterCompressor(zip.Deflate, func(out io.Writer) (io.WriteCloser, error) {
+			return flate.NewWriter(out, flate.BestSpeed)
+		})
+
+		idx := numChunks + 1
+		f, err := localZipWriter.Create(fileName)
+		if err != nil {
+			results[idx] = jsonResult{err: fmt.Errorf("create zip entry failed: %w", err)}
+			return
+		}
+
+		jsonData, err := buildConfig2Json(ctx.Config())
+		if err != nil {
+			results[idx] = jsonResult{err: fmt.Errorf("failed to generate config-2.json: %w", err)}
+			return
+		}
+		if _, err := f.Write(jsonData); err != nil {
+			results[idx] = jsonResult{err: fmt.Errorf("write to zip failed: %w", err)}
+			return
+		}
+
+		// Must close the writer inside the goroutine to ensure the zip directory is written to the buffer
+		if err := localZipWriter.Close(); err != nil {
+			results[idx] = jsonResult{err: fmt.Errorf("close local zip failed: %w", err)}
+			return
+		}
+
+		// Store the compressed Zip buffer in the results
+		results[idx] = jsonResult{
+			fileName: fileName,
+			zipData:  &localZipBuf,
+		}
+	}()
+
 	// Wait for all goroutines to finish serialization and compression.
 	wg.Wait()
 
@@ -684,12 +792,6 @@ func (c *soongApiSingleton) exportRecords(ctx android.SingletonContext, records 
 		return
 	}
 
-	// Use TARGET_PRODUCT (DeviceProduct) to partition the output directory.
-	product := "generic" // Fallback for safety
-	if ctx.Config().HasDeviceProduct() {
-		product = ctx.Config().DeviceProduct()
-	}
-
 	// Output path for soong_api.zip
 	// Path: out/soong/soong_api/<product>/soong_api.zip
 	zipPath := android.PathForOutput(ctx, "soong_api", product, "soong_api.zip")
@@ -721,6 +823,23 @@ func (c *soongApiSingleton) exportRecords(ctx android.SingletonContext, records 
 		Input:  soongApiDbPath,
 		Output: android.PathForPhony(ctx, "soong_api.db"),
 	})
+}
+
+func buildEmptyConfig1Json() ([]byte, error) {
+	configJson := make(map[string]map[string]string)
+	configJson["product"] = make(map[string]string)
+	return json.Marshal(configJson)
+}
+
+func buildConfig2Json(config android.Config) ([]byte, error) {
+	buildProps := make(map[string]string)
+	buildProps["PRODUCT_OUT"] = filepath.Join(config.OutDir(), "target", "product", android.String(config.ProductVariables().DeviceName))
+	buildProps["SOONG_OUT_DIR"] = config.SoongOutDir()
+	buildProps["Eng"] = strconv.FormatBool(config.Eng())
+	buildProps["Debuggable"] = strconv.FormatBool(config.Debuggable())
+	configJson := make(map[string]map[string]string)
+	configJson["build"] = buildProps
+	return json.Marshal(configJson)
 }
 
 func pathsToStrings[T android.Path](paths []T) []string {

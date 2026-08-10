@@ -148,6 +148,7 @@ func testGlobNoopIncremental(t *TestContext) {
 }
 `)
 	t.touch("a/my_little_binary_host.py")
+	writeSoongApiJson(t, "aosp_arm-eng/config-1.json")
 	t.runSoong()
 	ninjaMtime1 := t.mtimeString("out/soong/build." + targetProduct + ".ninja")
 

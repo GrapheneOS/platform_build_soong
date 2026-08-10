@@ -319,7 +319,6 @@ var (
 	}
 
 	Awk     = pctx.HostToolFunc(prebuiltSymlinkHostTool("awk", "one-true-awk"))
-	Python  = pctx.HostToolFunc(prebuiltSymlinkHostTool("python", "py3-cmd"))
 	Python3 = pctx.HostToolFunc(prebuiltSymlinkHostTool("python3", "py3-cmd"))
 	ZipInfo = pctx.HostToolFunc(prebuiltSymlinkHostTool("zipinfo", "ziptool"))
 	Openssl = pctx.HostToolFunc(prebuiltSymlinkHostTool("openssl", "openssl"))

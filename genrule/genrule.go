@@ -28,7 +28,6 @@ import (
 	"strings"
 
 	"github.com/google/blueprint"
-	"github.com/google/blueprint/prebuiltos"
 	"github.com/google/blueprint/proptools"
 
 	"android/soong/android"
@@ -51,30 +50,7 @@ func init() {
 var PrepareForTestWithGenRuleBuildComponents = android.GroupFixturePreparers(
 	android.FixtureRegisterWithContext(RegisterGenruleBuildComponents),
 	android.PrepareForTestWithHostTools("sbox", "dir_to_depfile", "dep_fixer"),
-	prepareForTestWithPrebuiltDefaultHostTools,
 )
-
-// Adds all the prebuilt/build-tools files for the default host tools to the mock filesystem.
-var prepareForTestWithPrebuiltDefaultHostTools = prepareForTestWithPrebuiltDefaultHostToolsFs()
-
-func prepareForTestWithPrebuiltDefaultHostToolsFs() android.FixturePreparer {
-	fs := make(android.MockFS)
-	os := prebuiltos.PrebuiltOS()
-	fs["prebuilts/build-tools/"+os+"/bin/bash"] = nil
-	fs["prebuilts/build-tools/"+os+"/bin/one-true-awk"] = nil
-	fs["prebuilts/build-tools/"+os+"/bin/py3-cmd"] = nil
-	fs["prebuilts/build-tools/"+os+"/bin/ziptool"] = nil
-	switch os {
-	case "linux-x86":
-		fs["prebuilts/build-tools/"+os+"/lib64/libc++.so"] = nil
-	case "darwin-x86":
-		fs["prebuilts/build-tools/"+os+"/lib64/libc++.dylib"] = nil
-	}
-	for _, name := range []string{"bash", "sh", "awk", "python", "python3", "zipinfo"} {
-		fs["prebuilts/build-tools/path/"+os+"/"+name] = nil
-	}
-	return fs.AddToFixture()
-}
 
 // Prepare a fixture to use all genrule module types, mutators and singletons fully.
 //
@@ -404,31 +380,6 @@ func isModuleInBuildDateAllowlist(ctx android.ModuleContext) bool {
 
 	_, ok := allowlist[ctx.ModuleDir()+":"+ctx.ModuleName()]
 	return ok
-}
-
-var genruleDefaultInstalledHostToolsOnceKey = android.NewOnceKey("genruleDefaultInstalledHostToolsOnceKey")
-
-// genruleDefaultInstalledHostTools returns the default installed host tools for genrule.
-func genruleDefaultInstalledHostTools(ctx android.ModuleContext) android.Paths {
-	return ctx.Config().Once(genruleDefaultInstalledHostToolsOnceKey, func() interface{} {
-		var deps android.Paths
-		for _, tool := range []blueprint.HostTool{
-			android.Bash, android.Sh, android.Awk, android.ZipInfo, android.Python, android.Python3,
-		} {
-			paths, orderOnlyDeps, err := ctx.Config().DepsPathsFromHostTool(ctx, tool)
-			if err != nil {
-				ctx.ModuleErrorf("%s", err)
-			}
-			// These tools should not have order-only deps
-			if len(orderOnlyDeps) > 0 {
-				// tool name error is caught in DepsPathsFromHostTool
-				toolName, _ := tool.Name(ctx.Config())
-				ctx.ModuleErrorf("Unexpected order-only deps for tool %s: %v", toolName, orderOnlyDeps)
-			}
-			deps = append(deps, paths...)
-		}
-		return deps
-	}).(android.Paths)
 }
 
 // generateCommonBuildActions contains build action generation logic
@@ -780,7 +731,6 @@ func (g *Module) generateCommonBuildActions(ctx android.ModuleContext) {
 		}
 
 		cmd.ImplicitsWithNinjaPhony(ctx, android.AllToyboxToolDeps(ctx), "all-toybox-tool-deps")
-		cmd.ImplicitsWithNinjaPhony(ctx, genruleDefaultInstalledHostTools(ctx), "genrule-default-installed-host-tool-deps")
 
 		// Create the rule to run the genrule command inside sbox.
 		rule.Build(name, desc)
