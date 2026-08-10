@@ -571,6 +571,8 @@ type RuleBuilderRemoteOptions struct {
 	Platform blueprint.RemotePlatform
 	// Timeout in minutes
 	Timeout int
+	// If the rule should only be remoted on dev builds (we have more capacity there)
+	DevBuildsOnly bool
 }
 
 // Calling Remote() will cause this rule to be executed on a remote worker.
@@ -584,6 +586,9 @@ func (r *RuleBuilder) Remote(options ...RuleBuilderRemoteOptions) *RuleBuilder {
 	if len(options) == 1 {
 		r.remotePlatform = options[0].Platform
 		r.remoteTimeout = options[0].Timeout
+		if options[0].DevBuildsOnly {
+			r.remote = blueprint.RemoteEnabledDevBuilds
+		}
 	}
 	return r
 }
