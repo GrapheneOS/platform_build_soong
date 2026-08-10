@@ -438,6 +438,7 @@ func (a *AutogenRuntimeResourceOverlay) GenerateAndroidBuildActions(ctx android.
 	signed := android.PathForModuleOut(ctx, "signed", a.Name()+".apk")
 	SignAppPackage(ctx, signed, a.exportPackage, certificates, nil, nil, "", a.MinSdkVersion(ctx))
 	a.outputFile = signed
+	ctx.SetOutputFiles(android.Paths{a.outputFile}, "")
 
 	// Install the signed apk
 	installDir := android.PathForModuleInstall(ctx, "overlay")

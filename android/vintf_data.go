@@ -153,6 +153,7 @@ func (m *vintfDataRule) GenerateAndroidBuildActions(ctx ModuleContext) {
 
 	m.installDirPath = PathForModuleInstall(ctx, "etc", "vintf")
 	m.outputFilePath = gensrc
+	ctx.SetOutputFiles([]Path{m.outputFilePath}, "")
 
 	installFileName := "manifest.xml"
 	if filename := proptools.String(m.properties.Filename); filename != "" {

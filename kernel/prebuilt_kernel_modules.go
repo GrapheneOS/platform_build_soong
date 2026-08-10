@@ -281,6 +281,7 @@ func (pkm *prebuiltKernelModules) GenerateAndroidBuildActions(ctx android.Module
 	}
 
 	ctx.SetOutputFiles(android.Paths{installsZip}, ".modules.zip")
+	ctx.SetOutputFiles(android.Paths{loadFile}, "")
 
 	var moduleSrcs android.Paths
 	moduleSrcs = append(moduleSrcs, android.PathsForModuleSrc(ctx, pkm.properties.Srcs.GetOrDefault(ctx, nil))...)

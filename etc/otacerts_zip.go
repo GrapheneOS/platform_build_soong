@@ -156,6 +156,7 @@ func (m *otacertsZipModule) GenerateAndroidBuildActions(ctx android.ModuleContex
 	installPath := android.PathForModuleInstall(ctx, "etc", proptools.String(m.properties.Relative_install_path))
 	ctx.InstallFile(installPath, m.outputFileName(), outputPath)
 	m.outputPath = outputPath
+	ctx.SetOutputFiles(android.Paths{m.outputPath}, "")
 }
 
 func (m *otacertsZipModule) AndroidMkEntries() []android.AndroidMkEntries {
