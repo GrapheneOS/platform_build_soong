@@ -618,6 +618,11 @@ type BenchmarkProperties struct {
 	// the test
 	Data []string `android:"path"`
 
+	// Same as data, but adds dependencies on modules using the device's os variant, and common
+	// architecture's variant. Can be useful to add device-built apps to the data of a host
+	// benchmark.
+	Device_common_data []string `android:"path_device_common"`
+
 	// list of compatibility suites (for example "cts", "vts") that the module should be
 	// installed into.
 	Test_suites []string `android:"arch_variant"`
@@ -665,6 +670,9 @@ func (benchmark *benchmarkDecorator) linkerDeps(ctx DepsContext, deps Deps) Deps
 
 func (benchmark *benchmarkDecorator) install(ctx ModuleContext, file android.Path) {
 	for _, d := range android.PathsForModuleSrc(ctx, benchmark.Properties.Data) {
+		benchmark.data = append(benchmark.data, android.DataPath{SrcPath: d})
+	}
+	for _, d := range android.PathsForModuleSrc(ctx, benchmark.Properties.Device_common_data) {
 		benchmark.data = append(benchmark.data, android.DataPath{SrcPath: d})
 	}
 
