@@ -2091,11 +2091,6 @@ func SdkLibraryFactory() android.Module {
 	module.initCommon(module)
 
 	module.InitSdkLibraryProperties()
-
-	// Strip API annotations (e.g. @Hide, @RemovedFromApi) from java_sdk_library implementation jars
-	// when compiling them to dex because they waste space on the device.
-	module.dexProperties.Optimize.Strip_api_annotations = proptools.BoolPtr(true)
-
 	android.InitApexModule(module)
 	InitJavaModule(module, android.HostAndDeviceSupported)
 
