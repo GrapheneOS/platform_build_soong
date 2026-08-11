@@ -711,9 +711,12 @@ func (d *dexpreoptBootJars) GenerateAndroidBuildActions(ctx android.ModuleContex
 			profileInstalls:            profileInstalls,
 			profileLicenseMetadataFile: android.OptionalPathForPath(ctx.LicenseMetadataFile()),
 		})
+		outputFiles := make([]android.Path, 0, len(profileInstalls))
 		for _, install := range profileInstalls {
 			installFile(ctx, install)
+			outputFiles = append(outputFiles, install.From)
 		}
+		ctx.SetOutputFiles(outputFiles, "")
 	}
 	// Set a provider containing the install files of the host variant of the ART boot image.
 	// The actual install rules will be created by `art_boot_images`

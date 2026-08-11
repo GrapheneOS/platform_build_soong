@@ -100,6 +100,7 @@ func (nx *NoticeXmlModule) GenerateAndroidBuildActions(ctx android.ModuleContext
 	})
 
 	nx.outputFile = output.OutputPath
+	ctx.SetOutputFiles([]android.Path{nx.outputFile}, "")
 
 	installPath := android.PathForModuleInPartitionInstall(ctx, nx.props.Partition_name, "etc")
 	ctx.InstallFile(installPath, "NOTICE.xml.gz", nx.outputFile)
