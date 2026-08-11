@@ -46,7 +46,6 @@ func init() {
 	registerBuildComponents(android.InitRegistrationContext)
 	registerMutators(android.InitRegistrationContext)
 	pctx.HostBinToolVariable("fileslist", "fileslist")
-	pctx.HostBinToolVariable("fs_config", "fs_config")
 	pctx.HostBinToolVariable("SoongZipCmd", "soong_zip")
 	pctx.HostBinToolVariable("check_radio_versions", "check_radio_versions")
 }
@@ -81,6 +80,7 @@ func registerMutators(ctx android.RegistrationContext) {
 
 var (
 	textFileProcessor = pctx.HostTool("soong_text_file_processor")
+	fsConfig          = pctx.HostTool("fs_config")
 
 	// Remember to add referenced files to implicits!
 	textFileProcessorRule = pctx.AndroidStaticRule("text_file_processing", blueprint.RuleParams{
@@ -88,9 +88,13 @@ var (
 	})
 
 	fsConfigRule = pctx.AndroidStaticRule("fs_config_rule", blueprint.RuleParams{
-		Command:         `(cd ${rootDir}; find . -type d | sed 's,$$,/,'; find . \! -type d) | cut -c 3- | sort | sed 's,^,${prefix},' | ${fs_config} -C -D ${productOut} -R "${prefix}" > ${out}`,
-		CommandDeps:     []string{"${fs_config}"},
-		SandboxDisabled: true,
+		Command2: blueprint.NewCommand(
+			`CUR_DIR=$$(pwd); (cd ${rootDir}; $$CUR_DIR/`, android.Find, ` . -type d | $$CUR_DIR/`, android.Sed, ` 's,$$,/,'; $$CUR_DIR/`, android.Find, ` . \! -type d) | `,
+			android.Cut, ` -c 3- | `,
+			android.Sort, ` | `,
+			android.Sed, ` 's,^,${prefix},' | `,
+			fsConfig, ` -C -D ${productOut} -R "${prefix}" > ${out}`,
+		),
 	}, "rootDir", "prefix", "productOut")
 	zipFiles = pctx.AndroidStaticRule("SnapshotZipFiles", blueprint.RuleParams{
 		Command:         `${SoongZipCmd}  -r $out.rsp -o $out`,
@@ -1305,7 +1309,10 @@ func (f *filesystem) fileystemStagingDirTimestamp(ctx android.ModuleContext) and
 }
 
 type fsConfigParams struct {
-	rootDir             string
+	// The directory path to scan in the shell command (may point to a rebased subdirectory like "system/system").
+	rootDir string
+	// The top-level staging directory output used as a DirectoryImplicit for action sandboxing.
+	stagingDir          android.DirectoryPath
 	prefix              string
 	productOut          string
 	stagingDirTimestamp android.Path
@@ -1314,9 +1321,10 @@ type fsConfigParams struct {
 
 func buildFsConfig(ctx android.ModuleContext, params fsConfigParams) {
 	ctx.Build(pctx, android.BuildParams{
-		Rule:     fsConfigRule,
-		Implicit: params.stagingDirTimestamp,
-		Output:   params.output,
+		Rule:               fsConfigRule,
+		Implicit:           params.stagingDirTimestamp,
+		DirectoryImplicits: android.DirectoryPaths{params.stagingDir},
+		Output:             params.output,
 		Args: map[string]string{
 			"rootDir":    params.rootDir,
 			"prefix":     params.prefix,
@@ -1352,6 +1360,7 @@ func (f *filesystem) generateFilesystemConfig(ctx android.ModuleContext, rootDir
 
 	buildFsConfig(ctx, fsConfigParams{
 		rootDir:             rootDirString,
+		stagingDir:          rootDir,
 		prefix:              prefix,
 		productOut:          productOut,
 		stagingDirTimestamp: f.fileystemStagingDirTimestamp(ctx),
