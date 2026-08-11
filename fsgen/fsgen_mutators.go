@@ -698,10 +698,8 @@ func setDepsMutator(mctx android.BottomUpMutatorContext) {
 			overriddenDeps = deps
 		}
 
-		if partition == "tzsw" || (partition == "system_other" && mctx.Config().UseBuildTimeDexopt()) {
+		if partition == "tzsw" {
 			// tzsw is a prebuilt file, and does not use android_filesystem module type.
-			// When UseBuildTimeDexopt is enabled, system_other is created as a system_other_dex2oat
-			// module rather than a standard system_other image module, and does not accept packaging deps.
 			return
 		}
 
