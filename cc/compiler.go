@@ -83,6 +83,16 @@ type BaseCompilerProperties struct {
 	// that module.
 	Include_dirs proptools.Configurable[[]string] `android:"arch_variant,variant_prepend"`
 
+	// Setting this property will cause `-I.` to be added to the command line, adding
+	// allowing you to #include files with their full path from the root of the source
+	// tree. However, it will also glob the paths you pass in for header files and
+	// add them as deps of the rule. This exists because using include_dirs["."] would
+	// have to add every header file in the whole tree as a dependency.
+	// If possible, don't use this.  If adding paths from the current directory use
+	// local_include_dirs, if adding paths from other modules use export_include_dirs in
+	// that module.
+	Rooted_include_dirs proptools.Configurable[[]string] `android:"arch_variant,variant_prepend"`
+
 	// list of directories relative to the Blueprints file that will
 	// be added to the include path using -I
 	Local_include_dirs proptools.Configurable[[]string] `android:"arch_variant,variant_prepend"`
@@ -514,6 +524,21 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 		f := android.JoinWithPrefix(rootIncludeDirs.Strings(), "-I")
 		flags.Local.CommonFlags = flags.Local.CommonFlags.AppendNoDeps(f)
 		flags.Local.YasmFlags = flags.Local.YasmFlags.AppendNoDeps(f)
+	}
+
+	rootedIncludeDirs := android.PathsForSource(ctx, compiler.Properties.Rooted_include_dirs.GetOrDefault(ctx, nil))
+	if len(rootedIncludeDirs) > 0 {
+		flags.Local.CommonFlags = flags.Local.CommonFlags.AppendNoDeps("-I.")
+		flags.Local.YasmFlags = flags.Local.YasmFlags.AppendNoDeps("-I.")
+		for _, d := range rootedIncludeDirs {
+			dir := d.String()
+			if dir == "." {
+				ctx.ModuleErrorf("Invalid rooted_include_dir %q", dir)
+			}
+			phony := config.CCIncludeDirPhony(ctx, dir)
+			flags.Local.CommonFlags.OrderOnlys = append(flags.Local.CommonFlags.OrderOnlys, phony)
+			flags.Local.YasmFlags.OrderOnlys = append(flags.Local.YasmFlags.OrderOnlys, phony)
+		}
 	}
 
 	if compiler.includeBuildDirectory() {

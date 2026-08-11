@@ -53,6 +53,7 @@
 --warning_check AppLinkUrlError                    # 111 occurences in 53 modules
 --warning_check BinderGetCallingInMainThread
 --warning_check ByteOrderMark                      # 2 occurences in 2 modules
+--warning_check CompileTimeConstant
 --warning_check DuplicateActivity                  # 3 occurences in 3 modules
 --warning_check DuplicateDefinition                # 3623 occurences in 48 modules
 --warning_check DuplicateIds                       # 207 occurences in 22 modules

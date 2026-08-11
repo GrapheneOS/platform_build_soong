@@ -163,8 +163,6 @@ type configImpl struct {
 	incrementalProviderTest              bool
 	partialAnalysisTargets               string
 	partialAnalysisTargetsFromFile       string
-	runCIPDProxyServer                   bool
-	runCIPDProxyServerControlledByFlags  bool
 	cipdAuthConfig                       CipdAuthConfigType
 
 	// From the product config
@@ -562,20 +560,6 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 		ret.environ.Set("SOONG_USE_PARTIAL_COMPILE", value)
 	}
 
-	if !ret.runCIPDProxyServerControlledByFlags {
-		if value, ok := ret.environ.Get("SOONG_RUN_CIPD_PROXY_SERVER"); ok {
-			parsedVal, err := strconv.ParseBool(value)
-			if err == nil {
-				ret.runCIPDProxyServer = parsedVal
-				if !ret.runCIPDProxyServer {
-					ctx.Verbosef("SOONG_RUN_CIPD_PROXY_SERVER=%q, disabling proxy", value)
-				}
-			} else {
-				ctx.Verbosef("SOONG_RUN_CIPD_PROXY_SERVER (%q) is not a valid boolean", value)
-			}
-		}
-	}
-
 	ret.cipdAuthConfig = CIPD_AUTH_SKIP
 	if value, ok := ret.environ.Get(CipdAuthConfigEnvVar); ok && value != "" {
 		switch value {
@@ -587,6 +571,21 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 	}
 	if ret.cipdAuthConfig == CIPD_AUTH_DISABLE {
 		ret.environ.Unset("LUCI_AUTH_CREDENTIAL_HELPER")
+	}
+
+	// BUG(b/538203306) - Temporarially absolutize LUCI_AUTH_CREDENTIAL_HELPER
+	// to work around an old version of the credential helper package which
+	// set this to a $PATH relative value.
+	if val, has := ret.environ.Get("LUCI_AUTH_CREDENTIAL_HELPER"); has {
+		if !filepath.IsAbs(val) {
+			credHelperAbs, err := exec.LookPath(val)
+			if err != nil {
+				ctx.Printf("b/538203306: failed to absolutize $LUCI_AUTH_CREDENTIAL_HELPER: %s", err)
+				ctx.Println("b/538203306: It is likely that CIPD commands will fail.")
+			} else {
+				ret.environ.Set("LUCI_AUTH_CREDENTIAL_HELPER", credHelperAbs)
+			}
+		}
 	}
 
 	ret.environ.Unset(
@@ -1431,13 +1430,6 @@ func (c *configImpl) parseArgs(ctx Context, args []string) {
 			c.forceLowJ = true
 		} else if arg == "--enforce-no-env-changes" {
 			c.enforceNoEnvChanges = true
-		} else if arg == "--run-cipd-proxy-server" {
-			c.runCIPDProxyServer = true
-			c.runCIPDProxyServerControlledByFlags = true
-		} else if arg == "--no-run-cipd-proxy-server" {
-			c.runCIPDProxyServer = false
-			c.runCIPDProxyServerControlledByFlags = true
-			ctx.Verbosef("Disabling CIPD proxy due to --no-run-cipd-proxy-server")
 		} else if strings.HasPrefix(arg, "--release-config-json=") {
 			c.releaseConfigJSON = strings.TrimPrefix(arg, "--release-config-json=")
 		} else if len(arg) > 0 && arg[0] == '-' {
@@ -2393,10 +2385,6 @@ func (c *configImpl) SkipMetricsUpload() bool {
 	}
 
 	return c.skipMetricsUpload
-}
-
-func (c *configImpl) RunCIPDProxyServer() bool {
-	return c.runCIPDProxyServer
 }
 
 // Siso logs and metrics files.

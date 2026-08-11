@@ -246,3 +246,29 @@ func TestRustFuzzWithClangCoverage(t *testing.T) {
 		t.Errorf("rust_fuzz dependent library does not contain the expected flags (sancov-module, cfg fuzzing).")
 	}
 }
+
+func TestRustFuzzWithCorpusZip(t *testing.T) {
+	ctx := testRust(t, `
+			rust_fuzz {
+				name: "fuzz_with_corpus_zip",
+				srcs: ["foo.rs"],
+				corpus: ["standalone_corpus1.txt", "standalone_corpus2.txt"],
+				corpus_zip: ["my_corpus.zip"],
+			}
+			cc_binary_host {
+				name: "zipsync",
+			}
+	`)
+
+	variant := "android_arm64_armv8-a_asan_fuzzer"
+	module := ctx.ModuleForTests(t, "fuzz_with_corpus_zip", variant)
+
+	installRule := module.Description("install corpus_zip_unpacked_my_corpus.zip")
+	extraCmds := installRule.Args["extraCmds"]
+	android.AssertStringDoesContain(t, "Command should use zipsync to unpack zip", extraCmds, "zipsync")
+
+	expectedFiles := []string{"corpus/standalone_corpus1.txt", "corpus/standalone_corpus2.txt"}
+	for _, file := range expectedFiles {
+		module.Output(file)
+	}
+}

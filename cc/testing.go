@@ -774,29 +774,6 @@ func TestConfig(buildDir string, os android.OsType, env map[string]string,
 	return android.TestArchConfig(buildDir, env, bp, mockFS)
 }
 
-// CreateTestContext is the legacy way of creating a TestContext for testing cc modules.
-//
-// See testCc for an explanation as to how to stop using this deprecated method.
-//
-// deprecated
-func CreateTestContext(config android.Config) *android.TestContext {
-	ctx := android.NewTestArchContext(config)
-	genrule.RegisterGenruleBuildComponents(ctx)
-	ctx.RegisterModuleType("cc_fuzz", LibFuzzFactory)
-	ctx.RegisterModuleType("cc_test", TestFactory)
-	ctx.RegisterModuleType("cc_test_library", TestLibraryFactory)
-	ctx.RegisterModuleType("filegroup", android.FileGroupFactory)
-	ctx.RegisterModuleType("vndk_prebuilt_shared", VndkPrebuiltSharedFactory)
-
-	RegisterLlndkLibraryTxtType(ctx)
-
-	ctx.PrePartialMutators(android.RegisterDefaultsPreArchMutators)
-	android.RegisterPrebuiltMutators(ctx)
-	RegisterRequiredBuildComponentsForTest(ctx)
-
-	return ctx
-}
-
 func checkSnapshotIncludeExclude(t *testing.T, ctx *android.TestContext, singleton android.TestingSingleton, moduleName, snapshotFilename, subDir, variant string, include bool, fake bool) {
 	t.Helper()
 	mod := ctx.ModuleForTests(t, moduleName, variant)

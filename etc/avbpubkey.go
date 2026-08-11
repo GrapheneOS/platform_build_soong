@@ -62,6 +62,7 @@ func (m *AvbpubkeyModule) GenerateAndroidBuildActions(ctx android.ModuleContext)
 	}
 
 	m.outputPath = android.PathForModuleOut(ctx, ctx.ModuleName(), "system_other.avbpubkey")
+	ctx.SetOutputFiles([]android.Path{m.outputPath}, "")
 
 	ctx.Build(pctx, android.BuildParams{
 		Rule:   avbPubKeyRule,

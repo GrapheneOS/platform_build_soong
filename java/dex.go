@@ -102,11 +102,6 @@ type DexProperties struct {
 		// Defaults to false.
 		Protect_api_surface *bool
 
-		// If true, strips hidden API annotations (defined in build/soong/java/core-libraries/jarjar-strip-annotations-from-dex-rules.txt)
-		// from the dex file, leaving them intact in the compiled class files (so compile classpaths are unchanged).
-		// Defaults to false.
-		Strip_api_annotations *bool
-
 		// If true, optimize for size by removing unused code.  Defaults to true for apps,
 		// false for libraries and tests.
 		Shrink proptools.Configurable[bool] `android:"replace_instead_of_append"`
@@ -940,7 +935,6 @@ func (d *dexer) compileDex(ctx android.ModuleContext, dexParams *compileDexParam
 
 	useR8 := d.effectiveOptimizeEnabled(ctx)
 	useD8 := !useR8 || ctx.Config().PartialCompileFlags().Use_d8
-
 	// d8Inc is applicable only when d8 is allowed.
 	useD8Inc := useD8 && ctx.Config().PartialCompileFlags().Enable_inc_d8 && incD8Compatible
 	var rule blueprint.Rule
@@ -1059,20 +1053,6 @@ func (d *dexer) compileDex(ctx android.ModuleContext, dexParams *compileDexParam
 		)
 	}
 
-	// If requested, strip API annotations from the classes jar before compiling to dex.
-	// This is only needed when using R8 and shrinking is not enabled, because D8 strips them
-	// unconditionally and R8 strips them when shrinking is enabled.
-	// We write the output to a separate directory ("classes-stripped") instead of the "dex" directory,
-	// because the R8/D8 compilation rule starts by running `rm -rf "$outDir"` (where outDir is the "dex" directory).
-	classesJar := dexParams.classesJar
-	shrinkEnabled := d.shrinkEnabled(ctx)
-	if proptools.BoolDefault(d.dexProperties.Optimize.Strip_api_annotations, false) && useR8 && !shrinkEnabled {
-		rulesFile := android.PathForSource(ctx, "build/soong/java/core-libraries/jarjar-strip-annotations-from-dex-rules.txt")
-		strippedJar := android.PathForModuleOut(ctx, "classes-stripped", "classes-stripped.jar")
-		TransformJarJar(ctx, strippedJar, classesJar, rulesFile)
-		classesJar = strippedJar
-	}
-
 	// Because proguard files can include other proguard files, check that the user listed
 	// all of them in the bp files by checking the r8 depfile vs the input files.
 	var depfileVerifier android.WritablePath
@@ -1082,7 +1062,7 @@ func (d *dexer) compileDex(ctx android.ModuleContext, dexParams *compileDexParam
 		implicitOutputs = append(implicitOutputs, depfile)
 		// Need to use a new dex_depfile_verifier folder because the r8 rule rm -rf's the dex folder
 		depfileVerifier = android.PathForModuleOut(ctx, "dex_depfile_verifier", dexParams.jarName+".depfile_verifier")
-		android.DepfileVerifierRule(ctx, depfileVerifier, depfile, append(deps, classesJar))
+		android.DepfileVerifierRule(ctx, depfileVerifier, depfile, append(deps, dexParams.classesJar))
 	}
 
 	var validations android.Paths
@@ -1106,7 +1086,7 @@ func (d *dexer) compileDex(ctx android.ModuleContext, dexParams *compileDexParam
 				flags:                   dexParams.flags,
 				sdkVersion:              dexParams.sdkVersion,
 				minSdkVersion:           dexParams.minSdkVersion,
-				classesJar:              classesJar,
+				classesJar:              dexParams.classesJar,
 				jarName:                 unoptimizedJarName,
 				jarDir:                  "dex_unoptimized",
 				artProfileInput:         nil,
@@ -1131,7 +1111,7 @@ func (d *dexer) compileDex(ctx android.ModuleContext, dexParams *compileDexParam
 		Description:     description,
 		Output:          javalibJar,
 		ImplicitOutputs: implicitOutputs,
-		Input:           classesJar,
+		Input:           dexParams.classesJar,
 		Implicits:       deps,
 		Args:            args,
 		Validations:     validations,

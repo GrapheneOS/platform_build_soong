@@ -230,6 +230,7 @@ func (b *platformBootclasspathModule) GenerateAndroidBuildActions(ctx android.Mo
 	ctx.SetOutputFiles(android.Paths{b.hiddenAPIMetadataCSV}, "hiddenapi-metadata.csv")
 	ctx.SetOutputFiles(android.Paths{b.hiddenAPIFlaggedAPIsCSV}, "hiddenapi-flagged-apis.csv")
 	ctx.SetOutputFiles(android.Paths{srcjar}, ".srcjar")
+	ctx.SetOutputFiles(android.Paths{b.outputFilepath}, "")
 }
 
 // Generate classpaths.proto config

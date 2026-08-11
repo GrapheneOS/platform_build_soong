@@ -53,17 +53,6 @@ func newTestContextForFixture(config Config) *TestContext {
 	return ctx
 }
 
-// Deprecated: Use GroupFixturePreparers instead.
-func NewTestContext(config Config) *TestContext {
-	ctx := newTestContextForFixture(config)
-
-	nameResolver := NewNameResolver(config)
-	ctx.NameResolver = nameResolver
-	ctx.SetNameInterface(nameResolver)
-
-	return ctx
-}
-
 var PrepareForTestWithArchMutator = GroupFixturePreparers(
 	// Configure architecture targets in the fixture config.
 	FixtureModifyConfig(modifyTestConfigToSupportArchMutator),
@@ -233,13 +222,6 @@ var PrepareForNativeBridgeEnabled = FixtureModifyConfig(
 		}
 	},
 )
-
-// Deprecated: Use GroupFixturePreparers instead.
-func NewTestArchContext(config Config) *TestContext {
-	ctx := NewTestContext(config)
-	ctx.preDeps = append(ctx.preDeps, registerArchMutator)
-	return ctx
-}
 
 type TestContext struct {
 	*Context

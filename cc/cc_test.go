@@ -1863,6 +1863,55 @@ func TestFuzzTarget(t *testing.T) {
 	result.ModuleForTests(t, "fuzz_smoke_test", variant).Rule("cc")
 }
 
+func TestFuzzTargetWithCorpusZip(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		prepareForCcTest,
+		PrepareForAsanTest,
+	).RunTestWithBp(t, `
+		cc_fuzz {
+			name: "fuzz_with_corpus_zip",
+			srcs: ["foo.c"],
+			corpus: ["bar1.txt", "bar2.txt"],
+			corpus_zip: ["my_corpus1.zip", "my_corpus2.zip"],
+		}
+
+		cc_binary_host {
+			name: "zipsync",
+		}
+		cc_binary_host {
+			name: "merge_zips",
+		}
+	`)
+
+	variant := "android_arm64_armv8-a_asan_fuzzer"
+	module := result.ModuleForTests(t, "fuzz_with_corpus_zip", variant)
+
+	expectedZips := []string{"my_corpus1.zip", "my_corpus2.zip"}
+	for _, zipName := range expectedZips {
+		installRule := module.Description("install corpus_zip_unpacked_" + zipName)
+		extraCmds := installRule.Args["extraCmds"]
+		android.AssertStringDoesContain(t, "Command should use zipsync to unpack zip", extraCmds, "zipsync")
+
+		inputs := append(installRule.Inputs.Strings(), installRule.Implicits.Strings()...)
+		hasZip := false
+		for _, input := range inputs {
+			if strings.HasSuffix(input, zipName) {
+				hasZip = true
+				break
+			}
+		}
+		if !hasZip {
+			t.Errorf("Expected corpus archive %q in inputs, but got: %v", zipName, inputs)
+		}
+	}
+
+	expectedFiles := []string{"corpus/bar1.txt", "corpus/bar2.txt"}
+	for _, file := range expectedFiles {
+		module.Output(file)
+	}
+}
+
 func assertString(t *testing.T, got, expected string) {
 	t.Helper()
 	if got != expected {
@@ -3278,4 +3327,52 @@ func TestDeviceDataDepOfHostTest(t *testing.T) {
 			variables.Platform_version_active_codenames = []string{"UpsideDownCake", "Tiramisu"}
 		}),
 	).RunTestWithBp(t, bp)
+}
+
+func TestRootedIncludeDirs(t *testing.T) {
+	t.Parallel()
+	ctx := testCc(t, `
+		cc_library {
+			name: "libfoo",
+			srcs: ["foo.c"],
+			rooted_include_dirs: ["include_dir_1", "include_dir_2/foo"],
+		}
+	`)
+
+	cc := ctx.ModuleForTests(t, "libfoo", "android_arm64_armv8-a_static").Rule("cc")
+	cflags := cc.Args["cFlags"]
+	android.AssertStringDoesContain(t, "cFlags", cflags, "-I.")
+	android.AssertStringListContains(t, "order-only deps", cc.OrderOnly.Strings(), "cc_include_dir_include_dir_1")
+	android.AssertStringListContains(t, "order-only deps", cc.OrderOnly.Strings(), "cc_include_dir_include_dir_2_foo")
+
+	testCases := []struct {
+		name string
+		dir  string
+		err  string
+	}{
+		{
+			name: "dot",
+			dir:  ".",
+			err:  `Invalid rooted_include_dir "\."`,
+		},
+		{
+			name: "empty string",
+			dir:  "",
+			err:  `Invalid rooted_include_dir "\."`,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			prepareForCcTest.
+				ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(tc.err)).
+				RunTestWithBp(t, fmt.Sprintf(`
+					cc_library {
+						name: "libbar",
+						srcs: ["foo.c"],
+						rooted_include_dirs: ["%s"],
+					}
+				`, tc.dir))
+		})
+	}
 }

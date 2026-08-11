@@ -813,11 +813,8 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 				if helper, ok := config.Environment().Get("SISO_CREDENTIAL_HELPER"); ok {
 					ninjaEnv.Set("SISO_CREDENTIAL_HELPER", helper)
 				}
-				if config.Environment().IsEnvTrue("SOONG_SISO_COLLECTOR") {
-					if ctx.SisoCollectorAddr == nil {
-						ctx.SisoCollectorAddr = getSisoCollectorSocket(ctx, config)
-					}
-					ninjaArgs = append(ninjaArgs, "--collector_address", "unix://"+ctx.SisoCollectorAddr.Name)
+				if addr, ok := config.Environment().Get("SISO_COLLECTOR_ADDR"); ok {
+					ninjaArgs = append(ninjaArgs, "--collector_address", addr)
 					metricsLabels, ok := config.Environment().Get("SISO_METRICS_LABELS")
 					if !ok || metricsLabels == "" {
 						labels := []string{

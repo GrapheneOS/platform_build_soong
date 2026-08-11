@@ -60,18 +60,18 @@ var (
 	// set up in build/soong/ui/build/cipd.go.
 	cipdExportRule = pctx.AndroidStaticRule("cipd_export",
 		blueprint.RuleParams{
-			Command:         "rm -rf $root && CIPD_DISABLE_NETWORK=$disableNetwork $cipd export -log-level warning  -ensure-file $in -root $root $readOnlyCacheDirArg",
+			Command:         "rm -rf $root && $cipd export -log-level warning  -ensure-file $in -root $root",
 			CommandDeps:     []string{"$cipd"},
 			Description:     "CIPD export $package@$version",
 			Pool:            cipdPool,
 			SandboxDisabled: true,
-		}, "root", "package", "version", "disableNetwork", "readOnlyCacheDirArg",
+		}, "root", "package", "version",
 	)
 
 	soongZipFromDirRule = pctx.AndroidStaticRule("soong_zip_from_dir",
 		blueprint.RuleParams{
 			Command: "rm -rf $tempZipDir && " +
-				"CIPD_DISABLE_NETWORK=$disableNetwork $cipd export -log-level warning -ensure-file $in -root $tempZipDir $readOnlyCacheDirArg && " +
+				"$cipd export -log-level warning -ensure-file $in -root $tempZipDir && " +
 				"$soong_zip -write_if_changed -o $out -C $tempZipDir -D $tempZipDir && " +
 				"rm -rf $tempZipDir",
 			CommandDeps:     []string{"$cipd", "$soong_zip"},
@@ -79,7 +79,7 @@ var (
 			Pool:            cipdPool,
 			Restat:          true,
 			SandboxDisabled: true,
-		}, "tempZipDir", "package", "version", "disableNetwork", "readOnlyCacheDirArg",
+		}, "tempZipDir", "package", "version",
 	)
 )
 
@@ -204,21 +204,6 @@ func (p *cipdPackageModule) GenerateAndroidBuildActions(ctx android.ModuleContex
 	android.CopyFileRule(ctx, resolvedVersionsFileSrc, resolvedVersionsFileDst)
 	exportImplicits := []android.Path{resolvedVersionsFileDst}
 
-	var disableNetwork, readOnlyCacheDirArg string
-	if ctx.Config().Getenv("SOONG_USE_CIPD_PROXY") != "true" {
-		disableNetwork = "1"
-		readOnlyCacheDirArg = "-read-only-cache-dir cipd_cache"
-		cipdCachePhony := ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
-			Name: "cipd_cache",
-			Globs: []string{
-				// No need to include the tag cache, since we use
-				// resolved-version files.
-				"cipd_cache/instances/*",
-			},
-		})
-		exportImplicits = append(exportImplicits, cipdCachePhony)
-	}
-
 	pkg, version, err := p.computePackageVersion(ctx)
 	if err != nil {
 		android.ErrorRule(ctx, ensureFile, p.Name()+": "+err.Error())
@@ -245,11 +230,9 @@ func (p *cipdPackageModule) GenerateAndroidBuildActions(ctx android.ModuleContex
 			Outputs:   outFiles,
 			Implicits: exportImplicits,
 			Args: map[string]string{
-				"root":                outPath.String(),
-				"package":             pkg,
-				"version":             version,
-				"disableNetwork":      disableNetwork,
-				"readOnlyCacheDirArg": readOnlyCacheDirArg,
+				"root":    outPath.String(),
+				"package": pkg,
+				"version": version,
 			},
 		})
 		ctx.SetOutputFiles(outFiles.Paths(), "")
@@ -265,11 +248,9 @@ func (p *cipdPackageModule) GenerateAndroidBuildActions(ctx android.ModuleContex
 		Output:    outputZipFile,
 		Implicits: exportImplicits,
 		Args: map[string]string{
-			"tempZipDir":          tempZipDir.String(),
-			"package":             pkg,
-			"version":             version,
-			"disableNetwork":      disableNetwork,
-			"readOnlyCacheDirArg": readOnlyCacheDirArg,
+			"tempZipDir": tempZipDir.String(),
+			"package":    pkg,
+			"version":    version,
 		},
 	})
 	ctx.SetOutputFiles(android.Paths{outputZipFile}, ".zip")

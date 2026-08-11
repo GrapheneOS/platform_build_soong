@@ -693,7 +693,7 @@ func (a *apexBundle) buildApex(ctx android.ModuleContext) {
 
 		// Copy the built file to the directory. But if the symlink optimization is turned
 		// on, place a symlink to the corresponding file in /system partition instead.
-		if a.linkToSystemLib && fi.transitiveDep && fi.availableToPlatform() {
+		if fi.linkToSystemLib {
 			pathOnDevice := filepath.Join("/", fi.partition, fi.path())
 			copyCommands = append(copyCommands, lnCmd+" -sfn "+pathOnDevice+" "+destPath)
 		} else {

@@ -456,7 +456,7 @@ func (p *PythonLibraryModule) lint(ctx android.ModuleContext) {
 	})
 	depZips = android.SortedUniquePaths(depZips)
 
-	rule := android.NewRuleBuilder(pctx, ctx)
+	rule := android.NewRuleBuilder(pctx, ctx).Remote(android.RuleBuilderRemoteOptions{DevBuildsOnly: true})
 
 	// Unzip dependency zips into MYPYPATH directory for import resolution
 	mypyPathDir := android.PathForModuleOut(ctx, "mypy", "mypypath")
@@ -611,7 +611,7 @@ func (p *PythonLibraryModule) createSrcsZip(ctx android.ModuleContext, pkgPath s
 
 		if pkgPath != "" {
 			pkgPathStagingDir := android.PathForModuleGen(ctx, "protos_staged_for_pkg_path")
-			rule := android.NewRuleBuilder(pctx, ctx)
+			rule := android.NewRuleBuilder(pctx, ctx).Remote(android.RuleBuilderRemoteOptions{DevBuildsOnly: true})
 			var stagedProtoSrcs android.Paths
 			for _, srcFile := range protoSrcs {
 				stagedProtoSrc := pkgPathStagingDir.Join(ctx, pkgPath, srcFile.Rel())

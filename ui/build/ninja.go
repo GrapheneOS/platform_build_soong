@@ -145,18 +145,14 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 				args = append(args, "--reapi_instance", instance)
 			}
 			if _, ok := config.environ.Get("RBE_service"); ok {
-				if ctx.RBEProxyAddr == nil {
-					ctx.RBEProxyAddr = getRBEproxySocket(ctx, config)
+				if addr, ok := config.Environment().Get("RBE_PROXY_ADDR"); ok {
+					args = append(args, "--reapi_address", addr)
 				}
-				args = append(args, "--reapi_address", "unix://"+ctx.RBEProxyAddr.Name)
 			}
 			args = append(args, "--reapi_insecure")
 
-			if config.Environment().IsEnvTrue("SOONG_SISO_COLLECTOR") {
-				if ctx.SisoCollectorAddr == nil {
-					ctx.SisoCollectorAddr = getSisoCollectorSocket(ctx, config)
-				}
-				args = append(args, "--collector_address", "unix://"+ctx.SisoCollectorAddr.Name)
+			if addr, ok := config.Environment().Get("SISO_COLLECTOR_ADDR"); ok {
+				args = append(args, "--collector_address", addr)
 				metricsLabels, ok := config.Environment().Get("SISO_METRICS_LABELS")
 				if !ok || metricsLabels == "" {
 					labels := []string{
