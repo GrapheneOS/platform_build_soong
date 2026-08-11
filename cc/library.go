@@ -417,6 +417,7 @@ func (bundle *bundleLibraryDecorator) link(ctx ModuleContext,
 			ctx.ModuleErrorf("bundled library %q must provide .so file", dep)
 		}
 	})
+	slices.Sort(bundle.bundledLibNames)
 
 	// 1. Collect Transitive Whole Paths from bundled static libs.
 	// We need to find all static libraries (.a) that are ALREADY transitively
@@ -491,6 +492,11 @@ func (bundle *bundleLibraryDecorator) link(ctx ModuleContext,
 		cleanRemainingStaticLibs = append(cleanRemainingStaticLibs, lib)
 	}
 	deps.StaticLibs = append(deps.StaticLibs, android.FirstUniquePaths(cleanRemainingStaticLibs)...)
+
+	content := strings.Join(bundle.bundledLibNames, "\n")
+	listFile := android.PathForModuleOut(ctx, "bundled_libs.txt")
+	android.WriteFileRule(ctx, listFile, content)
+	ctx.ModulePhonyFiles(listFile)
 
 	return bundle.libraryDecorator.link(ctx, flags, deps, objs)
 }
