@@ -1009,7 +1009,6 @@ type RustBindgenClangProperties struct {
 	// to "default" will use the build system default version. This cannot be set at the same time as c_std.
 	Cpp_std *string
 
-	//TODO(b/161141999) Add support for headers from cc_library_header modules.
 }
 
 func toolchainSupportsMLGO(ctx android.ModuleContext) bool {
