@@ -638,6 +638,8 @@ type FilesystemInfo struct {
 	RootDirTimestamp android.Path
 
 	Prebuilt bool
+
+	PlatformGeneratedFiles []string
 }
 
 // FullInstallPathInfo contains information about the "full install" paths of all the files
@@ -1112,16 +1114,17 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 			f.gatherOwners(specs),
 			f.gatherSubPartitionOwners(ctx),
 		),
-		HasFsverity:         f.properties.Fsverity.Inputs.GetOrDefault(ctx, nil) != nil,
-		PropFileForMiscInfo: propFileForMiscInfo,
-		PartitionSize:       f.properties.Partition_size,
-		PartitionName:       f.partitionName(),
-		HasOrIsRecovery:     f.hasOrIsRecovery(ctx),
-		NoFlashall:          proptools.Bool(f.properties.No_flashall),
-		checkVintfLog:       checkVintfLog,
-		DexoptSourceZip:     dexoptSourceZip,
-		RootDirTimestamp:    f.fileystemStagingDirTimestamp(ctx),
-		Prebuilt:            usePrebuilt,
+		HasFsverity:            f.properties.Fsverity.Inputs.GetOrDefault(ctx, nil) != nil,
+		PropFileForMiscInfo:    propFileForMiscInfo,
+		PartitionSize:          f.properties.Partition_size,
+		PartitionName:          f.partitionName(),
+		HasOrIsRecovery:        f.hasOrIsRecovery(ctx),
+		NoFlashall:             proptools.Bool(f.properties.No_flashall),
+		checkVintfLog:          checkVintfLog,
+		DexoptSourceZip:        dexoptSourceZip,
+		RootDirTimestamp:       f.fileystemStagingDirTimestamp(ctx),
+		Prebuilt:               usePrebuilt,
+		PlatformGeneratedFiles: platformGeneratedFiles,
 	}
 	f.updateAvbInFsInfo(ctx, &fsInfo)
 

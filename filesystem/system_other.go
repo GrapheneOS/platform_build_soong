@@ -211,8 +211,9 @@ func (m *systemOtherImage) GenerateAndroidBuildActions(ctx android.ModuleContext
 			[]InstalledFilesStruct{buildInstalledFiles(ctx, "system-other", stagingDir, stagingDir)},
 			nil,
 		),
-		FullInstallPaths: fullInstallPaths,
-		RootDirTimestamp: stagingDirTimestamp,
+		FullInstallPaths:       fullInstallPaths,
+		RootDirTimestamp:       stagingDirTimestamp,
+		PlatformGeneratedFiles: platformGenerated,
 	}
 
 	android.SetProvider(ctx, FilesystemProvider, fsInfo)
