@@ -525,15 +525,8 @@ func (mod *Module) SplitPerApiLevel() bool {
 }
 
 func (m *Module) SplitAllImageVariants() bool {
-	// llndk.libraries.txt is created by a singleton that collates all the
-	// llndk libraries using VisitAllModules in GenerateAndroidBuildActions.
-	//
-	// When only the primary "core" variants are created, the "vendor" variants
-	// of llndk libraries are not available in VisitAllModules.
-	// Keep the frontloaded variant creation for llndk libraries.
-
-	// TODO(b/505014246): This is no longer needed if we move towards an explicit
-	// list of LLNDK libraries in the llndk_libraries_txt module.
+	// Keep the frontloaded variant creation for llndk libraries to ensure
+	// vendor variants are created when depended on by llndk_libraries_txt.
 	return m.NeedsLlndkVariants()
 }
 

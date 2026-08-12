@@ -990,7 +990,14 @@ java_library {
 	overrides: ["libfoo"],
 }
 	`)
-	_ = result
+	systemOtherImg := result.ModuleForTests(t, "test_product_generated_system_other_image", "android_common")
+	var packagingProps android.PackagingProperties
+	for _, prop := range systemOtherImg.Module().GetProperties() {
+		if packagingPropStruct, ok := prop.(*android.PackagingProperties); ok {
+			packagingProps = *packagingPropStruct
+		}
+	}
+	android.AssertStringListContains(t, "Overridden module expected to be in overridden_deps", packagingProps.Overridden_deps, "libfoo")
 }
 
 func TestOverriddenDepsAreAddedToFilesystemModuleOverriddenDeps(t *testing.T) {

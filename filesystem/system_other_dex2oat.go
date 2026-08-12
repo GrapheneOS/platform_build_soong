@@ -59,6 +59,8 @@ type SystemOtherDex2oatImageProperties struct {
 type systemOtherDex2oatImage struct {
 	android.ModuleBase
 	android.DefaultableModuleBase
+	android.PackagingBase
+	blueprint.ModuleUsesIncrementalWalkDeps
 	properties SystemOtherDex2oatImageProperties
 }
 
@@ -71,8 +73,10 @@ type systemOtherDex2oatImage struct {
 func SystemOtherDex2oatImageFactory() android.Module {
 	module := &systemOtherDex2oatImage{}
 	module.AddProperties(&module.properties)
+	module.PackagingBase.AllowHighPriorityDeps = true
 	android.InitAndroidMultiTargetsArchModule(module, android.DeviceSupported, android.MultilibCommon)
 	android.InitDefaultableModule(module)
+	android.InitPackageModule(module)
 	return module
 }
 
@@ -126,6 +130,7 @@ func (m *systemOtherDex2oatImage) DepsMutator(ctx android.BottomUpMutatorContext
 		"zipsync",
 		"fec",
 	)
+	m.AddDeps(ctx, dependencyTag)
 }
 
 func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.ModuleContext) {
@@ -330,9 +335,33 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 		Inputs(systemOtherZips).
 		ImplicitDirectoryOutput(stagingDir)
 
-	mergeBuilder.Command().BuiltTool("touch").Output(stagingDirTimestamp)
+	specs := m.GatherPackagingSpecs(ctx)
+	m.CopySpecsToDir(ctx, mergeBuilder, specs, stagingDir)
 
-	mergeBuilder.Command().BuiltTool("touch").Text(filepath.Join(stagingDir.String(), "system-other-odex-marker"))
+	fullInstallPaths := []FullInstallPathInfo{}
+	for _, mod := range android.SortedKeys(specs) {
+		spec := specs[mod]
+		fullInstallPaths = append(fullInstallPaths, FullInstallPathInfo{
+			FullInstallPath:     spec.FullInstallPath(),
+			RequiresFullInstall: spec.RequiresFullInstall(),
+			SourcePath:          spec.SrcPath(),
+			SymlinkTarget:       spec.SymlinkTarget(),
+		})
+	}
+
+	platformGenerated := []string{}
+	builtMarkerPath := android.PathForModuleOut(ctx, "system-other-odex-marker")
+	mergeBuilder.Command().BuiltTool("touch").Output(builtMarkerPath)
+	stagingMarkerPath := stagingDir.Join(ctx, "system-other-odex-marker")
+	mergeBuilder.Command().BuiltTool("cp").Input(builtMarkerPath).Text(stagingMarkerPath.String())
+	installMarkerPath := android.PathForModuleInPartitionInstall(ctx, "system_other", "system-other-odex-marker")
+	fullInstallPaths = append(fullInstallPaths, FullInstallPathInfo{
+		FullInstallPath: installMarkerPath,
+		SourcePath:      builtMarkerPath,
+	})
+	platformGenerated = append(platformGenerated, installMarkerPath.String())
+
+	mergeBuilder.Command().BuiltTool("touch").Output(stagingDirTimestamp)
 
 	mergeBuilder.Build("create_system_other_staging", "merge results to staging dir")
 
@@ -389,11 +418,23 @@ func (m *systemOtherDex2oatImage) GenerateAndroidBuildActions(ctx android.Module
 			[]InstalledFilesStruct{buildInstalledFiles(ctx, "system-other", stagingDir, stagingDir)},
 			nil,
 		),
+		FullInstallPaths: fullInstallPaths,
 		RootDirTimestamp: stagingDirTimestamp,
 	}
 	android.SetProvider(ctx, FilesystemProvider, fsInfo)
 
 	ctx.SetOutputFiles(android.Paths{output}, "")
+	ctx.CheckbuildFile(output)
+
+	// Dump compliance metadata
+	complianceMetadataInfo := ctx.ComplianceMetadataInfo()
+	filesContained := make([]string, 0, len(fullInstallPaths))
+	for _, file := range fullInstallPaths {
+		filesContained = append(filesContained, file.FullInstallPath.String())
+	}
+	complianceMetadataInfo.SetFilesContained(filesContained)
+	complianceMetadataInfo.SetPlatformGeneratedFiles(platformGenerated)
+
 	ctx.SetOutputFiles(android.Paths{symbolsZip}, ".dexopt_symbols_zip")
 	for name, zip := range stayInPartitionZips {
 		ctx.SetOutputFiles(android.Paths{zip}, "."+name+"_dexopt_artifacts_zip")

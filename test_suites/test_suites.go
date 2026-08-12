@@ -335,11 +335,13 @@ func generateCtsCoverageReports(ctx android.SingletonContext, allTestSuiteSrcs m
 	allApiMapFile := make(map[string]android.InstallPath)
 	ctsReportModules := []string{"cts", "cts-v-host"}
 	ctsVerifierAppListModule := "android-cts-verifier-app-list"
+	shellCommandsMapModule := "shell_commands_map_json"
 	apiXmlModules := []string{"android_stubs_current", "android_system_stubs_current", "android_module_lib_stubs_current", "android_system_server_stubs_current"}
 	foundApiXmlFiles := make(map[string]android.Path)
 	testSuiteOutput := make(map[string]android.Path)
 	var apiXmlFiles android.Paths
 	var ctsVerifierApiMapFile android.Path
+	var shellCommandsMapFile android.Path
 
 	// Collect apk and jar paths in {suite}_api_map_files.txt as input for coverage report.
 	for _, suite := range android.SortedKeys(allTestSuiteSrcs) {
@@ -371,6 +373,13 @@ func generateCtsCoverageReports(ctx android.SingletonContext, allTestSuiteSrcs m
 			}
 			ctsVerifierApiMapFile = android.OutputFileForModule(ctx, m, "")
 		}
+		if m.Name() == shellCommandsMapModule {
+			if shellCommandsMapFile != nil {
+				ctx.Errorf("Found multiple variants for module %q", shellCommandsMapModule)
+				return
+			}
+			shellCommandsMapFile = android.OutputFileForModule(ctx, m, "")
+		}
 		if slices.Contains(ctsReportModules, m.Name()) {
 			if _, exists := testSuiteOutput[m.Name()]; exists {
 				ctx.Errorf("Found multiple variants for module %q while looking for suite zip", m.Name())
@@ -381,6 +390,16 @@ func generateCtsCoverageReports(ctx android.SingletonContext, allTestSuiteSrcs m
 	})
 	for _, moduleName := range apiXmlModules {
 		apiXmlFiles = append(apiXmlFiles, foundApiXmlFiles[moduleName])
+	}
+	if shellCommandsMapFile != nil {
+		shellCommandsMapOutput := hostOutApiMap.Join(ctx, "shell_json", "shell_commands_map.json")
+		ctx.Build(pctx, android.BuildParams{
+			Rule:   android.CpRule,
+			Input:  shellCommandsMapFile,
+			Output: shellCommandsMapOutput,
+		})
+		ctx.Phony("cts-api-map", shellCommandsMapOutput)
+		ctx.DistForGoalWithFilename("cts-api-coverage", shellCommandsMapOutput, "shell_commands_map.json")
 	}
 	generateApiMapReport(ctx, pctx, "cts-v-host", apiMapReportType, apiXmlFiles, android.Paths{ctsVerifierApiMapFile, allApiMapFile["cts-v-host"]}, android.Paths{testSuiteOutput["cts-v-host"]})
 	generateApiMapReport(ctx, pctx, "cts", apiMapReportType, apiXmlFiles, android.Paths{allApiMapFile["cts"]}, android.Paths{testSuiteOutput["cts"]})

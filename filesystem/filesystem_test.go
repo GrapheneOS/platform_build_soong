@@ -1614,3 +1614,41 @@ func TestFilesystemConfigRuleParams(t *testing.T) {
 	// For dexopt merger processing non-system partition ("vendor"), productOut must correctly point to the parent directory.
 	assertFsConfig("my_vendor_dexopt_merger", "out/soong/.intermediates/my_vendor_dexopt_merger/android_common/vendor", "vendor/", "out/soong/.intermediates/my_vendor_dexopt_merger/android_common")
 }
+
+func TestSystemOtherDex2oatDeps(t *testing.T) {
+	result := android.GroupFixturePreparers(
+		fixture,
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.UseBuildTimeDexopt = proptools.BoolPtr(true)
+			variables.PartitionVarsForSoongMigrationOnlyDoNotUse.PartitionQualifiedVariables =
+				map[string]android.PartitionQualifiedVariablesType{
+					"system": {
+						BuildingImage:       true,
+						BoardFileSystemType: "erofs",
+					},
+				}
+		}),
+		android.FixtureMergeMockFs(android.MockFS{
+			"art_apex_manifest.pb": nil,
+		}),
+	).RunTestWithBp(t, `
+		android_system_image {
+			name: "my_system_image",
+			partition_name: "system",
+			base_dir: "system",
+		}
+		system_other_dex2oat {
+			name: "my_system_other_dex2oat",
+			system_image: "my_system_image",
+			apex_manifest_proto: "art_apex_manifest.pb",
+			deps: ["foo"],
+		}
+		cc_binary {
+			name: "foo",
+		}
+	`)
+
+	mod := result.ModuleForTests(t, "my_system_other_dex2oat", "android_common")
+	stagingRule := mod.Rule("create_system_other_staging")
+	android.AssertStringDoesContain(t, "staging rule should copy deps to staging dir", stagingRule.RuleParams.Command, "out/soong/.intermediates/my_system_other_dex2oat/android_common/merge/system_other/bin/foo")
+}
