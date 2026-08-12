@@ -1692,6 +1692,9 @@ func apexFileForRuntimeResourceOverlay(ctx android.BaseModuleContext, module and
 	fileToCopy := rro.OutputFile
 	af := newApexFile(ctx, fileToCopy, module.Name(), dirInApex, app, module)
 	af.certificate = rro.Certificate
+	if rro.OverriddenManifestPackageName != "" {
+		af.overriddenPackageName = rro.OverriddenManifestPackageName
+	}
 
 	return af
 }
