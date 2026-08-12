@@ -259,8 +259,12 @@ func (c *soongApiSingleton) fillCommonMetadata(ctx android.SingletonContext, rec
 			record.InstallFiles = append(record.InstallFiles, s.FullInstallPath().String())
 		}
 	}
-	if common.OutputFiles != nil {
+	if common.OutputFiles != nil && !(record.Type == "phony" || record.BaseType == "phony") {
 		record.BuiltFiles = pathsToStrings(common.OutputFiles.DefaultOutputFiles)
+		outputFileTags := []string{".profile.prof", ".wrapper_file", ".matrix_file"}
+		for _, tag := range outputFileTags {
+			record.BuiltFiles = append(record.BuiltFiles, common.OutputFiles.TaggedOutputFiles[tag].Strings()...)
+		}
 	}
 }
 

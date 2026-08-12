@@ -77,6 +77,7 @@ func GenerateProfileRule(ctx android.BuilderContext, globalSoong *GlobalSoongCon
 		profile = profileCommand(ctx, globalSoong, global, module, rule)
 		if mc, ok := ctx.(android.ModuleContext); ok {
 			mc.ComplianceMetadataInfo().AddBuiltFiles(profile.String())
+			mc.SetOutputFiles(android.Paths{profile}, ".profile.prof")
 		}
 	}
 	if generateBootProfile {
