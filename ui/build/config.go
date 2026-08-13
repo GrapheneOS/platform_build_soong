@@ -491,13 +491,37 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 		// makefiles only support those values.
 		ret.environ.SetBool("USE_RBE", rbeValue)
 	}
+	if ret.ninjaCommand == NINJA_SISO && rbeValue {
+		if runtime.GOOS == "darwin" {
+			// TODO(b/546639576) add support for USE_RBEPROXY=false to Darwin. Until
+			// then, if the variables are set, force them to the supported value.
+			if _, setsProxy := ret.environ.Get("USE_RBEPROXY"); setsProxy {
+				ret.environ.SetBool("USE_RBEPROXY", true)
+			}
+			if _, setsNetwork := ret.environ.Get("SOONG_SISO_NETWORK"); setsNetwork {
+				ret.environ.SetBool("SOONG_SISO_NETWORK", false)
+			}
+		}
+		if ret.environ.IsFalse("USE_RBEPROXY") {
+			// When USE_RBEPROXY=false, we force several settings.
+			// - We *must* allow Siso to have network access.
+			// - We *must not* use rewrapper.
+			ret.environ.SetBool("USE_RBEPROXY", false)
+			ret.environ.SetBool("USE_REWRAPPER", false)
+			ret.environ.SetBool("SOONG_SISO_NETWORK", true)
+		} else {
+			ret.environ.SetBool("USE_RBEPROXY", true)
+		}
+	}
+
+	// Enforce the requirements on the value of USE_REWRAPPER based on which ninjaCommand
+	// we are using.
 	rewrapperValue, rewrapperOk := ret.environ.GetBool("USE_REWRAPPER")
 	if rewrapperOk {
 		// Normalize USE_REWRAPPER to "true" or "false", because product config and
 		// other makefiles only support those values.
 		ret.environ.SetBool("USE_REWRAPPER", rewrapperValue)
 	}
-
 	if ret.ninjaCommand != NINJA_SISO {
 		// If we are not using Siso, force USE_REWRAPPER to be the same as USE_RBE.
 		if rbeValue != rewrapperValue {
@@ -1961,7 +1985,13 @@ func (c *configImpl) UseRewrapper() bool {
 }
 
 func (c *configImpl) UseRBEproxy() bool {
-	return c.UseRBE() && !c.UseRewrapper()
+	if !c.UseRBE() {
+		return false
+	}
+	if c.environ.IsFalse("USE_RBEPROXY") {
+		return false
+	}
+	return true
 }
 
 func (c *configImpl) StartReproxy() bool {

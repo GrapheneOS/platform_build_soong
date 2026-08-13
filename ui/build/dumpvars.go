@@ -300,6 +300,9 @@ func Banner(config Config, make_vars map[string]string) string {
 		fmt.Fprintf(b, "USE_RBE=%t\n", config.UseRBE())
 		if config.ninjaCommand == NINJA_SISO {
 			fmt.Fprintf(b, "USE_REWRAPPER=%t\n", config.UseRewrapper())
+			if val, ok := config.environ.Get("USE_RBEPROXY"); ok {
+				fmt.Fprintf(b, "USE_RBEPROXY=%s\n", val)
+			}
 		}
 	}
 
@@ -323,6 +326,10 @@ func Banner(config Config, make_vars map[string]string) string {
 		fmt.Fprintf(b, "SOONG_PARTIAL_ANALYSIS=%s\n", config.partialAnalysisTargets)
 	} else if config.partialAnalysisTargetsFromFile != "" {
 		fmt.Fprintf(b, "SOONG_ATTEMPT_PARTIAL_ANALYSIS=true\n")
+	}
+
+	if val, ok := config.environ.Get("SOONG_SISO_NETWORK"); ok {
+		fmt.Fprintf(b, "SOONG_SISO_NETWORK=%s\n", val)
 	}
 
 	if config.Environment().IsEnvTrue("SOONG_SISO_COLLECTOR") {
