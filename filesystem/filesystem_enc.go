@@ -1077,12 +1077,27 @@ func (r FilesystemInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error
 	if err = gobtools.EncodeBool(buf, r.Prebuilt); err != nil {
 		return err
 	}
+
+	if r.PlatformGeneratedFiles == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.PlatformGeneratedFiles)); err != nil {
+			return err
+		}
+		for val7 := 0; val7 < len(r.PlatformGeneratedFiles); val7++ {
+			if err = gobtools.EncodeString(buf, r.PlatformGeneratedFiles[val7]); err != nil {
+				return err
+			}
+		}
+	}
 	return err
 }
 
 func (r FilesystemInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":filesystem.FilesystemInfo")
-	hasher.WriteInt(31)
+	hasher.WriteInt(32)
 	hasher.WriteString(":filesystem.android.Path")
 	val1 := r.Output == nil
 	if val1 {
@@ -1572,6 +1587,12 @@ func (r FilesystemInfo) CustomHash(hasher *proptools.Hasher) error {
 	} else {
 		hasher.WriteByte(0)
 	}
+	hasher.WriteString(":.[]string")
+	hasher.WriteInt(len(r.PlatformGeneratedFiles))
+	for val61 := 0; val61 < len(r.PlatformGeneratedFiles); val61++ {
+		hasher.WriteString(":.string")
+		hasher.WriteString(r.PlatformGeneratedFiles[val61])
+	}
 	return nil
 }
 
@@ -1830,6 +1851,21 @@ func (r *FilesystemInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) erro
 	err = gobtools.DecodeBool(buf, &r.Prebuilt)
 	if err != nil {
 		return err
+	}
+
+	var val67 int
+	err = gobtools.DecodeInt(buf, &val67)
+	if err != nil {
+		return err
+	}
+	if val67 != -1 {
+		r.PlatformGeneratedFiles = make([]string, val67)
+		for val68 := 0; val68 < int(val67); val68++ {
+			err = gobtools.DecodeString(buf, &r.PlatformGeneratedFiles[val68])
+			if err != nil {
+				return err
+			}
+		}
 	}
 
 	return err

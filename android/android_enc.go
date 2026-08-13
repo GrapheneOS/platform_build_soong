@@ -15479,18 +15479,45 @@ func (r AndroidDeviceInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) er
 	if err = gobtools.EncodeBool(buf, r.Main_device); err != nil {
 		return err
 	}
+
+	if r.Filesystems == nil {
+		if err = gobtools.EncodeInt(buf, -1); err != nil {
+			return err
+		}
+	} else {
+		if err = gobtools.EncodeInt(buf, len(r.Filesystems)); err != nil {
+			return err
+		}
+		for val1 := 0; val1 < len(r.Filesystems); val1++ {
+			if err = gobtools.EncodeString(buf, r.Filesystems[val1]); err != nil {
+				return err
+			}
+		}
+	}
+
+	if err = gobtools.EncodeString(buf, r.Super_partition_name); err != nil {
+		return err
+	}
 	return err
 }
 
 func (r AndroidDeviceInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":android.AndroidDeviceInfo")
-	hasher.WriteInt(1)
+	hasher.WriteInt(3)
 	hasher.WriteString(":.bool")
 	if r.Main_device {
 		hasher.WriteByte(1)
 	} else {
 		hasher.WriteByte(0)
 	}
+	hasher.WriteString(":.[]string")
+	hasher.WriteInt(len(r.Filesystems))
+	for val1 := 0; val1 < len(r.Filesystems); val1++ {
+		hasher.WriteString(":.string")
+		hasher.WriteString(r.Filesystems[val1])
+	}
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.Super_partition_name)
 	return nil
 }
 
@@ -15498,6 +15525,26 @@ func (r *AndroidDeviceInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) e
 	var err error
 
 	err = gobtools.DecodeBool(buf, &r.Main_device)
+	if err != nil {
+		return err
+	}
+
+	var val3 int
+	err = gobtools.DecodeInt(buf, &val3)
+	if err != nil {
+		return err
+	}
+	if val3 != -1 {
+		r.Filesystems = make([]string, val3)
+		for val4 := 0; val4 < int(val3); val4++ {
+			err = gobtools.DecodeString(buf, &r.Filesystems[val4])
+			if err != nil {
+				return err
+			}
+		}
+	}
+
+	err = gobtools.DecodeString(buf, &r.Super_partition_name)
 	if err != nil {
 		return err
 	}

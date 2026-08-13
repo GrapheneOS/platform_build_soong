@@ -124,10 +124,12 @@ func (f *filesystem) buildFsverityMetadataFiles(
 		// depend on the intermediate files (which are valid explicit Ninja targets), bypassing the
 		// staging directory tree. This resolves the conflict between Siso's strict directory ownership
 		// rules and Soong's dangling Ninja dependency checks.
+		fullInstallPath := android.PathForModuleInPartitionInstall(ctx, f.PartitionType(), rel)
 		*fullInstallPaths = append(*fullInstallPaths, FullInstallPathInfo{
 			SourcePath:      intermediateFiles[i],
-			FullInstallPath: android.PathForModuleInPartitionInstall(ctx, f.PartitionType(), rel),
+			FullInstallPath: fullInstallPath,
 		})
+		*platformGeneratedFiles = append(*platformGeneratedFiles, fullInstallPath.String())
 	}
 
 	// STEP 2: generate signed BuildManifest.apk
