@@ -796,6 +796,9 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 				if value := config.CartFSEndpoint(); value != "" {
 					ninjaArgs = append(ninjaArgs, fmt.Sprintf("--cartfs_endpoint=%s", value))
 				}
+				if value := config.ABFSEndpoint(); value != "" {
+					ninjaArgs = append(ninjaArgs, fmt.Sprintf("--abfs_endpoint=%s", value))
+				}
 				if ty := config.ActionSandboxingType(); ty != "" {
 					ninjaArgs = append(ninjaArgs, "--config", "action_sandbox="+ty)
 				}
