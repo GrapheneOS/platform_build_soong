@@ -284,7 +284,7 @@ func SuffixInList(list []string, suffix string) bool {
 }
 
 // IndexListPred returns the index of the element which in the given `list` satisfying the predicate, or -1 if there is no such element.
-func IndexListPred(pred func(s string) bool, list []string) int {
+func IndexListPred[T any](pred func(s T) bool, list []T) int {
 	for i, l := range list {
 		if pred(l) {
 			return i
