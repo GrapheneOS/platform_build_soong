@@ -15,9 +15,6 @@
 package android
 
 import (
-	"os"
-	"strings"
-
 	"github.com/google/blueprint"
 )
 
@@ -57,21 +54,7 @@ func (fg *OtatoolsPackage) GenerateAndroidBuildActions(ctx ModuleContext) {
 	otatoolsPackageCertZip := PathForModuleOut(ctx, "otatools_package_cert_files.zip")
 
 	// Read cert files list so that all the source inputs can be mounted in the sandbox
-	ctx.AddNinjaFileDeps(fileListFile.String())
-	var implicits Paths
-	if data, err := os.ReadFile(absolutePath(fileListFile.String())); err == nil {
-		for _, line := range strings.Split(string(data), "\n") {
-			line = strings.TrimSpace(line)
-			if line != "" {
-				if certPath := ExistentPathForSource(ctx, line); certPath.Valid() {
-					implicits = append(implicits, certPath.Path())
-				}
-			}
-		}
-	} else if !os.IsNotExist(err) {
-		ctx.ModuleErrorf("failed to read cert file list %s: %v", fileListFile.String(), err)
-		return
-	}
+	implicits := PathsForSourceListFile(ctx, fileListFile)
 
 	ctx.Build(pctx, BuildParams{
 		Rule:      otatoolsPackageCertRule,
