@@ -192,11 +192,11 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 		default:
 			ctx.Verbosef("local only\n")
 		}
-		// when action sandboxing enabled, sisoConfigVars
+		// when njail action sandboxing enabled, sisoConfigVars
 		// has nsjail_path, which passed as template vars
 		// for main.star and add "sandbox" config in step_config.
-		if config.IsActionSandboxedBuild() {
-			sisoConfigs = append(sisoConfigs, "action_sandbox")
+		if ty := config.ActionSandboxingType(); ty != "" {
+			sisoConfigs = append(sisoConfigs, "action_sandbox="+ty)
 		}
 		if len(sisoConfigs) > 0 {
 			args = append(args, "--config", strings.Join(sisoConfigs, ","))
@@ -222,7 +222,7 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 			)
 		}
 
-		if config.IsActionSandboxedBuild() {
+		if config.ActionSandboxingType() == "nsjail" {
 			ninjaArgs = append(ninjaArgs, []string{
 				"-o", fmt.Sprintf("nsjail=%s", config.PrebuiltBuildTool("nsjail")),
 				"-o", fmt.Sprintf("nsjail_workdir=%s", filepath.Join(config.SoongOutDir(), "action_sandboxing_workdir")),
@@ -231,13 +231,19 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 	}
 	args = append(args, ninjaArgs...)
 
-	// TODO(jihoonkang): Remove this check once non-ninja executors start supporting action sandboxing
-	if config.IsActionSandboxedBuild() {
-		switch config.ninjaCommand {
-		case NINJA_NINJA, NINJA_SISO:
-		default:
-			ctx.Fatalf("Action sandboxing is not supported for %s, set SOONG_NINJA=ninja or SOONG_NINJA=siso", config.ninjaCommand)
+	switch config.ActionSandboxingType() {
+	case "nsjail":
+		if config.ninjaCommand != NINJA_NINJA && config.ninjaCommand != NINJA_SISO {
+			ctx.Fatalf("Nsjail action sandboxing is not supported for %s, set SOONG_NINJA=ninja or SOONG_NINJA=siso", config.ninjaCommand)
 		}
+	case "landlock":
+		if config.ninjaCommand != NINJA_SISO {
+			ctx.Fatalf("Landlock action sandboxing is not supported for %s, set SOONG_NINJA=siso", config.ninjaCommand)
+		}
+	case "":
+		// no action sandboxing
+	default:
+		ctx.Fatalf("Unknown action sandboxing type: %s", config.ActionSandboxingType())
 	}
 
 	if config.keepGoing != 1 {

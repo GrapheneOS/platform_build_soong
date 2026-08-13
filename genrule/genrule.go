@@ -517,6 +517,10 @@ func (g *Module) generateCommonBuildActions(ctx android.ModuleContext) {
 						tools = append(tools, path.Path())
 						addLocationLabel(tag.label, toolLocation{android.Paths{path.Path()}})
 					}
+					if info := android.OtherModulePointerProviderOrDefault(ctx, module, android.CommonModuleInfoProvider); info != nil {
+						tools = append(tools, info.RuntimeHostToolDeps...)
+						toolsOrderOnlys = append(toolsOrderOnlys, info.RuntimeHostToolOrderOnlys...)
+					}
 				} else {
 					if ctx.Config().AllowMissingDependencies() {
 						ctx.AddMissingDependencies([]string{tool})

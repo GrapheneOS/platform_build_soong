@@ -2568,9 +2568,11 @@ func (j *Binary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 					jarName, partition, mainClass)
 				android.WriteFileRule(ctx, wrapper, content)
 				j.wrapperFile = wrapper
+				ctx.SetOutputFiles(android.Paths{j.wrapperFile}, ".wrapper_file")
 			}
 		} else {
 			j.wrapperFile = android.PathForSource(ctx, "build/soong/scripts/jar-wrapper.sh")
+			ctx.SetOutputFiles(android.Paths{j.wrapperFile}, ".wrapper_file")
 			wrapperRuntimeHostToolDeps = append(wrapperRuntimeHostToolDeps, android.Basename, android.Dirname, android.Expr)
 		}
 	}

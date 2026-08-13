@@ -18,6 +18,7 @@ import (
 	"android/soong/android"
 	"android/soong/android/cipd"
 	"android/soong/cc"
+	"android/soong/filesystem"
 	"android/soong/genrule"
 	"android/soong/java"
 	"android/soong/python"
@@ -33,6 +34,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/google/blueprint"
@@ -110,6 +112,22 @@ type SoongApiModuleRecord struct {
 	// Module type: cipd_package
 	CipdVersion     string `json:"cipd_version,omitempty"`
 	CipdPackageName string `json:"cipd_package_name,omitempty"`
+
+	// Module type: android_device
+	Maindevice         bool     `json:"main_device,omitempty"`
+	SuperPartitionName string   `json:"super_partition_name,omitempty"`
+	Filesystems        []string `json:"filesystems,omitempty"`
+
+	// Module type: android_filesystem
+	InstallPairs           []string `json:"install_pairs,omitempty"`
+	PlatformGeneratedFiles []string `json:"platform_generated_files,omitempty"`
+
+	// Module type: super_image
+	SubFilesystems []string `json:"sub_filesystems,omitempty"`
+
+	// Module type: bootimg
+	Kernel string `json:"bootimg_kernel,omitempty"`
+	Dtb    string `json:"bootimg_dtb,omitempty"`
 
 	////////// Language Specific Properties //////////
 
@@ -196,9 +214,12 @@ func (c *soongApiSingleton) GenerateBuildActions(ctx android.SingletonContext) {
 			return
 		}
 
+		moduleType := ctx.ModuleType(m)
+		moduleType = strings.TrimSuffix(moduleType, "__loadHookModule")
+		moduleType = strings.TrimSuffix(moduleType, "__bottomUpMutatorModule")
 		record := SoongApiModuleRecord{
 			Name:          ctx.ModuleName(m),
-			Type:          ctx.ModuleType(m),
+			Type:          moduleType,
 			Path:          ctx.ModuleDir(m),
 			Variant:       ctx.ModuleSubDir(m),
 			IsPrimaryArch: ctx.IsPrimaryModule(m),
@@ -223,6 +244,7 @@ func (c *soongApiSingleton) GenerateBuildActions(ctx android.SingletonContext) {
 		c.fillPrebuiltMetadata(ctx, m, &record)
 		c.fillTestOwnershipMetadata(ctx, m, &record)
 		c.fillAconfigMetadata(ctx, m, &record)
+		c.fillDeviceAndFilesystemMetadata(ctx, m, &record)
 
 		// Final data deduplication and cleanup
 		c.cleanupRecord(&record)
@@ -259,8 +281,12 @@ func (c *soongApiSingleton) fillCommonMetadata(ctx android.SingletonContext, rec
 			record.InstallFiles = append(record.InstallFiles, s.FullInstallPath().String())
 		}
 	}
-	if common.OutputFiles != nil {
+	if common.OutputFiles != nil && !(record.Type == "phony" || record.BaseType == "phony") {
 		record.BuiltFiles = pathsToStrings(common.OutputFiles.DefaultOutputFiles)
+		outputFileTags := []string{".profile.prof", ".wrapper_file", ".matrix_file"}
+		for _, tag := range outputFileTags {
+			record.BuiltFiles = append(record.BuiltFiles, common.OutputFiles.TaggedOutputFiles[tag].Strings()...)
+		}
 	}
 }
 
@@ -551,6 +577,52 @@ func (c *soongApiSingleton) fillAconfigMetadata(ctx android.SingletonContext, m 
 		if len(codegenInfo.AconfigDeclarations) > 0 {
 			record.AconfigDeclarations = codegenInfo.AconfigDeclarations[0]
 		}
+	}
+}
+
+func (c *soongApiSingleton) fillDeviceAndFilesystemMetadata(ctx android.SingletonContext, m android.ModuleProxy, record *SoongApiModuleRecord) {
+	if bootImgInfo, ok := android.OtherModuleProvider(ctx, m, filesystem.BootimgInfoProvider); ok {
+		if bootImgInfo.Kernel != nil {
+			record.Kernel = bootImgInfo.Kernel.String()
+		}
+		if bootImgInfo.Dtb != nil {
+			record.Dtb = bootImgInfo.Dtb.String()
+		}
+	}
+
+	if device, ok := android.OtherModuleProvider(ctx, m, android.AndroidDeviceInfoProvider); ok {
+		// Set the module type by checking the provider
+		record.Type = "android_device"
+		record.Maindevice = device.Main_device
+		record.Filesystems = device.Filesystems
+		record.SuperPartitionName = device.Super_partition_name
+	}
+
+	if superImage, ok := android.OtherModuleProvider(ctx, m, filesystem.SuperImageProvider); ok {
+		subFs := make([]string, 0, len(superImage.SubImageInfo))
+		for _, fs := range superImage.SubImageInfo {
+			subFs = append(subFs, fs.ModuleName)
+		}
+		record.SubFilesystems = subFs
+	}
+
+	if fs, ok := android.OtherModuleProvider(ctx, m, filesystem.FilesystemProvider); ok {
+		installPairs := make([]string, 0, len(fs.FullInstallPaths))
+		for _, file := range fs.FullInstallPaths {
+			installPath := file.FullInstallPath.String()
+			src := ""
+			if file.SourcePath != nil {
+				src = file.SourcePath.String()
+			}
+			symlinkTarget := file.SymlinkTarget
+			isDir := ""
+			if file.IsDir {
+				isDir = "true"
+			}
+			installPairs = append(installPairs, fmt.Sprintf("%s:%s:%s:%s", src, installPath, symlinkTarget, isDir))
+		}
+		record.InstallPairs = installPairs
+		record.PlatformGeneratedFiles = fs.PlatformGeneratedFiles
 	}
 }
 

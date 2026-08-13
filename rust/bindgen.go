@@ -63,20 +63,25 @@ var (
 	_ = pctx.SourcePathVariable("bindgenLibClang",
 		"${cc_config.ClangBase}/${bindgenHostPrebuiltTag}/${bindgenClangVersion}/${bindgenClangLibdir}")
 
+	bindgenPostprocess = pctx.HostTool("bindgen_postprocess")
+
 	//TODO(ivanlozano) Switch this to RuleBuilder
 	//
 	//TODO Pass the flag files directly to bindgen e.g. with @file when it supports that.
 	//See https://github.com/rust-lang/rust-bindgen/issues/2508.
 	bindgen = pctx.AndroidStaticRule("bindgen",
 		blueprint.RuleParams{
-			Command: "CLANG_PATH=$bindgenClang LIBCLANG_PATH=$bindgenLibClang RUSTFMT=${config.RustBin}/rustfmt " +
-				"$cmd $flags $$(cat $flagfiles) $in -o $out -- -MD -MF $out.d $cflags",
+			Command2: blueprint.NewCommand(
+				"CLANG_PATH=$bindgenClang LIBCLANG_PATH=$bindgenLibClang RUSTFMT=${config.RustBin}/rustfmt ",
+				"$cmd $flags $$(cat $flagfiles) $in -o $out -- -MD -MF $out.d $cflags && ",
+				bindgenPostprocess, " '$outputStaticFunctionsFile' '$wrapperFile'",
+			),
 			CommandDeps:     []string{"$cmd"},
 			Deps:            blueprint.DepsGCC,
 			Depfile:         "$out.d",
 			SandboxDisabled: true,
 		},
-		"cmd", "flags", "flagfiles", "cflags")
+		"cmd", "flags", "flagfiles", "cflags", "outputStaticFunctionsFile", "wrapperFile")
 )
 
 func init() {
@@ -109,6 +114,10 @@ type BindgenProperties struct {
 	// flag to indicate if bindgen should handle `static inline` functions (default is false).
 	// If true, Static_inline_library must be set.
 	Handle_static_inline *bool
+
+	// If set, the handle_static_inline generated c file will #include the wrapper file with only
+	// its basename, as opposed to the full path from the top of the tree.
+	Relative_include *bool
 
 	// module name of the corresponding cc_library_static which includes the static_inline wrapper
 	// generated functions from bindgen. Must be used together with handle_static_inline.
@@ -173,7 +182,6 @@ func (b *bindgenDecorator) GenerateSource(ctx ModuleContext, deps PathDeps) andr
 	var cflags []string
 	var implicits android.Paths
 	var implicitOutputs android.WritablePaths
-	var validations android.Paths
 
 	if Bool(b.Properties.Handle_static_inline) && b.Properties.Static_inline_library == nil {
 		ctx.PropertyErrorf("handle_static_inline",
@@ -182,6 +190,11 @@ func (b *bindgenDecorator) GenerateSource(ctx ModuleContext, deps PathDeps) andr
 
 	if b.Properties.Static_inline_library != nil && !Bool(b.Properties.Handle_static_inline) {
 		ctx.PropertyErrorf("static_inline_library",
+			"requires declaring handle_static_inline.")
+	}
+
+	if b.Properties.Relative_include != nil && !Bool(b.Properties.Handle_static_inline) {
+		ctx.PropertyErrorf("relative_include",
 			"requires declaring handle_static_inline.")
 	}
 
@@ -273,11 +286,14 @@ func (b *bindgenDecorator) GenerateSource(ctx ModuleContext, deps PathDeps) andr
 	bindgenFlags := defaultBindgenFlags
 	bindgenFlags = append(bindgenFlags, "--rust-target", config.GetRustVersion(ctx))
 	bindgenFlags = append(bindgenFlags, esc(b.Properties.Bindgen_flags)...)
+	var outputStaticFnsFile android.OptionalPath
 	if Bool(b.Properties.Handle_static_inline) {
-		outputStaticFnsFile := android.PathForModuleOut(ctx, b.getStem(ctx)+".c")
-		implicitOutputs = append(implicitOutputs, outputStaticFnsFile)
-		validations = append(validations, outputStaticFnsFile)
-		bindgenFlags = append(bindgenFlags, []string{"--experimental", "--wrap-static-fns", "--wrap-static-fns-path=" + outputStaticFnsFile.String()}...)
+		f := android.PathForModuleOut(ctx, b.getStem(ctx)+".c")
+		implicitOutputs = append(implicitOutputs, f)
+		bindgenFlags = append(bindgenFlags, []string{"--experimental", "--wrap-static-fns", "--wrap-static-fns-path=" + f.String()}...)
+		if Bool(b.Properties.Relative_include) {
+			outputStaticFnsFile = android.OptionalPathForPath(f)
+		}
 	}
 
 	// cat reads from stdin if its command line is empty,
@@ -344,12 +360,13 @@ func (b *bindgenDecorator) GenerateSource(ctx ModuleContext, deps PathDeps) andr
 		Input:           wrapperFile.Path(),
 		Implicits:       implicits,
 		ImplicitOutputs: implicitOutputs,
-		Validations:     validations,
 		Args: map[string]string{
-			"cmd":       cmd,
-			"flags":     strings.Join(bindgenFlags, " "),
-			"flagfiles": strings.Join(bindgenFlagFiles, " "),
-			"cflags":    strings.Join(cflags, " "),
+			"cmd":                       cmd,
+			"flags":                     strings.Join(bindgenFlags, " "),
+			"flagfiles":                 strings.Join(bindgenFlagFiles, " "),
+			"cflags":                    strings.Join(cflags, " "),
+			"outputStaticFunctionsFile": outputStaticFnsFile.String(),
+			"wrapperFile":               wrapperFile.String(),
 		},
 	})
 

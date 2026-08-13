@@ -614,9 +614,25 @@ func (a *androidDevice) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 	a.distFiles(ctx)
 
-	android.SetProvider(ctx, android.AndroidDeviceInfoProvider, android.AndroidDeviceInfo{
-		Main_device: android.Bool(a.deviceProps.Main_device),
+	filesystemDeps := []string{}
+	ctx.VisitDirectDepsProxyWithTag(filesystemDepTag, func(m android.ModuleProxy) {
+		moduleDir := ctx.OtherModuleDir(m)
+		if moduleDir == "." {
+			moduleDir = ""
+		} else {
+			moduleDir = moduleDir + ":"
+		}
+		filesystemDeps = append(filesystemDeps, moduleDir+m.Name())
 	})
+	androidDeviceInfo := android.AndroidDeviceInfo{
+		Main_device: android.Bool(a.deviceProps.Main_device),
+		Filesystems: filesystemDeps,
+	}
+	superPartitionName := proptools.String(a.partitionProps.Super_partition_name)
+	if superPartitionName != "" {
+		androidDeviceInfo.Super_partition_name = superPartitionName
+	}
+	android.SetProvider(ctx, android.AndroidDeviceInfoProvider, androidDeviceInfo)
 
 	if proptools.String(a.partitionProps.Super_partition_name) != "" {
 		buildComplianceMetadata(ctx, superPartitionDepTag, filesystemDepTag)

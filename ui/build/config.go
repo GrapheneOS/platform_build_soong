@@ -765,13 +765,13 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 	ret.configureLocale(ctx)
 
 	if _, ok := ret.environ.Get("GRPC_GO_EXPERIMENTAL_CONTROL_BUFFER_THROTTLE_LIMIT"); !ok {
-		ret.environ.Set("GRPC_GO_EXPERIMENTAL_CONTROL_BUFFER_THROTTLE_LIMIT", "10000")
+		ret.environ.Set("GRPC_GO_EXPERIMENTAL_CONTROL_BUFFER_THROTTLE_LIMIT", "100")
 	}
 
 	if sisoLimits, ok := ret.environ.Get("SISO_LIMITS"); ok && sisoLimits != "" {
-		ret.environ.Set("SISO_LIMITS", "cache=9000,"+sisoLimits)
+		ret.environ.Set("SISO_LIMITS", "cache=90,"+sisoLimits)
 	} else {
-		ret.environ.Set("SISO_LIMITS", "cache=9000")
+		ret.environ.Set("SISO_LIMITS", "cache=90")
 	}
 
 	c := Config{ret}
@@ -806,7 +806,7 @@ func (config *configImpl) updateSisoConfigVars(makeVars map[string]string) {
 			config.SisoStringVars[k] = makeVars[k]
 		}
 	}
-	if config.IsActionSandboxedBuild() {
+	if config.ActionSandboxingType() == "nsjail" {
 		config.SisoStringVars["nsjail_path"] = config.PrebuiltBuildTool("nsjail")
 	}
 	config.SisoBoolVars = map[string]bool{
@@ -2441,9 +2441,13 @@ func (c *configImpl) DistFileNameTag() string {
 	return c.distFileNameTag
 }
 
+func (c *configImpl) ActionSandboxingType() string {
+	sandboxing, _ := c.Environment().Get("SOONG_ACTION_SANDBOXING")
+	return sandboxing
+}
+
 func (c *configImpl) IsActionSandboxedBuild() bool {
-	sandboxing, ok := c.Environment().Get("SOONG_ACTION_SANDBOXING")
-	return ok && sandboxing == "nsjail"
+	return c.ActionSandboxingType() != ""
 }
 
 func (c *configImpl) UsesExtraDevBuildRbeActions() bool {

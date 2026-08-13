@@ -55,7 +55,10 @@ var (
 	//    NativeBridge ABIs ($nativeBridgeArgs) are stripped out and discarded.
 	// 3. NativeBridge fallback: If $in contains native libraries but stripping primary ABIs left 0 libraries
 	//    (e.g., ARM-only prebuilt on x86_64 target), fallback to keeping NativeBridge ABIs ($nativeBridgeArgs).
-	// 4. Error: If stripping still leaves 0 native libraries, fail the build with an error.
+	// 4. Zero-library resolution:
+	//    - If stripping was explicitly requested (e.g. $allowZeroJniLibs is set), allow producing a stripped APK with 0 native libraries ($out.tmp).
+	//    - If stripping was applied by default (implicit), fall back to copying the original unstripped APK ($in) with a warning.
+	// TODO(b/390544837): Perform strict ABI validation in validate_target_files for packages installed on the device rather than failing per-module checkbuild for untargeted form factors.
 	stripEmbeddedJniLibsUnusedArchRule = pctx.AndroidStaticRule("strip-embedded-jni-libs-from-unused-arch", blueprint.RuleParams{
 		Command2: blueprint.NewCommand(
 			`if ! `, android.ZipInfo, ` -1 $in 2>/dev/null | `, android.Grep, ` -q '^lib/.*\.so' ; then `,
@@ -71,10 +74,14 @@ var (
 			`if [ -f $out.tmp2 ] && `, android.ZipInfo, ` -1 $out.tmp2 2>/dev/null | `, android.Grep, ` -q '^lib/.*\.so' ; then `,
 			android.Mv, ` $out.tmp2 $out && rm -f $out.tmp ; `,
 			`else `,
-			`echo "error: stripping JNI libs for $in left 0 native libraries" >&2 && exit 1 && rm -f $out.tmp $out.tmp2 ; fi ; fi ; fi`,
+			`if [ -n "$allowZeroJniLibs" ] ; then `,
+			android.Mv, ` $out.tmp $out && rm -f $out.tmp2 ; `,
+			`else `,
+			`echo "warning: stripping JNI libs for $in left 0 native libraries; falling back to unstripped APK" >&2 && `,
+			android.Cp, ` -f $in $out && rm -f $out.tmp $out.tmp2 ; fi ; fi ; fi ; fi`,
 		),
 		Description: "Remove all JNI libs from unused architectures",
-	}, "primaryArgs", "nativeBridgeArgs")
+	}, "primaryArgs", "nativeBridgeArgs", "allowZeroJniLibs")
 
 	uncompressDexRule = pctx.AndroidStaticRule("uncompress-dex", blueprint.RuleParams{
 		Command2: blueprint.NewCommand(
@@ -379,7 +386,7 @@ func (a *AndroidAppImport) shouldUncompressDex(ctx android.ModuleContext) bool {
 }
 
 func (a *AndroidAppImport) stripEmbeddedJniLibsUnusedArch(
-	ctx android.ModuleContext, inputPath android.Path, outputPath android.WritablePath) {
+	ctx android.ModuleContext, inputPath android.Path, outputPath android.WritablePath, allowZeroJniLibs bool) {
 	var primaryAbis []string
 	for _, target := range ctx.MultiTargets() {
 		primaryAbis = append(primaryAbis, target.Arch.Abi...)
@@ -402,14 +409,19 @@ func (a *AndroidAppImport) stripEmbeddedJniLibsUnusedArch(
 		return strings.Join(flags, " ")
 	}
 
+	args := map[string]string{
+		"primaryArgs":      makeZip2zipIncludeFlags(primaryAbis),
+		"nativeBridgeArgs": makeZip2zipIncludeFlags(nativeBridgeAbis),
+	}
+	if allowZeroJniLibs {
+		args["allowZeroJniLibs"] = "1"
+	}
+
 	ctx.Build(pctx, android.BuildParams{
 		Rule:   stripEmbeddedJniLibsUnusedArchRule,
 		Input:  inputPath,
 		Output: outputPath,
-		Args: map[string]string{
-			"primaryArgs":      makeZip2zipIncludeFlags(primaryAbis),
-			"nativeBridgeArgs": makeZip2zipIncludeFlags(nativeBridgeAbis),
-		},
+		Args:   args,
 	})
 }
 
@@ -505,8 +517,9 @@ func (a *AndroidAppImport) generateAndroidBuildActions(ctx android.ModuleContext
 	}
 	defaultStripUnusedJniArch := ctx.Config().ReleaseStripUnusedJniArchByDefault() && !isPresignedOrPreprocessed
 	if proptools.BoolDefault(a.properties.Strip_unused_jni_arch, defaultStripUnusedJniArch) {
+		allowZeroJniLibs := proptools.Bool(a.properties.Strip_unused_jni_arch)
 		jnisStripped := android.PathForModuleOut(ctx, "jnis-stripped", ctx.ModuleName()+".apk")
-		a.stripEmbeddedJniLibsUnusedArch(ctx, jnisUncompressed, jnisStripped)
+		a.stripEmbeddedJniLibsUnusedArch(ctx, jnisUncompressed, jnisStripped, allowZeroJniLibs)
 		jnisUncompressed = jnisStripped
 	}
 

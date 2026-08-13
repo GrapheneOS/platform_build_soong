@@ -1202,6 +1202,13 @@ func TestAndroidAppImport_DefaultStripUnusedJniArch(t *testing.T) {
 				} else if !shouldBeStripped && output.Rule != nil {
 					t.Errorf("expected jnis-stripped/%s.apk NOT to be generated, but it was", name)
 				}
+				if shouldBeStripped && output.Rule != nil {
+					expectedAllowZeroJniLibs := ""
+					if name == "explicit_strip_app" {
+						expectedAllowZeroJniLibs = "1"
+					}
+					android.AssertStringEquals(t, "allowZeroJniLibs for "+name, expectedAllowZeroJniLibs, output.Args["allowZeroJniLibs"])
+				}
 			}
 		})
 	}
@@ -1275,6 +1282,7 @@ func TestAndroidAppImport_StripUnusedJniArch_NativeBridge(t *testing.T) {
 
 			variant := result.ModuleForTests(t, "foo", "android_common")
 			strippedApk := variant.Output("jnis-stripped/foo.apk")
+			android.AssertStringEquals(t, "allowZeroJniLibs", "1", strippedApk.Args["allowZeroJniLibs"])
 			primaryArgs := strippedApk.Args["primaryArgs"]
 			for _, abi := range tc.expectedPrimaryArgs {
 				if !strings.Contains(primaryArgs, abi) {

@@ -796,8 +796,8 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 				if value := config.CartFSEndpoint(); value != "" {
 					ninjaArgs = append(ninjaArgs, fmt.Sprintf("--cartfs_endpoint=%s", value))
 				}
-				if config.IsActionSandboxedBuild() {
-					ninjaArgs = append(ninjaArgs, "--config", "action_sandbox")
+				if ty := config.ActionSandboxingType(); ty != "" {
+					ninjaArgs = append(ninjaArgs, "--config", "action_sandbox="+ty)
 				}
 				sisoExperiments := []string{
 					"ignore-missing-out-in-depfile",
@@ -861,7 +861,7 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 					"-f", filepath.Join(config.SoongOutDir(), "bootstrap.ninja"),
 				}
 
-				if config.IsActionSandboxedBuild() {
+				if config.ActionSandboxingType() == "nsjail" {
 					ninjaArgs = append(ninjaArgs, []string{
 						"-o", fmt.Sprintf("nsjail=%s", config.PrebuiltBuildTool("nsjail")),
 						"-o", fmt.Sprintf("nsjail_workdir=%s", filepath.Join(config.SoongOutDir(), "action_sandboxing_workdir")),
