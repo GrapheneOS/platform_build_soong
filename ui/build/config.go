@@ -765,13 +765,13 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 	ret.configureLocale(ctx)
 
 	if _, ok := ret.environ.Get("GRPC_GO_EXPERIMENTAL_CONTROL_BUFFER_THROTTLE_LIMIT"); !ok {
-		ret.environ.Set("GRPC_GO_EXPERIMENTAL_CONTROL_BUFFER_THROTTLE_LIMIT", "10000")
+		ret.environ.Set("GRPC_GO_EXPERIMENTAL_CONTROL_BUFFER_THROTTLE_LIMIT", "100")
 	}
 
 	if sisoLimits, ok := ret.environ.Get("SISO_LIMITS"); ok && sisoLimits != "" {
-		ret.environ.Set("SISO_LIMITS", "cache=9000,"+sisoLimits)
+		ret.environ.Set("SISO_LIMITS", "cache=90,"+sisoLimits)
 	} else {
-		ret.environ.Set("SISO_LIMITS", "cache=9000")
+		ret.environ.Set("SISO_LIMITS", "cache=90")
 	}
 
 	c := Config{ret}
