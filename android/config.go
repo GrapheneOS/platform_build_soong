@@ -184,7 +184,7 @@ func (c Config) CoverageSuffix() string {
 }
 
 func (c Config) IsActionSandboxedBuild() bool {
-	return c.Getenv("SOONG_ACTION_SANDBOXING") == "nsjail"
+	return c.Getenv("SOONG_ACTION_SANDBOXING") != ""
 }
 
 func (c Config) UsesExtraDevBuildRbeActions() bool {
