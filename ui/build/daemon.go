@@ -61,7 +61,7 @@ func (s daemonSlice) ensureRunning(ctx Context, config Config) {
 		}
 	}
 	if len(failures) > 0 {
-		ctx.Fatal("daemons failed to start: %v", failures)
+		ctx.Fatalf("daemons failed to start: %q", failures)
 	}
 }
 
