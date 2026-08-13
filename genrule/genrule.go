@@ -307,7 +307,14 @@ func toolDepsMutator(ctx android.BottomUpMutatorContext) {
 			if _, ok := android.GetSpecialHostTool(tool); ok {
 				continue
 			}
-			ctx.AddFarVariationDependencies(ctx.Config().BuildOSTarget.Variations(), tag, tool)
+			target := ctx.Config().BuildOSTarget
+			if ctx.Config().IsEnvTrue("HOST_PREFER_32_BIT") && ctx.Config().BuildOSHas32Target {
+				switch tool {
+				case "dex2oat", "dex2oatd", "profman", "profmand", "hiddenapi", "hiddenapid":
+					target = ctx.Config().BuildOS32Target
+				}
+			}
+			ctx.AddFarVariationDependencies(target.Variations(), tag, tool)
 		}
 		useNsjail := false
 		if extra, ok := g.Extra.(*genRuleProperties); ok && Bool(extra.Use_nsjail) {
