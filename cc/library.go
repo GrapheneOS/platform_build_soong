@@ -310,6 +310,13 @@ func LibraryHostSharedFactory() android.Module {
 	return module.Init()
 }
 
+type bundleRootModuleProperties struct {
+	// Root_modules specifies seed entry point modules.
+	Root_modules proptools.Configurable[[]string]
+	// Exclude_root_modules specifies excluded entry point modules.
+	Exclude_root_modules proptools.Configurable[[]string]
+}
+
 type BundleProperties struct {
 	// Root_modules specifies the seed entry point modules (e.g., binaries or libraries)
 	// whose transitive shared library dependencies will be automatically collected for bundling.
@@ -328,13 +335,12 @@ type BundleProperties struct {
 	Multilib struct {
 		// First specifies root modules that apply only to the primary architecture of the device
 		// (e.g. 64-bit on 64-bit devices, or 32-bit on 32-bit devices).
-		First struct {
-			// Root_modules specifies seed entry point modules for the primary architecture.
-			Root_modules []string
-			// Exclude_root_modules specifies excluded entry point modules for the primary architecture.
-			Exclude_root_modules []string
-		}
-	}
+		First bundleRootModuleProperties `android:"arch_variant"`
+
+		// Prefer32 specifies root modules that apply to 32-bit architecture if supported, or 64-bit if 32-bit is not supported.
+		// Add modules that specify `compile_multilib: "prefer32"` in this list.
+		Prefer32 bundleRootModuleProperties `android:"arch_variant"`
+	} `android:"arch_variant"`
 }
 
 // bundleLibraryDecorator is a decorator for cc_library that supports bundling multiple libraries
@@ -370,11 +376,29 @@ func (bundle *bundleLibraryDecorator) linkerDeps(ctx DepsContext, deps Deps) Dep
 	includeRoots := bundle.BundleProperties.Root_modules.GetOrDefault(ctx, nil)
 	excludeRoots := bundle.BundleProperties.Exclude_root_modules.GetOrDefault(ctx, nil)
 
-	targets := ctx.Config().Targets[android.Android]
-	if len(targets) > 0 && ctx.Target().Arch.ArchType == targets[0].Arch.ArchType {
-		includeRoots = append(includeRoots, bundle.BundleProperties.Multilib.First.Root_modules...)
-		excludeRoots = append(excludeRoots, bundle.BundleProperties.Multilib.First.Exclude_root_modules...)
+	isFirst := ctx.Target().Arch.ArchType == ctx.Config().AndroidFirstDeviceTarget.Arch.ArchType
+	if isFirst {
+		includeRoots = append(includeRoots, bundle.BundleProperties.Multilib.First.Root_modules.GetOrDefault(ctx, nil)...)
+		excludeRoots = append(excludeRoots, bundle.BundleProperties.Multilib.First.Exclude_root_modules.GetOrDefault(ctx, nil)...)
 	}
+
+	if ctx.Config().IgnorePrefer32OnDevice() {
+		// "prefer32" is treated like "first" if IgnorePrefer32OnDevice
+		if isFirst {
+			includeRoots = append(includeRoots, bundle.BundleProperties.Multilib.Prefer32.Root_modules.GetOrDefault(ctx, nil)...)
+			excludeRoots = append(excludeRoots, bundle.BundleProperties.Multilib.Prefer32.Exclude_root_modules.GetOrDefault(ctx, nil)...)
+		}
+	} else {
+		// "prefer32" works with "lib32" if it exists, "lib64" otherwise.
+		hasLib32 := len(android.FirstTarget(ctx.Config().Targets[android.Android], "lib32")) > 0
+		if (hasLib32 && ctx.Target().Arch.ArchType.Multilib == "lib32") || (!hasLib32 && ctx.Target().Arch.ArchType.Multilib == "lib64") {
+			includeRoots = append(includeRoots, bundle.BundleProperties.Multilib.Prefer32.Root_modules.GetOrDefault(ctx, nil)...)
+			excludeRoots = append(excludeRoots, bundle.BundleProperties.Multilib.Prefer32.Exclude_root_modules.GetOrDefault(ctx, nil)...)
+		}
+	}
+
+	includeRoots = android.FirstUniqueStrings(includeRoots)
+	excludeRoots = android.FirstUniqueStrings(excludeRoots)
 
 	for _, root := range android.RemoveListFromList(includeRoots, excludeRoots) {
 		if ctx.OtherModuleExists(root) {
