@@ -118,7 +118,7 @@ func TestStartCIPDProxyServer_FailureResetsTerminal(t *testing.T) {
 		Status:  stat,
 	}}
 
-	expectedErr := "reading from cipd process"
+	expectedErr := "malformed output"
 
 	d := startCIPDProxyServer(ctx, config)
 	runningErr := d.ensureRunning(config)
@@ -262,6 +262,7 @@ case "$cmd" in
       fi
     done
     echo "CIPD_PROXY_URL=unix://$sock"
+    exec >&- # Close STDOUT
     exec sleep 100
     ;;
   *)
@@ -500,6 +501,7 @@ case "$cmd" in
       fi
     done
     echo "CIPD_PROXY_URL=unix://$sock"
+    exec >&- # Close STDOUT
     exec sleep 100
     ;;
   *)
