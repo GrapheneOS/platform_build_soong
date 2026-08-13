@@ -171,6 +171,7 @@ func startCIPDProxyServer(ctx Context, config Config) *daemon {
 		cipdArgs := []string{
 			"proxy", "-proxy-policy", cipdProxyPolicyPath,
 			"-log-level", "warning",
+			"-read-only-cache-dir", absPath(ctx, "cipd_cache"),
 			"-unix-socket", addr.Name,
 		}
 		if config.cipdAuthConfig != CIPD_AUTH_DISABLE {
@@ -250,7 +251,6 @@ func startCIPDProxyServer(ctx Context, config Config) *daemon {
 				return err
 			}
 			config.environ.Set(cipdProxyUrlKey, "unix://"+addr.Name)
-			config.environ.Set("CIPD_READ_ONLY_CACHE_DIR", absPath(ctx, "cipd_cache"))
 			ctx.Verbosef("Started CIPD proxy listening on %s", addr.Name)
 			return nil
 		},
