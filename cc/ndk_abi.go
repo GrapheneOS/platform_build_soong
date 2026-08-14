@@ -19,12 +19,8 @@ import (
 )
 
 func init() {
-	// NDK ABI diff runs stg and stgdiff build rules, and requires a list of all public headers.
-	// This list is created by a singleton that uses ctx.VistiAllModuleProxies to collate
-	// the list of public headers (ndk_headers module type).
-	// Such collation is not compatible with partial-analysis at the momemnt.
-	android.RegisterParallelSingletonType("ndk_abi_dump", NdkAbiDumpSingleton).SkipPartial()
-	android.RegisterParallelSingletonType("ndk_abi_diff", NdkAbiDiffSingleton).SkipPartial()
+	android.RegisterParallelSingletonType("ndk_abi_dump", NdkAbiDumpSingleton)
+	android.RegisterParallelSingletonType("ndk_abi_diff", NdkAbiDiffSingleton)
 }
 
 func getNdkAbiDumpInstallBase(ctx android.PathContext) android.OutputPath {
