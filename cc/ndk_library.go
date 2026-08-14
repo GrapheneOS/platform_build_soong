@@ -211,6 +211,10 @@ func getNDKKnownLibs(config android.Config) *[]string {
 }
 
 func ndkLibsMutator(ctx android.BottomUpMutatorContext) {
+	if ctx.ModuleType() == "ndk_headers" {
+		ctx.AppendMandatoryAnalysisTargets([]string{ctx.ModuleName()})
+		return
+	}
 	if !strings.HasSuffix(ctx.ModuleName(), ndkLibrarySuffix) {
 		return
 	}
