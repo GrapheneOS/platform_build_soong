@@ -667,7 +667,14 @@ func (b *bottomUpMutatorContext) AddHostToolDependencies(tools ...string) {
 			continue
 		}
 		b.addedHostToolDeps[tool] = struct{}{}
-		b.AddFarVariationDependencies(b.Config().BuildOSTarget.Variations(), HostToolDepTag, tool)
+		target := b.Config().BuildOSTarget
+		if b.Config().IsEnvTrue("HOST_PREFER_32_BIT") && b.Config().BuildOSHas32Target {
+			switch tool {
+			case "dex2oat", "dex2oatd", "profman", "profmand", "hiddenapi", "hiddenapid":
+				target = b.Config().BuildOS32Target
+			}
+		}
+		b.AddFarVariationDependencies(target.Variations(), HostToolDepTag, tool)
 	}
 }
 

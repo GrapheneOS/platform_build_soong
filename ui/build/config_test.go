@@ -1172,3 +1172,104 @@ func TestGetMetricsUploaderApp(t *testing.T) {
 		})
 	}
 }
+
+func TestSisoBuildLabel(t *testing.T) {
+	testCases := []struct {
+		name     string
+		environ  map[string]string
+		expected string
+	}{
+		{
+			name: "Feature Disabled",
+			environ: map[string]string{
+				"USE_SISO_LABEL":       "false",
+				"SISO_BUILD_LABEL":     "should-be-ignored",
+				"TARGET_PRODUCT":       "aosp_arm64",
+				"TARGET_BUILD_VARIANT": "userdebug",
+			},
+			expected: "",
+		},
+		{
+			name: "Explicit SISO_BUILD_LABEL",
+			environ: map[string]string{
+				"USE_SISO_LABEL":       "true",
+				"SISO_BUILD_LABEL":     "custom-build-label",
+				"TARGET_PRODUCT":       "aosp_arm64",
+				"TARGET_BUILD_VARIANT": "userdebug",
+			},
+			expected: "custom-build-label",
+		},
+		{
+			name: "Explicit SISO_CURRENT_LABEL fallback",
+			environ: map[string]string{
+				"USE_SISO_LABEL":       "true",
+				"SISO_CURRENT_LABEL":   "legacy-label-override",
+				"TARGET_PRODUCT":       "aosp_arm64",
+				"TARGET_BUILD_VARIANT": "userdebug",
+			},
+			expected: "legacy-label-override",
+		},
+		{
+			name: "Derive from TargetProduct and Variant",
+			environ: map[string]string{
+				"USE_SISO_LABEL":       "true",
+				"TARGET_PRODUCT":       "aosp_cf_x86_64_only_phone",
+				"TARGET_BUILD_VARIANT": "userdebug",
+			},
+			expected: "aosp_cf_x86_64_only_phone-userdebug",
+		},
+		{
+			name: "Derive with TARGET_RELEASE",
+			environ: map[string]string{
+				"USE_SISO_LABEL":       "true",
+				"TARGET_PRODUCT":       "aosp_cf_x86_64_only_phone",
+				"TARGET_RELEASE":       "trunk_staging",
+				"TARGET_BUILD_VARIANT": "userdebug",
+			},
+			expected: "aosp_cf_x86_64_only_phone-trunk_staging-userdebug",
+		},
+	}
+
+	for _, tt := range testCases {
+		t.Run(tt.name, func(t *testing.T) {
+			env := Environment{}
+			for k, v := range tt.environ {
+				env.Set(k, v)
+			}
+			c := &configImpl{
+				environ: &env,
+			}
+			got := c.computeSisoBuildLabel()
+			if got != tt.expected {
+				t.Errorf("got=%v; want=%v", got, tt.expected)
+			}
+		})
+	}
+}
+
+func TestSisoBuildLabelDoubleCall(t *testing.T) {
+	env := Environment{}
+	env.Set("USE_SISO_LABEL", "true")
+	env.Set("SISO_BUILD_LABEL", "double-call-test-label")
+
+	c := &configImpl{
+		environ: &env,
+	}
+
+	// First call should perform the destructive read and return the label.
+	got1 := c.computeSisoBuildLabel()
+	if got1 != "double-call-test-label" {
+		t.Errorf("first call: got=%v; want=double-call-test-label", got1)
+	}
+
+	// Verify the true poisonous label was actually destroyed.
+	if _, ok := c.environ.Get("SISO_BUILD_LABEL"); ok {
+		t.Errorf("SISO_BUILD_LABEL was not unset from the environment after the first call")
+	}
+
+	// Second call should securely return the cached label despite the missing env var.
+	got2 := c.computeSisoBuildLabel()
+	if got2 != "double-call-test-label" {
+		t.Errorf("second call: got=%v; want=double-call-test-label", got2)
+	}
+}

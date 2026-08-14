@@ -24,6 +24,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"text/template"
 
 	"android/soong/remoteexec"
@@ -74,19 +75,6 @@ func getRBEVars(ctx Context, config Config) map[string]string {
 		"RBE_max_listen_size_kb": strconv.Itoa(16 * 1024),
 		"RBE_platform":           config.rbePlatform(),
 		"RBE_container_image":    config.rbeContainerImage(),
-	}
-	if config.StartReproxy() {
-		dir := absPath(ctx, config.rbeTmpDir())
-		base := fmt.Sprintf("reproxy_%v.sock", rbeRandPrefix)
-		socketPath := filepath.Join(dir, base)
-
-		rbeConnAddr, err := paths.SocketAddrFactory(socketPath, paths.UsedInNsjail)
-		if err != nil {
-			ctx.Fatalf("Error retrieving socket address: %v", err)
-			return nil
-		}
-		ctx.RBEConnAddr = rbeConnAddr
-		vars["RBE_server_address"] = fmt.Sprintf("unix://%v", rbeConnAddr.Name)
 	}
 
 	rf := 1.0
@@ -270,58 +258,109 @@ func createSisoCredsHelper(ctx Context, config Config) (string, error) {
 	return "build/soong/scripts/siso-creds-helper.py", err
 }
 
-func startRBEproxy(ctx Context, config Config) {
-	e := ctx.BeginTrace(metrics.RunSetupTool, "rbe_bootstrap")
-	defer e.End()
+func startRBEproxy(ctx Context, prereqs func() error, config Config) *daemon {
+	var (
+		cmd          *Cmd
+		rbeProxyAddr *paths.SocketAddr
+	)
 
-	ctx.Status.Status("Starting rbe...")
-	executable := config.SisoBin()
-	rbeProxyAddr, err := getRBEproxySocket(config)
-	if err != nil {
-		ctx.Fatal(err)
-	}
-	ctx.RBEProxyAddr = rbeProxyAddr
-	config.environ.Set("RBE_PROXY_ADDR", "unix://"+rbeProxyAddr.Name)
-	args := []string{
-		"proxy",
-		"--addr", fmt.Sprintf("unix://%s", rbeProxyAddr.Name),
-	}
-	authType, _ := config.rbeAuth()
-	switch authType {
-	case "RBE_credentials_helper":
-		helper, err := createSisoCredsHelper(ctx, config)
-		if err != nil {
-			ctx.Fatalf("Failed to create credential helper script: %v\n", err)
+	startProxy := func() error {
+		if err := prereqs(); err != nil {
+			return err
 		}
-		config.environ.Set("SISO_CREDENTIAL_HELPER", helper)
-	case "RBE_use_google_prod_creds":
-		ctx.Printf("Using google prod credentials\n")
-	default:
-		config.environ.Set("SISO_CREDENTIAL_HELPER", "google-application-default")
-		ctx.Printf("Using google application default credentials\n")
-	}
-	if instance, ok := config.environ.Get("RBE_instance"); ok {
-		args = append(args, "--reapi_instance", instance)
-	}
-	if service, ok := config.environ.Get("RBE_service"); ok {
-		// Pass the actual service to siso proxy.
-		args = append(args, "--reapi_address", service)
-	}
-	if project := getRBEProject(ctx, config); project != "" {
-		args = append(args, "--project", project)
+
+		ctx.Status.Status("Starting rbe...")
+
+		executable := config.SisoBin()
+		addr, err := getRBEproxySocket(config)
+		if err != nil {
+			return err
+		}
+		rbeProxyAddr = addr
+
+		args := []string{
+			"proxy",
+			"--addr", fmt.Sprintf("unix://%s", addr.Name),
+		}
+		authType, _ := config.rbeAuth()
+		switch authType {
+		case "RBE_credentials_helper":
+			helper, err := createSisoCredsHelper(ctx, config)
+			if err != nil {
+				return fmt.Errorf("failed to create credential helper script: %w", err)
+			}
+			config.environ.Set("SISO_CREDENTIAL_HELPER", helper)
+		case "RBE_use_google_prod_creds":
+			ctx.Printf("Using google prod credentials\n")
+		default:
+			config.environ.Set("SISO_CREDENTIAL_HELPER", "google-application-default")
+			ctx.Printf("Using google application default credentials\n")
+		}
+		if instance, ok := config.environ.Get("RBE_instance"); ok {
+			args = append(args, "--reapi_instance", instance)
+		}
+		if service, ok := config.environ.Get("RBE_service"); ok {
+			// Pass the actual service to siso proxy.
+			args = append(args, "--reapi_address", service)
+		}
+		if project := getRBEProject(ctx, config); project != "" {
+			args = append(args, "--project", project)
+		}
+
+		c := Command(ctx, config, nil, "startRbeproxy bootstrap", executable, args...)
+		ctx.Printf("Starting RBE proxy\n")
+		ctx.Verbosef("RBE proxy command: %s\n", c)
+		c.Stdin = strings.NewReader("")
+		c.Stdout = os.Stdout
+		c.Stderr = os.Stderr
+
+		if err := c.Start(); err != nil {
+			return fmt.Errorf("unable to start siso proxy\nFAILED: siso proxy failed with: %w", err)
+		}
+		cmd = c
+		return nil
 	}
 
-	cmd := Command(ctx, config, e, "startRbeproxy bootstrap", executable, args...)
-	ctx.Printf("Starting RBE proxy\n")
-	ctx.Verbosef("RBE proxy command: %s\n", cmd)
-	cmd.Stdin = strings.NewReader("")
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	ready := make(chan error, 1)
+	go func() {
+		e := ctx.BeginTrace(metrics.RunSetupTool, "startRBEproxy")
+		defer e.End()
 
-	if err := cmd.Start(); err != nil {
-		ctx.Fatalf("Unable to start siso proxy\nFAILED: siso proxy failed with: %v\n%s\n", err)
+		ready <- startProxy()
+	}()
+	waitForStart := sync.OnceValue(func() error { return <-ready })
+
+	return &daemon{
+		name: "rbe proxy",
+		ensureRunning: func(config Config) error {
+			if err := waitForStart(); err != nil {
+				return err
+			}
+			if rbeProxyAddr != nil {
+				config.environ.Set("RBE_PROXY_ADDR", "unix://"+rbeProxyAddr.Name)
+			}
+			return nil
+		},
+		stop: func() <-chan error {
+			done := make(chan error, 1)
+			go func() {
+				defer close(done)
+				_ = waitForStart()
+				if cmd != nil {
+					cmd.Kill()
+					cmd.Wait()
+				}
+				if rbeProxyAddr != nil {
+					if err := os.Remove(rbeProxyAddr.OriginalName); err != nil && !os.IsNotExist(err) {
+						ctx.Printf("failed to clean up rbe proxy socket %s: %v.\n", rbeProxyAddr.OriginalName, err)
+					}
+					rbeProxyAddr.Cleanup()
+				}
+				done <- nil
+			}()
+			return done
+		},
 	}
-	ctx.RBEProxyCmd = cmd
 }
 
 func getRBEproxySocket(config Config) (*paths.SocketAddr, error) {
@@ -363,41 +402,91 @@ func getRBEProject(ctx Context, config Config) string {
 	return project
 }
 
-func startSisoCollector(ctx Context, config Config) {
+func startSisoCollector(ctx Context, prereqs func() error, config Config) *daemon {
 	project := getRBEProject(ctx, config)
 	if project == "" {
-		return
+		return nil
 	}
 	if !config.Environment().IsEnvTrue("SOONG_SISO_COLLECTOR") {
-		return
+		return nil
 	}
 
-	e := ctx.BeginTrace(metrics.RunSetupTool, "siso_collector")
-	defer e.End()
+	var (
+		cmd               *Cmd
+		sisoCollectorAddr *paths.SocketAddr
+	)
 
-	ctx.Status.Status("Starting siso collector...")
-	executable := config.SisoBin()
-	sisoCollectorAddr, err := getSisoCollectorSocket(config)
-	if err != nil {
-		ctx.Fatal(err)
-	}
-	ctx.SisoCollectorAddr = sisoCollectorAddr
-	config.environ.Set("SISO_COLLECTOR_ADDR", "unix://"+sisoCollectorAddr.Name)
-	args := []string{
-		"collector",
-		"--collector_address", fmt.Sprintf("unix://%s", sisoCollectorAddr.Name),
-		"--project", project,
+	startCollector := func() error {
+		if err := prereqs(); err != nil {
+			return err
+		}
+
+		ctx.Status.Status("Starting siso collector...")
+		executable := config.SisoBin()
+		addr, err := getSisoCollectorSocket(config)
+		if err != nil {
+			return err
+		}
+		sisoCollectorAddr = addr
+
+		args := []string{
+			"collector",
+			"--collector_address", fmt.Sprintf("unix://%s", addr.Name),
+			"--project", project,
+		}
+
+		c := Command(ctx, config, nil, "startSisoCollector bootstrap", executable, args...)
+		ctx.Printf("Starting siso collector\n")
+		ctx.Verbosef("siso collector command: %s\n", c)
+		c.Stdin = strings.NewReader("")
+
+		if err := c.Start(); err != nil {
+			return fmt.Errorf("unable to start siso collector\nFAILED: siso collector failed with: %w", err)
+		}
+		cmd = c
+		return nil
 	}
 
-	cmd := Command(ctx, config, e, "startSisoCollector bootstrap", executable, args...)
-	ctx.Printf("Starting siso collector\n")
-	ctx.Verbosef("siso collector command: %s\n", cmd)
-	cmd.Stdin = strings.NewReader("")
+	ready := make(chan error, 1)
+	go func() {
+		e := ctx.BeginTrace(metrics.RunSetupTool, "startSisoCollector")
+		defer e.End()
 
-	if err := cmd.Start(); err != nil {
-		ctx.Fatalf("Unable to start siso collector\nFAILED: siso collector failed with: %v\n%s\n", err)
+		ready <- startCollector()
+	}()
+	waitForStart := sync.OnceValue(func() error { return <-ready })
+
+	return &daemon{
+		name: "siso collector",
+		ensureRunning: func(config Config) error {
+			if err := waitForStart(); err != nil {
+				return err
+			}
+			if sisoCollectorAddr != nil {
+				config.environ.Set("SISO_COLLECTOR_ADDR", "unix://"+sisoCollectorAddr.Name)
+			}
+			return nil
+		},
+		stop: func() <-chan error {
+			done := make(chan error, 1)
+			go func() {
+				defer close(done)
+				_ = waitForStart()
+				if cmd != nil {
+					cmd.Kill()
+					cmd.Wait()
+				}
+				if sisoCollectorAddr != nil {
+					if err := os.Remove(sisoCollectorAddr.OriginalName); err != nil && !os.IsNotExist(err) {
+						ctx.Printf("failed to clean up siso collector socket %s: %v.\n", sisoCollectorAddr.OriginalName, err)
+					}
+					sisoCollectorAddr.Cleanup()
+				}
+				done <- nil
+			}()
+			return done
+		},
 	}
-	ctx.SisoCollectorCmd = cmd
 }
 
 func getSisoCollectorSocket(config Config) (*paths.SocketAddr, error) {
@@ -413,65 +502,103 @@ func getSisoCollectorSocket(config Config) (*paths.SocketAddr, error) {
 	return addr, nil
 }
 
-func startReproxy(ctx Context, config Config) {
-	e := ctx.BeginTrace(metrics.RunSetupTool, "rbe_bootstrap")
-	defer e.End()
+func startReproxy(ctx Context, prereqs func() error, config Config) *daemon {
+	var rbeConnAddr *paths.SocketAddr
 
-	ctx.Status.Status("Starting rbe...")
-	cmdPath, err := rbeCommand(config, bootstrapCmd)
-	if err != nil {
-		ctx.Fatal(err)
-	}
-	cmd := Command(ctx, config, e, "startReproxy bootstrap", cmdPath)
+	startReproxyBootstrap := func() error {
+		if prereqs != nil {
+			if err := prereqs(); err != nil {
+				return err
+			}
+		}
 
-	if output, err := cmd.CombinedOutput(); err != nil {
-		ctx.Fatalf("Unable to start RBE reproxy\nFAILED: RBE bootstrap failed with: %v\n%s\n", err, output)
-	}
-}
+		ctx.Status.Status("Starting rbe...")
 
-func stopRBE(ctx Context, config Config) {
-	var output []byte
-	if config.StartReproxy() {
+		dir := absPath(ctx, config.rbeTmpDir())
+		base := fmt.Sprintf("reproxy_%v.sock", rbeRandPrefix)
+		socketPath := filepath.Join(dir, base)
+
+		addr, err := paths.SocketAddrFactory(socketPath, paths.UsedInNsjail)
+		if err != nil {
+			return fmt.Errorf("error retrieving socket address: %w", err)
+		}
+		rbeConnAddr = addr
+
 		cmdPath, err := rbeCommand(config, bootstrapCmd)
 		if err != nil {
-			ctx.Fatal(err)
+			return err
 		}
-		cmd := Command(ctx, config, nil, "stopRBE bootstrap", cmdPath, "-shutdown")
-		var err2 error
-		output, err2 = cmd.CombinedOutput()
-		if err2 != nil {
-			ctx.Fatalf("rbe bootstrap with shutdown failed with: %v\n%s\n", err2, output)
+		cmd := Command(ctx, config, nil, "startReproxy bootstrap", cmdPath)
+		cmd.Environment.Set("RBE_server_address", fmt.Sprintf("unix://%v", rbeConnAddr.Name))
+
+		if output, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("unable to start RBE reproxy\nFAILED: RBE bootstrap failed with: %w\n%s", err, output)
 		}
-		if ctx.RBEConnAddr != nil {
-			if err := os.Remove(ctx.RBEConnAddr.OriginalName); err != nil && !os.IsNotExist(err) {
-				ctx.Printf("failed to clean up reproxy socket %s: %v.\n", ctx.RBEConnAddr.OriginalName, err)
-			}
-			ctx.RBEConnAddr.Cleanup()
-		}
-	} else if config.StartRBEproxy() {
-		if ctx.RBEProxyCmd != nil {
-			ctx.RBEProxyCmd.Kill()
-		}
-		if ctx.RBEProxyAddr != nil {
-			if err := os.Remove(ctx.RBEProxyAddr.OriginalName); err != nil && !os.IsNotExist(err) {
-				ctx.Printf("failed to clean up rbe proxy socket %s: %v.\n", ctx.RBEProxyAddr.OriginalName, err)
-			}
-			ctx.RBEProxyAddr.Cleanup()
-		}
-		if ctx.SisoCollectorCmd != nil {
-			ctx.SisoCollectorCmd.Kill()
-		}
-		if ctx.SisoCollectorAddr != nil {
-			if err := os.Remove(ctx.SisoCollectorAddr.OriginalName); err != nil && !os.IsNotExist(err) {
-				ctx.Printf("failed to clean up siso collector socket %s: %v.\n", ctx.SisoCollectorAddr.OriginalName, err)
-			}
-			ctx.SisoCollectorAddr.Cleanup()
-		}
+		return nil
 	}
 
-	if !config.Environment().IsEnvTrue("ANDROID_QUIET_BUILD") && len(output) > 0 {
-		ctx.PrintFinal("\n")
-		ctx.PrintFinal(string(output))
+	ready := make(chan error, 1)
+	go func() {
+		e := ctx.BeginTrace(metrics.RunSetupTool, "startReproxy")
+		defer e.End()
+
+		ready <- startReproxyBootstrap()
+	}()
+	waitForStart := sync.OnceValue(func() error { return <-ready })
+
+	stopOnce := sync.OnceValue(func() error {
+		cmdPath, err := rbeCommand(config, bootstrapCmd)
+		if err != nil {
+			return err
+		}
+		cmd := Command(ctx, config, nil, "stopRBE bootstrap", cmdPath, "-shutdown")
+		if rbeConnAddr != nil {
+			cmd.Environment.Set("RBE_server_address", fmt.Sprintf("unix://%v", rbeConnAddr.Name))
+		}
+		output, err := cmd.CombinedOutput()
+		if !config.Environment().IsEnvTrue("ANDROID_QUIET_BUILD") && len(output) > 0 {
+			ctx.PrintFinal("\n")
+			ctx.PrintFinal(string(output))
+		}
+		if rbeConnAddr != nil {
+			if rmErr := os.Remove(rbeConnAddr.OriginalName); rmErr != nil && !os.IsNotExist(rmErr) {
+				ctx.Printf("failed to clean up reproxy socket %s: %v.\n", rbeConnAddr.OriginalName, rmErr)
+			}
+			rbeConnAddr.Cleanup()
+		}
+		if err != nil {
+			return fmt.Errorf("rbe bootstrap with shutdown failed with: %w\n%s", err, output)
+		}
+
+		e := ctx.BeginTrace(metrics.RunShutdownTool, "dumpRBEMetrics")
+		defer e.End()
+
+		if err := dumpRBEMetrics(config, filepath.Join(config.LogsDir(), rbeMetricsPBFilename)); err != nil {
+			ctx.Printf("failed to dump RBE metrics: %v\n", err)
+		}
+		return nil
+	})
+
+	return &daemon{
+		name: "reproxy",
+		ensureRunning: func(config Config) error {
+			if err := waitForStart(); err != nil {
+				return err
+			}
+			if rbeConnAddr != nil {
+				config.environ.Set("RBE_server_address", fmt.Sprintf("unix://%v", rbeConnAddr.Name))
+			}
+			return nil
+		},
+		stop: func() <-chan error {
+			done := make(chan error, 1)
+			go func() {
+				defer close(done)
+				_ = waitForStart()
+				done <- stopOnce()
+			}()
+			return done
+		},
 	}
 }
 
@@ -512,34 +639,6 @@ func dumpRBEMetrics(config Config, filename string) error {
 		return fmt.Errorf("failed to copy %q to %q: %w", metricsFile, filename, err)
 	}
 	return nil
-}
-
-// DumpRBEMetrics creates a metrics protobuf file containing RBE related metrics.
-// The protobuf file is created if RBE is enabled and the proxy service has
-// started. The proxy service is shutdown in order to dump the RBE metrics to the
-// protobuf file.
-func DumpRBEMetrics(ctx Context, config Config, filename string) {
-	e := ctx.BeginTrace(metrics.RunShutdownTool, "dump_rbe_metrics")
-	defer e.End()
-
-	// Remove the previous metrics file in case there is a failure or RBE has been
-	// disable for this run.
-	os.Remove(filename)
-
-	// If RBE is not enabled then there are no metrics to generate.
-	// If RBE does not require to start, the RBE proxy maybe started
-	// manually for debugging purpose and can generate the metrics
-	// afterwards.
-	if !config.StartReproxy() {
-		return
-	}
-
-	// Stop the proxy first in order to generate the RBE metrics protobuf file.
-	stopRBE(ctx, config)
-
-	if err := dumpRBEMetrics(config, filename); err != nil {
-		ctx.Fatal(err)
-	}
 }
 
 // PrintOutDirWarning prints a warning to indicate to the user that

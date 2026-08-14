@@ -504,7 +504,11 @@ var _ android.AllowDisabledModuleDependency = Dex2oatDepTag
 // android.RegistrationContext.FinalDepsMutators.
 func RegisterToolDeps(ctx android.BottomUpMutatorContext) {
 	dex2oatBin := Dex2oatModuleName(ctx.Config())
-	v := ctx.Config().BuildOSTarget.Variations()
+	target := ctx.Config().BuildOSTarget
+	if ctx.Config().IsEnvTrue("HOST_PREFER_32_BIT") && ctx.Config().BuildOSHas32Target {
+		target = ctx.Config().BuildOS32Target
+	}
+	v := target.Variations()
 	ctx.AddFarVariationDependencies(v, Dex2oatDepTag, dex2oatBin)
 	ctx.AddHostToolDependencies("profman")
 }
