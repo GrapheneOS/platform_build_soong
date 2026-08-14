@@ -3102,7 +3102,7 @@ func CreateCommonLinkableInfo(ctx android.ModuleContext, mod VersionedLinkableIn
 		vi.AllStubsVersions()
 	}
 
-	if mod.IsLlndk() && !mod.IsVndkPrebuiltLibrary() {
+	if mod.HasLlndkStubs() && !mod.IsVndkPrebuiltLibrary() {
 		// This matches the logic in llndkLibrariesTxtSingleton.GenerateBuildActions()
 		// which consumes this field.
 		info.LlndkTxtFilename = mod.LlndkFilename()
