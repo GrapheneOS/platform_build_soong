@@ -373,3 +373,30 @@ func TestWholeStaticLibPrebuilts(t *testing.T) {
 	android.AssertStringDoesContain(t, "missing flag for baz.o",
 		libtransitiveWithSrcs.Args["arObjs"], bazObj.Output.String())
 }
+
+func TestExportHeaderLibHeadersOrderOnlyDeps(t *testing.T) {
+	t.Parallel()
+	result := PrepareForIntegrationTestWithCc.RunTestWithBp(t, `
+		cc_library_headers {
+			name: "libheaders",
+			export_include_dirs: ["my_include"],
+		}
+
+		cc_library_shared {
+			name: "libmid",
+			srcs: ["mid.c"],
+			header_libs: ["libheaders"],
+			export_header_lib_headers: ["libheaders"],
+		}
+
+		cc_library {
+			name: "libuser",
+			srcs: ["user.c"],
+			shared_libs: ["libmid"],
+		}
+	`)
+
+	userCompile := result.ModuleForTests(t, "libuser", "android_arm64_armv8-a_static").Rule("cc")
+	android.AssertStringListContains(t, "expected header include dir phony in order-only deps",
+		userCompile.OrderOnly.Strings(), "cc_include_dir_my_include")
+}
