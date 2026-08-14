@@ -53,7 +53,7 @@ func shouldRunCIPDProxy(ctx Context, config Config) bool {
 	return true
 }
 
-func checkAuth(ctx Context, config Config) error {
+func checkCIPDAuth(ctx Context, config Config) error {
 	e := ctx.BeginTrace(metrics.RunSetupTool, "cipdAuthCheck")
 	defer e.End()
 
@@ -97,14 +97,14 @@ func checkAuth(ctx Context, config Config) error {
 			}
 
 			ctx.Println()
-			ctx.Printf("$ %s auth-info", cipdExe)
+			ctx.Printf("$ %s auth-info %s", cipdExe, authArg)
 			out, _ = Command(ctx, config, nil, "cipd auth-info", cipdExe, "auth-info", authArg).CombinedOutput()
 			printPrefixed(out)
 
 			ctx.Println()
 			ctx.Printf("For Googlers see go/android-cipd-auth.")
 			ctx.Println()
-			ctx.Printf("Otherwise, if you are using `gcloud` for auth, run:")
+			ctx.Printf("Otherwise run:")
 			ctx.Printf("   gcloud auth application-default login --disable-quota-project")
 			ctx.Println()
 			ctx.Printf("And try again.")
@@ -129,7 +129,6 @@ func checkAuth(ctx Context, config Config) error {
 }
 
 func startCIPDProxyServer(ctx Context, config Config) *daemon {
-
 	const authArg = "-application-default-credentials=allow"
 
 	cipdExe := cipdPath(config)
@@ -142,7 +141,7 @@ func startCIPDProxyServer(ctx Context, config Config) *daemon {
 	)
 
 	startProxy := func() error {
-		if err := checkAuth(ctx, config); err != nil {
+		if err := checkCIPDAuth(ctx, config); err != nil {
 			return err
 		}
 

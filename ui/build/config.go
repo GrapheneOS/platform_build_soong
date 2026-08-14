@@ -560,7 +560,7 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 		ret.environ.Set("SOONG_USE_PARTIAL_COMPILE", value)
 	}
 
-	ret.cipdAuthConfig = CIPD_AUTH_SKIP
+	ret.cipdAuthConfig = CIPD_AUTH_DISABLE
 	if value, ok := ret.environ.Get(CipdAuthConfigEnvVar); ok && value != "" {
 		switch value {
 		case "skip", "check", "require", "disable":
