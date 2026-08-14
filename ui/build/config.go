@@ -230,6 +230,7 @@ type configImpl struct {
 	SisoBoolVars   map[string]bool
 
 	cartfsEndpoint string
+	abfsEndpoint   string
 
 	// cached value to avoid process spawning
 	useABFSMu sync.Mutex
@@ -531,6 +532,10 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 	// If CARTFS_ENDPOINT is set, use it.
 	if value, ok := ret.environ.Get("CARTFS_ENDPOINT"); ok {
 		ret.cartfsEndpoint = value
+	}
+	// If ABFS_ENDPOINT is set, use it.
+	if value, ok := ret.environ.Get("ABFS_ENDPOINT"); ok {
+		ret.abfsEndpoint = value
 	}
 
 	if distDir, ok := ret.environ.Get("DIST_DIR"); ok {
@@ -2413,6 +2418,10 @@ func (c *configImpl) SisoConfigDir() string {
 
 func (c *configImpl) CartFSEndpoint() string {
 	return c.cartfsEndpoint
+}
+
+func (c *configImpl) ABFSEndpoint() string {
+	return c.abfsEndpoint
 }
 
 func (c *configImpl) SetEmptyNinjaFile(v bool) {

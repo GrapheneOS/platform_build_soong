@@ -109,6 +109,9 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 		if value := config.CartFSEndpoint(); value != "" {
 			args = append(args, fmt.Sprintf("--cartfs_endpoint=%s", value))
 		}
+		if value := config.ABFSEndpoint(); value != "" {
+			args = append(args, fmt.Sprintf("--abfs_endpoint=%s", value))
+		}
 		// b/374179435
 		if config.BuildBrokenMissingOutputs() {
 			// By default, Siso treats missing outputs as errors.
