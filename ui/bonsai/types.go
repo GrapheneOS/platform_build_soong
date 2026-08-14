@@ -14,8 +14,20 @@
 
 package bonsai
 
+const (
+	BonsaiSentinelDisabled = "#DISABLED\n"
+	BonsaiSentinelDenylist = "#MODE:DENYLIST\n"
+)
+
+type BonsaiRunMode int
+
+const (
+	BonsaiDisabled BonsaiRunMode = iota
+	BonsaiDryRun
+	BonsaiEnabled
+)
+
 type Config interface {
-	DistDir() string
 	OutDir() string
 	Dist() bool
 	LogsDir() string

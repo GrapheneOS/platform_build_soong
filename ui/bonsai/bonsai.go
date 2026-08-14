@@ -24,37 +24,25 @@ import (
 	"github.com/google/blueprint/pathtools"
 )
 
-func resolveFile(envVal string, fallbacks ...string) string {
-	if envVal != "" {
-		if _, err := os.Stat(envVal); err == nil {
-			return envVal
-		}
+func sortedKeys(m map[string]bool) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
 	}
-	for _, fb := range fallbacks {
-		if fb != "" {
-			if _, err := os.Stat(fb); err == nil {
-				return fb
-			}
-		}
-	}
-	return ""
+	sort.Strings(keys)
+	return keys
 }
 
-func writeDisabledFilterFile(config Config) {
-	filterFile := filepath.Join(config.OutDir(), "bonsai_filter.txt")
-	pathtools.WriteFileIfChanged(filterFile, []byte("# BONSAI_DISABLED\n"), 0644)
+func writeFilterFile(config Config, content string) {
+	pathtools.WriteFileIfChanged(filepath.Join(config.OutDir(), "bonsai_filter.txt"), []byte(content), 0644)
 }
 
-func writeDisabledSummary(config Config, reason string) {
-	if config.Dist() {
-		bonsaiLogDir := filepath.Join(config.LogsDir(), "bonsai")
-		os.MkdirAll(bonsaiLogDir, 0755)
-		summary := BonsaiDebugSummary{
-			Active:         false,
-			DisabledReason: reason,
-		}
-		if sumData, _ := json.MarshalIndent(summary, "", "  "); len(sumData) > 0 {
-			pathtools.WriteFileIfChanged(filepath.Join(bonsaiLogDir, "bonsai_debug_summary.json"), sumData, 0644)
+func writeSummary(config Config, summary BonsaiDebugSummary) {
+	if config.Dist() || config.LogsDir() != "" {
+		logDir := filepath.Join(config.LogsDir(), "bonsai")
+		os.MkdirAll(logDir, 0755)
+		if data, _ := json.MarshalIndent(summary, "", "  "); len(data) > 0 {
+			pathtools.WriteFileIfChanged(filepath.Join(logDir, "bonsai_debug_summary.json"), data, 0644)
 		}
 	}
 }
@@ -72,95 +60,110 @@ func RunGenerator(ctx Context, config Config) {
 // RunBonsaiGenerator parses Gerrit CHANGE_INFO and produces out/bonsai_filter.txt
 func RunBonsaiGenerator(ctx Context, config Config) {
 	if !BonsaiShouldRun(config) {
-		writeDisabledFilterFile(config)
+		writeFilterFile(config, BonsaiSentinelDisabled)
 		return
 	}
-	filterFile := filepath.Join(config.OutDir(), "bonsai_filter.txt")
 
-	ciPath := resolveFile(os.Getenv("CHANGE_INFO"))
-
-	summary := BonsaiDebugSummary{Active: false}
-
+	ciPath := os.Getenv("CHANGE_INFO")
 	data, err := os.ReadFile(ciPath)
 	if err != nil {
-		writeDisabledFilterFile(config)
-		writeDisabledSummary(config, "Could not read CHANGE_INFO file (tried env CHANGE_INFO and default fallbacks)")
-		ctx.Verbosef("[Bonsai] Disabled: Could not read CHANGE_INFO at %s", ciPath)
+		writeFilterFile(config, BonsaiSentinelDisabled)
+		writeSummary(config, BonsaiDebugSummary{DisabledReason: "Could not read CHANGE_INFO file"})
 		return
 	}
 	var ci changeInfo
 	if err := json.Unmarshal(data, &ci); err != nil {
-		writeDisabledFilterFile(config)
-		writeDisabledSummary(config, "Could not parse CHANGE_INFO JSON file at "+ciPath)
-		ctx.Fatalf("[Bonsai] Failed to parse CHANGE_INFO JSON file at %s: %v", ciPath, err)
+		writeFilterFile(config, BonsaiSentinelDisabled)
+		writeSummary(config, BonsaiDebugSummary{DisabledReason: "Could not parse CHANGE_INFO"})
+		if ctx != nil {
+			ctx.Fatalf("[Bonsai] Failed to parse CHANGE_INFO JSON file at %s: %v", ciPath, err)
+		}
+		return
+	}
+
+	directive := getPruningDirectiveFromChangeInfo(&ci)
+	if directive == pruningDisabled {
+		writeFilterFile(config, BonsaiSentinelDisabled)
+		writeSummary(config, BonsaiDebugSummary{DisabledReason: "Explicitly disabled via TEST_SUITE_PRUNING=false"})
 		return
 	}
 
 	changedFiles := extractChangedFiles(&ci)
 	if len(changedFiles) == 0 {
-		writeDisabledFilterFile(config)
-		writeDisabledSummary(config, "CHANGE_INFO contained 0 changed files")
+		writeFilterFile(config, BonsaiSentinelDisabled)
+		writeSummary(config, BonsaiDebugSummary{DisabledReason: "CHANGE_INFO contained 0 changed files"})
 		return
 	}
-	summary.ChangedFiles = changedFiles
 
-	knownTMs := loadKnownTestMappings(config)
-	tmSet := make(map[string]bool)
-	for _, cf := range changedFiles {
-		for _, tm := range getTestMappingPaths(cf, knownTMs) {
-			tmSet[tm] = true
-		}
-	}
-	for tm := range tmSet {
-		summary.TestMappingsFound = append(summary.TestMappingsFound, tm)
-	}
-	sort.Strings(summary.TestMappingsFound)
-
+	// Resolve test groups and CLI overrides from BUILD_CONTEXT.
 	targetGroups := make(map[string]bool)
 	extractedTests, visited := make(map[string]bool), make(map[string]bool)
 
-	var bcData []byte
-	bcPath := resolveFile(os.Getenv("BUILD_CONTEXT"))
+	bcPath := os.Getenv("BUILD_CONTEXT")
+	var includedFilters []string
 	if bcPath != "" {
-		bcData, _ = os.ReadFile(bcPath)
-		summary.IncludedFilters = parseBuildContextFilters(ctx, bcData, targetGroups, extractedTests)
+		if bcData, err := os.ReadFile(bcPath); err == nil {
+			includedFilters = parseBuildContextFilters(ctx, bcData, targetGroups, extractedTests)
+		}
 	}
 	if len(targetGroups) == 0 {
 		targetGroups["presubmit"] = true
 	}
 
-	for g := range targetGroups {
-		summary.TestMappingGroups = append(summary.TestMappingGroups, g)
+	// Extract tests from TEST_MAPPINGs of changed directories.
+	knownTMs := loadKnownTestMappings(config)
+	var testMappingsFound []string
+	tmSet := make(map[string]bool)
+	for _, cf := range changedFiles {
+		for _, tm := range getTestMappingPaths(cf, knownTMs) {
+			if !tmSet[tm] {
+				tmSet[tm] = true
+				testMappingsFound = append(testMappingsFound, tm)
+			}
+		}
 	}
-	sort.Strings(summary.TestMappingGroups)
+	sort.Strings(testMappingsFound)
 
-	for _, tm := range summary.TestMappingsFound {
+	for _, tm := range testMappingsFound {
 		parseTestMappingFile(ctx, tm, targetGroups, extractedTests, visited)
 	}
 
-	for t := range extractedTests {
-		summary.AllowlistedTests = append(summary.AllowlistedTests, t)
+	// Scan all TEST_MAPPINGs across ALL groups in the repository.
+	allTestMappingTests := make(map[string]bool)
+	visitedAll := make(map[string]bool)
+	for _, tm := range config.TestMappingFiles() {
+		parseTestMappingFile(nil, tm, nil, allTestMappingTests, visitedAll)
 	}
-	sort.Strings(summary.AllowlistedTests)
-	summary.Active = true
 
-	content := strings.Join(summary.AllowlistedTests, "\n")
-	if len(summary.AllowlistedTests) > 0 {
-		content += "\n"
-	}
-	pathtools.WriteFileIfChanged(filterFile, []byte(content), 0644)
-
-	if config.Dist() {
-		bonsaiLogDir := filepath.Join(config.LogsDir(), "bonsai")
-		os.MkdirAll(bonsaiLogDir, 0755)
-		if sumData, _ := json.MarshalIndent(summary, "", "  "); len(sumData) > 0 {
-			pathtools.WriteFileIfChanged(filepath.Join(bonsaiLogDir, "bonsai_debug_summary.json"), sumData, 0644)
-		}
-		pathtools.WriteFileIfChanged(filepath.Join(bonsaiLogDir, "bonsai_filter.txt"), []byte(content), 0644)
-		pathtools.WriteFileIfChanged(filepath.Join(bonsaiLogDir, "bonsai_input_change_info.json"), data, 0644)
-		if len(bcData) > 0 {
-			pathtools.WriteFileIfChanged(filepath.Join(bonsaiLogDir, "bonsai_input_build_context.json"), bcData, 0644)
+	// Differential denylist: all unselected tests across the repository.
+	var denylist []string
+	for t := range allTestMappingTests {
+		if !extractedTests[t] {
+			denylist = append(denylist, t)
 		}
 	}
-	ctx.Verbosef("[Bonsai] Found %d TEST_MAPPINGs, allowlisted %d tests.", len(summary.TestMappingsFound), len(summary.AllowlistedTests))
+	sort.Strings(denylist)
+
+	// Write output filter file.
+	enabled := directive == pruningEnabled
+	if enabled {
+		content := BonsaiSentinelDenylist + strings.Join(denylist, "\n")
+		if len(denylist) > 0 {
+			content += "\n"
+		}
+		writeFilterFile(config, content)
+	} else {
+		// Dry run mode
+		writeFilterFile(config, BonsaiSentinelDisabled)
+	}
+
+	writeSummary(config, BonsaiDebugSummary{
+		Active:            enabled,
+		ChangedFiles:      changedFiles,
+		TestMappingsFound: testMappingsFound,
+		TestMappingGroups: sortedKeys(targetGroups),
+		AllowlistedTests:  sortedKeys(extractedTests),
+		IncludedFilters:   includedFilters,
+		ExcludedFilters:   denylist,
+	})
 }

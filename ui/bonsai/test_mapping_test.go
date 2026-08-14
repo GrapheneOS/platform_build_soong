@@ -99,7 +99,7 @@ func TestParseTestMappingFile(t *testing.T) {
 		parseTestMappingFile(ctx, badTM, targetGroups, make(map[string]bool), make(map[string]bool))
 	}()
 	if len(ctx.logged) == 0 || !strings.Contains(ctx.logged[len(ctx.logged)-1], "Failed to parse TEST_MAPPING") {
-		t.Errorf("Expected parseTestMappingFile to log JSON error, got: %v", ctx.logged)
+		t.Errorf("Expected parseTestMappingFile to log JSON error via Fatalf, got: %v", ctx.logged)
 	}
 }
 
