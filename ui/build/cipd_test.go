@@ -560,7 +560,7 @@ func TestStartCIPDProxyServer_AuthCheckingBehaviors(t *testing.T) {
 				">> The caller doesn't have following role(s): READER",
 				">> Using UserCredentialsMethod (selected automatically)",
 				">> Not logged in.",
-				"if you are using `gcloud` for auth, run:",
+				"Otherwise run:",
 				"gcloud auth application-default login --disable-quota-project",
 				fmt.Sprintf("To skip this check entirely, set $%s=%s", CipdAuthConfigEnvVar, CIPD_AUTH_SKIP),
 			},
