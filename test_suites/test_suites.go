@@ -15,6 +15,7 @@
 package testsuites
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -107,6 +108,10 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 		"cts-sdv",
 	}
 
+	var totalModulesEvaluated int
+	prunedModules := make(map[string]bool)
+	retainedModules := make(map[string]bool)
+
 	// First pass: Identify base modules required by retained test_module_config modules.
 	// If a derived test module is retained, its base module must never be pruned.
 	requiredBaseModules := make(map[string]bool)
@@ -145,13 +150,16 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 		}
 
 		if tsm, ok := android.OtherModuleProvider(ctx, m, android.TestSuiteInfoProvider); ok {
+			totalModulesEvaluated++
 			installFilesProvider := android.GetInstallFilesCommon(commonInfo)
 
 			isBaseRequired := requiredBaseModules[m.Name()]
 
 			if !isBaseRequired && bonsai.isPruned(m.Name()) {
+				prunedModules[m.Name()] = true
 				return
 			}
+			retainedModules[m.Name()] = true
 
 			for _, testSuite := range tsm.TestSuites {
 				regularInstalledFiles[testSuite] = append(regularInstalledFiles[testSuite], installFilesProvider.InstallFiles...)
@@ -326,12 +334,16 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 	ctx.DistForGoal("ravenwood-tests", ravenwoodZip, ravenwoodListZip)
 
 	generatedPlaceholders := make(map[string]bool)
+	var prunedMacroSuites []string
+	var emptySuitesWithPlaceholder []string
 	for _, testSuiteConfig := range allTestSuiteConfigs {
 		if bonsai.isSuitePruned(testSuiteConfig.name) {
+			prunedMacroSuites = append(prunedMacroSuites, testSuiteConfig.name)
 			continue
 		}
 		files := slices.Clone(allTestSuiteInstalls[testSuiteConfig.name])
 		if len(files) == 0 && bonsai.enabled {
+			emptySuitesWithPlaceholder = append(emptySuitesWithPlaceholder, testSuiteConfig.name)
 			targetDst := android.PathForHostInstall(ctx, "testcases", testSuiteConfig.name, "placeholder.config")
 			if !generatedPlaceholders[targetDst.String()] {
 				generatePlaceholderConfig(ctx, targetDst)
@@ -349,10 +361,12 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 			sourceSuite = suite.SourceSuite
 		}
 		if bonsai.isSuitePruned(sourceSuite) && bonsai.isSuitePruned(suite.Name) {
+			prunedMacroSuites = append(prunedMacroSuites, suite.Name)
 			continue
 		}
 		files := slices.Clone(allTestSuiteInstalls[sourceSuite])
 		if len(files) == 0 && bonsai.enabled {
+			emptySuitesWithPlaceholder = append(emptySuitesWithPlaceholder, suite.Name)
 			subdir := compatSubdirs[sourceSuite]
 			if subdir == "" {
 				subdir = fmt.Sprintf("android-%s", sourceSuite)
@@ -369,6 +383,16 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 			generateCtsCoverageReports(ctx, allTestSuiteSrcs)
 		}
 	}
+
+	reportGoals := []string{"test_suites"}
+	for _, config := range allTestSuiteConfigs {
+		reportGoals = append(reportGoals, config.name)
+	}
+	for _, suite := range allCompatibilitySuitePackages {
+		reportGoals = append(reportGoals, suite.Name)
+	}
+
+	writeBonsaiPruningReport(ctx, bonsai, totalModulesEvaluated, prunedModules, retainedModules, prunedMacroSuites, emptySuitesWithPlaceholder, reportGoals)
 }
 
 type apiReportType int
@@ -716,6 +740,62 @@ func loadBonsaiFilterFromData(data string) *bonsaiFilterInfo {
 		}
 	}
 	return info
+}
+
+type bonsaiPruningReport struct {
+	BonsaiEnabled              bool     `json:"bonsai_enabled"`
+	FilterMode                 string   `json:"filter_mode"`
+	TotalModulesEvaluated      int      `json:"total_modules_evaluated"`
+	PrunedModulesCount         int      `json:"pruned_modules_count"`
+	RetainedModulesCount       int      `json:"retained_modules_count"`
+	PrunedModules              []string `json:"pruned_modules,omitempty"`
+	PrunedMacroSuites          []string `json:"pruned_macro_suites,omitempty"`
+	EmptySuitesWithPlaceholder []string `json:"empty_suites_with_placeholder,omitempty"`
+}
+
+func writeBonsaiPruningReport(
+	ctx android.SingletonContext,
+	bonsai *bonsaiFilterInfo,
+	totalEvaluated int,
+	prunedModules map[string]bool,
+	retainedModules map[string]bool,
+	prunedMacroSuites []string,
+	emptySuites []string,
+	reportGoals []string) {
+
+	if !bonsai.enabled && totalEvaluated == 0 {
+		return
+	}
+
+	mode := "NONE"
+	if bonsai.enabled {
+		if bonsai.isDenylist {
+			mode = "DENYLIST"
+		} else {
+			mode = "ALLOWLIST"
+		}
+	}
+
+	report := bonsaiPruningReport{
+		BonsaiEnabled:              bonsai.enabled,
+		FilterMode:                 mode,
+		TotalModulesEvaluated:      totalEvaluated,
+		PrunedModulesCount:         len(prunedModules),
+		RetainedModulesCount:       len(retainedModules),
+		PrunedModules:              android.SortedKeys(prunedModules),
+		PrunedMacroSuites:          android.SortedUniqueStrings(prunedMacroSuites),
+		EmptySuitesWithPlaceholder: android.SortedUniqueStrings(emptySuites),
+	}
+
+	data, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		return
+	}
+
+	reportPath := android.PathForIntermediates(ctx, "bonsai_pruning_report.json")
+	android.WriteFileRuleVerbatim(ctx, reportPath, string(data))
+
+	ctx.DistForGoalsWithFilename(android.SortedUniqueStrings(reportGoals), reportPath, "bonsai_pruning_report.json")
 }
 
 func (b *bonsaiFilterInfo) isPruned(moduleName string) bool {

@@ -219,6 +219,11 @@ func TestBonsaiPruningLoop(t *testing.T) {
 	if !strings.Contains(testListContent, "Test2/Test2.config") {
 		t.Errorf("Expected selected Test2/Test2.config in test list, got: %s", testListContent)
 	}
+
+	reportContent := android.ContentFromFileRuleForTests(t, ctx.TestContext, config.Output("out/soong/.intermediates/bonsai_pruning_report.json"))
+	if !strings.Contains(reportContent, `"bonsai_enabled": true`) || !strings.Contains(reportContent, `"pruned_modules_count": 1`) {
+		t.Errorf("Expected valid pruning report, got: %s", reportContent)
+	}
 }
 
 func TestMultipleEmptyTestSuites_Placeholders(t *testing.T) {
