@@ -670,7 +670,7 @@ func (b *bottomUpMutatorContext) AddHostToolDependencies(tools ...string) {
 		target := b.Config().BuildOSTarget
 		if b.Config().IsEnvTrue("HOST_PREFER_32_BIT") && b.Config().BuildOSHas32Target {
 			switch tool {
-			case "dex2oat", "dex2oatd", "profman", "profmand", "hiddenapi", "hiddenapid":
+			case "dex2oat", "dex2oatd", "profman", "profmand", "hiddenapi", "hiddenapid", "dexdump":
 				target = b.Config().BuildOS32Target
 			}
 		}

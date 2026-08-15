@@ -559,6 +559,25 @@ func ExistentPathsForSources(ctx PathGlobContext, paths []string) Paths {
 	return ret
 }
 
+// PathsForSourceListFile reads a file containing a newline-delimited list of source file paths,
+// adds a ninja file dependency on the list file, and returns the list of existent source paths.
+func PathsForSourceListFile(ctx PathGlobContext, fileListFile Path) Paths {
+	ctx.AddNinjaFileDeps(fileListFile.String())
+	var lines []string
+	if data, err := os.ReadFile(absolutePath(fileListFile.String())); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if line != "" {
+				lines = append(lines, line)
+			}
+		}
+	} else if !os.IsNotExist(err) || !ctx.Config().TestAllowNonExistentPaths {
+		ReportPathErrorf(ctx, "failed to read file list %s: %v", fileListFile.String(), err)
+		return nil
+	}
+	return ExistentPathsForSources(ctx, lines)
+}
+
 // PathsForModuleSrc returns a Paths{} containing the resolved references in paths:
 //   - filepath, relative to local module directory, resolves as a filepath relative to the local
 //     source directory

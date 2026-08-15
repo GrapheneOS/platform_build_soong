@@ -310,7 +310,7 @@ func toolDepsMutator(ctx android.BottomUpMutatorContext) {
 			target := ctx.Config().BuildOSTarget
 			if ctx.Config().IsEnvTrue("HOST_PREFER_32_BIT") && ctx.Config().BuildOSHas32Target {
 				switch tool {
-				case "dex2oat", "dex2oatd", "profman", "profmand", "hiddenapi", "hiddenapid":
+				case "dex2oat", "dex2oatd", "profman", "profmand", "hiddenapi", "hiddenapid", "dexdump":
 					target = ctx.Config().BuildOS32Target
 				}
 			}

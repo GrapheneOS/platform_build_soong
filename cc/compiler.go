@@ -509,11 +509,25 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 	}
 	rootIncludeDirs := android.PathsForSource(ctx, compiler.Properties.Include_dirs.GetOrDefault(ctx, nil))
 	if len(rootIncludeDirs) > 0 {
-		// TODO(b/475013705): Should track these dependencies, but some bp files use
-		// include_dirs: ["."], which creates a whole-tree glob, which is too slow.
-		f := android.JoinWithPrefix(rootIncludeDirs.Strings(), "-I")
-		flags.Local.CommonFlags = flags.Local.CommonFlags.AppendNoDeps(f)
-		flags.Local.YasmFlags = flags.Local.YasmFlags.AppendNoDeps(f)
+		if strings.HasPrefix(ctx.ModuleDir(), "external/cronet/") && strings.Contains(ctx.ModuleDir(), "rust/tests/bindgen_static_fns_test") {
+			// TODO(b/475013705): cronet still WIP and uses include_dirs: ["."],
+			f := android.JoinWithPrefix(rootIncludeDirs.Strings(), "-I")
+			flags.Local.CommonFlags = flags.Local.CommonFlags.AppendNoDeps(f)
+			flags.Local.YasmFlags = flags.Local.YasmFlags.AppendNoDeps(f)
+		} else {
+			rootDirsStrings := rootIncludeDirs.Strings()
+
+			// This would also be caught by IncludeDirsToFlags, the globbing
+			// code checks for whole-tree globs, but we can make a more specific
+			// error ourselves here.
+			if slices.Contains(rootDirsStrings, ".") && !ctx.Config().TestAllowNonExistentPaths {
+				ctx.PropertyErrorf("include_dirs", "Cannot have a root-of-source-tree include_dirs value.")
+			}
+
+			f := IncludeDirsToFlags(ctx, rootDirsStrings, IncludeDirTypeRegular)
+			flags.Local.CommonFlags = flags.Local.CommonFlags.Append(f)
+			flags.Local.YasmFlags = flags.Local.YasmFlags.Append(f)
+		}
 	}
 
 	if compiler.includeBuildDirectory() {
