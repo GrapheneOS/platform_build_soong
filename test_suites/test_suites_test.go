@@ -356,3 +356,18 @@ func TestChainedDerivedTestModuleConfigPruning(t *testing.T) {
 		t.Errorf("Expected leaf Leaf/Leaf.config to be retained, got: %s", testListContent)
 	}
 }
+
+func TestLoadBonsaiFilter_ReferencedSuites(t *testing.T) {
+	// general-tests is omitted from REFERENCED_SUITES, but must never be pruned as default suite
+	filter := loadBonsaiFilterFromData("#MODE:DENYLIST\n#REFERENCED_SUITES: device-tests, vts\nUnselectedTest\n")
+
+	if filter.isSuitePruned("general-tests") {
+		t.Errorf("Expected default suite general-tests NEVER to be pruned")
+	}
+	if filter.isSuitePruned("device-tests") {
+		t.Errorf("Expected device-tests NOT to be pruned")
+	}
+	if !filter.isSuitePruned("cts") {
+		t.Errorf("Expected cts to be pruned when not in REFERENCED_SUITES")
+	}
+}

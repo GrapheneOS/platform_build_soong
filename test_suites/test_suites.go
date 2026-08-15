@@ -327,6 +327,9 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 
 	generatedPlaceholders := make(map[string]bool)
 	for _, testSuiteConfig := range allTestSuiteConfigs {
+		if bonsai.isSuitePruned(testSuiteConfig.name) {
+			continue
+		}
 		files := slices.Clone(allTestSuiteInstalls[testSuiteConfig.name])
 		if len(files) == 0 && bonsai.enabled {
 			targetDst := android.PathForHostInstall(ctx, "testcases", testSuiteConfig.name, "placeholder.config")
@@ -344,6 +347,9 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 		sourceSuite := suite.Name
 		if suite.SourceSuite != "" {
 			sourceSuite = suite.SourceSuite
+		}
+		if bonsai.isSuitePruned(sourceSuite) && bonsai.isSuitePruned(suite.Name) {
+			continue
 		}
 		files := slices.Clone(allTestSuiteInstalls[sourceSuite])
 		if len(files) == 0 && bonsai.enabled {
@@ -642,15 +648,17 @@ func gatherCommonHostSharedLibsForSymlinks(ctx android.SingletonContext, suite s
 }
 
 const (
-	bonsaiSentinelDisabled  = "#DISABLED"
-	bonsaiSentinelDenylist  = "#MODE:DENYLIST"
-	bonsaiSentinelAllowlist = "#MODE:ALLOWLIST"
+	bonsaiSentinelDisabled         = "#DISABLED"
+	bonsaiSentinelDenylist         = "#MODE:DENYLIST"
+	bonsaiSentinelAllowlist        = "#MODE:ALLOWLIST"
+	bonsaiSentinelReferencedSuites = "#REFERENCED_SUITES:"
 )
 
 type bonsaiFilterInfo struct {
-	enabled    bool
-	isDenylist bool
-	modules    map[string]bool
+	enabled          bool
+	isDenylist       bool
+	modules          map[string]bool
+	referencedSuites map[string]bool
 }
 
 var bonsaiFilterOnceKey = android.NewOnceKey("BonsaiFilter")
@@ -677,7 +685,10 @@ func SetTestBonsaiFilter(config android.Config, content string) {
 }
 
 func loadBonsaiFilterFromData(data string) *bonsaiFilterInfo {
-	info := &bonsaiFilterInfo{modules: make(map[string]bool)}
+	info := &bonsaiFilterInfo{
+		modules:          make(map[string]bool),
+		referencedSuites: make(map[string]bool),
+	}
 	for _, line := range strings.Split(data, "\n") {
 		line = strings.TrimSpace(line)
 		switch {
@@ -689,6 +700,13 @@ func loadBonsaiFilterFromData(data string) *bonsaiFilterInfo {
 		case line == bonsaiSentinelAllowlist:
 			info.enabled = true
 			info.isDenylist = false
+		case strings.HasPrefix(line, bonsaiSentinelReferencedSuites):
+			suites := strings.TrimPrefix(line, bonsaiSentinelReferencedSuites)
+			for _, s := range strings.Split(suites, ",") {
+				if s = strings.TrimSpace(s); s != "" {
+					info.referencedSuites[s] = true
+				}
+			}
 		case strings.HasPrefix(line, "#"):
 			continue
 		default:
@@ -708,6 +726,16 @@ func (b *bonsaiFilterInfo) isPruned(moduleName string) bool {
 		return b.modules[moduleName]
 	}
 	return !b.modules[moduleName]
+}
+
+func (b *bonsaiFilterInfo) isSuitePruned(suiteName string) bool {
+	if b == nil || !b.enabled || len(b.referencedSuites) == 0 {
+		return false
+	}
+	if suiteName == "general-tests" {
+		return false
+	}
+	return !b.referencedSuites[suiteName]
 }
 
 // TODO(b/549906615): Remove placeholder.config generation once Tradefed gracefully handles empty test suites.
