@@ -15,6 +15,7 @@
 package testsuites
 
 import (
+	"strings"
 	"testing"
 
 	"android/soong/android"
@@ -159,5 +160,14 @@ func TestLoadBonsaiFilter_Allowlist(t *testing.T) {
 	// Unselected test not in allowlist should be pruned
 	if !filter.isPruned("UnselectedTest") {
 		t.Errorf("Expected UnselectedTest to be pruned in allowlist mode")
+	}
+}
+
+func TestPlaceholderConfigContent(t *testing.T) {
+	if !strings.Contains(placeholderConfigContent, "com.android.tradefed.testtype.StubTest") {
+		t.Errorf("placeholderConfigContent missing StubTest class definition, got: %s", placeholderConfigContent)
+	}
+	if !strings.Contains(placeholderConfigContent, "<configuration") {
+		t.Errorf("placeholderConfigContent missing <configuration> root, got: %s", placeholderConfigContent)
 	}
 }
