@@ -17228,12 +17228,16 @@ func (r TestSuiteInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error 
 			return err
 		}
 	}
+
+	if err = gobtools.EncodeString(buf, r.TestModuleConfigBase); err != nil {
+		return err
+	}
 	return err
 }
 
 func (r TestSuiteInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":android.TestSuiteInfo")
-	hasher.WriteInt(16)
+	hasher.WriteInt(17)
 	hasher.WriteString(":.string")
 	hasher.WriteString(r.NameSuffix)
 	hasher.WriteString(":.[]string")
@@ -17406,6 +17410,8 @@ func (r TestSuiteInfo) CustomHash(hasher *proptools.Hasher) error {
 			return err
 		}
 	}
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.TestModuleConfigBase)
 	return nil
 }
 
@@ -17557,6 +17563,11 @@ func (r *TestSuiteInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error
 			return err
 		}
 		r.TestSuiteInstalls = &val36
+	}
+
+	err = gobtools.DecodeString(buf, &r.TestModuleConfigBase)
+	if err != nil {
+		return err
 	}
 
 	return err

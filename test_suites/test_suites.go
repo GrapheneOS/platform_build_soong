@@ -16,6 +16,7 @@ package testsuites
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -70,6 +71,7 @@ func testSuiteFilesFactory() android.Singleton {
 type testSuiteFiles struct{}
 
 func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
+	bonsai := loadBonsaiFilter(ctx)
 	hostOutTestCases := android.PathForHostInstall(ctx, "testcases")
 	// regularInstalledFiles maps from test suite name -> all installed files from all modules
 	// in the suite. These are the regular "installed" files used prevelantly in soong, not specific
@@ -105,6 +107,31 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 		"cts-sdv",
 	}
 
+	// First pass: Identify base modules required by retained test_module_config modules.
+	// If a derived test module is retained, its base module must never be pruned.
+	requiredBaseModules := make(map[string]bool)
+	baseMap := make(map[string]string)
+	ctx.VisitAllModuleProxies(func(m android.ModuleProxy) {
+		if tsm, ok := android.OtherModuleProvider(ctx, m, android.TestSuiteInfoProvider); ok {
+			if tsm.TestModuleConfigBase != "" {
+				baseMap[m.Name()] = tsm.TestModuleConfigBase
+				if !bonsai.isPruned(m.Name()) {
+					requiredBaseModules[tsm.TestModuleConfigBase] = true
+				}
+			}
+		}
+	})
+	// Transitively propagate base module requirements for chained test_module_config definitions.
+	for changed := true; changed; {
+		changed = false
+		for mod, base := range baseMap {
+			if requiredBaseModules[mod] && !requiredBaseModules[base] {
+				requiredBaseModules[base] = true
+				changed = true
+			}
+		}
+	}
+
 	ctx.VisitAllModuleProxies(func(m android.ModuleProxy) {
 		commonInfo := android.OtherModuleProviderOrDefault(ctx, m, android.CommonModuleInfoProvider)
 		var makeName string
@@ -119,6 +146,12 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 
 		if tsm, ok := android.OtherModuleProvider(ctx, m, android.TestSuiteInfoProvider); ok {
 			installFilesProvider := android.GetInstallFilesCommon(commonInfo)
+
+			isBaseRequired := requiredBaseModules[m.Name()]
+
+			if !isBaseRequired && bonsai.isPruned(m.Name()) {
+				return
+			}
 
 			for _, testSuite := range tsm.TestSuites {
 				regularInstalledFiles[testSuite] = append(regularInstalledFiles[testSuite], installFilesProvider.InstallFiles...)
@@ -292,8 +325,17 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 	ctx.Phony("ravenwood-tests", ravenwoodZip, ravenwoodListZip)
 	ctx.DistForGoal("ravenwood-tests", ravenwoodZip, ravenwoodListZip)
 
+	generatedPlaceholders := make(map[string]bool)
 	for _, testSuiteConfig := range allTestSuiteConfigs {
-		files := allTestSuiteInstalls[testSuiteConfig.name]
+		files := slices.Clone(allTestSuiteInstalls[testSuiteConfig.name])
+		if len(files) == 0 && bonsai.enabled {
+			targetDst := android.PathForHostInstall(ctx, "testcases", testSuiteConfig.name, "placeholder.config")
+			if !generatedPlaceholders[targetDst.String()] {
+				generatePlaceholderConfig(ctx, targetDst)
+				generatedPlaceholders[targetDst.String()] = true
+			}
+			files = append(files, targetDst)
+		}
 		sharedLibs := testInstalledSharedLibs[testSuiteConfig.name]
 		packageTestSuite(ctx, testSuiteModules[testSuiteConfig.name], files, sharedLibs, testSuiteConfig, hostSharedLibs[testSuiteConfig.name], seenSymlinks)
 	}
@@ -303,7 +345,20 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 		if suite.SourceSuite != "" {
 			sourceSuite = suite.SourceSuite
 		}
-		buildCompatibilitySuitePackage(ctx, suite, slices.Clone(allTestSuiteInstalls[sourceSuite]), testSuiteModules[sourceSuite], slices.Clone(testInstalledSharedLibs[sourceSuite]), sourceSuite, compatSubdirs[sourceSuite])
+		files := slices.Clone(allTestSuiteInstalls[sourceSuite])
+		if len(files) == 0 && bonsai.enabled {
+			subdir := compatSubdirs[sourceSuite]
+			if subdir == "" {
+				subdir = fmt.Sprintf("android-%s", sourceSuite)
+			}
+			targetDst := android.PathForHostInstall(ctx, sourceSuite, subdir, "testcases", "placeholder.config")
+			if !generatedPlaceholders[targetDst.String()] {
+				generatePlaceholderConfig(ctx, targetDst)
+				generatedPlaceholders[targetDst.String()] = true
+			}
+			files = append(files, targetDst)
+		}
+		buildCompatibilitySuitePackage(ctx, suite, files, testSuiteModules[sourceSuite], slices.Clone(testInstalledSharedLibs[sourceSuite]), sourceSuite, compatSubdirs[sourceSuite])
 		if suite.Name == "cts" {
 			generateCtsCoverageReports(ctx, allTestSuiteSrcs)
 		}
@@ -331,6 +386,9 @@ func (a apiReportType) String() string {
 // The cts test suite will generate reports with "cts-api-map". It needs test suite dependencies
 // and api.xml files to analyze jar files. Finally dist the report as build goal "cts-api-coverage".
 func generateCtsCoverageReports(ctx android.SingletonContext, allTestSuiteSrcs map[string]android.Paths) {
+	if len(allTestSuiteSrcs["cts"]) == 0 {
+		return
+	}
 	hostOutApiMap := android.PathForHostInstall(ctx, "cts-api-map")
 	allApiMapFile := make(map[string]android.InstallPath)
 	ctsReportModules := []string{"cts", "cts-v-host"}
@@ -556,17 +614,17 @@ type sharedLibForSymlink struct {
 // Gather shared library dependencies of host tests that are not installed algonside the test.
 // These common dependencies are installed in testcases/lib[64]/ (to reduce duplication).
 // Host-cross variants are excluded from the results.
-func gatherCommonHostSharedLibsForSymlinks(ctx android.SingletonContext, suite string) map[string][]sharedLibForSymlink {
+func gatherCommonHostSharedLibsForSymlinks(ctx android.SingletonContext, suite string, modules []android.ModuleProxy) map[string][]sharedLibForSymlink {
 	hostOut32And64 := android.PathForHostInstall(ctx, "lib").String()
 	moduleNameToCommonHostSharedLibs := make(map[string][]sharedLibForSymlink)
-	ctx.VisitAllModuleProxies(func(m android.ModuleProxy) {
+	for _, m := range modules {
 		commonInfo := android.OtherModuleProviderOrDefault(ctx, m, android.CommonModuleInfoProvider)
 		testInfo := android.OtherModuleProviderOrDefault(ctx, m, android.TestSuiteInfoProvider)
 		if commonInfo.SkipInstall || !commonInfo.Host || !android.InList(suite, testInfo.TestSuites) {
-			return
+			continue
 		}
 		if commonInfo.Target.HostCross {
-			return
+			continue
 		}
 		installFilesProvider := android.GetInstallFilesCommon(commonInfo)
 		for _, transitive := range installFilesProvider.TransitiveInstallFiles.ToList() {
@@ -579,7 +637,7 @@ func gatherCommonHostSharedLibsForSymlinks(ctx android.SingletonContext, suite s
 				})
 			}
 		}
-	})
+	}
 	return moduleNameToCommonHostSharedLibs
 }
 
@@ -595,15 +653,27 @@ type bonsaiFilterInfo struct {
 	modules    map[string]bool
 }
 
-func loadBonsaiFilter(ctx android.SingletonContext) *bonsaiFilterInfo {
-	filterFile := filepath.Join(ctx.Config().OutDir(), "bonsai_filter.txt")
-	data, err := android.ReadFile(ctx, filterFile)
-	if err != nil {
-		ctx.Errorf("failed to read bonsai filter at %s: %v", filterFile, err)
-		return &bonsaiFilterInfo{}
-	}
+var bonsaiFilterOnceKey = android.NewOnceKey("BonsaiFilter")
 
-	return loadBonsaiFilterFromData(string(data))
+func loadBonsaiFilter(ctx android.SingletonContext) *bonsaiFilterInfo {
+	return ctx.Config().Once(bonsaiFilterOnceKey, func() interface{} {
+		filterFile := filepath.Join(ctx.Config().OutDir(), "bonsai_filter.txt")
+		data, err := android.ReadFile(ctx, filterFile)
+		if err != nil {
+			if !os.IsNotExist(err) {
+				ctx.Errorf("failed to read bonsai filter at %s: %v", filterFile, err)
+			}
+			return &bonsaiFilterInfo{}
+		}
+
+		return loadBonsaiFilterFromData(string(data))
+	}).(*bonsaiFilterInfo)
+}
+
+func SetTestBonsaiFilter(config android.Config, content string) {
+	config.Once(bonsaiFilterOnceKey, func() interface{} {
+		return loadBonsaiFilterFromData(content)
+	})
 }
 
 func loadBonsaiFilterFromData(data string) *bonsaiFilterInfo {
@@ -797,7 +867,7 @@ func packageTestSuite(
 	}
 
 	if suiteConfig.includeCommonHostSharedLibsSymlinksInMainZip {
-		commonHostSharedLibsForSymlinks := gatherCommonHostSharedLibsForSymlinks(ctx, suiteConfig.name)
+		commonHostSharedLibsForSymlinks := gatherCommonHostSharedLibsForSymlinks(ctx, suiteConfig.name, modules)
 		for _, moduleName := range android.SortedKeys(commonHostSharedLibsForSymlinks) {
 			var symlinksForModuleTarget []android.Path
 			for _, common := range commonHostSharedLibsForSymlinks[moduleName] {
