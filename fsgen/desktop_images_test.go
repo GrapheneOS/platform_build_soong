@@ -31,6 +31,7 @@ var desktopImagesTestPreparer = android.GroupFixturePreparers(
 		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.AndroidDesktopMigrationImage = true
 		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductBuildDesktopRecoveryImage = true
 		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.DesktopFirmwareModule = "firmware"
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardAvbKeyPath = "external/avb/testkey.pem"
 		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardAvbDebugKeyPath = "external/avb/testkey.pem"
 		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardAvbEnable = true
 		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardBootHeaderVersion = "4"
@@ -48,9 +49,12 @@ var desktopImagesTestPreparer = android.GroupFixturePreparers(
 		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardAvbProvisionAlgorithm = "SHA256_RSA4096"
 		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductProvisionProperties = []string{"ro.provisionable=true"}
 		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardVendorRamdiskFragments = []string{"dlkm"}
+		config.TestProductVariables.BuildingRecoveryImage = proptools.BoolPtr(true)
+		config.TestProductVariables.BoardIncludeRecoveryRamdiskInVendorBoot = proptools.BoolPtr(true)
 		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.PartitionQualifiedVariables = map[string]android.PartitionQualifiedVariablesType{
 			"vendor_boot":    {BuildingImage: true},
 			"vendor_ramdisk": {BuildingImage: true},
+			"recovery":       {BuildingImage: true},
 			"vbmeta":         {BuildingImage: true},
 		}
 	}),
@@ -58,6 +62,7 @@ var desktopImagesTestPreparer = android.GroupFixturePreparers(
 	android.FixtureAddTextFile("external/avb/test/data/testkey_rsa4096.pem", ""),
 	android.FixtureAddTextFile("device/google/desktop/common/testkeys/testkey_recovery_rsa8192.pem", ""),
 	android.FixtureAddTextFile("boot.img", ""),
+	android.FixtureAddTextFile("Image", ""),
 	android.FixtureMergeMockFs(android.MockFS{
 		"ramdisk_node_list/ramdisk_node_list": nil,
 		"ramdisk_node_list/Android.bp": []byte(`
@@ -301,7 +306,10 @@ func TestDesktopImagesGenerationSpec(t *testing.T) {
 
 	// 7. Verify Desktop Provision Image Targets
 	provModuleName := generatedModuleName(result.Config, "desktop_provision_image")
+	recoveryModuleName := generatedModuleNameForPartition(result.Config, "recovery")
 	assertSboxCommand(t, result, provModuleName, "android_arm64_armv8-a", "provision.sbox.textproto", "pack_image")
+	assertSboxCommand(t, result, provModuleName, "android_arm64_armv8-a", "provision.sbox.textproto", recoveryModuleName)
+	assertSboxCommand(t, result, provModuleName, "android_arm64_armv8-a", "provision.sbox.textproto", "vendor_ramdisk_fragment_dlkm")
 
 	provArchiveName := generatedModuleName(result.Config, "desktop_provision_image_archive")
 	assertArchive(t, result, provArchiveName, "zstd", []string{"dist_files", "pack-provision-image-archive"}, nil)
@@ -320,6 +328,13 @@ func assertSboxCommand(t *testing.T, result *android.TestResult, name, variant, 
 	mod := result.ModuleForTests(t, name, variant)
 	sbox := getSboxProtoForTest(t, result, mod.Output(outputName))
 	android.AssertStringDoesContain(t, name+" command", sbox.Commands[0].GetCommand(), expectedCmd)
+}
+
+func assertSboxCommandDoesNotContain(t *testing.T, result *android.TestResult, name, variant, outputName, unexpectedCmd string) {
+	t.Helper()
+	mod := result.ModuleForTests(t, name, variant)
+	sbox := getSboxProtoForTest(t, result, mod.Output(outputName))
+	android.AssertStringDoesNotContain(t, name+" command", sbox.Commands[0].GetCommand(), unexpectedCmd)
 }
 
 func assertArchive(t *testing.T, result *android.TestResult, name, expectedCmd string, distTargets []string, distDest *string) {
@@ -353,4 +368,27 @@ func TestCreateDesktopRecoveryImage_PrebuiltKernel(t *testing.T) {
 
 	recModuleName := generatedModuleName(result.Config, "desktop_recovery_image")
 	assertSboxCommand(t, result, recModuleName, "android_arm64_armv8-a", "recovery.sbox.textproto", "cp ")
+}
+
+func TestDesktopProvisionImage_NoRecoveryRamdisk(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		desktopImagesTestPreparer,
+		android.FixtureModifyConfig(func(config android.Config) {
+			config.TestProductVariables.BoardIncludeRecoveryRamdiskInVendorBoot = proptools.BoolPtr(false)
+		}),
+	).RunTestWithBp(t, desktopImagesTestBp)
+
+	if len(result.Errs) > 0 {
+		for _, err := range result.Errs {
+			t.Errorf("Error during test run: %s", err)
+		}
+		t.FailNow()
+	}
+
+	provModuleName := generatedModuleName(result.Config, "desktop_provision_image")
+	recoveryModuleName := generatedModuleNameForPartition(result.Config, "recovery")
+	assertSboxCommand(t, result, provModuleName, "android_arm64_armv8-a", "provision.sbox.textproto", "pack_image")
+	assertSboxCommand(t, result, provModuleName, "android_arm64_armv8-a", "provision.sbox.textproto", "vendor_ramdisk_fragment_dlkm")
+	assertSboxCommandDoesNotContain(t, result, provModuleName, "android_arm64_armv8-a", "provision.sbox.textproto", recoveryModuleName)
 }
