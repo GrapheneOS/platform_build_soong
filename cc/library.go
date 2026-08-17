@@ -756,16 +756,32 @@ func (f *flagExporter) exportedSystemIncludes(ctx ModuleContext) android.Paths {
 // exportIncludes registers the include directories and system include directories to be exported
 // transitively to modules depending on this module.
 func (f *flagExporter) exportIncludes(ctx ModuleContext) {
-	f.dirs = append(f.dirs, f.exportedIncludes(ctx)...)
-	f.systemDirs = append(f.systemDirs, android.PathsForModuleSrc(ctx, f.Properties.Export_system_include_dirs)...)
+	expIncludes := f.exportedIncludes(ctx)
+	f.dirs = append(f.dirs, expIncludes...)
+	for _, dir := range expIncludes {
+		f.reexportDeps(config.CCIncludeDirPhony(ctx, dir.String()))
+	}
+	expSystemIncludes := f.exportedSystemIncludes(ctx)
+	f.systemDirs = append(f.systemDirs, expSystemIncludes...)
+	for _, dir := range expSystemIncludes {
+		f.reexportDeps(config.CCIncludeDirPhony(ctx, dir.String()))
+	}
 }
 
 // exportIncludesAsSystem registers the include directories and system include directories to be
 // exported transitively both as system include directories to modules depending on this module.
 func (f *flagExporter) exportIncludesAsSystem(ctx ModuleContext) {
 	// all dirs are force exported as system
-	f.systemDirs = append(f.systemDirs, f.exportedIncludes(ctx)...)
-	f.systemDirs = append(f.systemDirs, android.PathsForModuleSrc(ctx, f.Properties.Export_system_include_dirs)...)
+	expIncludes := f.exportedIncludes(ctx)
+	f.systemDirs = append(f.systemDirs, expIncludes...)
+	for _, dir := range expIncludes {
+		f.reexportDeps(config.CCIncludeDirPhony(ctx, dir.String()))
+	}
+	expSystemIncludes := f.exportedSystemIncludes(ctx)
+	f.systemDirs = append(f.systemDirs, expSystemIncludes...)
+	for _, dir := range expSystemIncludes {
+		f.reexportDeps(config.CCIncludeDirPhony(ctx, dir.String()))
+	}
 }
 
 // reexportDirs registers the given directories as include directories to be exported transitively

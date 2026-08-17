@@ -716,11 +716,11 @@ func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, no
 				flags.globalYasmFlags.Deps,
 				flags.localYasmFlags.Deps,
 			)
-			orderOnlys := slices.Concat(
+			orderOnlys := android.FirstUniquePaths(slices.Concat(
 				pathDeps,
 				flags.globalYasmFlags.OrderOnlys,
 				flags.localYasmFlags.OrderOnlys,
-			)
+			))
 			asFlags := strings.Join(flags.globalYasmFlags.Flags, " ") + " " + strings.Join(flags.localYasmFlags.Flags, " ")
 			ctx.Build(pctx, android.BuildParams{
 				Rule:        yasm,
@@ -801,6 +801,8 @@ func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, no
 
 		sharedModuleFlags := shareFlags("cFlags", strings.Join(moduleFlags.Flags, " "))
 
+		orderOnlys := android.FirstUniquePaths(slices.Concat(pathDeps, moduleFlags.OrderOnlys))
+
 		ctx.Build(pctx, android.BuildParams{
 			Rule:            rule,
 			Description:     ccDesc + " " + srcFile.Rel(),
@@ -808,7 +810,7 @@ func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, no
 			ImplicitOutputs: implicitOutputs,
 			Input:           srcFile,
 			Implicits:       moduleFlags.Deps,
-			OrderOnly:       slices.Concat(pathDeps, moduleFlags.OrderOnlys),
+			OrderOnly:       orderOnlys,
 			Args: map[string]string{
 				"cFlags":  sharedModuleFlags,
 				"ccCmd":   ccCmd, // short and not shared
@@ -825,7 +827,7 @@ func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, no
 				Output:      kytheFile,
 				Input:       srcFile,
 				Implicits:   moduleFlags.Deps,
-				OrderOnly:   slices.Concat(pathDeps, moduleFlags.OrderOnlys),
+				OrderOnly:   orderOnlys,
 				Args: map[string]string{
 					"cFlags": sharedModuleFlags,
 				},
@@ -848,7 +850,7 @@ func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, no
 				Output:      tidyFile,
 				Input:       srcFile,
 				Implicits:   moduleFlags.Deps,
-				OrderOnly:   slices.Concat(pathDeps, moduleFlags.OrderOnlys),
+				OrderOnly:   orderOnlys,
 				Args: map[string]string{
 					"cFlags":    sharedModuleFlags,
 					"ccCmd":     ccCmd,

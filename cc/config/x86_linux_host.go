@@ -97,7 +97,12 @@ var (
 
 func LinuxCFlags(ctx ToolchainFlagsContext) FlagsWithDeps {
 	linuxGccRoot := LinuxGccRoot()
-	// TODO: Glob deps from linuxGccRoot
+	depsPhony := ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
+		Name: "linuxGccRootCFlagsDeps",
+		Globs: []string{
+			filepath.Join(linuxGccRoot, "sysroot/usr/include/**/*.h"),
+		},
+	})
 	return FlagsWithDeps{
 		Flags: []string{
 			"-Wa,--noexecstack",
@@ -112,6 +117,7 @@ func LinuxCFlags(ctx ToolchainFlagsContext) FlagsWithDeps {
 			"--gcc-toolchain=" + linuxGccRoot,
 			"-fstack-protector-strong",
 		},
+		Deps: android.Paths{depsPhony},
 	}
 }
 

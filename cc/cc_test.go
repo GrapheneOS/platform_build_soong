@@ -2527,7 +2527,11 @@ func TestIncludeDirsExporting(t *testing.T) {
 			`),
 			expectedSystemIncludeDirs(`foo/system`),
 			expectedGeneratedHeaders(`.intermediates/genrule_foo/gen/generated_headers/foo/generated_header.h`),
-			expectedOrderOnlyDeps(`.intermediates/genrule_foo/gen/generated_headers/foo/generated_header.h`),
+			expectedOrderOnlyDeps(`
+				cc_include_dir_foo_standard
+				cc_include_dir_foo_system
+				.intermediates/genrule_foo/gen/generated_headers/foo/generated_header.h
+			`),
 		)
 
 		bar := ctx.ModuleForTests(t, "libbar", "android_arm64_armv8-a_shared").Module()
@@ -2538,7 +2542,11 @@ func TestIncludeDirsExporting(t *testing.T) {
 			`),
 			expectedSystemIncludeDirs(`bar/system`),
 			expectedGeneratedHeaders(`.intermediates/genrule_bar/gen/generated_headers/bar/generated_header.h`),
-			expectedOrderOnlyDeps(`.intermediates/genrule_bar/gen/generated_headers/bar/generated_header.h`),
+			expectedOrderOnlyDeps(`
+				cc_include_dir_bar_standard
+				cc_include_dir_bar_system
+				.intermediates/genrule_bar/gen/generated_headers/bar/generated_header.h
+			`),
 		)
 	})
 
@@ -2573,7 +2581,11 @@ func TestIncludeDirsExporting(t *testing.T) {
 			`),
 			expectedSystemIncludeDirs(`foo/system`),
 			expectedGeneratedHeaders(`.intermediates/genrule_foo/gen/generated_headers/foo/generated_header.h`),
-			expectedOrderOnlyDeps(`.intermediates/genrule_foo/gen/generated_headers/foo/generated_header.h`),
+			expectedOrderOnlyDeps(`
+				cc_include_dir_foo_standard
+				cc_include_dir_foo_system
+				.intermediates/genrule_foo/gen/generated_headers/foo/generated_header.h
+			`),
 		)
 
 		bar := ctx.ModuleForTests(t, "libbar", "android_arm64_armv8-a_shared").Module()
@@ -2593,6 +2605,10 @@ func TestIncludeDirsExporting(t *testing.T) {
 				.intermediates/genrule_bar/gen/generated_headers/bar/generated_header.h
 			`),
 			expectedOrderOnlyDeps(`
+				cc_include_dir_bar_standard
+				cc_include_dir_bar_system
+				cc_include_dir_foo_standard
+				cc_include_dir_foo_system
 				.intermediates/genrule_foo/gen/generated_headers/foo/generated_header.h
 				.intermediates/genrule_bar/gen/generated_headers/bar/generated_header.h
 			`),

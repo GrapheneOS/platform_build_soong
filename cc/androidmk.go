@@ -204,8 +204,17 @@ func (library *libraryDecorator) androidMkWriteExportedFlags(entries *android.An
 	if len(exportedFlags) > 0 {
 		entries.AddStrings("LOCAL_EXPORT_CFLAGS", exportedFlags...)
 	}
-	if len(exportedDeps) > 0 {
-		entries.AddStrings("LOCAL_EXPORT_C_INCLUDE_DEPS", exportedDeps.Strings()...)
+
+	// These are ninja phonies, which make doesn't know about, remove them.
+	exportedDepsWithoutPhonies := make(android.Paths, 0, len(exportedDeps))
+	for _, dep := range exportedDeps {
+		if _, isPhony := dep.(android.PhonyPath); !isPhony {
+			exportedDepsWithoutPhonies = append(exportedDepsWithoutPhonies, dep)
+		}
+	}
+
+	if len(exportedDepsWithoutPhonies) > 0 {
+		entries.AddStrings("LOCAL_EXPORT_C_INCLUDE_DEPS", exportedDepsWithoutPhonies.Strings()...)
 	}
 }
 
