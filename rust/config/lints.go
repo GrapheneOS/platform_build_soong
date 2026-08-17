@@ -79,6 +79,8 @@ var (
 		"-A clippy::collapsible_match",
 		"-A clippy::explicit_counter_loop",
 		"-A clippy::manual_checked_ops",
+		// TODO(b/547906832): Enable this lint after all fixes are merged
+		"-A clippy::useless_borrows_in_formatting",
 	}
 
 	extraDesktopClippyLints = []string{
