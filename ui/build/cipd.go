@@ -53,9 +53,7 @@ func shouldRunCIPDProxy(ctx Context, config Config) bool {
 	return true
 }
 
-func checkCIPDAuth(ctx Context, config Config) error {
-	e := ctx.BeginTrace(metrics.RunSetupTool, "cipdAuthCheck")
-	defer e.End()
+func checkCIPDAuth(ctx Context, config Config) *daemon {
 
 	const (
 		// This package is configured so that any credential (but not anonymous) can
@@ -78,53 +76,93 @@ func checkCIPDAuth(ctx Context, config Config) error {
 			ctx.Printf(">> %s", bytes.TrimSpace(line))
 		}
 	}
-
 	cipdExe := cipdPath(config)
-	switch config.cipdAuthConfig {
-	case CIPD_AUTH_CHECK, CIPD_AUTH_REQUIRE:
-		ctx.Status.Status("Checking CIPD Access...")
-		aclCheckCmd := Command(ctx, config, nil, "cipd acl-check", cipdExe,
-			"acl-check", "-reader", authArg, testPkg)
 
-		if out, err := aclCheckCmd.CombinedOutput(); err != nil {
-			ctx.Printf("$ %s acl-check -reader %s %s", cipdExe, authArg, testPkg)
-			printPrefixed(out)
+	runCheck := func() (out *bytes.Buffer, aclCheckCmd *Cmd, err error) {
+		switch config.cipdAuthConfig {
+		case CIPD_AUTH_CHECK, CIPD_AUTH_REQUIRE:
+			ctx.Status.Status("Checking CIPD Access...")
+			aclCheckCmd = Command(ctx, config, nil, "cipd acl-check", cipdExe,
+				"acl-check", "-reader", authArg, testPkg)
+			var out bytes.Buffer
+			aclCheckCmd.Stdout = &out
+			aclCheckCmd.Stderr = &out
+			return &out, aclCheckCmd, aclCheckCmd.Start()
 
-			if aclCheckCmd.Cmd.ProcessState != nil && aclCheckCmd.Cmd.ProcessState.ExitCode() == 2 {
-				// Pass; the output already shows the account does not have access.
-			} else {
-				ctx.Printf("Unknown error: %s", err)
-			}
+		case CIPD_AUTH_SKIP, CIPD_AUTH_DISABLE:
+			return nil, nil, nil
 
-			ctx.Println()
-			ctx.Printf("$ %s auth-info %s", cipdExe, authArg)
-			out, _ = Command(ctx, config, nil, "cipd auth-info", cipdExe, "auth-info", authArg).CombinedOutput()
-			printPrefixed(out)
-
-			ctx.Println()
-			ctx.Printf("For Googlers see go/android-cipd-auth.")
-			ctx.Println()
-			ctx.Printf("Otherwise run:")
-			ctx.Printf("   gcloud auth application-default login --disable-quota-project")
-			ctx.Println()
-			ctx.Printf("And try again.")
-			ctx.Println()
-
-			if config.cipdAuthConfig == CIPD_AUTH_REQUIRE {
-				ctx.Printf("To make this check non-blocking, set $%s=%s",
-					CipdAuthConfigEnvVar, CIPD_AUTH_CHECK)
-				ctx.Println()
-				return errors.New("CIPD auth check was required.")
-			} else {
-				ctx.Printf("To skip this check entirely, set $%s=%s",
-					CipdAuthConfigEnvVar, CIPD_AUTH_SKIP)
-			}
 		}
+		return nil, nil, fmt.Errorf("unknown cipdAuthConfig: %s", config.cipdAuthConfig)
+	}
+
+	handleCheckOutput := func(outBuf *bytes.Buffer, cmd *Cmd) error {
+		err := cmd.Wait()
+		if err == nil {
+			return nil
+		}
+
+		ctx.Printf("$ %s acl-check -reader %s %s", cipdExe, authArg, testPkg)
+		printPrefixed(outBuf.Bytes())
+
+		if cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 2 {
+			// Pass; the output already shows the account does not have access.
+		} else {
+			ctx.Printf("Unknown error: %s", err)
+		}
+
+		ctx.Println()
+		ctx.Printf("$ %s auth-info %s", cipdExe, authArg)
+		out, _ := Command(ctx, config, nil, "cipd auth-info", cipdExe, "auth-info", authArg).CombinedOutput()
+		printPrefixed(out)
+
+		ctx.Println()
+		ctx.Printf("For Googlers see go/android-cipd-auth.")
+		ctx.Println()
+		ctx.Printf("Otherwise run:")
+		ctx.Printf("   gcloud auth application-default login --disable-quota-project")
+		ctx.Println()
+		ctx.Printf("And try again.")
+		ctx.Println()
+
+		if config.cipdAuthConfig == CIPD_AUTH_REQUIRE {
+			ctx.Printf("To make this check non-blocking, set $%s=%s",
+				CipdAuthConfigEnvVar, CIPD_AUTH_CHECK)
+			ctx.Println()
+			return errors.New("CIPD auth check was required.")
+		}
+
+		ctx.Printf("To skip this check entirely, set $%s=%s", CipdAuthConfigEnvVar, CIPD_AUTH_SKIP)
 		return nil
-	case CIPD_AUTH_SKIP, CIPD_AUTH_DISABLE:
-		return nil
-	default:
-		return fmt.Errorf("unknown cipdAuthConfig: %s", config.cipdAuthConfig)
+	}
+
+	started := make(chan struct{})
+	finished := make(chan error, 1)
+
+	go func() {
+		e := ctx.BeginTrace(metrics.RunSetupTool, "cipdAuthCheck")
+		defer e.End()
+
+		out, cmd, err := runCheck()
+		close(started)
+		if cmd == nil || err != nil {
+			finished <- err
+			return
+		}
+
+		finished <- handleCheckOutput(out, cmd)
+	}()
+	waitForFinish := sync.OnceValue(func() error { return <-finished })
+
+	return &daemon{
+		name:           "cipdAuthCheck",
+		ensureLaunched: sync.OnceFunc(func() { <-started }),
+		ensureReady:    func(c Config) error { return waitForFinish() },
+		stop: func() <-chan error {
+			ch := make(chan error)
+			close(ch)
+			return ch
+		},
 	}
 }
 
@@ -140,32 +178,21 @@ func startCIPDProxyServer(ctx Context, config Config) *daemon {
 		waitForStderr = sync.OnceFunc(func() { <-stderrDone })
 	)
 
-	startProxy := func() error {
-		if err := checkCIPDAuth(ctx, config); err != nil {
-			return err
-		}
-
+	startProxy := func() (stdout io.ReadCloser, err error) {
 		ctx.Status.Status("Starting CIPD proxy server...")
 
 		socketPath := absPath(ctx, filepath.Join(config.SoongOutDir(), "cipd_proxy.sock"))
 		if _, err := os.Stat(socketPath); err == nil {
 			ctx.Verbosef("%s was not cleaned up from the last build, deleting it.", socketPath)
 			if err := os.Remove(socketPath); err != nil {
-				return fmt.Errorf("failed to remove old cipd proxy socket %s: %w", socketPath, err)
+				return nil, fmt.Errorf("failed to remove old cipd proxy socket %s: %w", socketPath, err)
 			}
 		}
 
-		var err error
 		addr, err = paths.SocketAddrFactory(socketPath, paths.UsedInNsjail)
 		if err != nil {
-			return fmt.Errorf("failed to create socket address for cipd proxy: %w", err)
+			return nil, fmt.Errorf("failed to create socket address for cipd proxy: %w", err)
 		}
-		addrNeedsCleanup := true
-		defer func() {
-			if addrNeedsCleanup {
-				addr.Cleanup()
-			}
-		}()
 
 		cipdArgs := []string{
 			"proxy", "-proxy-policy", cipdProxyPolicyPath,
@@ -181,20 +208,14 @@ func startCIPDProxyServer(ctx Context, config Config) *daemon {
 		ctx.Verbosef("Starting CIPD proxy server with: %s", cipdCmd)
 
 		cmd = Command(ctx, config, nil, "cipd proxy", cipdExe, cipdArgs...)
-		stdout, err := cmd.StdoutPipe()
+		stdout, err = cmd.StdoutPipe()
 		if err != nil {
-			return fmt.Errorf("failed to get stdout pipe for cipd proxy: %w", err)
+			return nil, fmt.Errorf("failed to get stdout pipe for cipd proxy: %w", err)
 		}
 		stderr, err := cmd.StderrPipe()
 		if err != nil {
-			return fmt.Errorf("failed to get stderr pipe for cipd proxy: %w", err)
+			return nil, fmt.Errorf("failed to get stderr pipe for cipd proxy: %w", err)
 		}
-
-		if err := cmd.Start(); err != nil {
-			return fmt.Errorf("failed to start cipd proxy: %w", err)
-		}
-
-		addrNeedsCleanup = false
 
 		go func() {
 			defer close(stderrDone)
@@ -209,6 +230,10 @@ func startCIPDProxyServer(ctx Context, config Config) *daemon {
 			}
 		}()
 
+		return stdout, cmd.Start()
+	}
+
+	ensureRunning := func(stdout io.ReadCloser) error {
 		stdoutData, err := io.ReadAll(stdout)
 		if err != nil {
 			return fmt.Errorf("cipd: stdout I/O: %s", err)
@@ -224,7 +249,8 @@ func startCIPDProxyServer(ctx Context, config Config) *daemon {
 		return nil
 	}
 
-	startDone := make(chan error, 1)
+	startDone := make(chan struct{})
+	running := make(chan error, 1)
 	go func() {
 		e := ctx.BeginTrace(metrics.RunSetupTool, "cipdProxyStart")
 		defer e.End()
@@ -239,13 +265,21 @@ func startCIPDProxyServer(ctx Context, config Config) *daemon {
 			}
 		}()
 
-		startDone <- startProxy()
+		stdout, err := startProxy()
+		close(startDone)
+		if err != nil {
+			running <- err
+			return
+		}
+
+		running <- ensureRunning(stdout)
 	}()
-	waitForStart := sync.OnceValue(func() error { return <-startDone })
+	waitForStart := sync.OnceValue(func() error { return <-running })
 
 	return &daemon{
-		name: "cipd proxy",
-		ensureRunning: func(config Config) error {
+		name:           "cipd proxy",
+		ensureLaunched: sync.OnceFunc(func() { <-startDone }),
+		ensureReady: func(config Config) error {
 			if err := waitForStart(); err != nil {
 				return err
 			}

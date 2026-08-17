@@ -308,6 +308,10 @@ func Build(ctx Context, config Config) {
 	what := evaluateWhatToRun(config, ctx.Verboseln)
 
 	daemons := make(daemonSlice, 0, 3)
+
+	// Make sure we stop/collect them all on the way out.
+	defer daemons.stopAll(ctx)
+
 	if config.StartReproxy() || config.StartRBEproxy() {
 		// Reproxy/RBEproxy have some common prerequisites. Fire them off the main
 		// thread and pass the blocker to the proxy functions.
@@ -332,11 +336,11 @@ func Build(ctx Context, config Config) {
 	}
 
 	if shouldRunCIPDProxy(ctx, config) {
+		daemons.add(checkCIPDAuth(ctx, config))
 		daemons.add(startCIPDProxyServer(ctx, config))
 	}
 
-	// Make sure we stop/collect them all on the way out.
-	defer daemons.stopAll(ctx)
+	daemons.ensureLaunched(ctx)
 
 	CollectEarlyReleaseConfig(ctx, config, mapsCh)
 	if what&RunProductConfig != 0 {
@@ -409,7 +413,7 @@ func Build(ctx Context, config Config) {
 		testForDanglingRules(ctx, config)
 	}
 
-	daemons.ensureRunning(ctx, config)
+	daemons.ensureReady(ctx, config)
 
 	if what&RunNinja != 0 {
 		if what&RunKati != 0 {
