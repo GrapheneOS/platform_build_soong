@@ -205,13 +205,13 @@ var (
 
 	diffApexContentRule = pctx.StaticRule("diffApexContentRule", blueprint.RuleParams{
 		Command2: blueprint.NewCommand(
-			`diff --unchanged-group-format='' \`,
+			`(`, android.Diff, ` --unchanged-group-format='' \`,
 			`--changed-group-format='%<' \`,
 			`${image_content_file} ${allowed_files_file} || (`,
 			android.Echo, ` "New unexpected files were added to ${apex_module_name}." `,
 			` "To fix the build run following command:" && `,
 			android.Echo, ` "system/apex/tools/update_allowed_list.sh ${allowed_files_file} ${image_content_file}" && `,
-			`exit 1); `, android.Touch, ` ${out}`,
+			`exit 1)) && `, android.Touch, ` ${out}`,
 		),
 		Description: "Diff ${image_content_file} and ${allowed_files_file}",
 	}, "image_content_file", "allowed_files_file", "apex_module_name")
@@ -674,6 +674,7 @@ func (a *apexBundle) buildApex(ctx android.ModuleContext) {
 	// TODO(jiyong): use the RuleBuilder
 	var copyCommands []string
 	var implicitInputs []android.Path
+	var apexValidations []android.Path
 	rmCmd, _, _, _ := android.Rm.GetValueAndDeps(ctx.Config())
 	mkdirCmd, _, _, _ := android.Mkdir.GetValueAndDeps(ctx.Config())
 	lnCmd, _, _, _ := android.Ln.GetValueAndDeps(ctx.Config())
@@ -770,7 +771,6 @@ func (a *apexBundle) buildApex(ctx android.ModuleContext) {
 	if a.overridableProperties.Allowed_files != nil {
 		// Build content.txt
 		var contentLines []string
-		imageContentFile := android.PathForModuleOut(ctx, "content.txt")
 		contentLines = append(contentLines, "./apex_manifest.pb")
 		minSdkVersion := a.minSdkVersion(ctx)
 		if minSdkVersion.EqualTo(android.SdkVersion_Android10) {
@@ -780,15 +780,19 @@ func (a *apexBundle) buildApex(ctx android.ModuleContext) {
 			contentLines = append(contentLines, "./"+fi.path())
 		}
 		sort.Strings(contentLines)
+
+		imageContentFile := android.PathForModuleOut(ctx, "content.txt")
 		android.WriteFileRule(ctx, imageContentFile, strings.Join(contentLines, "\n"))
-		implicitInputs = append(implicitInputs, imageContentFile)
 
 		// Compare content.txt against allowed_files.
 		allowedFilesFile := android.PathForModuleSrc(ctx, proptools.String(a.overridableProperties.Allowed_files))
 		phonyOutput := android.PathForModuleOut(ctx, a.Name()+"-diff-phony-output")
 		ctx.Build(pctx, android.BuildParams{
-			Rule:        diffApexContentRule,
-			Implicits:   implicitInputs,
+			Rule: diffApexContentRule,
+			Implicits: []android.Path{
+				allowedFilesFile,
+				imageContentFile,
+			},
 			Output:      phonyOutput,
 			Description: "diff apex image content",
 			Args: map[string]string{
@@ -797,7 +801,7 @@ func (a *apexBundle) buildApex(ctx android.ModuleContext) {
 				"apex_module_name":   a.Name(),
 			},
 		})
-		implicitInputs = append(implicitInputs, phonyOutput)
+		apexValidations = append(apexValidations, phonyOutput)
 	}
 
 	unsignedOutputFile := android.PathForModuleOut(ctx, a.Name()+suffix+".unsigned")
@@ -940,6 +944,7 @@ func (a *apexBundle) buildApex(ctx android.ModuleContext) {
 			Implicits:      implicitInputs,
 			Output:         unsignedOutputFile,
 			ImplicitOutput: imageZipOut,
+			Validations:    apexValidations,
 			Description:    "apex",
 			Args: map[string]string{
 				"tool_path":        outHostBinDir + ":" + prebuiltSdkToolsBinDir,
@@ -959,6 +964,7 @@ func (a *apexBundle) buildApex(ctx android.ModuleContext) {
 			Implicits:      implicitInputs,
 			Output:         unsignedOutputFile,
 			ImplicitOutput: imageZipOut,
+			Validations:    apexValidations,
 			Description:    "apex",
 			Args: map[string]string{
 				"tool_path":        outHostBinDir + ":" + prebuiltSdkToolsBinDir,
