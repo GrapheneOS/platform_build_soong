@@ -2789,3 +2789,54 @@ func ToRelativeSourcePath(ctx PathContext, path string) string {
 	}
 	return ret
 }
+
+// We should not use symlinks in the source tree, for a number of reasons:
+//   - It makes it much harder to check the action for invalidation, if there's a
+//     chain of symlinks, you need to check every symlink in the chain. None of our
+//     ninja implementations handle this correctly ATM.
+//   - You can use symlinks to reference any file in the tree, bypassing visibility
+//     rules. This in theory could be prevented by denying symlinks with to files
+//     outside the symlink's directory in ninja, but again, no ninja implementation
+//     does that.
+//
+// This function is for the pre-existing cases of symlinks. It will resolve the
+// symlink to its real path, which is needed for action sandboxing, as our action
+// sandboxing currently would just put dangling symlinks in the sandbox.
+func ResolveSymlink(ctx ModuleMissingDepsPathContext, path Path) Path {
+	cur := absolutePath(path.String())
+
+	fs := ctx.Config().fs
+
+	isLink := func(path string) bool {
+		ret, err := fs.IsSymlink(path)
+		if err != nil {
+			ret = false
+		}
+		return ret
+	}
+
+	remainingLinks := 20
+	for isLink(cur) {
+		if remainingLinks == 0 {
+			ctx.ModuleErrorf("Symlink chain too long / circular symlinks in %s", path)
+			return path
+		}
+		remainingLinks--
+		target, err := fs.Readlink(cur)
+		if err != nil {
+			ctx.ModuleErrorf("Failed to read symlink %s: %s", path, err)
+			return path
+		}
+		if filepath.IsAbs(target) {
+			ctx.ModuleErrorf("Symlinks targeting absolute paths are not allowed %s -> %s", cur, target)
+			return path
+		}
+		cur = filepath.Join(filepath.Dir(cur), target)
+	}
+	relResolved, err := filepath.Rel(absSrcDir, cur)
+	if err != nil {
+		ctx.ModuleErrorf("Failed to make symlink %s relative to root of source tree: %s", path, err)
+		return path
+	}
+	return PathForSource(ctx, relResolved)
+}
