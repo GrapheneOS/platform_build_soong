@@ -1759,14 +1759,11 @@ func (c *configImpl) computeSisoBuildLabel() string {
 	}
 
 	hasBuildLabel, _ := c.environ.Get("SISO_BUILD_LABEL")
-	hasCurrentLabel, _ := c.environ.Get("SISO_CURRENT_LABEL")
 
 	var sisoLabel string
 	if c.UseSisoBuildLabel() {
 		if hasBuildLabel != "" {
 			sisoLabel = hasBuildLabel
-		} else if hasCurrentLabel != "" {
-			sisoLabel = hasCurrentLabel
 		} else if product, err := c.TargetProductOrErr(); err == nil && product != "" {
 			variant := c.TargetBuildVariant()
 			if release, ok := c.environ.Get("TARGET_RELEASE"); ok && release != "" {
@@ -1777,7 +1774,7 @@ func (c *configImpl) computeSisoBuildLabel() string {
 		}
 	}
 
-	c.environ.Unset("SISO_BUILD_LABEL", "SISO_CURRENT_LABEL")
+	c.environ.Unset("SISO_BUILD_LABEL")
 	c.cachedSisoBuildLabel = &sisoLabel
 	return sisoLabel
 }

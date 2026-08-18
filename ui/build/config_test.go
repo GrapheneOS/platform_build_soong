@@ -1199,16 +1199,7 @@ func TestSisoBuildLabel(t *testing.T) {
 			},
 			expected: "custom-build-label",
 		},
-		{
-			name: "Explicit SISO_CURRENT_LABEL fallback",
-			environ: map[string]string{
-				"USE_SISO_LABEL":       "true",
-				"SISO_CURRENT_LABEL":   "legacy-label-override",
-				"TARGET_PRODUCT":       "aosp_arm64",
-				"TARGET_BUILD_VARIANT": "userdebug",
-			},
-			expected: "legacy-label-override",
-		},
+
 		{
 			name: "Derive from TargetProduct and Variant",
 			environ: map[string]string{

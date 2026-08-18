@@ -2746,8 +2746,6 @@ func (c *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
 
 	flags.Local.CommonFlags = flags.Local.CommonFlags.AppendNoDeps(deps.Flags...)
 
-	// TODO(b/475013705): Should track these dependencies, but some of the include dirs are
-	// generated, so we can't just use IncludeDirsToFlags.
 	flags.Local.CommonFlags = flags.Local.CommonFlags.AppendNoDeps(android.JoinWithPrefix(deps.IncludeDirs.Strings(), "-I"))
 	flags.Local.CommonFlags = flags.Local.CommonFlags.AppendNoDeps(android.JoinWithPrefix(deps.SystemIncludeDirs.Strings(), "-isystem "))
 
