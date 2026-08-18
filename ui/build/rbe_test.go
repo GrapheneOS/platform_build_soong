@@ -67,7 +67,7 @@ func TestReproxyMetrics(t *testing.T) {
 			rbeMetricsFilename := filepath.Join(tmpDir, rbeMetricsPBFilename)
 			if config.StartReproxy() {
 				d := startReproxy(ctx, nil, config)
-				if err := d.ensureReady(config); err != nil {
+				if err := d.ensureRunning(config); err != nil {
 					t.Fatalf("failed to start reproxy: %v", err)
 				}
 				if err := <-d.stop(); err != nil {
@@ -126,7 +126,7 @@ func TestReproxyShutdownErrors(t *testing.T) {
 			}}
 
 			d := startReproxy(ctx, nil, config)
-			if err := d.ensureReady(config); err != nil {
+			if err := d.ensureRunning(config); err != nil {
 				t.Fatalf("unexpected start error: %v", err)
 			}
 			err := <-d.stop()

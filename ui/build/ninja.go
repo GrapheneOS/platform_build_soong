@@ -102,37 +102,6 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 				"--build_pprof=",
 			)
 		}
-		if config.Environment().IsEnvTrue("SOONG_SISO_NETWORK") {
-			scriptPath := filepath.Join(config.OutDir(), "soong", "spawn_helper.sh")
-			if !filepath.IsAbs(scriptPath) {
-				scriptPath = "./" + scriptPath
-			}
-			nsjailPath := config.PrebuiltBuildTool("nsjail")
-			if !filepath.IsAbs(nsjailPath) {
-				nsjailPath = "./" + nsjailPath
-			}
-			sisoPath := config.SisoBin()
-			if !filepath.IsAbs(sisoPath) {
-				sisoPath = "./" + sisoPath
-			}
-			scriptContent := fmt.Sprintf(`#!/bin/sh
-exec %s -q -e -t 0 \
-  --disable_clone_newcgroup \
-  --disable_clone_newns \
-  --rlimit_as soft \
-  --rlimit_core soft \
-  --rlimit_cpu soft \
-  --rlimit_fsize soft \
-  --rlimit_nofile soft \
-  --pass_fd 3 \
-  -- \
-  "$(pwd)/%s" spawn-helper "$@"
-`, nsjailPath, sisoPath)
-			if err := os.WriteFile(scriptPath, []byte(scriptContent), 0755); err != nil {
-				ctx.Fatalf("Failed to create spawn_helper.sh: %v", err)
-			}
-			args = append(args, fmt.Sprintf("--spawn_helper=%s", scriptPath))
-		}
 		if value := config.SisoConfigDir(); value != "" {
 			value = createSisoConfigDir(ctx, config, value)
 			args = append(args, fmt.Sprintf("--config_repo_dir=%s", value))
@@ -166,14 +135,9 @@ exec %s -q -e -t 0 \
 			}
 			// Explicitly turn off reapi in Siso.
 			args = append(args, "--project=", "--reapi_address=", "--reapi_instance=")
-		case config.UseRBE():
-			if config.UseRBEproxy() {
-				ctx.Verbosef("with rbeproxy\n")
-				args = append(args, "--write_reclient_metrics_logs")
-			} else {
-				ctx.Verbosef("with reapi\n")
-			}
-
+		case config.UseRBEproxy():
+			ctx.Verbosef("with rbeproxy\n")
+			args = append(args, "--write_reclient_metrics_logs")
 			if config.RemoteParallel() != 0 {
 				args = append(args, "--remote_jobs", strconv.Itoa(config.RemoteParallel()))
 			}
@@ -183,19 +147,12 @@ exec %s -q -e -t 0 \
 			if instance, ok := config.environ.Get("RBE_instance"); ok {
 				args = append(args, "--reapi_instance", instance)
 			}
-
-			if config.UseRBEproxy() {
-				if _, ok := config.environ.Get("RBE_service"); ok {
-					if addr, ok := config.Environment().Get("RBE_PROXY_ADDR"); ok {
-						args = append(args, "--reapi_address", addr)
-					}
-				}
-				args = append(args, "--reapi_insecure")
-			} else {
-				if service, ok := config.environ.Get("RBE_service"); ok {
-					args = append(args, "--reapi_address", service)
+			if _, ok := config.environ.Get("RBE_service"); ok {
+				if addr, ok := config.Environment().Get("RBE_PROXY_ADDR"); ok {
+					args = append(args, "--reapi_address", addr)
 				}
 			}
+			args = append(args, "--reapi_insecure")
 
 			if addr, ok := config.Environment().Get("SISO_COLLECTOR_ADDR"); ok {
 				args = append(args, "--collector_address", addr)

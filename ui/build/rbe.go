@@ -26,7 +26,6 @@ import (
 	"strings"
 	"sync"
 	"text/template"
-	"time"
 
 	"android/soong/remoteexec"
 	"android/soong/ui/build/paths"
@@ -90,8 +89,6 @@ func getRBEVars(ctx Context, config Config) map[string]string {
 }
 
 func cleanupRBELogsDir(ctx Context, config Config) {
-	e := ctx.BeginTrace(metrics.RunSetupTool, "cleanupRBELogsDir")
-	defer e.End()
 	if !config.shouldCleanupRBELogsDir() {
 		return
 	}
@@ -102,34 +99,7 @@ func cleanupRBELogsDir(ctx Context, config Config) {
 	}
 }
 
-func setSisoCredentialHelper(ctx Context, config Config) error {
-	e := ctx.BeginTrace(metrics.RunSetupTool, "setSisoCredentialHelper")
-	defer e.End()
-	if config.ninjaCommand != NINJA_SISO {
-		return nil
-	}
-
-	// Set SISO_CREDENTIAL_HELPER here, since the logic is common to all of the RBE daemons.
-	authType, _ := config.rbeAuth()
-	switch authType {
-	case "RBE_credentials_helper":
-		helper, err := createSisoCredsHelper(ctx, config)
-		if err != nil {
-			return fmt.Errorf("failed to create credential helper script: %w", err)
-		}
-		config.environ.Set("SISO_CREDENTIAL_HELPER", helper)
-	case "RBE_use_google_prod_creds":
-		ctx.Verbosef("Using google prod credentials\n")
-	default:
-		ctx.Verbosef("Using google application default credentials\n")
-		config.environ.Set("SISO_CREDENTIAL_HELPER", "google-application-default")
-	}
-	return nil
-}
-
 func checkRBERequirements(ctx Context, config Config) error {
-	e := ctx.BeginTrace(metrics.RunSetupTool, "checkRBERequirements")
-	defer e.End()
 	if !config.GoogleProdCredsExist() && prodCredsAuthType(config) {
 		return fmt.Errorf("unable to start RBE reproxy\nFAILED: Missing LOAS credentials")
 	}
@@ -312,6 +282,20 @@ func startRBEproxy(ctx Context, prereqs func() error, config Config) *daemon {
 			"proxy",
 			"--addr", fmt.Sprintf("unix://%s", addr.Name),
 		}
+		authType, _ := config.rbeAuth()
+		switch authType {
+		case "RBE_credentials_helper":
+			helper, err := createSisoCredsHelper(ctx, config)
+			if err != nil {
+				return fmt.Errorf("failed to create credential helper script: %w", err)
+			}
+			config.environ.Set("SISO_CREDENTIAL_HELPER", helper)
+		case "RBE_use_google_prod_creds":
+			ctx.Printf("Using google prod credentials\n")
+		default:
+			config.environ.Set("SISO_CREDENTIAL_HELPER", "google-application-default")
+			ctx.Printf("Using google application default credentials\n")
+		}
 		if instance, ok := config.environ.Get("RBE_instance"); ok {
 			args = append(args, "--reapi_instance", instance)
 		}
@@ -337,23 +321,18 @@ func startRBEproxy(ctx Context, prereqs func() error, config Config) *daemon {
 		return nil
 	}
 
-	started := make(chan struct{})
 	ready := make(chan error, 1)
 	go func() {
 		e := ctx.BeginTrace(metrics.RunSetupTool, "startRBEproxy")
 		defer e.End()
 
-		err := startProxy()
-		close(started)
-
-		ready <- err
+		ready <- startProxy()
 	}()
 	waitForStart := sync.OnceValue(func() error { return <-ready })
 
 	return &daemon{
-		name:           "rbe proxy",
-		ensureLaunched: sync.OnceFunc(func() { <-started }),
-		ensureReady: func(config Config) error {
+		name: "rbe proxy",
+		ensureRunning: func(config Config) error {
 			if err := waitForStart(); err != nil {
 				return err
 			}
@@ -468,22 +447,18 @@ func startSisoCollector(ctx Context, prereqs func() error, config Config) *daemo
 		return nil
 	}
 
-	started := make(chan struct{})
 	ready := make(chan error, 1)
 	go func() {
 		e := ctx.BeginTrace(metrics.RunSetupTool, "startSisoCollector")
 		defer e.End()
 
-		err := startCollector()
-		close(started)
-		ready <- err
+		ready <- startCollector()
 	}()
 	waitForStart := sync.OnceValue(func() error { return <-ready })
 
 	return &daemon{
-		name:           "siso collector",
-		ensureLaunched: sync.OnceFunc(func() { <-started }),
-		ensureReady: func(config Config) error {
+		name: "siso collector",
+		ensureRunning: func(config Config) error {
 			if err := waitForStart(); err != nil {
 				return err
 			}
@@ -530,10 +505,10 @@ func getSisoCollectorSocket(config Config) (*paths.SocketAddr, error) {
 func startReproxy(ctx Context, prereqs func() error, config Config) *daemon {
 	var rbeConnAddr *paths.SocketAddr
 
-	startReproxyBootstrap := func() (buf *bytes.Buffer, cmd *Cmd, err error) {
+	startReproxyBootstrap := func() error {
 		if prereqs != nil {
 			if err := prereqs(); err != nil {
-				return nil, nil, err
+				return err
 			}
 		}
 
@@ -545,40 +520,29 @@ func startReproxy(ctx Context, prereqs func() error, config Config) *daemon {
 
 		addr, err := paths.SocketAddrFactory(socketPath, paths.UsedInNsjail)
 		if err != nil {
-			return nil, nil, fmt.Errorf("error retrieving socket address: %w", err)
+			return fmt.Errorf("error retrieving socket address: %w", err)
 		}
 		rbeConnAddr = addr
 
 		cmdPath, err := rbeCommand(config, bootstrapCmd)
 		if err != nil {
-			return nil, nil, err
+			return err
 		}
-		cmd = Command(ctx, config, nil, "startReproxy bootstrap", cmdPath)
+		cmd := Command(ctx, config, nil, "startReproxy bootstrap", cmdPath)
 		cmd.Environment.Set("RBE_server_address", fmt.Sprintf("unix://%v", rbeConnAddr.Name))
-		var output bytes.Buffer
-		cmd.Stdout = &output
-		cmd.Stderr = &output
-		return &output, cmd, cmd.Start()
+
+		if output, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("unable to start RBE reproxy\nFAILED: RBE bootstrap failed with: %w\n%s", err, output)
+		}
+		return nil
 	}
 
-	started := make(chan struct{})
 	ready := make(chan error, 1)
 	go func() {
 		e := ctx.BeginTrace(metrics.RunSetupTool, "startReproxy")
 		defer e.End()
 
-		output, cmd, err := startReproxyBootstrap()
-		close(started)
-		if err != nil {
-			ready <- err
-			return
-		}
-
-		if err = cmd.Wait(); err != nil {
-			err = fmt.Errorf("unable to start RBE reproxy\nFAILED: RBE bootstrap failed with: %w\n%s", err, output.Bytes())
-		}
-
-		ready <- err
+		ready <- startReproxyBootstrap()
 	}()
 	waitForStart := sync.OnceValue(func() error { return <-ready })
 
@@ -616,9 +580,8 @@ func startReproxy(ctx Context, prereqs func() error, config Config) *daemon {
 	})
 
 	return &daemon{
-		name:           "reproxy",
-		ensureLaunched: sync.OnceFunc(func() { <-started }),
-		ensureReady: func(config Config) error {
+		name: "reproxy",
+		ensureRunning: func(config Config) error {
 			if err := waitForStart(); err != nil {
 				return err
 			}
@@ -716,83 +679,4 @@ func ulimit(ctx Context, config Config, opt string) (int, error) {
 		return 0, fmt.Errorf("ulimit returned unexpected value: %s: %w", opt, err)
 	}
 	return num, nil
-}
-
-func startSisoCredsHelperDaemon(ctx Context, prereqs func() error, config Config) *daemon {
-	quit := make(chan struct{})
-	done := make(chan error, 1)
-
-	startCredsHelper := func() error {
-		if err := prereqs(); err != nil {
-			return err
-		}
-		// Channel to block until the first execution completes
-		firstRunComplete := make(chan error, 1)
-
-		// We launch a goroutine that performs the credential updates in the background.
-		go func() {
-			defer close(done)
-			e := ctx.BeginTrace(metrics.RunSetupTool, "credshelper")
-			defer e.End()
-
-			ticker := time.NewTicker(10 * time.Minute)
-			defer ticker.Stop()
-
-			isFirstRun := true
-			ctx.Printf("Starting SisoCredsHelperDaemon\n")
-			for {
-				cmd := Command(ctx, config, nil, "siso-creds-helper daemon", "build/soong/scripts/siso-creds-helper.py", "get")
-				output, err := cmd.CombinedOutput()
-				if err != nil {
-					if isFirstRun {
-						firstRunComplete <- fmt.Errorf("siso-creds-helper daemon failed: %w\nOutput: %s", err, string(output))
-					} else {
-						ctx.Printf("siso-creds-helper daemon failed: %v\nOutput: %s", err, string(output))
-					}
-					return
-				}
-
-				if isFirstRun {
-					firstRunComplete <- nil
-					isFirstRun = false
-				}
-
-				select {
-				case <-quit:
-					return
-				case <-ticker.C:
-				}
-			}
-		}()
-
-		// Block until the first run either succeeds or fails
-		return <-firstRunComplete
-	}
-
-	started := make(chan struct{})
-	ready := make(chan error, 1)
-	go func() {
-		e := ctx.BeginTrace(metrics.RunSetupTool, "sisoCredsHelperDaemon")
-		defer e.End()
-
-		err := startCredsHelper()
-		close(started)
-		ready <- err
-	}()
-	waitForStart := sync.OnceValue(func() error { return <-ready })
-
-	return &daemon{
-		name:           "sisoCredsHelperDaemon",
-		ensureLaunched: sync.OnceFunc(func() { <-started }),
-		ensureReady: func(config Config) error {
-			if err := waitForStart(); err != nil {
-				return err
-			}
-			return nil
-		},
-		stop: func() <-chan error {
-			close(quit)
-			return done
-		},
-	}
 }

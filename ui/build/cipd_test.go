@@ -121,7 +121,7 @@ func TestStartCIPDProxyServer_FailureResetsTerminal(t *testing.T) {
 	expectedErr := "malformed output"
 
 	d := startCIPDProxyServer(ctx, config)
-	runningErr := d.ensureReady(config)
+	runningErr := d.ensureRunning(config)
 	if runningErr == nil {
 		t.Errorf("Expected start error but it succeeded")
 	} else if !strings.Contains(runningErr.Error(), expectedErr) {
@@ -356,44 +356,50 @@ func setupCIPDTestEnv(t *testing.T, cipdScript string) (Context, Config, string,
 	return ctx, config, tmpDir, cleanup
 }
 
-func TestCheckCIPDAuth_Execution(t *testing.T) {
+func TestStartCIPDProxyServer_AuthConfigExecution(t *testing.T) {
 	tests := []struct {
-		name             string
-		authConfig       CipdAuthConfigType
-		aclCheckExitCode int
-		wantFatal        bool
-		fatalErrContains string
-		wantAclCheck     bool
-		wantAuthInfo     bool
+		name               string
+		authConfig         CipdAuthConfigType
+		aclCheckExitCode   int
+		wantFatal          bool
+		fatalErrContains   string
+		wantAclCheck       bool
+		wantAuthInfo       bool
+		wantADCFlagInProxy bool
 	}{
 		{
-			name:         "skip_mode",
-			authConfig:   CIPD_AUTH_SKIP,
-			wantAclCheck: false,
+			name:               "skip_mode",
+			authConfig:         CIPD_AUTH_SKIP,
+			wantAclCheck:       false,
+			wantADCFlagInProxy: true,
 		},
 		{
-			name:         "disable_mode",
-			authConfig:   CIPD_AUTH_DISABLE,
-			wantAclCheck: false,
+			name:               "disable_mode",
+			authConfig:         CIPD_AUTH_DISABLE,
+			wantAclCheck:       false,
+			wantADCFlagInProxy: false,
 		},
 		{
-			name:         "check_mode_success",
-			authConfig:   CIPD_AUTH_CHECK,
-			wantAclCheck: true,
-			wantAuthInfo: false,
+			name:               "check_mode_success",
+			authConfig:         CIPD_AUTH_CHECK,
+			wantAclCheck:       true,
+			wantAuthInfo:       false,
+			wantADCFlagInProxy: true,
 		},
 		{
-			name:             "check_mode_failure_non_blocking",
-			authConfig:       CIPD_AUTH_CHECK,
-			aclCheckExitCode: 2,
-			wantAclCheck:     true,
-			wantAuthInfo:     true,
+			name:               "check_mode_failure_non_blocking",
+			authConfig:         CIPD_AUTH_CHECK,
+			aclCheckExitCode:   2,
+			wantAclCheck:       true,
+			wantAuthInfo:       true,
+			wantADCFlagInProxy: true,
 		},
 		{
-			name:         "require_mode_success",
-			authConfig:   CIPD_AUTH_REQUIRE,
-			wantAclCheck: true,
-			wantAuthInfo: false,
+			name:               "require_mode_success",
+			authConfig:         CIPD_AUTH_REQUIRE,
+			wantAclCheck:       true,
+			wantAuthInfo:       false,
+			wantADCFlagInProxy: true,
 		},
 		{
 			name:             "require_mode_failure_fatal",
@@ -416,13 +422,13 @@ func TestCheckCIPDAuth_Execution(t *testing.T) {
 			config.environ.Set("MOCK_ACL_CHECK_EXIT_CODE", fmt.Sprint(tt.aclCheckExitCode))
 			config.cipdAuthConfig = tt.authConfig
 
-			d := checkCIPDAuth(ctx, config)
+			d := startCIPDProxyServer(ctx, config)
 			defer func() { <-d.stop() }()
 
-			runningErr := d.ensureReady(config)
+			runningErr := d.ensureRunning(config)
 			if tt.wantFatal {
 				if runningErr == nil {
-					t.Errorf("expected start error but checkCIPDAuth succeeded")
+					t.Errorf("expected start error but startCIPDProxyServer succeeded")
 				} else if !strings.Contains(runningErr.Error(), tt.fatalErrContains) {
 					t.Errorf("got error %q, want error containing %q", runningErr.Error(), tt.fatalErrContains)
 				}
@@ -434,9 +440,6 @@ func TestCheckCIPDAuth_Execution(t *testing.T) {
 
 			logBytes, err := os.ReadFile(logFile)
 			if err != nil {
-				if !tt.wantAclCheck && !tt.wantAuthInfo && os.IsNotExist(err) {
-					return
-				}
 				t.Fatalf("failed to read log file: %v", err)
 			}
 			logContent := string(logBytes)
@@ -450,59 +453,6 @@ func TestCheckCIPDAuth_Execution(t *testing.T) {
 			if hasAuthInfo != tt.wantAuthInfo {
 				t.Errorf("auth-info present: %v, want: %v (log: %q)", hasAuthInfo, tt.wantAuthInfo, logContent)
 			}
-		})
-	}
-}
-
-func TestStartCIPDProxyServer_ADCFlag(t *testing.T) {
-	tests := []struct {
-		name               string
-		authConfig         CipdAuthConfigType
-		wantADCFlagInProxy bool
-	}{
-		{
-			name:               "skip_mode",
-			authConfig:         CIPD_AUTH_SKIP,
-			wantADCFlagInProxy: true,
-		},
-		{
-			name:               "disable_mode",
-			authConfig:         CIPD_AUTH_DISABLE,
-			wantADCFlagInProxy: false,
-		},
-		{
-			name:               "check_mode",
-			authConfig:         CIPD_AUTH_CHECK,
-			wantADCFlagInProxy: true,
-		},
-		{
-			name:               "require_mode",
-			authConfig:         CIPD_AUTH_REQUIRE,
-			wantADCFlagInProxy: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ctx, config, tmpDir, cleanup := setupCIPDTestEnv(t, mockCIPDProxyScript)
-			defer cleanup()
-
-			logFile := filepath.Join(tmpDir, "calls.log")
-			config.environ.Set("LOG_FILE", logFile)
-			config.cipdAuthConfig = tt.authConfig
-
-			d := startCIPDProxyServer(ctx, config)
-			defer func() { <-d.stop() }()
-
-			if err := d.ensureReady(config); err != nil {
-				t.Fatalf("unexpected start error: %v", err)
-			}
-
-			logBytes, err := os.ReadFile(logFile)
-			if err != nil {
-				t.Fatalf("failed to read log file: %v", err)
-			}
-			logContent := string(logBytes)
 
 			lines := strings.Split(strings.TrimSpace(logContent), "\n")
 			lastLine := lines[len(lines)-1]
@@ -588,7 +538,7 @@ OAuth token details:
     https://www.googleapis.com/auth/userinfo.email
     openid`
 
-func TestCheckCIPDAuth_Behaviors(t *testing.T) {
+func TestStartCIPDProxyServer_AuthCheckingBehaviors(t *testing.T) {
 	tests := []struct {
 		name             string
 		authConfig       CipdAuthConfigType
@@ -695,13 +645,13 @@ func TestCheckCIPDAuth_Behaviors(t *testing.T) {
 			}
 			config.cipdAuthConfig = tt.authConfig
 
-			d := checkCIPDAuth(ctx, config)
+			d := startCIPDProxyServer(ctx, config)
 			defer func() { <-d.stop() }()
 
-			runningErr := d.ensureReady(config)
+			runningErr := d.ensureRunning(config)
 			if tt.wantFatal {
 				if runningErr == nil {
-					t.Errorf("expected start error but checkCIPDAuth succeeded")
+					t.Errorf("expected start error but startCIPDProxyServer succeeded")
 				} else if !strings.Contains(runningErr.Error(), tt.fatalErrContains) {
 					t.Errorf("got fatal error %q, want containing %q", runningErr.Error(), tt.fatalErrContains)
 				}
