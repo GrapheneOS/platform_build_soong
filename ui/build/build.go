@@ -312,8 +312,8 @@ func Build(ctx Context, config Config) {
 	// Make sure we stop/collect them all on the way out.
 	defer daemons.stopAll(ctx)
 
-	if config.StartReproxy() || config.StartRBEproxy() {
-		// Reproxy/RBEproxy have some common prerequisites. Fire them off the main
+	if config.UseRBE() {
+		// These have some common prerequisites. Fire them off the main
 		// thread and pass the blocker to the proxy functions.
 		prereqsChan := make(chan error)
 		go func() {
@@ -321,7 +321,11 @@ func Build(ctx Context, config Config) {
 			e := ctx.BeginTrace(metrics.RunSetupTool, "rbePrerequisites")
 			defer e.End()
 			cleanupRBELogsDir(ctx, config)
-			prereqsChan <- checkRBERequirements(ctx, config)
+			err := setSisoCredentialHelper(ctx, config)
+			if err == nil {
+				err = checkRBERequirements(ctx, config)
+			}
+			prereqsChan <- err
 		}()
 		prereqBlocker := sync.OnceValue(func() error {
 			return <-prereqsChan
@@ -332,6 +336,8 @@ func Build(ctx Context, config Config) {
 		} else if config.StartRBEproxy() {
 			daemons.add(startRBEproxy(ctx, prereqBlocker, config))
 			daemons.add(startSisoCollector(ctx, prereqBlocker, config))
+		} else {
+			daemons.add(startSisoCredsHelperDaemon(ctx, prereqBlocker, config))
 		}
 	}
 
