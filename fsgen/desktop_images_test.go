@@ -242,6 +242,10 @@ func TestDesktopImagesGenerationSpec(t *testing.T) {
 	// 1. Verify Main Desktop Image Targets (Makefile lines 8382-8399)
 	mainModuleName := generatedModuleName(result.Config, "desktop_image")
 	assertSboxCommand(t, result, mainModuleName, "android_arm64_armv8-a", "desktop_image.sbox.textproto", "pack_image")
+	assertSboxCommand(t, result, mainModuleName, "android_arm64_armv8-a", "desktop_image.sbox.textproto", "--partition boot.img:")
+	assertSboxCommand(t, result, mainModuleName, "android_arm64_armv8-a", "desktop_image.sbox.textproto", "--partition vbmeta.img:")
+	assertSboxCommand(t, result, mainModuleName, "android_arm64_armv8-a", "desktop_image.sbox.textproto", "--partition vendor_boot.img:")
+	assertSboxCommand(t, result, mainModuleName, "android_arm64_armv8-a", "desktop_image.sbox.textproto", "--partition init_boot.img:")
 
 	mainArchiveName := generatedModuleName(result.Config, "desktop_image_archive")
 	assertArchive(t, result, mainArchiveName, "gzip -c", []string{"dist_files", "pack-image-archive"}, nil)
@@ -249,6 +253,10 @@ func TestDesktopImagesGenerationSpec(t *testing.T) {
 	// 2. Verify Migration Desktop Image Targets (Makefile lines 8485-8501)
 	migModuleName := generatedModuleName(result.Config, "desktop_migration_image")
 	assertSboxCommand(t, result, migModuleName, "android_arm64_armv8-a", "desktop_image.sbox.textproto", "pack_migration_image")
+	assertSboxCommand(t, result, migModuleName, "android_arm64_armv8-a", "desktop_image.sbox.textproto", "--partition boot.img:")
+	assertSboxCommand(t, result, migModuleName, "android_arm64_armv8-a", "desktop_image.sbox.textproto", "--partition vbmeta.img:")
+	assertSboxCommand(t, result, migModuleName, "android_arm64_armv8-a", "desktop_image.sbox.textproto", "--partition vendor_boot.img:")
+	assertSboxCommand(t, result, migModuleName, "android_arm64_armv8-a", "desktop_image.sbox.textproto", "--partition init_boot.img:")
 
 	migArchiveName := generatedModuleName(result.Config, "desktop_migration_image_archive")
 	assertArchive(t, result, migArchiveName, "zstd", []string{"dist_files", "pack-migration-image-archive"}, nil)
@@ -393,4 +401,38 @@ func TestDesktopProvisionImage_NoRecoveryRamdisk(t *testing.T) {
 	assertSboxCommand(t, result, provModuleName, "android_arm64_armv8-a", "provision.sbox.textproto", "pack_image")
 	assertSboxCommand(t, result, provModuleName, "android_arm64_armv8-a", "provision.sbox.textproto", "vendor_ramdisk_fragment_dlkm")
 	assertSboxCommandDoesNotContain(t, result, provModuleName, "android_arm64_armv8-a", "provision.sbox.textproto", recoveryModuleName)
+}
+
+func TestDesktopImagesGeneration_CustomPartitions(t *testing.T) {
+	result := android.GroupFixturePreparers(
+		desktopImagesTestPreparer,
+		android.FixtureModifyConfig(func(config android.Config) {
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.CustomImagesPartitions = []string{
+				"custom1",
+				"test_device_signed_recovery_kernel",
+			}
+		}),
+	).RunTestWithBp(t, desktopImagesTestBp+`
+		android_filesystem {
+			name: "custom1",
+		}
+		android_filesystem {
+			name: "test_device_signed_recovery_kernel",
+		}
+	`)
+
+	if len(result.Errs) > 0 {
+		for _, err := range result.Errs {
+			t.Errorf("Error during test run: %s", err)
+		}
+		t.FailNow()
+	}
+
+	mainModuleName := generatedModuleName(result.Config, "desktop_image")
+	assertSboxCommand(t, result, mainModuleName, "android_arm64_armv8-a", "desktop_image.sbox.textproto", "--partition custom1.img:")
+	assertSboxCommandDoesNotContain(t, result, mainModuleName, "android_arm64_armv8-a", "desktop_image.sbox.textproto", "test_device_signed_recovery_kernel")
+
+	migModuleName := generatedModuleName(result.Config, "desktop_migration_image")
+	assertSboxCommand(t, result, migModuleName, "android_arm64_armv8-a", "desktop_image.sbox.textproto", "--partition custom1.img:")
+	assertSboxCommandDoesNotContain(t, result, migModuleName, "android_arm64_armv8-a", "desktop_image.sbox.textproto", "test_device_signed_recovery_kernel")
 }

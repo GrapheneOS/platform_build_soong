@@ -19,6 +19,8 @@ import (
 	"android/soong/filesystem"
 	"android/soong/genrule"
 
+	"strings"
+
 	"github.com/google/blueprint/proptools"
 )
 
@@ -120,6 +122,13 @@ func createDesktopImages(ctx android.LoadHookContext, partitions allGeneratedPar
 		if modName := generatedModuleName(ctx.Config(), "ota_recovery_container_image"); modName != "" {
 			desktopPartitions.Ota_recovery = proptools.StringPtr(":" + modName)
 		}
+	}
+
+	for _, customPart := range partitionVars.CustomImagesPartitions {
+		if strings.HasSuffix(customPart, "_signed_recovery_kernel") {
+			continue
+		}
+		desktopPartitions.Custom_partitions = append(desktopPartitions.Custom_partitions, ":"+customPart)
 	}
 
 	var generatedModules []filesystem.DesktopImageProperties

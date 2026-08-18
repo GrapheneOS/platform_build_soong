@@ -9,32 +9,40 @@ import (
 // Note: pctx is declared in build/soong/filesystem/filesystem.go
 
 type DesktopPartitionsProperties struct {
-	Boot         *string `android:"path"`
-	Vendor_boot  *string `android:"path"`
-	Vbmeta       *string `android:"path"`
-	Super        *string `android:"path"`
-	Init_boot    *string `android:"path"`
-	Pvmfw        *string `android:"path"`
-	Dtbo         *string `android:"path"`
-	Esp          *string `android:"path"`
-	Ota_recovery *string `android:"path"`
+	Boot              *string  `android:"path"`
+	Vendor_boot       *string  `android:"path"`
+	Vbmeta            *string  `android:"path"`
+	Super             *string  `android:"path"`
+	Init_boot         *string  `android:"path"`
+	Pvmfw             *string  `android:"path"`
+	Dtbo              *string  `android:"path"`
+	Esp               *string  `android:"path"`
+	Ota_recovery      *string  `android:"path"`
+	Custom_partitions []string `android:"path"`
 }
 
 func (p *DesktopPartitionsProperties) AddFlagsToCommand(ctx android.ModuleContext, cmd *android.RuleBuilderCommand) {
-	addFlag := func(flag string, srcPtr *string) {
+	addPartitionFlag := func(flagFileName string, srcPtr *string) {
 		if srcPtr != nil && *srcPtr != "" {
-			cmd.FlagWithInput(flag, android.PathForModuleSrc(ctx, *srcPtr))
+			cmd.FlagWithInput("--partition "+flagFileName+":", android.PathForModuleSrc(ctx, *srcPtr))
 		}
 	}
-	addFlag("--super_image ", p.Super)
-	addFlag("--boot_image ", p.Boot)
-	addFlag("--init_boot_image ", p.Init_boot)
-	addFlag("--vendor_boot_image ", p.Vendor_boot)
-	addFlag("--vbmeta_image ", p.Vbmeta)
-	addFlag("--pvmfw_image ", p.Pvmfw)
-	addFlag("--dtbo-image ", p.Dtbo)
-	addFlag("--esp_image ", p.Esp)
-	addFlag("--ota_recovery_image ", p.Ota_recovery)
+	addPartitionFlag("super.img", p.Super)
+	addPartitionFlag("boot.img", p.Boot)
+	addPartitionFlag("init_boot.img", p.Init_boot)
+	addPartitionFlag("vendor_boot.img", p.Vendor_boot)
+	addPartitionFlag("vbmeta.img", p.Vbmeta)
+	addPartitionFlag("pvmfw.img", p.Pvmfw)
+	addPartitionFlag("dtbo.img", p.Dtbo)
+	addPartitionFlag("esp.img", p.Esp)
+	addPartitionFlag("ota_recovery_container.img", p.Ota_recovery)
+	for _, customImg := range p.Custom_partitions {
+		if customImg != "" {
+			srcPath := android.PathForModuleSrc(ctx, customImg)
+			partFileName := srcPath.Base()
+			cmd.FlagWithInput("--partition "+partFileName+":", srcPath)
+		}
+	}
 }
 
 type DesktopImageModuleProperties struct {
