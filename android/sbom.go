@@ -42,11 +42,11 @@ var (
 		Command2: blueprint.NewCommand(
 			Rm, " -rf $out && ",
 			genSbom, " --output_file ${out} --metadata ${in} --product_out ${productOut} --soong_out ${soongOut} --build_version \"$$(",
-			Cat, " ${buildFingerprintFile})\" --product_mfr \"${productManufacturer}\" --json --snapi",
+			Cat, " ${buildFingerprintFile})\" --product_mfr \"${productManufacturer}\" --json --snapi --server_path ${serverPath}",
 		),
 		CommandDepsTools: []blueprint.HostTool{soongApiServer},
 		Pool:             midmemPool,
-	}, "productOut", "soongOut", "buildFingerprintFile", "productManufacturer")
+	}, "productOut", "soongOut", "buildFingerprintFile", "productManufacturer", "serverPath")
 )
 
 func init() {
@@ -127,14 +127,11 @@ func (this *sbomSingleton) GenerateBuildActions(ctx SingletonContext) {
 				"soongOut":             ctx.Config().soongOutDir,
 				"buildFingerprintFile": buildFingerprintFile.String(),
 				"productManufacturer":  ctx.Config().ProductVariables().ProductManufacturer,
+				"serverPath":           ctx.Config().HostToolPath(ctx, "soong_api_server").String(),
 			},
 		})
 
-		finalSbomFile := sbomFile
-		if ctx.Config().KatiEnabled() {
-			finalSbomFile = snapiSbomFile
-		}
-
+		finalSbomFile := snapiSbomFile
 		ctx.Build(pctx, BuildParams{
 			Rule:   blueprint.Phony,
 			Inputs: []Path{finalSbomFile},

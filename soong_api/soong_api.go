@@ -50,7 +50,17 @@ func init() {
 // in memory without performing slow file I/O on zip/db targets.
 var testCollectedRecords []SoongApiModuleRecord
 
-var soongApiPctx = android.NewPackageContext("android/soong/android/soong_api")
+var (
+	soongApiPctx = android.NewPackageContext("android/soong/android/soong_api")
+	dbLoader     = soongApiPctx.HostTool("soong_api_db_loader")
+	dbLoaderRule = soongApiPctx.AndroidStaticRule("build_soong_api_db", blueprint.RuleParams{
+		Command2: blueprint.NewCommand(
+			android.Rm, " -rf ${out} && ",
+			dbLoader, " -i ${in} -o ${out}",
+		),
+		CommandDepsTools: []blueprint.HostTool{android.Dirname, android.Basename, android.Expr},
+	})
+)
 
 // SoongApiModuleRecord represents a single entry in the Soong API database.
 // The term "Record" is used to clarify that this is a data snapshot of a
@@ -876,18 +886,12 @@ func (c *soongApiSingleton) exportRecords(ctx android.SingletonContext, records 
 	// Generate the soong_api.db using the ZIP file as the input source.
 	// Path: out/soong/soong_api/<product>/soong_api.db
 	soongApiDbPath := android.PathForOutput(ctx, "soong_api", product, "soong_api.db")
-
-	dbRb := android.NewRuleBuilder(soongApiPctx, ctx)
-
-	loaderPath := ctx.Config().HostToolPath(ctx, "soong_api_db_loader")
-
-	// Build the command: <loader> -i <zip_file_input> -o <db_output>
-	dbRb.Command().
-		Tool(loaderPath).
-		FlagWithInput("-i ", zipPath).
-		FlagWithOutput("-o ", soongApiDbPath)
-
-	dbRb.Build("build_soong_api_db", "Building soong_api.db from soong_api.zip")
+	ctx.Build(soongApiPctx, android.BuildParams{
+		Rule:        dbLoaderRule,
+		Input:       zipPath,
+		Output:      soongApiDbPath,
+		Description: "Building soong_api.db from soong_api.zip",
+	})
 
 	// Phony target for 'm soong_api.db'
 	ctx.Build(soongApiPctx, android.BuildParams{
