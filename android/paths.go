@@ -164,6 +164,7 @@ type ModuleInstallPathContext interface {
 	InstallInSystemDlkm() bool
 	InstallInVendorDlkm() bool
 	InstallInOdmDlkm() bool
+	InstallInAndroidEsp() bool
 	InstallForceOS() (*OsType, *ArchType)
 }
 
@@ -219,6 +220,10 @@ func (ctx *baseModuleContextToModuleInstallPathContext) InstallInOtaRecoveryRamd
 
 func (ctx *baseModuleContextToModuleInstallPathContext) InstallInOtaRecoveryDlkm() bool {
 	return ctx.Module().InstallInOtaRecoveryDlkm()
+}
+
+func (ctx *baseModuleContextToModuleInstallPathContext) InstallInAndroidEsp() bool {
+	return ctx.Module().InstallInAndroidEsp()
 }
 
 func (ctx *baseModuleContextToModuleInstallPathContext) InstallInRoot() bool {
@@ -2307,6 +2312,8 @@ func modulePartition(ctx ModuleInstallPathContext, device bool) string {
 			partition = "test_harness_ramdisk"
 		} else if ctx.InstallInSystemOther() {
 			partition = "system_other"
+		} else if ctx.InstallInAndroidEsp() {
+			partition = "android_esp"
 		} else {
 			partition = "system"
 		}
@@ -2577,6 +2584,10 @@ func (m testModuleInstallPathContext) InstallInOtaRecoveryRamdisk() bool {
 
 func (m testModuleInstallPathContext) InstallInOtaRecoveryDlkm() bool {
 	return m.inOtaRecoveryDlkm
+}
+
+func (m testModuleInstallPathContext) InstallInAndroidEsp() bool {
+	return false
 }
 
 func (m testModuleInstallPathContext) InstallInRoot() bool {

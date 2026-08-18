@@ -514,9 +514,12 @@ func (f *filesystem) DepsMutator(ctx android.BottomUpMutatorContext) {
 	if f.properties.Fsverity.Inputs.GetOrDefault(ctx, nil) != nil {
 		ctx.AddHostToolDependencies("aapt2", "apksigner")
 	}
-
 	if f.properties.Source_group != nil {
 		ctx.AddFarVariationDependencies(nil, sourceGroupDependencyTag, *f.properties.Source_group)
+	}
+
+	if fst := f.fsType(ctx); fst == vfatType || fst == vfat12Type || fst == vfat16Type || fst == vfat32Type {
+		ctx.AddHostToolDependencies("mtools")
 	}
 }
 
@@ -526,6 +529,10 @@ const (
 	ext4Type fsType = iota
 	erofsType
 	f2fsType
+	vfatType
+	vfat12Type
+	vfat16Type
+	vfat32Type
 	compressedCpioType
 	cpioType // uncompressed
 	rawType
@@ -548,6 +555,14 @@ func (t fsType) String() string {
 		return "f2fs"
 	case rawType:
 		return "raw"
+	case vfatType:
+		return "vfat"
+	case vfat12Type:
+		return "vfat:12"
+	case vfat16Type:
+		return "vfat:16"
+	case vfat32Type:
+		return "vfat:32"
 	}
 	panic(fmt.Errorf("unsupported fs type %d", t))
 }
@@ -684,6 +699,14 @@ func GetFsTypeFromString(ctx any, typeStr string) fsType {
 		return erofsType
 	case "f2fs":
 		return f2fsType
+	case "vfat":
+		return vfatType
+	case "vfat:12":
+		return vfat12Type
+	case "vfat:16":
+		return vfat16Type
+	case "vfat:32":
+		return vfat32Type
 	case "compressed_cpio":
 		return compressedCpioType
 	case "cpio":
@@ -954,7 +977,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	configFile := f.generateFilesystemConfig(ctx, rootDir, rebasedDir)
 
 	switch f.fsType(ctx) {
-	case ext4Type, erofsType, f2fsType:
+	case ext4Type, erofsType, f2fsType, vfatType, vfat12Type, vfat16Type, vfat32Type:
 		buildImagePropFile, buildImagePropFileDeps = f.buildPropFile(ctx)
 		propFileForMiscInfo = f.buildPropFileForMiscInfo(ctx)
 		if !usePrebuilt {
@@ -1741,13 +1764,18 @@ func (f *filesystem) buildPropFile(ctx android.ModuleContext) (android.Path, and
 		deps = append(deps, path)
 	}
 
-	addStr("fs_type", f.fsType(ctx).String())
+	fst := f.fsType(ctx)
+	addStr("fs_type", fst.String())
 	addStr("mount_point", proptools.StringDefault(f.properties.Mount_point, "/"))
 	addStr("use_dynamic_partition_size", "true")
-	addPath("ext_mkuserimg", ctx.Config().HostToolPath(ctx, "mkuserimg_mke2fs"))
-	// b/177813163 deps of the host tools have to be added. Remove this.
-	for _, t := range []string{"mke2fs", "e2fsdroid", "tune2fs"} {
-		deps = append(deps, ctx.Config().HostToolPath(ctx, t))
+	if fst == ext4Type {
+		addPath("ext_mkuserimg", ctx.Config().HostToolPath(ctx, "mkuserimg_mke2fs"))
+		// b/177813163 deps of the host tools have to be added. Remove this.
+		for _, t := range []string{"mke2fs", "e2fsdroid", "tune2fs"} {
+			deps = append(deps, ctx.Config().HostToolPath(ctx, t))
+		}
+	} else if fst == vfatType || fst == vfat12Type || fst == vfat16Type || fst == vfat32Type {
+		addPath("mtools", ctx.Config().HostToolPath(ctx, "mtools"))
 	}
 
 	if proptools.Bool(f.properties.Use_avb) {
@@ -1795,7 +1823,6 @@ func (f *filesystem) buildPropFile(ctx android.ModuleContext) (android.Path, and
 		addStr("disable_sparse", "true")
 	}
 
-	fst := f.fsType(ctx)
 	switch fst {
 	case erofsType:
 		// Add erofs properties
@@ -1898,6 +1925,7 @@ func (f *filesystem) buildPropFileForMiscInfo(ctx android.ModuleContext) android
 
 	addStr("use_dynamic_partition_size", "true")
 	addStr("ext_mkuserimg", "mkuserimg_mke2fs")
+	addStr("mtools", "mtools")
 
 	addStr("building_"+f.partitionName()+"_image", "true")
 	addStr(f.partitionName()+"_fs_type", f.fsType(ctx).String())
@@ -2168,6 +2196,7 @@ var validPartitions = []string{
 	"test_harness_ramdisk",
 	"ota_recovery_ramdisk",
 	"ota_recovery_dlkm",
+	"android_esp",
 }
 
 func (f *filesystem) buildEventLogtagsFile(

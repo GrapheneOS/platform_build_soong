@@ -95,6 +95,7 @@ func RegisterPrebuiltEtcBuildComponents(ctx android.RegistrationContext) {
 	ctx.RegisterModuleType("prebuilt_first_stage_ramdisk", PrebuiltFirstStageRamdiskFactory)
 	ctx.RegisterModuleType("prebuilt_any", PrebuiltAnyFactory)
 	ctx.RegisterModuleType("prebuilt_lib", PrebuiltLibFactory)
+	ctx.RegisterModuleType("prebuilt_esp_file", PrebuiltEspFileFactory)
 
 	ctx.RegisterModuleType("prebuilt_defaults", defaultsFactory)
 
@@ -173,6 +174,9 @@ type PrebuiltEtcProperties struct {
 
 	// Install to partition oem when set to true.
 	Oem_specific *bool `android:"arch_variant"`
+
+	// Install to partition android_esp when set to true.
+	Android_esp *bool `android:"arch_variant"`
 
 	// If this prebuilt_* module was auto-generated from a PRODUCT_COPY_FILES entry.
 	// Used for licensing/compliance/SBOM, as some legacy methods of specifying licenses were
@@ -325,6 +329,10 @@ func (p *PrebuiltEtc) InstallInRecovery() bool {
 
 func (p *PrebuiltEtc) InstallInOdm() bool {
 	return p.ModuleBase.DeviceSpecific()
+}
+
+func (p *PrebuiltEtc) InstallInAndroidEsp() bool {
+	return proptools.Bool(p.properties.Android_esp)
 }
 
 var _ android.ImageInterface = (*PrebuiltEtc)(nil)
@@ -830,6 +838,18 @@ func PrebuiltAvbFactory() android.Module {
 func PrebuiltRootFactory() android.Module {
 	module := &PrebuiltEtc{}
 	InitPrebuiltRootModule(module)
+	// This module is device-only
+	android.InitAndroidArchModule(module, android.DeviceSupported, android.MultilibFirst)
+	android.InitDefaultableModule(module)
+	return module
+}
+
+// prebuilt_esp_file is for a prebuilt artifact that is installed in the ESP partition.
+// It allows specifying subdirectories (like EFI/BOOT).
+func PrebuiltEspFileFactory() android.Module {
+	module := &PrebuiltEtc{}
+	module.properties.Android_esp = proptools.BoolPtr(true)
+	InitPrebuiltEtcModule(module, ".")
 	// This module is device-only
 	android.InitAndroidArchModule(module, android.DeviceSupported, android.MultilibFirst)
 	android.InitDefaultableModule(module)

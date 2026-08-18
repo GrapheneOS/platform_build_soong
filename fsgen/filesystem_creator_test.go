@@ -161,6 +161,55 @@ func TestFileSystemCreatorSystemImageProps(t *testing.T) {
 	)
 }
 
+func TestFileSystemCreatorAndroidEspImageProps(t *testing.T) {
+	result := android.GroupFixturePreparers(
+		android.PrepareForIntegrationTestWithAndroid,
+		android.PrepareForTestWithAndroidBuildComponents,
+		android.PrepareForTestWithAllowMissingDependencies,
+		filesystem.PrepareForTestWithFilesystemBuildComponents,
+		prepareForTestWithFsgenBuildComponents,
+		android.FixtureModifyConfig(func(config android.Config) {
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.PartitionQualifiedVariables =
+				map[string]android.PartitionQualifiedVariablesType{
+					"android_esp": {
+						BoardFileSystemType: "vfat:16",
+						BoardPartitionSize:  "16777216",
+						BuildingImage:       true,
+					},
+				}
+		}),
+		prepareMockRamdiksNodeList,
+		android.FixtureMergeMockFs(android.MockFS{
+			"build/soong/fsgen/Android.bp": []byte(`
+			soong_filesystem_creator {
+				name: "foo",
+			}
+			`),
+		}),
+	).RunTest(t)
+
+	module := result.ModuleForTests(t, "test_product_generated_android_esp_image", "android_common").Module()
+	var fsProps filesystem.FilesystemProperties
+	for _, prop := range module.GetProperties() {
+		if fsPropStruct, ok := prop.(*filesystem.FilesystemProperties); ok {
+			fsProps = *fsPropStruct
+		}
+	}
+	evaluator := module.ConfigurableEvaluator(android.PanickingConfigAndErrorContext(result.TestContext))
+	android.AssertStringEquals(
+		t,
+		"Property expected to match the product variable 'BOARD_ANDROID_ESPIMAGE_FILE_SYSTEM_TYPE'",
+		"vfat:16",
+		fsProps.Type.GetOrDefault(evaluator, ""),
+	)
+	android.AssertIntEquals(
+		t,
+		"Property expected to match the product variable 'BOARD_ANDROID_ESPIMAGE_PARTITION_SIZE'",
+		16777216,
+		int(*fsProps.Partition_size),
+	)
+}
+
 func createProductPackagesSet(pkgs []string) map[string]android.ProductPackagesVariables {
 	productPackagesSet := make(map[string]android.ProductPackagesVariables)
 	productPackagesSet["all"] = android.ProductPackagesVariables{

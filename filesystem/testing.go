@@ -25,7 +25,7 @@ var PrepareForTestWithFilesystemBuildComponents = android.GroupFixturePreparers(
 	android.FixtureRegisterWithContext(registerBuildComponents),
 	android.PrepareForTestWithHostTools(
 		"conv_linker_config", "avbtool", "aapt2", "apksigner", "soong_zip", "sbox", "mkbootimg", "verity_utils", "avb_openssl", "unpack_bootimg", "sefcontext_compile",
-		"build_image", "fec", "apexd_host", "checkvintf", "zipsync", "dexopt_generate_common_context", "dexopt_generate_bucket_context", "dexopt_compile_bucket", "profman", "derive_classpath", "aprotoc", "openssl", "fileslist", "merge_sysconfig", "host_init_verifier", "mkbootfs", "lz4",
+		"build_image", "fec", "apexd_host", "checkvintf", "zipsync", "dexopt_generate_common_context", "dexopt_generate_bucket_context", "dexopt_compile_bucket", "profman", "derive_classpath", "aprotoc", "openssl", "fileslist", "merge_sysconfig", "host_init_verifier", "mkbootfs", "lz4", "mtools",
 		"debugfs", "fsck.erofs", "aconfig", "dep_fixer", "file_list_diff", "zopflipng",
 	),
 )

@@ -672,6 +672,21 @@ func TestF2fsPartition(t *testing.T) {
 	android.AssertStringDoesContain(t, "f2fs fs type sparse", buildImageConfig, "f2fs_sparse_flag=-S")
 }
 
+func TestVfatPartition(t *testing.T) {
+	t.Parallel()
+	result := fixture.RunTestWithBp(t, `
+		android_filesystem {
+			name: "vfat_partition",
+			type: "vfat:32",
+		}
+	`)
+
+	partition := result.ModuleForTests(t, "vfat_partition", "android_common")
+	buildImageConfig := android.ContentFromFileRuleForTests(t, result.TestContext, partition.Output("prop_pre_processing"))
+	android.AssertStringDoesContain(t, "vfat fs type", buildImageConfig, "fs_type=vfat:32")
+	android.AssertStringDoesContain(t, "vfat mtools", buildImageConfig, "mtools=")
+}
+
 func TestFsTypesPropertyError(t *testing.T) {
 	t.Parallel()
 	fixture.ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(

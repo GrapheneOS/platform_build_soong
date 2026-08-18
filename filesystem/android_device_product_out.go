@@ -422,6 +422,7 @@ func (a *androidDevice) getFsInfos(ctx android.ModuleContext) map[string]Filesys
 		propToType{a.partitionProps.Init_boot_partition_name, "ramdisk"},
 		propToType{a.partitionProps.Vendor_boot_partition_name, "vendor_ramdisk"},
 		propToType{a.partitionProps.Vendor_kernel_ramdisk_partition_name, "vendor_kernel_ramdisk"},
+		propToType{a.partitionProps.Esp_partition_name, "android_esp"},
 	}
 	for _, partitionDefinition := range partitionDefinitions {
 		if proptools.String(partitionDefinition.prop) != "" {
