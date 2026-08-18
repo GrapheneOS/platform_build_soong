@@ -121,7 +121,7 @@ func dumpMakeVars(ctx Context, config Config, goals, vars []string, tmpDir strin
 	}
 	defer tool.Finish()
 
-	cacheConfig := config.Environment().IsEnvTrue("SOONG_CACHE_DUMPVARS")
+	cacheConfig := !config.Environment().IsFalse("SOONG_CACHE_DUMPVARS")
 	// 1. Run ckati to generate/update the small Ninja file for dumpvars
 	katiCmd := Command(ctx, config, e, "dumpvars-kati",
 		config.KatiBin(),
