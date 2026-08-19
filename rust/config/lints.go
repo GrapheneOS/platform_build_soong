@@ -81,6 +81,8 @@ var (
 		"-A clippy::manual_checked_ops",
 		// TODO(b/547906832): Enable this lint after all fixes are merged
 		"-A clippy::useless_borrows_in_formatting",
+		"-A clippy::needless_return_with_question_mark",
+		"-A clippy::unused_format_specs",
 	}
 
 	extraDesktopClippyLints = []string{
