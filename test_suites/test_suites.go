@@ -16,6 +16,7 @@ package testsuites
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -577,6 +578,66 @@ func gatherCommonHostSharedLibsForSymlinks(ctx android.SingletonContext, suite s
 		}
 	})
 	return moduleNameToCommonHostSharedLibs
+}
+
+const (
+	bonsaiSentinelDisabled  = "#DISABLED"
+	bonsaiSentinelDenylist  = "#MODE:DENYLIST"
+	bonsaiSentinelAllowlist = "#MODE:ALLOWLIST"
+)
+
+type bonsaiFilterInfo struct {
+	enabled    bool
+	isDenylist bool
+	modules    map[string]bool
+}
+
+func loadBonsaiFilter(ctx android.SingletonContext) *bonsaiFilterInfo {
+	relFilterFile := filepath.Join(ctx.Config().OutDir(), "bonsai_filter.txt")
+	ctx.AddNinjaFileDeps(relFilterFile)
+
+	filterFile := filepath.Join(android.AbsSrcDirForExistingUseCases(), relFilterFile)
+	data, err := os.ReadFile(filterFile)
+	if err != nil {
+		ctx.Errorf("failed to read bonsai filter at %s: %v", filterFile, err)
+		return &bonsaiFilterInfo{}
+	}
+
+	return loadBonsaiFilterFromData(string(data))
+}
+
+func loadBonsaiFilterFromData(data string) *bonsaiFilterInfo {
+	info := &bonsaiFilterInfo{modules: make(map[string]bool)}
+	for _, line := range strings.Split(data, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case line == "" || line == bonsaiSentinelDisabled:
+			continue
+		case line == bonsaiSentinelDenylist:
+			info.enabled = true
+			info.isDenylist = true
+		case line == bonsaiSentinelAllowlist:
+			info.enabled = true
+			info.isDenylist = false
+		case strings.HasPrefix(line, "#"):
+			continue
+		default:
+			if info.enabled {
+				info.modules[line] = true
+			}
+		}
+	}
+	return info
+}
+
+func (b *bonsaiFilterInfo) isPruned(moduleName string) bool {
+	if b == nil || !b.enabled {
+		return false
+	}
+	if b.isDenylist {
+		return b.modules[moduleName]
+	}
+	return !b.modules[moduleName]
 }
 
 // @auto-generate: gob
