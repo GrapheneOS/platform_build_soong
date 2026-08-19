@@ -26,6 +26,7 @@ type DesktopRecoveryImageProperties struct {
 	Recovery_kernel *string `android:"path"`
 	Algorithm       *string
 	Key             *string `android:"path"`
+	Rollback_index  *string
 	Partitions      DesktopPartitionsProperties
 	Partition_image *string `android:"path"`
 	Out             *string
@@ -118,6 +119,10 @@ func (p *desktopRecoveryImage) GenerateAndroidBuildActions(ctx android.ModuleCon
 			FlagWithArg("--algorithm=", *p.properties.Algorithm).
 			FlagWithInput("--build_number_file=", buildNumberFile).
 			FlagWithInput("--build_date_file=", buildDateFile)
+
+		if p.properties.Rollback_index != nil && *p.properties.Rollback_index != "" {
+			cmd.FlagWithArg("--rollback_index=", *p.properties.Rollback_index)
+		}
 
 		if p.properties.Partitions.Boot != nil && *p.properties.Partitions.Boot != "" {
 			cmd.FlagWithInput("--boot_image=", android.PathForModuleSrc(ctx, *p.properties.Partitions.Boot))

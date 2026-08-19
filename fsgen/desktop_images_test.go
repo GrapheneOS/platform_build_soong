@@ -33,6 +33,7 @@ var desktopImagesTestPreparer = android.GroupFixturePreparers(
 		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.DesktopFirmwareModule = "firmware"
 		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardAvbDebugKeyPath = "external/avb/testkey.pem"
 		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardAvbEnable = true
+		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardAvbRollbackIndex = "1342"
 		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardBootHeaderVersion = "4"
 		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardInitBootHeaderVersion = "4"
 		config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductBuildVendorBootImage = "true"
@@ -250,6 +251,7 @@ func TestDesktopImagesGenerationSpec(t *testing.T) {
 	// 3. Verify Desktop Recovery Image Targets (Makefile lines 8404-8438)
 	recModuleName := generatedModuleName(result.Config, "desktop_recovery_image")
 	assertSboxCommand(t, result, recModuleName, "android_arm64_armv8-a", "recovery.sbox.textproto", "--recovery")
+	assertSboxCommand(t, result, recModuleName, "android_arm64_armv8-a", "recovery.sbox.textproto", "--rollback_index=1342")
 
 	recArchiveName := generatedModuleName(result.Config, "desktop_recovery_image_archive")
 	assertArchive(t, result, recArchiveName, "zstd", []string{"dist_files", "pack-recovery-image-archive"}, nil)
