@@ -236,15 +236,6 @@ var aapt2ExtractExtraPackagesRule = pctx.AndroidStaticRule("aapt2ExtractExtraPac
 		Restat: true,
 	})
 
-var fileListToFileRule = pctx.AndroidStaticRule("fileListToFile",
-	blueprint.RuleParams{
-		Command2: blueprint.NewCommand(
-			android.Cp, ` $out.rsp $out`,
-		),
-		Rspfile:        "$out.rsp",
-		RspfileContent: "$in",
-	})
-
 var mergeAssetsRule = pctx.AndroidStaticRule("mergeAssets",
 	blueprint.RuleParams{
 		Command2: blueprint.NewCommand(
@@ -267,13 +258,7 @@ func aapt2Link(ctx android.ModuleContext,
 			resListName = packageRes.Base() + "_res.list"
 		}
 		resFileList := android.PathForModuleOut(ctx, "aapt2", resListName)
-		// Write out file lists to files
-		ctx.Build(pctx, android.BuildParams{
-			Rule:        fileListToFileRule,
-			Description: "resource file list",
-			Inputs:      compiledRes,
-			Output:      resFileList,
-		})
+		android.WriteFileRule(ctx, resFileList, strings.Join(compiledRes.Strings(), "\n"))
 
 		deps = append(deps, compiledRes...)
 		deps = append(deps, resFileList)
@@ -288,12 +273,7 @@ func aapt2Link(ctx android.ModuleContext,
 			overlayListName = packageRes.Base() + "_overlay.list"
 		}
 		overlayFileList := android.PathForModuleOut(ctx, "aapt2", overlayListName)
-		ctx.Build(pctx, android.BuildParams{
-			Rule:        fileListToFileRule,
-			Description: "overlay resource file list",
-			Inputs:      compiledOverlay,
-			Output:      overlayFileList,
-		})
+		android.WriteFileRule(ctx, overlayFileList, strings.Join(compiledOverlay.Strings(), "\n"))
 
 		deps = append(deps, compiledOverlay...)
 		deps = append(deps, overlayFileList)
