@@ -746,10 +746,11 @@ func (library *libraryDecorator) compilerFlags(ctx ModuleContext, flags Flags) F
 }
 
 func (library *libraryDecorator) createSourceAbiDump(ctx ModuleContext, deps PathDeps, fileName string, outputFile android.Path) android.Paths {
-	exportedIncludeDirs := ctx.RustModule().ExportedIncludeDirsForAbiCheck(ctx)
+	exportedIncludeDirs, exportedIncludeDirsDeps := ctx.RustModule().ExportedIncludeDirsForAbiCheck(ctx)
 	exportedIncludeDirs = append(exportedIncludeDirs, deps.LlndkIncludeDirs.Strings()...)
 	exportedIncludeDirs = android.FirstUniqueStrings(exportedIncludeDirs)
 	exportedHeaderFlags := cc.IncludeDirsToFlags(ctx, exportedIncludeDirs, cc.IncludeDirTypeRegular)
+	exportedHeaderFlags.Deps = append(exportedHeaderFlags.Deps, exportedIncludeDirsDeps...)
 
 	// Add system include flags as well
 	exportedHeaderFlags = exportedHeaderFlags.Append(cc.IncludeDirsToFlags(ctx, deps.LlndkSystemIncludeDirs.Strings(), cc.IncludeDirTypeSystem))

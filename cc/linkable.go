@@ -102,11 +102,11 @@ type VersionedLinkableInterface interface {
 	// LLNK/Source ABI functions
 	LlndkSymbolFile() *string
 	OverrideExportIncludeDirs() []string
-	ExportedIncludes(ctx android.ModuleContext) android.Paths
+	ExportedIncludes(ctx android.ModuleContext) (android.Paths, android.Paths)
 	ExportedSystemIncludes(ctx android.ModuleContext) android.Paths
 	ExportHeadersAsSystem() *bool
 	ShouldCreateSourceAbiDump() bool
-	ExportedIncludeDirsForAbiCheck(ctx android.ModuleContext) []string
+	ExportedIncludeDirsForAbiCheck(ctx android.ModuleContext) ([]string, android.Paths)
 	GetHeaderAbiCheckerProperties() HeaderAbiCheckerProperties
 	SymbolFileForAbiCheck(ctx android.ModuleContext) *string
 	SetSAbiDiff(sAbiDiff android.Paths)
