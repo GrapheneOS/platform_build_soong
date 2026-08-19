@@ -2642,5 +2642,10 @@ func (c *configImpl) PartialAnalysisRequestedModulesFromArgs() []string {
 		// Default partial analysis to the `droid` soong device module.
 		return []string{"droid"}
 	}
+	if slices.Contains(ret, "sync") {
+		// sync historically has been a phony target for rebuilding everything that goes on device.
+		// special-case the phony target to trigger partial analysis of droid.
+		return append(ret, "droid")
+	}
 	return ret
 }
