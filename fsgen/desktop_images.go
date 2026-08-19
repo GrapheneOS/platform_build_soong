@@ -263,6 +263,9 @@ func createDesktopImages(ctx android.LoadHookContext, partitions allGeneratedPar
 
 		vendorRamdiskMod := generatedModuleNameForPartition(ctx.Config(), "vendor_ramdisk")
 		var fragments []string
+		if ctx.DeviceConfig().BoardIncludeRecoveryRamdiskInVendorBoot() {
+			fragments = append(fragments, ":"+generatedModuleNameForPartition(ctx.Config(), "recovery"))
+		}
 		for _, frag := range partitionVars.BoardVendorRamdiskFragments {
 			fragments = append(fragments, ":"+generatedModuleNameForPartition(ctx.Config(), "vendor_ramdisk_fragment_"+frag))
 		}
