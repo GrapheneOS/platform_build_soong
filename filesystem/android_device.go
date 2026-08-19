@@ -80,6 +80,8 @@ type PartitionNameProperties struct {
 	Ramdisk_partition_name *string
 	// Name of the vendor kernel ramdisk partition filesystem module
 	Vendor_kernel_ramdisk_partition_name *string
+	// Name of the ESP partition filesystem module
+	Esp_partition_name *string
 	// Names of the custom partition filesystem modules
 	Custom_partitions []string
 	// Name of the ota_recovery_ramdisk module
@@ -351,6 +353,7 @@ func (a *androidDevice) DepsMutator(ctx android.BottomUpMutatorContext) {
 	addDependencyIfDefined(a.partitionProps.Vendor_kernel_ramdisk_partition_name)
 	addDependencyIfDefined(a.partitionProps.Ota_recovery_ramdisk_name)
 	addDependencyIfDefined(a.partitionProps.Ota_recovery_dlkm_name)
+	addDependencyIfDefined(a.partitionProps.Esp_partition_name)
 
 	for _, vbmetaPartition := range a.partitionProps.Vbmeta_partitions {
 		ctx.AddDependency(ctx.Module(), filesystemDepTag, vbmetaPartition)
@@ -400,7 +403,7 @@ func (a *androidDevice) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	a.hostInitVerifierCheckDepsMutator(ctx)
-	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions", "apex-ls", "apex_sepolicy_tests", "extract_kernel", "lz4", "img_from_target_files", "build_super_image", "zip2zip", "lpmake", "treble_labeling_tests", "aapt2", "generate-self-extracting-archive", "zipsync", "fontchain_linter", "find_shareduid_violation", "apexd_host", "checkvintf", "ota_from_target_files", "delta_generator", "simg2img", "signapk", "acp", "apexd_host", "add_img_to_target_files", "dep_fixer", "sbox", "mkbootimg", "mkfs.erofs", "fs_config")
+	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions", "apex-ls", "apex_sepolicy_tests", "extract_kernel", "lz4", "img_from_target_files", "build_super_image", "zip2zip", "lpmake", "treble_labeling_tests", "aapt2", "generate-self-extracting-archive", "zipsync", "fontchain_linter", "find_shareduid_violation", "apexd_host", "checkvintf", "ota_from_target_files", "delta_generator", "simg2img", "signapk", "acp", "apexd_host", "add_img_to_target_files", "dep_fixer", "sbox", "mkbootimg", "mkfs.erofs", "fs_config", "mtools")
 }
 
 func (a *androidDevice) addDepsForTargetFilesMetadata(ctx android.BottomUpMutatorContext) {
@@ -996,6 +999,7 @@ func (a *androidDevice) buildTargetFilesZip(ctx android.ModuleContext, allInstal
 		targetFilesZipCopy{a.partitionProps.Vendor_boot_partition_name, "VENDOR_BOOT/RAMDISK"},
 		targetFilesZipCopy{a.partitionProps.Vendor_kernel_boot_partition_name, "VENDOR_KERNEL_BOOT/RAMDISK"},
 		targetFilesZipCopy{a.partitionProps.Userdata_partition_name, "DATA"},
+		targetFilesZipCopy{a.partitionProps.Esp_partition_name, "ANDROID_ESP"},
 	}
 
 	filesystemsToCopy := []targetFilesystemZipCopy{}
@@ -1528,7 +1532,7 @@ func (a *androidDevice) copyMetadataToTargetZip(ctx android.ModuleContext, build
 		}
 		if partition == "system" {
 			// Create root_filesystem_config from the assembled ROOT/ intermediates directory
-			a.generateFilesystemConfigForTargetFiles(ctx, builder, a.rootDirForFsConfigTimestamp, targetFilesDir.String(), a.rootDirForFsConfig.String(), "root_filesystem_config.txt")
+			a.generateFilesystemConfigForTargetFiles(ctx, builder, a.rootDirForFsConfigTimestamp, targetFilesDir.String(), a.rootDirForFsConfig, "root_filesystem_config.txt")
 		}
 		if partition == "vendor_ramdisk" {
 			// Create vendor_boot_filesystem_config from the assembled VENDOR_BOOT/RAMDISK intermediates directory
@@ -1960,6 +1964,7 @@ func (a *androidDevice) addImgToTargetFiles(ctx android.ModuleContext, builder *
 		ImplicitBuiltTool("mkbootimg").
 		ImplicitBuiltTool("lpmake").
 		ImplicitBuiltTool("mkfs.erofs").
+		ImplicitBuiltTool("mtools").
 		ImplicitBuiltTool("du").
 		ImplicitBuiltTool("ln").
 		Implicits(a.avbKeyPaths(ctx))
@@ -2050,12 +2055,13 @@ type ApexKeyPathInfo struct {
 
 var ApexKeyPathInfoProvider = blueprint.NewProvider[ApexKeyPathInfo]()
 
-func (a *androidDevice) generateFilesystemConfigForTargetFiles(ctx android.ModuleContext, builder *android.RuleBuilder, stagingDirTimestamp android.Path, targetFilesDir, stagingDir, filename string) {
+func (a *androidDevice) generateFilesystemConfigForTargetFiles(ctx android.ModuleContext, builder *android.RuleBuilder, stagingDirTimestamp android.Path, targetFilesDir string, stagingDir android.DirectoryPath, filename string) {
 	fsConfigOut := android.PathForModuleOut(ctx, filename)
 	buildFsConfig(ctx, fsConfigParams{
-		rootDir:             stagingDir,
+		rootDir:             stagingDir.String(),
+		stagingDir:          stagingDir,
 		prefix:              "",
-		productOut:          stagingDir,
+		productOut:          stagingDir.String(),
 		stagingDirTimestamp: stagingDirTimestamp,
 		output:              fsConfigOut,
 	})

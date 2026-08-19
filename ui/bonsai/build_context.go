@@ -16,7 +16,6 @@ package bonsai
 
 import (
 	"encoding/json"
-	"os"
 	"strings"
 )
 
@@ -38,44 +37,146 @@ type buildContext struct {
 	TestContext testContext `json:"testContext"`
 }
 
-// parseBuildContextFilters extracts test-mapping-test-group targets, include-filter overrides, and records exclude-filter items.
-func parseBuildContextFilters(ctx Context, buildContextPath string, targetGroups, extractedTests map[string]bool) (inc, exc []string) {
-	data, err := os.ReadFile(buildContextPath)
-	if err != nil {
-		return nil, nil
+// parseBuildContextFilters extracts test-mapping-test-group targets and include-filter overrides.
+func parseBuildContextFilters(ctx Context, data []byte, targetGroups, extractedTests map[string]bool) (inc []string) {
+	if len(data) == 0 {
+		return nil
 	}
 	var bc buildContext
 	if err := json.Unmarshal(data, &bc); err != nil {
 		if ctx != nil {
-			ctx.Fatalf("[Bonsai] Failed to parse BUILD_CONTEXT JSON file at %s: %v", buildContextPath, err)
+			ctx.Fatalf("[Bonsai] Failed to parse BUILD_CONTEXT JSON: %v", err)
 		}
-		return nil, nil
+		return nil
 	}
 	for _, ti := range bc.TestContext.TestInfos {
-		for _, mod := range ti.TargetTestModules {
-			if mod != "" {
-				extractedTests[mod] = true
-				inc = append(inc, mod)
-			}
+		inc = append(inc, extractTradefedFilters(&ti, targetGroups, extractedTests)...)
+	}
+	return inc
+}
+
+func cleanToken(s string) string {
+	return strings.Trim(strings.TrimSpace(s), "\"'")
+}
+
+func stripContainer(s string) string {
+	if i := strings.IndexByte(s, '['); i >= 0 {
+		s = s[:i]
+	}
+	return cleanToken(s)
+}
+
+func isAbi(s string) bool {
+	switch s {
+	case "arm64-v8a", "armeabi-v7a", "armeabi", "arm64-v9a", "arm64", "arm",
+		"x86", "x86_64", "x86-64",
+		"mips", "mips64",
+		"riscv32", "riscv64", "riscv128",
+		"loongarch32", "loongarch64":
+		return true
+	}
+	return false
+}
+
+// extractBaseModuleName extracts the base Soong module name from Tradefed filter strings.
+// Supported filter formats:
+//   - "<module>" (e.g. "CtsFooTestCases", "com.android.tzdata")
+//   - "<module>[<apex>]" (e.g. "CtsCameraTestCases[com.google.android.camera.apex]")
+//   - "<abi> <module>" (e.g. "arm64-v8a CtsFooTestCases", "arm64-v8a com.android.tzdata")
+//   - "<module> <test>" (e.g. "CtsFooTestCases com.google.android.foo.BarTest#testMethod")
+//   - "<abi> <module> <test>" (e.g. "arm64-v8a CtsFooTestCases com.google.android.foo.BarTest#testMethod")
+func extractBaseModuleName(filter string) string {
+	filter = cleanToken(filter)
+	if filter == "" {
+		return ""
+	}
+
+	parts := strings.Fields(filter)
+	var mod string
+	switch len(parts) {
+	case 0:
+		return ""
+	case 1:
+		mod = parts[0]
+	case 2:
+		// If the first token is an ABI, parts[1] is the module;
+		// otherwise parts[0] is the module and parts[1] is the test class/method.
+		if isAbi(parts[0]) {
+			mod = parts[1]
+		} else {
+			mod = parts[0]
 		}
-		for _, opt := range ti.ExtraOptions {
-			for _, val := range opt.Values {
-				val = strings.TrimSpace(val)
-				if val == "" {
-					continue
-				}
-				if opt.Key == "test-mapping-test-group" {
-					targetGroups[val] = true
-				} else if opt.Key == "include-filter" {
-					if baseMod := extractBaseModuleName(val); baseMod != "" {
-						extractedTests[baseMod] = true
-						inc = append(inc, baseMod)
-					}
-				} else if opt.Key == "exclude-filter" {
-					exc = append(exc, val)
-				}
+	default: // >= 3
+		// If the first token is an ABI, parts[1] is the module;
+		// otherwise parts[0] is the module.
+		if isAbi(parts[0]) {
+			mod = parts[1]
+		} else {
+			mod = parts[0]
+		}
+	}
+
+	mod = stripContainer(mod)
+	if isAbi(mod) || strings.ContainsAny(mod, "#/:") {
+		return ""
+	}
+	return mod
+}
+
+func isRunner(s string) bool {
+	if strings.Contains(s, ".") {
+		return true
+	}
+	switch s {
+	case "Runner", "AndroidJUnitTest", "HostTest", "JarHostTest", "GTest", "GoogleBenchmarkTest", "PythonBinaryHostTest", "RustBinaryTest", "MoblyBinaryHostTest":
+		return true
+	}
+	return false
+}
+
+func extractFromTestArg(val string, addInclude func(string)) {
+	parts := strings.Split(cleanToken(val), ":")
+	for i, p := range parts {
+		if strings.Contains(p, "include-filter") {
+			if i >= 1 && !isRunner(parts[0]) {
+				addInclude(parts[0])
+			}
+			if i+1 < len(parts) {
+				addInclude(parts[i+1])
 			}
 		}
 	}
-	return inc, exc
+}
+
+func extractTradefedFilters(ti *testInfo, targetGroups, extractedTests map[string]bool) (inc []string) {
+	addInclude := func(val string) {
+		if baseMod := extractBaseModuleName(val); baseMod != "" {
+			extractedTests[baseMod] = true
+			inc = append(inc, baseMod)
+		}
+	}
+
+	for _, mod := range ti.TargetTestModules {
+		addInclude(mod)
+	}
+
+	for _, opt := range ti.ExtraOptions {
+		key := strings.TrimSpace(opt.Key)
+		for _, val := range opt.Values {
+			val = cleanToken(val)
+			if val == "" {
+				continue
+			}
+			switch key {
+			case "test-mapping-test-group":
+				targetGroups[val] = true
+			case "include-filter", "include-filters", "module", "modules":
+				addInclude(val)
+			case "test-arg", "compatibility:test-arg":
+				extractFromTestArg(val, addInclude)
+			}
+		}
+	}
+
+	return inc
 }

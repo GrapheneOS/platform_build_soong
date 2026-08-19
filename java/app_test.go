@@ -582,6 +582,15 @@ func TestUpdatableApps_ApplyOverrideApexManifestDefaultVersion(t *testing.T) {
 	)
 }
 
+func compiledResOutputs(t *testing.T, ctx *android.TestContext, params android.TestingBuildParams) []string {
+	t.Helper()
+	if params.Rule == nil {
+		return nil
+	}
+	fields := strings.Fields(android.ContentFromFileRuleForTests(t, ctx, params))
+	return android.StringPathsRelativeToTop(ctx.Config().SoongOutDir(), fields)
+}
+
 func TestResourceDirs(t *testing.T) {
 	t.Parallel()
 	testCases := []struct {
@@ -630,10 +639,8 @@ func TestResourceDirs(t *testing.T) {
 			resourceList := module.MaybeOutput("aapt2/res.list")
 
 			var resources []string
-			if resourceList.Rule != nil {
-				for _, compiledResource := range resourceList.Inputs.Strings() {
-					resources = append(resources, module.Output(compiledResource).Inputs.Strings()...)
-				}
+			for _, compiledResource := range compiledResOutputs(t, result.TestContext, resourceList) {
+				resources = append(resources, module.Output(compiledResource).Inputs.Strings()...)
 			}
 
 			android.AssertDeepEquals(t, "resource files", testCase.resources, resources)
@@ -667,13 +674,9 @@ func TestAutomaticResourceDirsSymlinks(t *testing.T) {
 
 	// Verify the compiled resource outputs
 	var compiledOutputs []string
-	if resourceList.Rule != nil {
-		compiledOutputs = append(compiledOutputs, resourceList.Inputs.Strings()...)
-	}
+	compiledOutputs = append(compiledOutputs, compiledResOutputs(t, result.TestContext, resourceList)...)
 	overlayList := module.MaybeOutput("aapt2/overlay.list")
-	if overlayList.Rule != nil {
-		compiledOutputs = append(compiledOutputs, overlayList.Inputs.Strings()...)
-	}
+	compiledOutputs = append(compiledOutputs, compiledResOutputs(t, result.TestContext, overlayList)...)
 
 	var gotOutputs []string
 	prefix := "out/soong/.intermediates/foo/android_common/"
@@ -1479,8 +1482,8 @@ func TestAndroidResourceProcessor(t *testing.T) {
 				javacRule := mod.MaybeRule("javac")
 				combinedRule := mod.MaybeOutput("combined/" + moduleName + ".jar")
 
-				aaptInfo.resources = resourceListRule.Inputs
-				aaptInfo.overlays = overlayListRule.Inputs
+				aaptInfo.resources = android.PathsForTesting(compiledResOutputs(t, result.TestContext, resourceListRule)...)
+				aaptInfo.overlays = android.PathsForTesting(compiledResOutputs(t, result.TestContext, overlayListRule)...)
 
 				aaptFlags := strings.Split(aaptRule.Args["flags"], " ")
 				for i, flag := range aaptFlags {
@@ -1789,11 +1792,13 @@ func TestAndroidResourceOverlays(t *testing.T) {
 				module := result.ModuleForTests(t, moduleName, variantName)
 				resourceList := module.MaybeOutput("aapt2/res.list")
 				if resourceList.Rule != nil {
-					resourceFiles = resourceListToFiles(module, android.PathsRelativeToTop(resourceList.Inputs))
+					paths := android.PathsForTesting(compiledResOutputs(t, result.TestContext, resourceList)...)
+					resourceFiles = resourceListToFiles(module, android.PathsRelativeToTop(paths))
 				}
 				overlayList := module.MaybeOutput("aapt2/overlay.list")
 				if overlayList.Rule != nil {
-					overlayFiles = resourceListToFiles(module, android.PathsRelativeToTop(overlayList.Inputs))
+					paths := android.PathsForTesting(compiledResOutputs(t, result.TestContext, overlayList)...)
+					overlayFiles = resourceListToFiles(module, android.PathsRelativeToTop(paths))
 				}
 
 				for _, d := range module.Module().(AndroidLibraryDependency).RRODirsDepSet().ToList() {
@@ -5601,9 +5606,7 @@ func TestOverlayDirsSymlinks(t *testing.T) {
 	overlayList := module.MaybeOutput("aapt2/overlay.list")
 
 	var compiledOutputs []string
-	if overlayList.Rule != nil {
-		compiledOutputs = append(compiledOutputs, overlayList.Inputs.Strings()...)
-	}
+	compiledOutputs = append(compiledOutputs, compiledResOutputs(t, result.TestContext, overlayList)...)
 
 	var gotOutputs []string
 	prefix := "out/soong/.intermediates/foo/android_common/"

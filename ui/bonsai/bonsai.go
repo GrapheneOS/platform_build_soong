@@ -123,7 +123,7 @@ func RunBonsaiGenerator(ctx Context, config Config) {
 	bcPath := resolveFile(os.Getenv("BUILD_CONTEXT"))
 	if bcPath != "" {
 		bcData, _ = os.ReadFile(bcPath)
-		summary.IncludedFilters, summary.ExcludedFilters = parseBuildContextFilters(ctx, bcPath, targetGroups, extractedTests)
+		summary.IncludedFilters = parseBuildContextFilters(ctx, bcData, targetGroups, extractedTests)
 	}
 	if len(targetGroups) == 0 {
 		targetGroups["presubmit"] = true

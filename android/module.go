@@ -97,6 +97,7 @@ type Module interface {
 	InstallInVendorDlkm() bool
 	InstallInOdmDlkm() bool
 	InstallInOtaRecoveryDlkm() bool
+	InstallInAndroidEsp() bool
 	InstallForceOS() (*OsType, *ArchType)
 	PartitionTag(DeviceConfig) string
 	HideFromMake()
@@ -1547,6 +1548,8 @@ func (m *ModuleBase) PartitionTag(config DeviceConfig) string {
 		partition = "debug_ramdisk"
 	} else if m.InstallInTestHarnessRamdisk() {
 		partition = "test_harness_ramdisk"
+	} else if m.InstallInAndroidEsp() {
+		partition = "android_esp"
 	}
 	return partition
 }
@@ -1751,6 +1754,10 @@ func (m *ModuleBase) InstallInVendorDlkm() bool {
 
 func (m *ModuleBase) InstallInOdmDlkm() bool {
 	return Bool(m.commonProperties.Odm_dlkm_specific)
+}
+
+func (m *ModuleBase) InstallInAndroidEsp() bool {
+	return false
 }
 
 func (m *ModuleBase) InstallForceOS() (*OsType, *ArchType) {

@@ -321,23 +321,18 @@ func startRBEproxy(ctx Context, prereqs func() error, config Config) *daemon {
 		return nil
 	}
 
-	started := make(chan struct{})
 	ready := make(chan error, 1)
 	go func() {
 		e := ctx.BeginTrace(metrics.RunSetupTool, "startRBEproxy")
 		defer e.End()
 
-		err := startProxy()
-		close(started)
-
-		ready <- err
+		ready <- startProxy()
 	}()
 	waitForStart := sync.OnceValue(func() error { return <-ready })
 
 	return &daemon{
-		name:           "rbe proxy",
-		ensureLaunched: sync.OnceFunc(func() { <-started }),
-		ensureReady: func(config Config) error {
+		name: "rbe proxy",
+		ensureRunning: func(config Config) error {
 			if err := waitForStart(); err != nil {
 				return err
 			}
@@ -452,22 +447,18 @@ func startSisoCollector(ctx Context, prereqs func() error, config Config) *daemo
 		return nil
 	}
 
-	started := make(chan struct{})
 	ready := make(chan error, 1)
 	go func() {
 		e := ctx.BeginTrace(metrics.RunSetupTool, "startSisoCollector")
 		defer e.End()
 
-		err := startCollector()
-		close(started)
-		ready <- err
+		ready <- startCollector()
 	}()
 	waitForStart := sync.OnceValue(func() error { return <-ready })
 
 	return &daemon{
-		name:           "siso collector",
-		ensureLaunched: sync.OnceFunc(func() { <-started }),
-		ensureReady: func(config Config) error {
+		name: "siso collector",
+		ensureRunning: func(config Config) error {
 			if err := waitForStart(); err != nil {
 				return err
 			}
@@ -514,10 +505,10 @@ func getSisoCollectorSocket(config Config) (*paths.SocketAddr, error) {
 func startReproxy(ctx Context, prereqs func() error, config Config) *daemon {
 	var rbeConnAddr *paths.SocketAddr
 
-	startReproxyBootstrap := func() (buf *bytes.Buffer, cmd *Cmd, err error) {
+	startReproxyBootstrap := func() error {
 		if prereqs != nil {
 			if err := prereqs(); err != nil {
-				return nil, nil, err
+				return err
 			}
 		}
 
@@ -529,40 +520,29 @@ func startReproxy(ctx Context, prereqs func() error, config Config) *daemon {
 
 		addr, err := paths.SocketAddrFactory(socketPath, paths.UsedInNsjail)
 		if err != nil {
-			return nil, nil, fmt.Errorf("error retrieving socket address: %w", err)
+			return fmt.Errorf("error retrieving socket address: %w", err)
 		}
 		rbeConnAddr = addr
 
 		cmdPath, err := rbeCommand(config, bootstrapCmd)
 		if err != nil {
-			return nil, nil, err
+			return err
 		}
-		cmd = Command(ctx, config, nil, "startReproxy bootstrap", cmdPath)
+		cmd := Command(ctx, config, nil, "startReproxy bootstrap", cmdPath)
 		cmd.Environment.Set("RBE_server_address", fmt.Sprintf("unix://%v", rbeConnAddr.Name))
-		var output bytes.Buffer
-		cmd.Stdout = &output
-		cmd.Stderr = &output
-		return &output, cmd, cmd.Start()
+
+		if output, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("unable to start RBE reproxy\nFAILED: RBE bootstrap failed with: %w\n%s", err, output)
+		}
+		return nil
 	}
 
-	started := make(chan struct{})
 	ready := make(chan error, 1)
 	go func() {
 		e := ctx.BeginTrace(metrics.RunSetupTool, "startReproxy")
 		defer e.End()
 
-		output, cmd, err := startReproxyBootstrap()
-		close(started)
-		if err != nil {
-			ready <- err
-			return
-		}
-
-		if err = cmd.Wait(); err != nil {
-			err = fmt.Errorf("unable to start RBE reproxy\nFAILED: RBE bootstrap failed with: %w\n%s", err, output.Bytes())
-		}
-
-		ready <- err
+		ready <- startReproxyBootstrap()
 	}()
 	waitForStart := sync.OnceValue(func() error { return <-ready })
 
@@ -600,9 +580,8 @@ func startReproxy(ctx Context, prereqs func() error, config Config) *daemon {
 	})
 
 	return &daemon{
-		name:           "reproxy",
-		ensureLaunched: sync.OnceFunc(func() { <-started }),
-		ensureReady: func(config Config) error {
+		name: "reproxy",
+		ensureRunning: func(config Config) error {
 			if err := waitForStart(); err != nil {
 				return err
 			}

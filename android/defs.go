@@ -260,6 +260,9 @@ var (
 	CpIfChanged     = pctx.HostTool("cp_if_changed")
 	Zip2zip         = pctx.HostTool("zip2zip")
 
+	// TODO(b/475013705): Check in prebuilt diff and use that instead
+	Diff = pctx.PathInterposerTool("diff")
+
 	bashHostToolFunc = func(isSh bool) func(ctx PathContext) blueprint.HostToolParams {
 		symlinkName := "bash"
 		if isSh {

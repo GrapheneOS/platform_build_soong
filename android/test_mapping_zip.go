@@ -22,7 +22,7 @@ import (
 
 func init() {
 	InitRegistrationContext.RegisterParallelSingletonType("test_mapping_zip_singleton", testMappingZipSingletonFactory).
-		AddToolDeps("soong_zip")
+		AddToolDeps("soong_zip", "test_mapping_validator")
 }
 
 func testMappingZipSingletonFactory() Singleton {
@@ -34,7 +34,6 @@ type testMappingZipSingleton struct{}
 func (s *testMappingZipSingleton) GenerateBuildActions(ctx SingletonContext) {
 	fileListFile := PathForArbitraryOutput(ctx, ".module_paths", "TEST_MAPPING.list")
 	out := PathForOutput(ctx, "test_mappings.zip")
-	dep := PathForOutput(ctx, "test_mappings.zip.d")
 
 	// 1. Extract module info for test mapping validation
 	moduleInfo := TestMappingSuiteIndex{
@@ -76,13 +75,14 @@ func (s *testMappingZipSingleton) GenerateBuildActions(ctx SingletonContext) {
 	validatedStamp := PathForOutput(ctx, "test_mappings.validated")
 	validatedDep := PathForOutput(ctx, "test_mappings.validated.d")
 
-	validator := ctx.Config().HostToolPath(ctx, "test_mapping_validator")
+	implicits := PathsForSourceListFile(ctx, fileListFile)
 
-	valBuilder := NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	valBuilder := NewRuleBuilder(pctx, ctx)
 	cmd := valBuilder.Command().
-		Tool(validator).
+		BuiltTool("test_mapping_validator").
 		FlagWithInput("--file-list ", fileListFile).
-		FlagWithInput("--suite-index ", indexFile)
+		FlagWithInput("--suite-index ", indexFile).
+		Implicits(implicits)
 
 	if ctx.Config().HasDeviceProduct() {
 		moduleInfoPath := pathForInstall(ctx, Android, X86_64, "", "module-info.json")
@@ -95,12 +95,12 @@ func (s *testMappingZipSingleton) GenerateBuildActions(ctx SingletonContext) {
 	valBuilder.Build("test_mapping_validation", "validate TEST_MAPPING files")
 
 	// 3. Link the ZIP packaging rule to depend implicitly on the validation stamp
-	builder := NewRuleBuilder(pctx, ctx).SandboxDisabled()
+	builder := NewRuleBuilder(pctx, ctx)
 	builder.Command().BuiltTool("soong_zip").
 		FlagWithOutput("-o ", out).
 		FlagWithInput("-l ", fileListFile).
-		Implicit(validatedStamp) // Wire the dependency
-	builder.Command().Textf("echo '%s : ' $(cat %s) > ", out, fileListFile).DepFile(dep)
+		Implicit(validatedStamp). // Wire the dependency
+		Implicits(implicits)
 	builder.Build("test_mappings_zip", "build TEST_MAPPING zip")
 
 	ctx.Phony("test_mapping", out)

@@ -235,6 +235,7 @@ func (s *systemOtherImage) generateFilesystemConfig(ctx android.ModuleContext, s
 	out := android.PathForModuleOut(ctx, "filesystem_config.txt")
 	buildFsConfig(ctx, fsConfigParams{
 		rootDir:             stagingDir.String(),
+		stagingDir:          stagingDir,
 		prefix:              "system/",
 		productOut:          systemRebasedDir.String(),
 		stagingDirTimestamp: stagingDirTimestamp,

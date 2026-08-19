@@ -262,6 +262,9 @@ func generatedPartitions(ctx android.EarlyModuleContext) allGeneratedPartitionDa
 	if partitionVars.BuildingOdmDlkmImage {
 		addGenerated("odm_dlkm")
 	}
+	if buildingAndroidEspImage(partitionVars) {
+		addGenerated("android_esp")
+	}
 	if partitionVars.BuildingRamdiskImage {
 		addGenerated("ramdisk")
 	}
@@ -524,6 +527,10 @@ func buildingProductImage(partitionVars android.PartitionVariables) bool {
 	return partitionVars.PartitionQualifiedVariables["product"].BuildingImage
 }
 
+func buildingAndroidEspImage(partitionVars android.PartitionVariables) bool {
+	return partitionVars.PartitionQualifiedVariables["android_esp"].BuildingImage
+}
+
 func buildingSystemOtherImage(partitionVars android.PartitionVariables) bool {
 	// TODO: Recreate this logic from make instead of just depending on the final result variable:
 	// https://cs.android.com/android/platform/superproject/main/+/main:build/make/core/board_config.mk;l=429;drc=15a0df840e7093f65518003ab80cf24a3d9e8e6a
@@ -701,6 +708,9 @@ func (f *filesystemCreator) createDeviceModule(
 	}
 	if modName := partitions.nameForType("recovery"); modName != "" && !ctx.DeviceConfig().BoardMoveRecoveryResourcesToVendorBoot() {
 		partitionProps.Recovery_partition_name = proptools.StringPtr(modName)
+	}
+	if modName := partitions.nameForType("android_esp"); modName != "" {
+		partitionProps.Esp_partition_name = proptools.StringPtr(modName)
 	}
 	if modName := partitions.nameForType("system_dlkm"); modName != "" && !android.InList("system_dlkm", superImageSubPartitions) {
 		partitionProps.System_dlkm_partition_name = proptools.StringPtr(modName)
@@ -1069,6 +1079,17 @@ func partitionSpecificFsProps(ctx android.EarlyModuleContext, partitions allGene
 		}
 		fsProps.Security_patch = proptools.StringPtr(partitionVars.OdmSecurityPatch)
 		fsProps.Stem = proptools.StringPtr("odm.img")
+	case "android_esp":
+		fsProps.Stem = proptools.StringPtr("android_esp.img")
+		if vars, ok := partitionVars.PartitionQualifiedVariables["android_esp"]; ok {
+			if vars.BoardPartitionSize != "" {
+				parsed, err := strconv.ParseInt(vars.BoardPartitionSize, 10, 64)
+				if err != nil {
+					panic(fmt.Sprintf("Partition size must be an int, got %s", vars.BoardPartitionSize))
+				}
+				fsProps.Partition_size = &parsed
+			}
+		}
 	case "userdata":
 		fsProps.Stem = proptools.StringPtr("userdata.img")
 		if vars, ok := partitionVars.PartitionQualifiedVariables["userdata"]; ok {

@@ -102,6 +102,7 @@ func blockAndroidMks(ctx Context, androidMks []string) {
 
 var ignore_androidmks []string = []string{
 	// The Android.mk files in these directories are for NDK build system.
+	"cts/hostsidetests/appsecurity/test-apps/SplitApp/jni/",
 	"external/fmtlib/",
 	"external/google-breakpad/",
 	"external/googletest/",

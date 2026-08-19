@@ -258,6 +258,7 @@ func (m *dexoptMerger) generateFilesystemConfig(ctx android.ModuleContext, rootD
 	}
 	buildFsConfig(ctx, fsConfigParams{
 		rootDir:             rootDirString,
+		stagingDir:          rootDir,
 		prefix:              prefix,
 		productOut:          productOut,
 		stagingDirTimestamp: rootdirTimestamp,
