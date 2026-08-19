@@ -19,7 +19,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 )
 
 type testMappingItem struct {
@@ -34,25 +33,6 @@ var reSingle = regexp.MustCompile(`(?m)//.*$`)
 
 func stripComments(input []byte) []byte {
 	return reSingle.ReplaceAll(reMulti.ReplaceAll(input, nil), nil)
-}
-
-// extractBaseModuleName extracts the base Soong module name from Tradefed filter strings
-// like "arm64-v8a CtsFooTestCases com.google.android.foo.BarTest#testMethod".
-func extractBaseModuleName(filter string) string {
-	parts := strings.Fields(strings.TrimSpace(filter))
-	if len(parts) == 0 {
-		return ""
-	}
-	idx := 0
-	if len(parts) > 1 && (strings.Contains(parts[0], "-") || strings.HasPrefix(parts[0], "arm") ||
-		strings.HasPrefix(parts[0], "x86") || strings.HasPrefix(parts[0], "mips")) {
-		idx = 1
-	}
-	mod := parts[idx]
-	if i := strings.IndexByte(mod, '['); i >= 0 {
-		mod = mod[:i]
-	}
-	return strings.TrimSpace(mod)
 }
 
 func parseTestMappingFile(ctx Context, filePath string, targetGroups, extractedTests, visitedMappings map[string]bool) {
