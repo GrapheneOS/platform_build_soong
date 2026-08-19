@@ -1593,11 +1593,18 @@ func TestFilesystemConfigRuleParams(t *testing.T) {
 		}
 	`)
 
-	assertFsConfig := func(moduleName string, expectedRootDir, expectedPrefix, expectedProductOut string) {
+	assertFsConfig := func(moduleName string, expectedRootDir, expectedPrefix, expectedProductOut string, expectedStagingDir ...string) {
 		t.Helper()
 		output := result.ModuleForTests(t, moduleName, "android_common").Output("filesystem_config.txt")
 		if output.Rule.String() != "android/soong/filesystem.fs_config_rule" {
 			t.Fatalf("module %q: expected fs_config_rule, got %v", moduleName, output.Rule)
+		}
+		expectedStaging := expectedRootDir
+		if len(expectedStagingDir) > 0 {
+			expectedStaging = expectedStagingDir[0]
+		}
+		if len(output.DirectoryImplicits) != 1 || output.DirectoryImplicits[0].String() != expectedStaging {
+			t.Errorf("module %q: expected DirectoryImplicits [%q], got %v", moduleName, expectedStaging, output.DirectoryImplicits)
 		}
 		if output.Args["rootDir"] != expectedRootDir {
 			t.Errorf("module %q: expected rootDir %q, got %q", moduleName, expectedRootDir, output.Args["rootDir"])
@@ -1612,7 +1619,7 @@ func TestFilesystemConfigRuleParams(t *testing.T) {
 
 	// For system partition, rootDir and productOut both directly reference the rebased directory (e.g. .../my_system_image/android_common/system/system),
 	// because host fs_config automatically strips the trailing "/system" from productOut (-D).
-	assertFsConfig("my_system_image", "out/soong/.intermediates/my_system_image/android_common/system/system", "system/", "out/soong/.intermediates/my_system_image/android_common/system/system")
+	assertFsConfig("my_system_image", "out/soong/.intermediates/my_system_image/android_common/system/system", "system/", "out/soong/.intermediates/my_system_image/android_common/system/system", "out/soong/.intermediates/my_system_image/android_common/system")
 
 	// For non-system partitions ("vendor"), productOut points to the parent of rebasedDir (.../my_vendor_image/android_common)
 	// so fs_config can find <productOut>/vendor/etc/fs_config_files.
