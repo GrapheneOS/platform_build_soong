@@ -31,5 +31,11 @@
 
     <!-- Treat unflagged APIs as errors -->
     <issue name="UnflaggedApi" severity="error"/>
+
+    <!--
+     ! Treat EmptyBuilder as warning-error-when-new as the default severity of
+     ! warning is treated as an error by Android.
+     !-->
+    <issue name="EmptyBuilder" severity="error-when-new"/>
   </issues>
 </config>
