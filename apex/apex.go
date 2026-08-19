@@ -1015,10 +1015,6 @@ func (a *apexBundle) DepsMutator(ctx android.BottomUpMutatorContext) {
 	ctx.AddFarVariationDependencies(commonVariation, fsTag, a.properties.Filesystems...)
 	ctx.AddFarVariationDependencies(commonVariation, compatConfigTag, a.properties.Compat_configs.GetOrDefault(ctx, nil)...)
 
-	// Add a reverse dependency to all_apex_certs singleton module.
-	// all_apex_certs will use this dependency to collect the certificate of this apex.
-	ctx.AddReverseDependency(ctx.Module(), allApexCertsDepTag, "all_apex_certs")
-
 	// TODO: When all branches contain this singleton module, make this strict
 	// TODO: Add this dependency only for mainline prebuilts and not every prebuilt module
 	if ctx.OtherModuleExists("all_apex_contributions") {
@@ -1030,6 +1026,7 @@ func (a *apexBundle) DepsMutator(ctx android.BottomUpMutatorContext) {
 
 type allApexCertsDependencyTag struct {
 	blueprint.DependencyTag
+	android.AlwaysAllowDisabledModuleDependencyTag
 }
 
 func (_ allApexCertsDependencyTag) ExcludeFromVisibilityEnforcement() {}

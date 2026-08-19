@@ -238,10 +238,15 @@ type BottomUpMutatorContext interface {
 	// This is experimental, and might be removed in the future.
 	AddExactDependencyIf(module blueprint.Module, tag blueprint.DependencyTag, predicate blueprint.AddDependencyPredicate, name ...string) []ModuleProxy
 
-	// AddDependenciesWithPredicate adds dependencies from the current module to all modules
-	// of the specified moduleTypes that satisfy the given predicate.
+	// AddDependenciesIgnoringNamespacesIf adds dependencies from the current module to all modules
+	// of the specified moduleTypes that satisfy the given predicate, searching across all namespaces.
 	// If predicate is nil, all modules of the given types are added.
-	AddDependenciesWithPredicate(moduleTypes []string, tag blueprint.DependencyTag, predicate blueprint.AddDependencyPredicate) []ModuleProxy
+	//
+	// WARNING: This method intentionally bypasses namespace boundaries to discover
+	// candidate modules globally (e.g. for singleton-like certificate/policy collectors). Avoid using
+	// this method unless strictly necessary, as standard module dependencies should always respect
+	// namespaces.
+	AddDependenciesIgnoringNamespacesIf(moduleTypes []string, tag blueprint.DependencyTag, predicate blueprint.AddDependencyPredicate) []ModuleProxy
 
 	// AddReverseDependency adds a dependency from the destination to the given module.
 	// Does not affect the ordering of the current mutator pass, but will be ordered
@@ -620,11 +625,11 @@ func (b *bottomUpMutatorContext) AddExactDependencyIf(module blueprint.Module, t
 	return bpModuleProxiesToModuleProxies(b.bp.AddExactDependencyIf(module, tag, predicate, name...))
 }
 
-func (b *bottomUpMutatorContext) AddDependenciesWithPredicate(moduleTypes []string, tag blueprint.DependencyTag, predicate blueprint.AddDependencyPredicate) []ModuleProxy {
+func (b *bottomUpMutatorContext) AddDependenciesIgnoringNamespacesIf(moduleTypes []string, tag blueprint.DependencyTag, predicate blueprint.AddDependencyPredicate) []ModuleProxy {
 	if b.baseModuleContext.checkedMissingDeps() {
 		panic("Adding deps not allowed after checking for missing deps")
 	}
-	return bpModuleProxiesToModuleProxies(b.bp.AddDependenciesWithPredicate(moduleTypes, tag, predicate))
+	return bpModuleProxiesToModuleProxies(b.bp.AddDependenciesIgnoringNamespacesIf(moduleTypes, tag, predicate))
 }
 
 func (b *bottomUpMutatorContext) AddReverseDependency(module blueprint.Module, tag blueprint.DependencyTag, name string) {
