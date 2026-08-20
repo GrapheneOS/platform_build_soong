@@ -31,7 +31,6 @@ func init() {
 	android.RegisterModuleType("ota_recovery_bootconfig", OtaBootconfigFactory)
 	android.RegisterModuleType("ota_recovery_container", OtaContainerFactory)
 	android.RegisterModuleType("ota_recovery_pvmfw_prebuilt", OtaRecoveryPvmfwPrebuiltFactory)
-	android.RegisterModuleType("ota_recovery_dtbo_prebuilt", OtaRecoveryDtboPrebuiltFactory)
 }
 
 type otaRecoveryFilesystem struct {
@@ -325,32 +324,6 @@ func (m *otaRecoveryPvmfwPrebuilt) GenerateAndroidBuildActions(ctx android.Modul
 	ctx.SetOutputFiles([]android.Path{srcs[0]}, "")
 	android.SetProvider(ctx, vbmetaPartitionProvider, vbmetaPartitionInfo{
 		Name:   "pvmfw",
-		Output: srcs[0],
-	})
-}
-
-type otaRecoveryDtboPrebuilt struct {
-	android.ModuleBase
-	properties struct {
-		Srcs []string `android:"path"`
-	}
-}
-
-func OtaRecoveryDtboPrebuiltFactory() android.Module {
-	m := &otaRecoveryDtboPrebuilt{}
-	m.AddProperties(&m.properties)
-	android.InitAndroidArchModule(m, android.DeviceSupported, android.MultilibFirst)
-	return m
-}
-
-func (m *otaRecoveryDtboPrebuilt) GenerateAndroidBuildActions(ctx android.ModuleContext) {
-	srcs := android.PathsForModuleSrc(ctx, m.properties.Srcs)
-	if len(srcs) == 0 {
-		return
-	}
-	ctx.SetOutputFiles([]android.Path{srcs[0]}, "")
-	android.SetProvider(ctx, vbmetaPartitionProvider, vbmetaPartitionInfo{
-		Name:   "dtbo",
 		Output: srcs[0],
 	})
 }
