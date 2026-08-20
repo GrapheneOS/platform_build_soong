@@ -214,6 +214,10 @@ type FlagExporterProperties struct {
 	// listed in local_include_dirs.
 	Export_include_dirs proptools.Configurable[[]string] `android:"arch_variant,variant_prepend"`
 
+	// Extra dependencies to export along with the include dirs. Use if the include dirs
+	// contains files that don't end in .h or .inc.
+	Extra_export_include_dirs_deps proptools.Configurable[[]string] `android:"path"`
+
 	// list of directories that will be added to the system include path
 	// using -isystem for this module and any module that links against this module.
 	Export_system_include_dirs []string `android:"arch_variant,variant_prepend"`
@@ -739,14 +743,32 @@ type flagExporter struct {
 // exportedIncludes returns the effective include paths for this module and
 // any module that links against this module. This is obtained from
 // the export_include_dirs property in the appropriate target stanza.
-func (f *flagExporter) exportedIncludes(ctx ModuleContext) android.Paths {
-	if ctx.inVendor() && f.Properties.Target.Vendor.Override_export_include_dirs != nil {
-		return android.PathsForModuleSrc(ctx, f.Properties.Target.Vendor.Override_export_include_dirs)
+func (f *flagExporter) exportedIncludes(ctx ModuleContext) (android.Paths, android.Paths) {
+	dirs := func() android.Paths {
+		if ctx.inVendor() && f.Properties.Target.Vendor.Override_export_include_dirs != nil {
+			return android.PathsForModuleSrc(ctx, f.Properties.Target.Vendor.Override_export_include_dirs)
+		}
+		if ctx.inProduct() && f.Properties.Target.Product.Override_export_include_dirs != nil {
+			return android.PathsForModuleSrc(ctx, f.Properties.Target.Product.Override_export_include_dirs)
+		}
+		return android.PathsForModuleSrc(ctx, f.Properties.Export_include_dirs.GetOrDefault(ctx, nil))
+	}()
+
+	extraDeps := android.PathsForModuleSrc(ctx, f.Properties.Extra_export_include_dirs_deps.GetOrDefault(ctx, nil))
+	for _, dep := range extraDeps {
+		found := false
+		for _, dir := range dirs {
+			if android.IsAncestor(dir.String(), dep.String()) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			ctx.PropertyErrorf("extra_export_include_dirs_deps", "%s must be a subdirectory of one of the export_include_dirs", dep)
+		}
 	}
-	if ctx.inProduct() && f.Properties.Target.Product.Override_export_include_dirs != nil {
-		return android.PathsForModuleSrc(ctx, f.Properties.Target.Product.Override_export_include_dirs)
-	}
-	return android.PathsForModuleSrc(ctx, f.Properties.Export_include_dirs.GetOrDefault(ctx, nil))
+
+	return dirs, extraDeps
 }
 
 func (f *flagExporter) exportedSystemIncludes(ctx ModuleContext) android.Paths {
@@ -756,8 +778,9 @@ func (f *flagExporter) exportedSystemIncludes(ctx ModuleContext) android.Paths {
 // exportIncludes registers the include directories and system include directories to be exported
 // transitively to modules depending on this module.
 func (f *flagExporter) exportIncludes(ctx ModuleContext) {
-	expIncludes := f.exportedIncludes(ctx)
+	expIncludes, deps := f.exportedIncludes(ctx)
 	f.dirs = append(f.dirs, expIncludes...)
+	f.reexportDeps(deps...)
 	for _, dir := range expIncludes {
 		f.reexportDeps(config.CCIncludeDirPhony(ctx, dir.String()))
 	}
@@ -772,8 +795,9 @@ func (f *flagExporter) exportIncludes(ctx ModuleContext) {
 // exported transitively both as system include directories to modules depending on this module.
 func (f *flagExporter) exportIncludesAsSystem(ctx ModuleContext) {
 	// all dirs are force exported as system
-	expIncludes := f.exportedIncludes(ctx)
+	expIncludes, deps := f.exportedIncludes(ctx)
 	f.systemDirs = append(f.systemDirs, expIncludes...)
+	f.reexportDeps(deps...)
 	for _, dir := range expIncludes {
 		f.reexportDeps(config.CCIncludeDirPhony(ctx, dir.String()))
 	}
@@ -995,11 +1019,13 @@ func (library *libraryDecorator) linkerFlags(ctx ModuleContext, flags Flags) Fla
 // per-target values, module type values, per-module Blueprints properties, extra flags from
 // `flags`, and generated sources from `deps`.
 func (library *libraryDecorator) compilerFlags(ctx ModuleContext, flags Flags, deps PathDeps) Flags {
-	exportIncludeDirs := library.flagExporter.exportedIncludes(ctx)
+	exportIncludeDirs, exportedDeps := library.flagExporter.exportedIncludes(ctx)
 	if len(exportIncludeDirs) > 0 {
 		f := IncludeDirsToFlags(ctx, exportIncludeDirs.Strings(), IncludeDirTypeRegular)
 		flags.Local.CommonFlags = flags.Local.CommonFlags.Append(f)
+		flags.Local.CommonFlags.Deps = append(flags.Local.CommonFlags.Deps, exportedDeps...)
 		flags.Local.YasmFlags = flags.Local.YasmFlags.Append(f)
+		flags.Local.YasmFlags.Deps = append(flags.Local.YasmFlags.Deps, exportedDeps...)
 	}
 
 	flags = library.baseCompiler.compilerFlags(ctx, flags, deps)
@@ -1111,10 +1137,11 @@ func (library *libraryDecorator) compile(ctx ModuleContext, flags Flags, deps Pa
 		return Objects{}
 	}
 	if library.sabi.shouldCreateSourceAbiDump() {
-		dirs := library.exportedIncludeDirsForAbiCheck(ctx)
+		dirs, extraDeps := library.exportedIncludeDirsForAbiCheck(ctx)
 		// TODO(b/475013705): Should track these dependencies, but some of the include dirs are
 		// generated, so we can't just use IncludeDirsToFlags.
 		flags.SAbiFlags = flags.SAbiFlags.AppendNoDeps(android.JoinWithPrefix(dirs, "-I"))
+		flags.SAbiFlags.Deps = append(flags.SAbiFlags.Deps, extraDeps...)
 		// If this library does not export any include directory, do not append the flags
 		// so that the ABI tool dumps everything without filtering by the include directories.
 		// requiresGlobalIncludes returns whether this library can include CommonGlobalIncludes.
@@ -1921,27 +1948,31 @@ func (library *libraryDecorator) coverageOutputFilePath() android.OptionalPath {
 	return library.coverageOutputFile
 }
 
-func (library *libraryDecorator) exportedIncludeDirsForAbiCheck(ctx ModuleContext) []string {
-	exportIncludeDirs := library.flagExporter.exportedIncludes(ctx).Strings()
+func (library *libraryDecorator) exportedIncludeDirsForAbiCheck(ctx ModuleContext) ([]string, android.Paths) {
+	exportIncludeDirsPaths, deps := library.flagExporter.exportedIncludes(ctx)
+	exportIncludeDirs := exportIncludeDirsPaths.Strings()
 	exportIncludeDirs = append(exportIncludeDirs, library.sabi.Properties.ReexportedIncludes...)
 	exportSystemIncludeDirs := library.flagExporter.exportedSystemIncludes(ctx).Strings()
 	exportSystemIncludeDirs = append(exportSystemIncludeDirs, library.sabi.Properties.ReexportedSystemIncludes...)
 	// The ABI checker does not distinguish normal and system headers.
-	return append(exportIncludeDirs, exportSystemIncludeDirs...)
+	return append(exportIncludeDirs, exportSystemIncludeDirs...), deps
 }
 
-func LlndkIncludeDirsForAbiCheck(ctx android.ModuleContext, llndkIncludeDirs, llndkSystemIncludeDirs android.Paths) []string {
+func LlndkIncludeDirsForAbiCheck(ctx android.ModuleContext, llndkIncludeDirs, llndkSystemIncludeDirs android.Paths) ([]string, android.Paths) {
 	var includeDirs, systemIncludeDirs []string
+	var extraDeps android.Paths
 	library, ok := ctx.Module().(VersionedLinkableInterface)
 	if !ok {
 		ctx.ModuleErrorf("Called LlndkIncludeDirs on non-versioned module")
-		return nil
+		return nil, nil
 	}
 	if library.OverrideExportIncludeDirs() != nil {
 		includeDirs = append(includeDirs, android.PathsForModuleSrc(
 			ctx, library.OverrideExportIncludeDirs()).Strings()...)
 	} else {
-		includeDirs = append(includeDirs, library.ExportedIncludes(ctx).Strings()...)
+		newIncludeDirs, newDeps := library.ExportedIncludes(ctx)
+		includeDirs = append(includeDirs, newIncludeDirs.Strings()...)
+		extraDeps = append(extraDeps, newDeps...)
 		// Ignore library.sabi.Properties.ReexportedIncludes because
 		// LLNDK does not reexport the implementation's dependencies, such as export_header_libs.
 	}
@@ -1956,7 +1987,7 @@ func LlndkIncludeDirsForAbiCheck(ctx android.ModuleContext, llndkIncludeDirs, ll
 	includeDirs = append(includeDirs, llndkIncludeDirs.Strings()...)
 	systemIncludeDirs = append(systemIncludeDirs, llndkSystemIncludeDirs.Strings()...)
 	// The ABI checker does not distinguish normal and system headers.
-	return append(includeDirs, systemIncludeDirs...)
+	return append(includeDirs, systemIncludeDirs...), extraDeps
 }
 
 func LinkLlndkSAbiDumpFiles(ctx android.ModuleContext,
@@ -1971,9 +2002,10 @@ func LinkLlndkSAbiDumpFiles(ctx android.ModuleContext,
 		return nil
 	}
 
+	includeDirs, includeDirsDeps := LlndkIncludeDirsForAbiCheck(ctx, llndkIncludeDirs, llndkSystemIncludeDirs)
 	return transformDumpToLinkedDump(ctx,
 		sAbiDumpFiles, soFile, libFileName+".llndk",
-		LlndkIncludeDirsForAbiCheck(ctx, llndkIncludeDirs, llndkSystemIncludeDirs),
+		includeDirs, includeDirsDeps,
 		android.OptionalPathForModuleSrc(ctx, library.LlndkSymbolFile()),
 		append([]string{"*_PLATFORM", "*_PRIVATE"}, excludeSymbolVersions...),
 		append([]string{"platform-only", "draft"}, excludeSymbolTags...),
@@ -1984,9 +2016,10 @@ func linkApexSAbiDumpFiles(ctx android.ModuleContext, library VersionedLinkableI
 	sAbiDumpFiles android.Paths, soFile android.Path, libFileName string,
 	excludeSymbolVersions, excludeSymbolTags []string,
 	sdkVersion string) android.Path {
+	exportedIncludeDirs, exportedIncludeDirsDeps := library.ExportedIncludeDirsForAbiCheck(ctx)
 	return transformDumpToLinkedDump(ctx,
 		sAbiDumpFiles, soFile, libFileName+".apex",
-		library.ExportedIncludeDirsForAbiCheck(ctx),
+		exportedIncludeDirs, exportedIncludeDirsDeps,
 		android.OptionalPathForModuleSrc(ctx, library.StubsSymbolFile()),
 		append([]string{"*_PLATFORM", "*_PRIVATE"}, excludeSymbolVersions...),
 		append([]string{"platform-only", "draft"}, excludeSymbolTags...),
@@ -2131,7 +2164,7 @@ func LinkSAbiDumpFiles(ctx android.ModuleContext, llndkIncludeDirs, llndkSystemI
 		ctx.ModuleErrorf("LinkSAbiDumpFiles called on non-VersionedLinkableInterface")
 	}
 	if library.ShouldCreateSourceAbiDump() {
-		exportedIncludeDirs := library.ExportedIncludeDirsForAbiCheck(ctx)
+		exportedIncludeDirs, exportedIncludeDirsDeps := library.ExportedIncludeDirsForAbiCheck(ctx)
 		headerAbiChecker := library.GetHeaderAbiCheckerProperties()
 		currSdkVersion := currRefAbiDumpSdkVersion(ctx)
 		currVendorVersion := ctx.Config().VendorApiLevel()
@@ -2139,7 +2172,7 @@ func LinkSAbiDumpFiles(ctx android.ModuleContext, llndkIncludeDirs, llndkSystemI
 		// Generate source dumps.
 		implDump := transformDumpToLinkedDump(ctx,
 			sAbiDumpFiles, soFile, fileName,
-			exportedIncludeDirs,
+			exportedIncludeDirs, exportedIncludeDirsDeps,
 			android.OptionalPathForModuleSrc(ctx, library.SymbolFileForAbiCheck(ctx)),
 			headerAbiChecker.Exclude_symbol_versions,
 			headerAbiChecker.Exclude_symbol_tags,
