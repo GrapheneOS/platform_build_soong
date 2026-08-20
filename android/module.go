@@ -2266,10 +2266,11 @@ type NinjaPhoniesGlobsInfo struct {
 	Globs                  uniquelist.UniqueList[string]
 	FilterDanglingSymlinks bool
 	Deps                   uniquelist.UniqueList[Path]
+	ExpandBraces           bool
 }
 
 func (n *NinjaPhoniesGlobsInfo) String() string {
-	return fmt.Sprintf("(Globs: %v, FilterDanglingSymlinks: %t)", n.Globs.ToSlice(), n.FilterDanglingSymlinks)
+	return fmt.Sprintf("(Globs: %v, FilterDanglingSymlinks: %t, ExpandBraces: %t)", n.Globs.ToSlice(), n.FilterDanglingSymlinks, n.ExpandBraces)
 }
 
 // @auto-generate: gob

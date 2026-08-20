@@ -674,11 +674,14 @@ func CommonGlobalIncludes(ctx ToolchainFlagsContext) FlagsWithDeps {
 
 func CCIncludeDirPhony(ctx android.CreateNinjaPhonyOnceContext, dir string) android.Path {
 	return ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
-		Name:  "cc_include_dir_" + strings.ReplaceAll(dir, "/", "_"),
-		Globs: []string{filepath.Join(dir, "**/*.h")},
+		Name: "cc_include_dir_" + strings.ReplaceAll(dir, "/", "_"),
+		Globs: []string{
+			filepath.Join(dir, "**/*.{h,inc}"),
+		},
 		// Some include dirs have dangling symlinks. IMO we should eventually transition
 		// to having all deps be lstat-deps, so it's not a problem.
 		FilterDanglingSymlinks: true,
+		ExpandBraces:           true,
 	})
 }
 
