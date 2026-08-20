@@ -320,7 +320,8 @@ var (
 		// New warnings to be fixed after clang-r522817
 		"-Wno-error=invalid-offsetof",
 		// New warnings to be fixed after clang-r563880
-		"-Wno-nontrivial-memcall",
+		// Temporarily force no-error for this as part of suppression for b/477268523
+		"-Wno-error=nontrivial-memcall",
 		"-Wno-invalid-specialization",
 		// New warnings to be fixed after clang-r574158
 		"-Wno-unterminated-string-initialization",
