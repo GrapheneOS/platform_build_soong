@@ -169,6 +169,11 @@ func createDesktopImages(ctx android.LoadHookContext, partitions allGeneratedPar
 			recoveryKernel = proptools.StringPtr(":" + ctx.Config().DeviceName() + "-recovery-kernel")
 		}
 
+		var rollbackIndex *string
+		if partitionVars.BoardAvbRollbackIndex != "" {
+			rollbackIndex = proptools.StringPtr(partitionVars.BoardAvbRollbackIndex)
+		}
+
 		// 3. Pack Recovery Image
 		packRecoveryImageName := generatedModuleName(ctx.Config(), "desktop_recovery_image")
 		ctx.CreateModule(
@@ -179,6 +184,7 @@ func createDesktopImages(ctx android.LoadHookContext, partitions allGeneratedPar
 				Recovery_kernel: recoveryKernel,
 				Algorithm:       proptools.StringPtr("SHA256_RSA8192"),
 				Key:             proptools.StringPtr(":desktop-testkey-recovery-rsa8192"),
+				Rollback_index:  rollbackIndex,
 				Partitions:      desktopPartitions,
 				Partition_image: proptools.StringPtr(":gen-partition-image"),
 				Out:             proptools.StringPtr("android-desktop_recovery_image.bin"),
@@ -257,6 +263,9 @@ func createDesktopImages(ctx android.LoadHookContext, partitions allGeneratedPar
 
 		vendorRamdiskMod := generatedModuleNameForPartition(ctx.Config(), "vendor_ramdisk")
 		var fragments []string
+		if ctx.DeviceConfig().BoardIncludeRecoveryRamdiskInVendorBoot() {
+			fragments = append(fragments, ":"+generatedModuleNameForPartition(ctx.Config(), "recovery"))
+		}
 		for _, frag := range partitionVars.BoardVendorRamdiskFragments {
 			fragments = append(fragments, ":"+generatedModuleNameForPartition(ctx.Config(), "vendor_ramdisk_fragment_"+frag))
 		}

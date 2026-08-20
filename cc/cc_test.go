@@ -3344,3 +3344,83 @@ func TestDeviceDataDepOfHostTest(t *testing.T) {
 		}),
 	).RunTestWithBp(t, bp)
 }
+
+func TestExtraExportIncludeDirsDeps(t *testing.T) {
+	t.Parallel()
+	result := prepareForCcTest.RunTestWithBp(t, `
+		cc_library_headers {
+			name: "headers",
+			export_include_dirs: ["my_include"],
+			extra_export_include_dirs_deps: ["my_include/extra.txt"],
+		}
+
+		cc_library {
+			name: "libfoo",
+			srcs: ["foo.c"],
+			header_libs: ["headers"],
+		}
+
+		cc_library {
+			name: "libbar",
+			srcs: ["bar.c"],
+			export_include_dirs: ["bar_include"],
+			extra_export_include_dirs_deps: ["bar_include/extra2.txt"],
+		}
+	`)
+
+	headers := result.ModuleForTests(t, "headers", "android_arm64_armv8-a").Module()
+	headersInfo, _ := android.OtherModuleProvider(result, headers, FlagExporterInfoProvider)
+	android.AssertStringListContains(t, "headers exported deps", headersInfo.Deps.Strings(), "my_include/extra.txt")
+
+	fooCc := result.ModuleForTests(t, "libfoo", "android_arm64_armv8-a_static").Rule("cc")
+	android.AssertStringListContains(t, "libfoo orderOnlys", fooCc.OrderOnly.Strings(), "my_include/extra.txt")
+
+	barCc := result.ModuleForTests(t, "libbar", "android_arm64_armv8-a_static").Rule("cc")
+	android.AssertStringListContains(t, "libbar implicits", barCc.Implicits.Strings(), "bar_include/extra2.txt")
+}
+
+func TestExtraExportIncludeDirsDeps_Error(t *testing.T) {
+	t.Parallel()
+	prepareForCcTest.
+		ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(
+			`extra_export_include_dirs_deps: other_dir/extra.txt must be a subdirectory of one of the export_include_dirs`,
+		)).
+		RunTestWithBp(t, `
+			cc_library_headers {
+				name: "headers",
+				export_include_dirs: ["my_include"],
+				extra_export_include_dirs_deps: ["other_dir/extra.txt"],
+			}
+		`)
+}
+
+func TestExtraIncludeDirDeps(t *testing.T) {
+	t.Parallel()
+	result := prepareForCcTest.RunTestWithBp(t, `
+		cc_library {
+			name: "libfoo",
+			srcs: ["foo.c"],
+			local_include_dirs: ["my_include"],
+			extra_include_dir_deps: ["my_include/extra.txt"],
+		}
+	`)
+
+	fooCc := result.ModuleForTests(t, "libfoo", "android_arm64_armv8-a_static").Rule("cc")
+	android.AssertStringListContains(t, "libfoo implicits", fooCc.Implicits.Strings(), "my_include/extra.txt")
+}
+
+func TestExtraIncludeDirDeps_Error(t *testing.T) {
+	t.Parallel()
+	prepareForCcTest.
+		ExtendWithErrorHandler(android.FixtureExpectsOneErrorPattern(
+			`extra_include_dir_deps: All entries must be files from an include directory: other_dir/extra.txt`,
+		)).
+		RunTestWithBp(t, `
+			cc_library {
+				name: "libfoo",
+				srcs: ["foo.c"],
+				local_include_dirs: ["my_include"],
+				extra_include_dir_deps: ["other_dir/extra.txt"],
+			}
+		`)
+}

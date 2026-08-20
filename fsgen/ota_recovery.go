@@ -17,6 +17,8 @@ package fsgen
 import (
 	"android/soong/android"
 	"android/soong/filesystem"
+	"strconv"
+
 	"github.com/google/blueprint/proptools"
 	"path/filepath"
 )
@@ -247,21 +249,30 @@ func (f *filesystemCreator) createOtaRecoveryModules(ctx android.LoadHookContext
 	if ctx.DeviceConfig().BoardPrebuiltDtboImage() != "" || android.InList("dtbo", partitionVars.AbOtaPartitions) {
 		dtboName = proptools.StringPtr(generatedModuleName(ctx.Config(), "ota_recovery_dtbo"))
 		dtboPath := ctx.DeviceConfig().BoardPrebuiltDtboImage()
+		size, _ := strconv.ParseInt(partitionVars.BoardDtboPartitionSize, 0, 64)
+		var partitionSize *int64
+		if size > 0 {
+			partitionSize = proptools.Int64Ptr(size)
+		}
 		if dtboPath != "" {
-			ctx.CreateModuleInDirectory(filesystem.OtaRecoveryDtboPrebuiltFactory, filepath.Dir(dtboPath), &struct {
-				Name *string
-				Srcs []string
+			ctx.CreateModuleInDirectory(filesystem.PrebuiltDtboImgFactory, filepath.Dir(dtboPath), &struct {
+				Name           *string
+				Src            *string
+				Partition_size *int64
 			}{
-				Name: dtboName,
-				Srcs: []string{filepath.Base(dtboPath)},
+				Name:           dtboName,
+				Src:            proptools.StringPtr(filepath.Base(dtboPath)),
+				Partition_size: partitionSize,
 			})
 		} else {
-			ctx.CreateModule(filesystem.OtaRecoveryDtboPrebuiltFactory, &struct {
-				Name *string
-				Srcs []string
+			ctx.CreateModule(filesystem.PrebuiltDtboImgFactory, &struct {
+				Name           *string
+				Src            *string
+				Partition_size *int64
 			}{
-				Name: dtboName,
-				Srcs: []string{":dtboimage"},
+				Name:           dtboName,
+				Src:            proptools.StringPtr(":dtboimage"),
+				Partition_size: partitionSize,
 			})
 		}
 	}

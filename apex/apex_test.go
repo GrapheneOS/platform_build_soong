@@ -12833,3 +12833,64 @@ func TestRustApexAvailable_LibraryVariant(t *testing.T) {
 		t.Errorf("static variant %q should be available to platform, but got %v", libfooStatic.String(), libfooStatic.ApexAvailableFor())
 	}
 }
+
+func TestAllApexCerts(t *testing.T) {
+	ctx := testApex(t, `
+		soong_config_module_type {
+			name: "custom_apex",
+			module_type: "apex",
+			config_namespace: "my_namespace",
+			bool_variables: ["feature"],
+			properties: ["key", "certificate"],
+		}
+
+		apex_key {
+			name: "myapex.key",
+			public_key: "testkey.avbpubkey",
+			private_key: "testkey.pem",
+		}
+
+		apex_key {
+			name: "custom_apex.key",
+			public_key: "customkey.avbpubkey",
+			private_key: "customkey.pem",
+		}
+
+		apex {
+			name: "myapex",
+			key: "myapex.key",
+			updatable: false,
+		}
+
+		custom_apex {
+			name: "custom_apex_mod",
+			key: "custom_apex.key",
+			certificate: "testkey.override",
+			file_contexts: ":myapex-file_contexts",
+			updatable: false,
+		}
+
+		apex {
+			name: "disabled_apex",
+			key: "myapex.key",
+			enabled: false,
+			updatable: false,
+		}
+	`)
+
+	allApexCerts := ctx.ModuleForTests(t, "all_apex_certs", "android_common")
+	pemOutputs := allApexCerts.OutputFiles(ctx, t, ".pem")
+	if len(pemOutputs) != 2 {
+		t.Errorf("expected 2 pem outputs, got %v", pemOutputs)
+	}
+
+	derOutputs := allApexCerts.OutputFiles(ctx, t, ".der")
+	if len(derOutputs) != 2 {
+		t.Errorf("expected 2 der outputs, got %v", derOutputs)
+	}
+
+	avbOutputs := allApexCerts.OutputFiles(ctx, t, ".avbpubkey")
+	if len(avbOutputs) != 2 {
+		t.Errorf("expected 2 avbpubkey outputs, got %v", avbOutputs)
+	}
+}

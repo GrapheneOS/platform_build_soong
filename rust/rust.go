@@ -979,11 +979,11 @@ func (mod *Module) OverrideExportIncludeDirs() []string {
 	return nil
 }
 
-func (mod *Module) ExportedIncludes(ctx android.ModuleContext) android.Paths {
+func (mod *Module) ExportedIncludes(ctx android.ModuleContext) (android.Paths, android.Paths) {
 	if library, ok := mod.compiler.(*libraryDecorator); ok {
-		return android.PathsForModuleSrc(ctx, library.Properties.Export_include_dirs)
+		return android.PathsForModuleSrc(ctx, library.Properties.Export_include_dirs), nil
 	}
-	return nil
+	return nil, nil
 }
 
 func (mod *Module) ExportedSystemIncludes(ctx android.ModuleContext) android.Paths {
@@ -1012,7 +1012,7 @@ func (mod *Module) SabiProperties() *cc.SAbiProperties {
 	return mod.sabi
 }
 
-func (mod *Module) ExportedIncludeDirsForAbiCheck(ctx android.ModuleContext) []string {
+func (mod *Module) ExportedIncludeDirsForAbiCheck(ctx android.ModuleContext) ([]string, android.Paths) {
 	if library, ok := mod.compiler.(*libraryDecorator); ok {
 		var includeDirs []string
 		if library.Properties.Llndk.Override_export_include_dirs != nil {
@@ -1022,9 +1022,9 @@ func (mod *Module) ExportedIncludeDirsForAbiCheck(ctx android.ModuleContext) []s
 			includeDirs = append(includeDirs, android.PathsForModuleSrc(
 				ctx, library.Properties.Export_include_dirs).Strings()...)
 		}
-		return android.FirstUniqueStrings(includeDirs)
+		return android.FirstUniqueStrings(includeDirs), nil
 	}
-	return nil
+	return nil, nil
 }
 
 func (mod *Module) GetHeaderAbiCheckerProperties() cc.HeaderAbiCheckerProperties {

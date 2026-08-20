@@ -24,6 +24,7 @@ const testDefaultUpdatableModuleVersion = "340090000"
 var PrepareForTestWithApexBuildComponents = android.GroupFixturePreparers(
 	android.FixtureRegisterWithContext(registerApexBuildComponents),
 	android.FixtureRegisterWithContext(registerApexKeyBuildComponents),
+	android.PrepareForTestWithSoongConfigModuleBuildComponents,
 	genrule.PrepareForTestWithGenRuleBuildComponents,
 	android.PrepareForTestWithHostTools("cp_if_changed", "soong_zip", "lint_strict_updatability_checks", "verify_overlaps", "zip2zip", "zipalign", "dir_to_depfile", "textnotice", "htmlnotice", "xmlnotice", "sbox", "dep_fixer"),
 	android.FixtureAddTextFile("all_apex_certs/Android.bp", `
@@ -38,6 +39,8 @@ var PrepareForTestWithApexBuildComponents = android.GroupFixturePreparers(
 		"build/soong/scripts/unpack-prebuilt-apex.sh": nil,
 		// Needed by all_apex_certs
 		"build/make/target/product/security/testkey.x509.pem": nil,
+		"vendor/foo/devkeys/testkey.override.x509.pem":        nil,
+		"vendor/foo/devkeys/testkey.override.pk8":             nil,
 		"prebuilts/build-tools/linux-x86/bin/one-true-awk":    nil,
 	}.AddToFixture(),
 	android.PrepareForTestWithBuildFlag("RELEASE_DEFAULT_UPDATABLE_MODULE_VERSION", testDefaultUpdatableModuleVersion),

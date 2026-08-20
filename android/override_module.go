@@ -199,6 +199,10 @@ func RegisterReplaceDepsPostDepsMutators(ctx RegisterMutatorsContext) {
 	ctx.BottomUp("replace_deps_on_override", replaceDepsOnOverridingModuleMutator).UsesReplaceDependencies()
 }
 
+func RegisterOverrideFinalDepsMutators(ctx RegisterMutatorsContext) {
+	ctx.BottomUp("replace_deps_on_override_final", replaceDepsOnOverridingModuleMutator).UsesReplaceDependencies()
+}
+
 type overrideBaseDependencyTag struct {
 	blueprint.BaseDependencyTag
 }
@@ -390,7 +394,7 @@ func replaceDepsOnOverridingModuleMutator(ctx BottomUpMutatorContext) {
 			// Redirect dependencies on the overriding module to this overridden module. Overriding
 			// modules are basically pseudo modules, and all build actions are associated to overridden
 			// modules. Therefore, dependencies on overriding modules need to be forwarded there as well.
-			ctx.ReplaceDependencies(o)
+			ctx.ReplaceDependenciesIf(o, nil, true)
 		}
 	}
 }

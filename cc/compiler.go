@@ -91,6 +91,9 @@ type BaseCompilerProperties struct {
 	// directories. Defaults to true.
 	Include_build_directory *bool
 
+	// Extra files that are in an include dir, but don't end in .h or .inc.
+	Extra_include_dir_deps proptools.Configurable[[]string] `android:"path"`
+
 	// list of generated sources to compile. These are the names of gensrcs or
 	// genrule modules.
 	Generated_sources []string `android:"arch_variant"`
@@ -500,12 +503,18 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 		flags.Local.CFlags = flags.Local.CFlags.AppendNoDeps("-Xclang", "-verify")
 	}
 
+	allIncludeDirs := make(map[string]bool)
+
 	// Include dir cflags
 	localIncludeDirs := android.PathsForModuleSrc(ctx, compiler.Properties.Local_include_dirs.GetOrDefault(ctx, nil))
 	if len(localIncludeDirs) > 0 {
 		f := IncludeDirsToFlags(ctx, localIncludeDirs.Strings(), IncludeDirTypeRegular)
 		flags.Local.CommonFlags = flags.Local.CommonFlags.Append(f)
 		flags.Local.YasmFlags = flags.Local.YasmFlags.Append(f)
+
+		for _, dir := range localIncludeDirs {
+			allIncludeDirs[dir.String()] = true
+		}
 	}
 	rootIncludeDirs := android.PathsForSource(ctx, compiler.Properties.Include_dirs.GetOrDefault(ctx, nil))
 	if len(rootIncludeDirs) > 0 {
@@ -527,6 +536,10 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 			f := IncludeDirsToFlags(ctx, rootDirsStrings, IncludeDirTypeRegular)
 			flags.Local.CommonFlags = flags.Local.CommonFlags.Append(f)
 			flags.Local.YasmFlags = flags.Local.YasmFlags.Append(f)
+
+			for _, dir := range rootDirsStrings {
+				allIncludeDirs[dir] = true
+			}
 		}
 	}
 
@@ -534,13 +547,36 @@ func (compiler *baseCompiler) compilerFlags(ctx ModuleContext, flags Flags, deps
 		f := IncludeDirsToFlags(ctx, []string{modulePath}, IncludeDirTypeRegular)
 		flags.Local.CommonFlags = flags.Local.CommonFlags.Append(f)
 		flags.Local.YasmFlags = flags.Local.YasmFlags.Append(f)
+
+		allIncludeDirs[modulePath] = true
 	}
 
 	if requiresGlobalIncludes(ctx) {
+		globalIncludeDirs := config.CommonGlobalIncludeDirs()
 		flags.SystemIncludeFlags = config.ConcatFlagsWithDeps(
 			flags.SystemIncludeFlags,
-			config.CommonGlobalIncludes(ctx),
+			IncludeDirsToFlags(ctx, globalIncludeDirs, IncludeDirTypeRegular),
 			tc.IncludeFlags(ctx))
+
+		for _, dir := range globalIncludeDirs {
+			allIncludeDirs[dir] = true
+		}
+	}
+
+	extraIncludeDirDeps := android.PathsForModuleSrc(ctx, compiler.Properties.Extra_include_dir_deps.GetOrDefault(ctx, nil))
+	for _, dep := range extraIncludeDirDeps {
+		found := false
+		for includeDir := range allIncludeDirs {
+			if android.IsAncestor(includeDir, dep.String()) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			ctx.PropertyErrorf("extra_include_dir_deps", "All entries must be files from an include directory: %s", dep)
+		}
+		flags.Local.CommonFlags.Deps = append(flags.Local.CommonFlags.Deps, dep)
+		flags.Local.YasmFlags.Deps = append(flags.Local.YasmFlags.Deps, dep)
 	}
 
 	if ctx.useSdk() {

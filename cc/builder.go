@@ -1123,7 +1123,7 @@ func clangToolchainDepsPhonyForLdRules(ctx android.ModuleContext) android.Path {
 // Generate a rule to combine .dump sAbi dump files from multiple source files
 // into a single .ldump sAbi dump file
 func transformDumpToLinkedDump(ctx android.ModuleContext, sAbiDumps android.Paths, soFile android.Path,
-	baseName string, exportedIncludeDirs []string, symbolFile android.OptionalPath,
+	baseName string, exportedIncludeDirs []string, exportedIncludeDirsDeps android.Paths, symbolFile android.OptionalPath,
 	excludedSymbolVersions, excludedSymbolTags, includedSymbolTags []string,
 	api string, commonGlobalIncludes bool) android.Path {
 
@@ -1140,6 +1140,7 @@ func transformDumpToLinkedDump(ctx android.ModuleContext, sAbiDumps android.Path
 	}
 	exportedHeaderFlags := config.FlagsWithDeps{
 		Flags: exportedIncludeDirFlags,
+		Deps:  exportedIncludeDirsDeps,
 	}
 	// If this library does not export any include directory, do not append the flags
 	// so that the ABI tool dumps everything without filtering by the include directories.

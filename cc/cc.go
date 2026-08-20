@@ -1805,11 +1805,11 @@ func (c *Module) OverrideExportIncludeDirs() []string {
 	return nil
 }
 
-func (c *Module) ExportedIncludes(ctx android.ModuleContext) android.Paths {
+func (c *Module) ExportedIncludes(ctx android.ModuleContext) (android.Paths, android.Paths) {
 	if library, ok := c.linker.(*libraryDecorator); ok {
 		return library.flagExporter.exportedIncludes(ctx.(ModuleContext))
 	}
-	return nil
+	return nil, nil
 }
 
 func (c *Module) ExportedSystemIncludes(ctx android.ModuleContext) android.Paths {
@@ -1843,11 +1843,11 @@ func (c *Module) SabiProperties() *SAbiProperties {
 	return nil
 }
 
-func (c *Module) ExportedIncludeDirsForAbiCheck(ctx android.ModuleContext) []string {
+func (c *Module) ExportedIncludeDirsForAbiCheck(ctx android.ModuleContext) ([]string, android.Paths) {
 	if library, ok := c.linker.(*libraryDecorator); ok {
 		return library.exportedIncludeDirsForAbiCheck(ctx.(ModuleContext))
 	}
-	return nil
+	return nil, nil
 }
 
 func (c *Module) GetHeaderAbiCheckerProperties() HeaderAbiCheckerProperties {

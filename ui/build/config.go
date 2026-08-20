@@ -222,6 +222,9 @@ type configImpl struct {
 	// Which builder are we using
 	ninjaCommand NinjaCommandType
 
+	// Do we need to run a credentials helper?
+	needCredentialsHelper bool
+
 	// The directory where Siso config can be found.
 	sisoConfigDir string
 
@@ -491,13 +494,15 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 		// makefiles only support those values.
 		ret.environ.SetBool("USE_RBE", rbeValue)
 	}
+
+	// Enforce the requirements on the value of USE_REWRAPPER based on which ninjaCommand
+	// we are using.
 	rewrapperValue, rewrapperOk := ret.environ.GetBool("USE_REWRAPPER")
 	if rewrapperOk {
 		// Normalize USE_REWRAPPER to "true" or "false", because product config and
 		// other makefiles only support those values.
 		ret.environ.SetBool("USE_REWRAPPER", rewrapperValue)
 	}
-
 	if ret.ninjaCommand != NINJA_SISO {
 		// If we are not using Siso, force USE_REWRAPPER to be the same as USE_RBE.
 		if rbeValue != rewrapperValue {
@@ -527,6 +532,28 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 			ret.sisoConfigDir = value
 		} else {
 			ret.sisoConfigDir = DEFAULT_SISO_CONFIG_DIR
+		}
+		if runtime.GOOS == "darwin" {
+			// TODO(b/546639576) add support for USE_RBEPROXY=false to Darwin. Until
+			// then, if the variables are set, force them to the supported value.
+			if _, setsProxy := ret.environ.Get("USE_RBEPROXY"); setsProxy {
+				ret.environ.SetBool("USE_RBEPROXY", true)
+			}
+			if _, setsNetwork := ret.environ.Get("SOONG_SISO_NETWORK"); setsNetwork {
+				ret.environ.SetBool("SOONG_SISO_NETWORK", false)
+			}
+		}
+		if rbeValue {
+			if ret.environ.IsFalse("USE_RBEPROXY") {
+				// When USE_RBEPROXY=false, we force several settings.
+				// - We *must* allow Siso to have network access.
+				// - We *must not* use rewrapper.
+				ret.environ.SetBool("USE_RBEPROXY", false)
+				ret.environ.SetBool("USE_REWRAPPER", false)
+				ret.environ.SetBool("SOONG_SISO_NETWORK", true)
+			} else {
+				ret.environ.SetBool("USE_RBEPROXY", true)
+			}
 		}
 	}
 	// If CARTFS_ENDPOINT is set, use it.
@@ -1960,8 +1987,22 @@ func (c *configImpl) UseRewrapper() bool {
 	return c.ninjaCommand == NINJA_SISO || true
 }
 
+func (c *configImpl) SetNeedCredentialsHelper(value bool) {
+	c.needCredentialsHelper = value
+}
+
+func (c *configImpl) UseCredentialsHelper() bool {
+	return c.needCredentialsHelper
+}
+
 func (c *configImpl) UseRBEproxy() bool {
-	return c.UseRBE() && !c.UseRewrapper()
+	if !c.UseRBE() {
+		return false
+	}
+	if c.environ.IsFalse("USE_RBEPROXY") {
+		return false
+	}
+	return true
 }
 
 func (c *configImpl) StartReproxy() bool {
@@ -2641,6 +2682,11 @@ func (c *configImpl) PartialAnalysisRequestedModulesFromArgs() []string {
 	if len(ret) == 0 {
 		// Default partial analysis to the `droid` soong device module.
 		return []string{"droid"}
+	}
+	if slices.Contains(ret, "sync") {
+		// sync historically has been a phony target for rebuilding everything that goes on device.
+		// special-case the phony target to trigger partial analysis of droid.
+		return append(ret, "droid")
 	}
 	return ret
 }
