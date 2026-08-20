@@ -383,7 +383,14 @@ func (a *AndroidApp) DepsMutator(ctx android.BottomUpMutatorContext) {
 		} else {
 			tag = jniInstallTag
 		}
-		ctx.AddFarVariationDependencies(variation, tag, a.appProperties.Jni_libs.GetOrDefault(ctx, nil)...)
+		for _, jni := range a.appProperties.Jni_libs.GetOrDefault(ctx, nil) {
+			if ctx.OtherModuleDependencyVariantExists(variation, jni) {
+				// Prefer near variant over far variant.
+				ctx.AddVariationDependencies(variation, tag, jni)
+			} else {
+				ctx.AddFarVariationDependencies(variation, tag, jni)
+			}
+		}
 	}
 	for _, aconfig_declaration := range a.aaptProperties.Flags_packages {
 		ctx.AddDependency(ctx.Module(), aconfigDeclarationTag, aconfig_declaration)
