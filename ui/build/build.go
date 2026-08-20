@@ -308,32 +308,7 @@ func Build(ctx Context, config Config) {
 	what := evaluateWhatToRun(config, ctx.Verboseln)
 
 	daemons := make(daemonSlice, 0, 3)
-	if config.StartReproxy() || config.StartRBEproxy() {
-		// Reproxy/RBEproxy have some common prerequisites. Fire them off the main
-		// thread and pass the blocker to the proxy functions.
-		prereqsChan := make(chan error)
-		go func() {
-			defer close(prereqsChan)
-			e := ctx.BeginTrace(metrics.RunSetupTool, "rbePrerequisites")
-			defer e.End()
-			cleanupRBELogsDir(ctx, config)
-			prereqsChan <- checkRBERequirements(ctx, config)
-		}()
-		prereqBlocker := sync.OnceValue(func() error {
-			return <-prereqsChan
-		})
-
-		if config.StartReproxy() {
-			daemons.add(startReproxy(ctx, prereqBlocker, config))
-		} else if config.StartRBEproxy() {
-			daemons.add(startRBEproxy(ctx, prereqBlocker, config))
-			daemons.add(startSisoCollector(ctx, prereqBlocker, config))
-		}
-	}
-
-	if shouldRunCIPDProxy(ctx, config) {
-		daemons.add(startCIPDProxyServer(ctx, config))
-	}
+	startDaemons(ctx, config, &daemons)
 
 	// Make sure we stop/collect them all on the way out.
 	defer daemons.stopAll(ctx)
@@ -431,6 +406,42 @@ func Build(ctx Context, config Config) {
 		runDistActions(ctx, config)
 	}
 	done = true
+}
+
+func startDaemons(ctx Context, config Config, daemons *daemonSlice) {
+	if config.UseRBE() {
+		// These have some common prerequisites. For now, do them on the main
+		// thread, rather than using a blocker func, because thread scheduling
+		// needs more work.
+		prereqsFunc := func(createHelper bool) {
+			e := ctx.BeginTrace(metrics.RunSetupTool, "rbePrerequisites")
+			defer e.End()
+			err := cleanupRBELogsDir(ctx, config)
+			if createHelper && err == nil {
+				err = setSisoCredentialHelper(ctx, config)
+			}
+			if err == nil {
+				err = checkRBERequirements(ctx, config)
+			}
+			if err != nil {
+				ctx.Fatalf("Failed to handle RBE prereqs: %q", err)
+			}
+		}
+
+		prereqsFunc(!config.StartReproxy())
+		if config.StartReproxy() {
+			daemons.add(startReproxy(ctx, config))
+		} else if config.StartRBEproxy() {
+			daemons.add(startRBEproxy(ctx, config))
+			daemons.add(startSisoCollector(ctx, config))
+		} else if config.UseCredentialsHelper() {
+			daemons.add(startSisoCredsHelperDaemon(ctx, config))
+		}
+	}
+
+	if shouldRunCIPDProxy(ctx, config) {
+		daemons.add(startCIPDProxyServer(ctx, config))
+	}
 }
 
 func createCompDbSymlink(ctx Context, config Config) {
