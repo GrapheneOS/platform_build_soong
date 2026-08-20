@@ -1674,3 +1674,39 @@ func TestSystemOtherDex2oatDeps(t *testing.T) {
 	stagingRule := mod.Rule("create_system_other_staging")
 	android.AssertStringDoesContain(t, "staging rule should copy deps to staging dir", stagingRule.RuleParams.Command, "out/soong/.intermediates/my_system_other_dex2oat/android_common/merge/system_other/bin/foo")
 }
+
+func TestOtaRecoveryRamdiskVintfInstalls(t *testing.T) {
+	t.Parallel()
+	result := fixture.RunTestWithBp(t, `
+		android_filesystem {
+			name: "my_ota_recovery_ramdisk",
+			partition_type: "ota_recovery_ramdisk",
+			deps: [
+				"ota_boot_service",
+			],
+		}
+
+		cc_binary {
+			name: "ota_boot_service",
+			stl: "none",
+			ota_recovery_ramdisk_available: true,
+			vintf_fragments: [
+				"ota_boot_manifest.xml",
+			],
+		}
+	`)
+
+	otaRecoveryFs := result.ModuleForTests(t, "my_ota_recovery_ramdisk", "android_common")
+	info, ok := android.OtherModuleProvider(result.TestContext, otaRecoveryFs.Module(), FilesystemProvider)
+	android.AssertBoolEquals(t, "my_ota_recovery_ramdisk must provide FilesystemProvider", true, ok)
+
+	var fullInstallPathStrings []string
+	for _, fip := range info.FullInstallPaths {
+		fullInstallPathStrings = append(fullInstallPathStrings, android.PathRelativeToTop(fip.FullInstallPath))
+	}
+	android.AssertStringListContains(t,
+		"ota_recovery_ramdisk vintf should be installed under system/etc/vintf/manifest",
+		fullInstallPathStrings,
+		"out/target/product/test_device/ota_recovery_ramdisk/system/etc/vintf/manifest/ota_boot_manifest.xml",
+	)
+}
