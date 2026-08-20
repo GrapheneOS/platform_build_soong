@@ -103,37 +103,7 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 			)
 		}
 		if config.Environment().IsEnvTrue("SOONG_SISO_NETWORK") {
-			scriptPath := filepath.Join(config.OutDir(), "soong", "spawn_helper.sh")
-			if !filepath.IsAbs(scriptPath) {
-				scriptPath = "./" + scriptPath
-			}
-			nsjailPath := config.PrebuiltBuildTool("nsjail")
-			if !filepath.IsAbs(nsjailPath) {
-				nsjailPath = "./" + nsjailPath
-			}
-			sisoPath := config.SisoBin()
-			sisoPathAbs, err := filepath.Abs(sisoPath)
-			if err != nil {
-				ctx.Fatalf("Failed to determine sisoPath from %q: %w", sisoPath, err)
-			}
-			sisoPath = sisoPathAbs
-			scriptContent := fmt.Sprintf(`#!/bin/sh
-exec %s -q -e -t 0 \
-  --disable_clone_newcgroup \
-  --disable_clone_newns \
-  --rlimit_as soft \
-  --rlimit_core soft \
-  --rlimit_cpu soft \
-  --rlimit_fsize soft \
-  --rlimit_nofile soft \
-  --pass_fd 3 \
-  -- \
-  "%s" spawn-helper "$@"
-`, nsjailPath, sisoPath)
-			if err := os.WriteFile(scriptPath, []byte(scriptContent), 0755); err != nil {
-				ctx.Fatalf("Failed to create spawn_helper.sh: %v", err)
-			}
-			args = append(args, fmt.Sprintf("--spawn_helper=%s", scriptPath))
+			args = append(args, "--block_action_network_access")
 		}
 		if value := config.SisoConfigDir(); value != "" {
 			value = createSisoConfigDir(ctx, config, value)
