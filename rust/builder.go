@@ -16,7 +16,6 @@ package rust
 
 import (
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -677,7 +676,6 @@ func Rustdoc(ctx ModuleContext, main android.Path, deps PathDeps,
 
 func toolchainImplicitsPhony(ctx android.ModuleContext) android.Path {
 	rustPath := config.RustPath(ctx)
-	clangPath := cc_config.ClangPath(ctx, "").String()
 
 	return ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
 		Name: "rustToolchainImplicits",
@@ -685,10 +683,7 @@ func toolchainImplicitsPhony(ctx android.ModuleContext) android.Path {
 			filepath.Join(rustPath, "lib/librustc_driver-*.so"),
 			filepath.Join(rustPath, "lib/libLLVM*"),
 			filepath.Join(rustPath, "lib64/*.so"),
-			filepath.Join(clangPath, "lib/clang/*/include/**/*"),
-			filepath.Join(clangPath, "lib/clang/*/lib", runtime.GOOS, "**/*"),
-			filepath.Join(clangPath, "lib/libxml2.so*"),
-			filepath.Join(clangPath, "bin/**/*"),
 		},
+		Deps: android.Paths{cc.ClangToolchainDepsPhonyForLdRules(ctx)},
 	})
 }
