@@ -77,6 +77,7 @@ var PrepareForTestWithPrebuilts = FixtureRegisterWithContext(RegisterPrebuiltMut
 var PrepareForTestWithOverrides = FixtureRegisterWithContext(func(ctx RegistrationContext) {
 	ctx.PostDepsMutators(RegisterOverrideDepsPostDepsMutators)
 	ctx.PostDepsMutators(RegisterReplaceDepsPostDepsMutators)
+	ctx.FinalDepsMutators(RegisterOverrideFinalDepsMutators)
 })
 
 var PrepareForTestWithLicenses = GroupFixturePreparers(

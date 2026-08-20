@@ -197,7 +197,9 @@ var postDeps = []RegisterMutatorFunc{
 
 var postApex = []RegisterMutatorFunc{}
 
-var finalDeps = []RegisterMutatorFunc{}
+var finalDeps = []RegisterMutatorFunc{
+	RegisterOverrideFinalDepsMutators,
+}
 
 func PrePartialMutators(f RegisterMutatorFunc) {
 	prePartial = append(prePartial, f)
