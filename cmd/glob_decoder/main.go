@@ -93,6 +93,7 @@ func decodeGlobFile(r io.Reader, w io.Writer, asJson bool) error {
 			}
 			fmt.Fprintf(w, "Follow: %s\n", followStr)
 			fmt.Fprintf(w, "FilterDanglingSymlinks: %t\n", glob.Args.FilterDanglingSymlinks)
+			fmt.Fprintf(w, "ExpandBraces: %t\n", glob.Args.ExpandBraces)
 			if len(glob.Matches) > 0 {
 				fmt.Fprintln(w, "Matches:")
 				for _, m := range glob.Matches {
