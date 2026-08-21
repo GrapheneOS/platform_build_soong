@@ -584,10 +584,10 @@ func (g *Module) generateCommonBuildActions(ctx android.ModuleContext) {
 
 		for _, toolName := range g.properties.Tools {
 			if !seenTools[toolName] {
-				if paths, orderOnlys, found := ctx.Config().DepsPathsFromHostToolName(ctx, toolName); found {
+				if toolPath, paths, orderOnlys, found := ctx.Config().HostToolAndDepsPathsFromHostToolName(ctx, toolName); found {
 					tools = append(tools, paths...)
 					toolsOrderOnlys = append(toolsOrderOnlys, orderOnlys...)
-					addLocationLabel(toolName, toolLocation{paths})
+					addLocationLabel(toolName, toolLocation{android.Paths{toolPath}})
 					seenTools[toolName] = true
 				}
 			}
