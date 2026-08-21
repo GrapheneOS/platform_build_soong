@@ -722,11 +722,8 @@ func (compiler *baseCompiler) crateSources(ctx ModuleContext) android.Paths {
 	if compiler.useExpansiveDefaultSrcs() {
 		crateSources = append(crateSources, android.PathsForModuleSrc(ctx,
 			[]string{
-				"*.md",
 				"**/*.md",
-				"*.rs",
 				"**/*.rs",
-				"*.h",
 				"**/*.h"})...)
 	}
 

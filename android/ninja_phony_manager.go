@@ -41,6 +41,7 @@ type CNPOArgs struct {
 	Globs                  []string
 	Deps                   Paths
 	FilterDanglingSymlinks bool
+	ExpandBraces           bool
 }
 
 // CreateNinjaPhonyOnce creates a ninja phony with the given name and the dependencies
@@ -76,6 +77,7 @@ func (m *moduleContext) CreateNinjaPhonyOnce(args CNPOArgs) Path {
 		Globs:                  uniquelist.Make(globs),
 		FilterDanglingSymlinks: args.FilterDanglingSymlinks,
 		Deps:                   uniquelist.Make(deps),
+		ExpandBraces:           args.ExpandBraces,
 	}
 	if m.ninjaPhonies == nil {
 		m.ninjaPhonies = make(map[string]NinjaPhoniesGlobsInfo)
@@ -127,6 +129,7 @@ func (n *ninjaPhonyManager) GenerateBuildActions(ctx SingletonContext) {
 					globResult, err := ctx.Glob(pathtools.GlobArgs{
 						Pattern:                glob,
 						FilterDanglingSymlinks: phonyInfo.args.FilterDanglingSymlinks,
+						ExpandBraces:           phonyInfo.args.ExpandBraces,
 					})
 					if err != nil {
 						ctx.Errorf("%s", err)

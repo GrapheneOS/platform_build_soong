@@ -553,4 +553,29 @@ func (c *complianceMetadataSingleton) GenerateBuildActions(ctx SingletonContext)
 		Output: PathForPhony(ctx, "compliance-metadata.db"),
 	})
 
+	// Collect all license text and package METADATA files across modules to ensure
+	// they are declared as dependencies for sandboxed actions (e.g., gen_notice_xml).
+	var allCompliancePaths Paths
+	ctx.VisitAllModuleProxies(func(module ModuleProxy) {
+		if licenseInfo, ok := OtherModuleProvider(ctx, module, LicenseInfoProvider); ok {
+			allCompliancePaths = append(allCompliancePaths, collectLicenseTextImplicits(ctx, licenseInfo)...)
+		}
+		if moduleDir := ctx.ModuleDir(module); moduleDir != "" {
+			for dir := moduleDir; dir != "" && dir != "."; dir = filepath.Dir(dir) {
+				if metaPath := ExistentPathForSource(ctx, dir, "METADATA"); metaPath.Valid() {
+					allCompliancePaths = append(allCompliancePaths, metaPath.Path())
+				}
+			}
+		}
+	})
+	allCompliancePaths = SortedUniquePaths(allCompliancePaths)
+	ctx.Build(pctx, BuildParams{
+		Rule:   blueprint.Phony,
+		Inputs: allCompliancePaths,
+		Output: AllComplianceFilesPhony(ctx),
+	})
+}
+
+func AllComplianceFilesPhony(ctx PathContext) WritablePath {
+	return PathForPhony(ctx, "all_compliance_files")
 }

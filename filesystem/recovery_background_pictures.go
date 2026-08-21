@@ -46,7 +46,7 @@ func (f *recoveryBackgroundPictures) InstallInRoot() bool {
 }
 
 func (f *recoveryBackgroundPictures) DepsMutator(ctx android.BottomUpMutatorContext) {
-	ctx.AddHostToolDependencies("zopflipng", "sbox")
+	ctx.AddHostToolDependencies("zopflipng", "sbox", "RecoveryImageGenerator")
 }
 
 var (

@@ -250,6 +250,14 @@ type BottomUpMutatorContext interface {
 	// namespaces.
 	AddDependenciesIgnoringNamespacesIf(moduleTypes []string, tag blueprint.DependencyTag, predicate blueprint.AddDependencyPredicate) []ModuleProxy
 
+	// AddFarVariationDependenciesIgnoringNamespacesIf adds dependencies from the current module to all modules
+	// of the specified moduleTypes that satisfy the given predicate, using the requested variations and searching
+	// across all namespaces.
+	//
+	// WARNING: This method intentionally bypasses namespace boundaries to discover
+	// candidate modules globally. Avoid using this method unless strictly necessary.
+	AddFarVariationDependenciesIgnoringNamespacesIf(variations []blueprint.Variation, moduleTypes []string, tag blueprint.DependencyTag, predicate blueprint.AddDependencyPredicate) []ModuleProxy
+
 	// AddReverseDependency adds a dependency from the destination to the given module.
 	// Does not affect the ordering of the current mutator pass, but will be ordered
 	// correctly for all future mutator passes.  All reverse dependencies for a destination module are
@@ -632,6 +640,13 @@ func (b *bottomUpMutatorContext) AddDependenciesIgnoringNamespacesIf(moduleTypes
 		panic("Adding deps not allowed after checking for missing deps")
 	}
 	return bpModuleProxiesToModuleProxies(b.bp.AddDependenciesIgnoringNamespacesIf(moduleTypes, tag, predicate))
+}
+
+func (b *bottomUpMutatorContext) AddFarVariationDependenciesIgnoringNamespacesIf(variations []blueprint.Variation, moduleTypes []string, tag blueprint.DependencyTag, predicate blueprint.AddDependencyPredicate) []ModuleProxy {
+	if b.baseModuleContext.checkedMissingDeps() {
+		panic("Adding deps not allowed after checking for missing deps")
+	}
+	return bpModuleProxiesToModuleProxies(b.bp.AddFarVariationDependenciesIgnoringNamespacesIf(variations, moduleTypes, tag, predicate))
 }
 
 func (b *bottomUpMutatorContext) AddReverseDependency(module blueprint.Module, tag blueprint.DependencyTag, name string) {

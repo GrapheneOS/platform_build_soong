@@ -52,6 +52,7 @@ func TestDecodeGlobFile(t *testing.T) {
 Excludes: [a/exclude.go]
 Follow: FollowSymlinks
 FilterDanglingSymlinks: true
+ExpandBraces: false
 Matches:
   a/1.go
   a/2.go

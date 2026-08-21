@@ -1073,7 +1073,7 @@ func transformObjToDynamicBinary(ctx android.ModuleContext,
 	deps = append(deps, crtBegin...)
 	deps = append(deps, crtEnd...)
 
-	deps = append(deps, clangToolchainDepsPhonyForLdRules(ctx))
+	deps = append(deps, ClangToolchainDepsPhonyForLdRules(ctx))
 
 	ldFlags := flags.globalLdFlags.Append(flags.localLdFlags)
 
@@ -1108,7 +1108,7 @@ func transformObjToDynamicBinary(ctx android.ModuleContext,
 	})
 }
 
-func clangToolchainDepsPhonyForLdRules(ctx android.ModuleContext) android.Path {
+func ClangToolchainDepsPhonyForLdRules(ctx android.ModuleContext) android.Path {
 	clangPath := config.ClangPathString(ctx)
 	return ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
 		Name: "clangToolchainDepsPhonyForLdRules",
@@ -1241,7 +1241,7 @@ func transformObjsToObj(ctx android.ModuleContext, objFiles android.Paths,
 
 	ldCmd := "${config.ClangBin}/clang++"
 
-	deps = append(deps, clangToolchainDepsPhonyForLdRules(ctx))
+	deps = append(deps, ClangToolchainDepsPhonyForLdRules(ctx))
 
 	ldFlags := flags.globalLdFlags.Append(flags.localLdFlags)
 

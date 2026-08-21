@@ -200,6 +200,9 @@ message BuildConfig {
 
   // Whether siso_racing was ultimately enabled (via build flag or envvar).
   optional bool siso_racing = 13;
+
+  // Whether rbeproxy is disabled (and Siso connects directly to REAPI).
+  optional bool disable_rbeproxy = 14;
 }
 
 message SoongEnvVars {

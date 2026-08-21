@@ -28,8 +28,14 @@ REAL_RUNNER="${ANDROID_HOST_OUT:?Android environment not set. Have you sourced e
 if ! [[ -x "$REAL_RUNNER" ]] ; then
     # In order to avoid polluting `--bash-completion` output, we don't
     # output anything to stdout.
+    log=/tmp/ravenrunner-build.log
     echo 'Ravenrunner not built yet. Building it (`m ravenrunner`)...' 1>&2
-    m ravenrunner >/dev/null # only show errors.
+    if ! m ravenrunner >& $log ; then
+        cat $log
+        echo "Failed to build Ravenrunner."
+        echo
+        exit 1
+    fi
 fi
 
 "$REAL_RUNNER" "$@"

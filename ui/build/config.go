@@ -421,7 +421,7 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 		ret.incrementalBuildActionsExplicitlySet = true
 	}
 
-	if ret.ninjaCommand == NINJA_NINJAGO {
+	if ret.ninjaCommand == NINJA_NINJAGO || ret.EnableTwoPhaseCaching() {
 		ret.incrementalBuildActions = false
 		ret.incrementalBuildActionsExplicitlySet = true
 	}
@@ -1109,6 +1109,7 @@ func buildConfig(config Config) *smpb.BuildConfig {
 	c := &smpb.BuildConfig{
 		UseRbe:                       proto.Bool(config.UseRBE()),
 		UseRewrapper:                 proto.Bool(config.UseRewrapper()),
+		DisableRbeproxy:              proto.Bool(!config.UseRBEproxy()),
 		NinjaWeightListSource:        getNinjaWeightListSourceInMetric(config.NinjaWeightListSource()),
 		SoongEnvVars:                 soongEnvVars,
 		SoongOnly:                    proto.Bool(config.soongOnlyRequested),
