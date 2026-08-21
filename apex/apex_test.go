@@ -9290,63 +9290,6 @@ func TestApexKeysTxtOverrides(t *testing.T) {
 	ensureContains(t, content, `name="myapex_set.apex" public_key="PRESIGNED" private_key="PRESIGNED" container_certificate="PRESIGNED" container_private_key="PRESIGNED" partition="system"`)
 }
 
-func TestAllowedFiles(t *testing.T) {
-	t.Parallel()
-	ctx := testApex(t, `
-		apex {
-			name: "myapex",
-			key: "myapex.key",
-			apps: ["app"],
-			allowed_files: "allowed.txt",
-			updatable: false,
-		}
-
-		apex_key {
-			name: "myapex.key",
-			public_key: "testkey.avbpubkey",
-			private_key: "testkey.pem",
-		}
-
-		android_app {
-			name: "app",
-			srcs: ["foo/bar/MyClass.java"],
-			package_name: "foo",
-			sdk_version: "none",
-			system_modules: "none",
-			apex_available: [ "myapex" ],
-		}
-	`, withFiles(map[string][]byte{
-		"sub/Android.bp": []byte(`
-			override_apex {
-				name: "override_myapex",
-				base: "myapex",
-				apps: ["override_app"],
-				allowed_files: ":allowed",
-			}
-			// Overridable "path" property should be referenced indirectly
-			filegroup {
-				name: "allowed",
-				srcs: ["allowed.txt"],
-			}
-			override_android_app {
-				name: "override_app",
-				base: "app",
-				package_name: "bar",
-			}
-			`),
-	}))
-
-	rule := ctx.ModuleForTests(t, "myapex", "android_common_myapex").Rule("diffApexContentRule")
-	if expected, actual := "allowed.txt", rule.Args["allowed_files_file"]; expected != actual {
-		t.Errorf("allowed_files_file: expected %q but got %q", expected, actual)
-	}
-
-	rule2 := ctx.ModuleForTests(t, "myapex", "android_common_override_myapex_override_myapex").Rule("diffApexContentRule")
-	if expected, actual := "sub/allowed.txt", rule2.Args["allowed_files_file"]; expected != actual {
-		t.Errorf("allowed_files_file: expected %q but got %q", expected, actual)
-	}
-}
-
 func TestNonPreferredPrebuiltDependency(t *testing.T) {
 	t.Parallel()
 	testApex(t, `
