@@ -143,7 +143,29 @@ func (t hostToolDependencyTag) AllowDisabledModuleDependencyProxy(
 
 var _ android.AllowDisabledModuleDependency = (*hostToolDependencyTag)(nil)
 
+type remote string
+
+const (
+	RemoteEnabled          remote = "enabled"
+	RemoteEnabledDevBuilds remote = "enabled_dev_builds"
+	RemoteDisabled         remote = "disabled"
+)
+
+func (r remote) String() string {
+	return string(r)
+}
+
+type GeneratorRemoteProperties struct {
+	// Enable remote execution for this genrule. Can be one of the three values:
+	// "enabled": enable remote execution.
+	// "enabled_dev_builds": enable remote execution only for dev builds.
+	// "disabled": disable remote execution.
+	Remote *string
+}
+
 type generatorProperties struct {
+	GeneratorRemoteProperties
+
 	// The command to run on one or more input files. Cmd supports substitution of a few variables.
 	//
 	// Available variables for substitution:
@@ -277,6 +299,25 @@ type generateTask struct {
 	useNsjail  bool
 	dirSrcs    android.DirectoryPaths
 	keepGendir bool
+}
+
+func enableRemoteExecution(ctx android.ModuleContext, remote *string, rule *android.RuleBuilder) *android.RuleBuilder {
+	switch remoteString := proptools.StringDefault(remote, RemoteDisabled.String()); remoteString {
+	case RemoteEnabled.String():
+		return rule.Remote(android.RuleBuilderRemoteOptions{
+			Platform: blueprint.RemotePlatformDefault,
+		})
+	case RemoteEnabledDevBuilds.String():
+		return rule.Remote(android.RuleBuilderRemoteOptions{
+			Platform:      blueprint.RemotePlatformDefault,
+			DevBuildsOnly: true,
+		})
+	case RemoteDisabled.String():
+		return rule.SandboxDisabled()
+	default:
+		ctx.PropertyErrorf("remote", "unknown remote value: %s", remoteString)
+	}
+	return rule
 }
 
 func (g *Module) GeneratedSourceFiles() android.Paths {
@@ -664,7 +705,8 @@ func (g *Module) generateCommonBuildActions(ctx android.ModuleContext) {
 			manifestPath := android.PathForModuleOut(ctx, manifestName)
 
 			// Use a RuleBuilder to create a rule that runs the command inside an sbox sandbox.
-			rule = android.NewRuleBuilder(pctx, ctx).SandboxDisabled().Sbox(task.genDir, manifestPath)
+			rule = android.NewRuleBuilder(pctx, ctx).Sbox(task.genDir, manifestPath)
+			rule = enableRemoteExecution(ctx, g.properties.Remote, rule)
 			rule.DirDepsFile(task.genDir.Join(ctx, "dir_deps.d"))
 		}
 		if Bool(g.properties.Write_if_changed) {
@@ -1027,7 +1069,8 @@ func NewGenSrcs() *Module {
 			// TODO(ccross): this RuleBuilder is a hack to be able to call
 			// rule.Command().PathForOutput.  Replace this with passing the rule into the
 			// generator.
-			rule := android.NewRuleBuilder(pctx, ctx).SandboxDisabled().Sbox(genDir, nil)
+			rule := android.NewRuleBuilder(pctx, ctx).Sbox(genDir, nil)
+			rule = enableRemoteExecution(ctx, properties.Remote, rule)
 
 			for _, in := range shard {
 				outFileRaw, err := expandOutputPath(properties, in)
@@ -1102,6 +1145,8 @@ func GenSrcsFactory() android.Module {
 }
 
 type genSrcsProperties struct {
+	GeneratorRemoteProperties
+
 	// The output filename template.
 	//
 	// This template string allows the output file name to be generated for
