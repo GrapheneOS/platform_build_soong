@@ -421,7 +421,7 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 		ret.incrementalBuildActionsExplicitlySet = true
 	}
 
-	if ret.ninjaCommand == NINJA_NINJAGO {
+	if ret.ninjaCommand == NINJA_NINJAGO || ret.EnableTwoPhaseCaching() {
 		ret.incrementalBuildActions = false
 		ret.incrementalBuildActionsExplicitlySet = true
 	}
