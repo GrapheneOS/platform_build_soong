@@ -336,12 +336,14 @@ func generateCtsCoverageReports(ctx android.SingletonContext, allTestSuiteSrcs m
 	ctsReportModules := []string{"cts", "cts-v-host"}
 	ctsVerifierAppListModule := "android-cts-verifier-app-list"
 	shellCommandsMapModule := "shell_commands_map_json"
+	aidlMapModule := "aidl_map_json"
 	apiXmlModules := []string{"android_stubs_current", "android_system_stubs_current", "android_module_lib_stubs_current", "android_system_server_stubs_current"}
 	foundApiXmlFiles := make(map[string]android.Path)
 	testSuiteOutput := make(map[string]android.Path)
 	var apiXmlFiles android.Paths
 	var ctsVerifierApiMapFile android.Path
 	var shellCommandsMapFile android.Path
+	var aidlMapFile android.Path
 
 	// Collect apk and jar paths in {suite}_api_map_files.txt as input for coverage report.
 	for _, suite := range android.SortedKeys(allTestSuiteSrcs) {
@@ -380,6 +382,13 @@ func generateCtsCoverageReports(ctx android.SingletonContext, allTestSuiteSrcs m
 			}
 			shellCommandsMapFile = android.OutputFileForModule(ctx, m, "")
 		}
+		if m.Name() == aidlMapModule {
+			if aidlMapFile != nil {
+				ctx.Errorf("Found multiple variants for module %q", aidlMapModule)
+				return
+			}
+			aidlMapFile = android.OutputFileForModule(ctx, m, "")
+		}
 		if slices.Contains(ctsReportModules, m.Name()) {
 			if _, exists := testSuiteOutput[m.Name()]; exists {
 				ctx.Errorf("Found multiple variants for module %q while looking for suite zip", m.Name())
@@ -400,6 +409,16 @@ func generateCtsCoverageReports(ctx android.SingletonContext, allTestSuiteSrcs m
 		})
 		ctx.Phony("cts-api-map", shellCommandsMapOutput)
 		ctx.DistForGoalWithFilename("cts-api-coverage", shellCommandsMapOutput, "shell_commands_map.json")
+	}
+	if aidlMapFile != nil {
+		aidlMapOutput := hostOutApiMap.Join(ctx, "aidl_json", "aidl_map.json")
+		ctx.Build(pctx, android.BuildParams{
+			Rule:   android.CpRule,
+			Input:  aidlMapFile,
+			Output: aidlMapOutput,
+		})
+		ctx.Phony("cts-api-map", aidlMapOutput)
+		ctx.DistForGoalWithFilename("cts-api-coverage", aidlMapOutput, "aidl_map.json")
 	}
 	generateApiMapReport(ctx, pctx, "cts-v-host", apiMapReportType, apiXmlFiles, android.Paths{ctsVerifierApiMapFile, allApiMapFile["cts-v-host"]}, android.Paths{testSuiteOutput["cts-v-host"]})
 	generateApiMapReport(ctx, pctx, "cts", apiMapReportType, apiXmlFiles, android.Paths{allApiMapFile["cts"]}, android.Paths{testSuiteOutput["cts"]})
