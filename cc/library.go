@@ -421,6 +421,8 @@ func (bundle *bundleLibraryDecorator) link(ctx ModuleContext,
 	flags Flags, deps PathDeps, objs Objects) android.Path {
 
 	// 0. Collect .a for whole-archiving and .so for linking from bundled libs
+	depsSharedLibsBuilder := depset.NewBuilder[android.Path](depset.POSTORDER)
+	depsSharedLibsBuilder.Direct(deps.SharedLibs...)
 	ctx.VisitDirectDepsProxyWithTag(bundleDepTag, func(dep android.ModuleProxy) {
 		if info, ok := android.OtherModuleProvider(ctx, dep, LinkableInfoProvider); ok {
 			if info.RelativeInstallPath != "" {
@@ -440,7 +442,7 @@ func (bundle *bundleLibraryDecorator) link(ctx ModuleContext,
 		// Bundled lib should provide .so dependencies via SharedLibraryInfoProvider
 		if info, ok := android.OtherModuleProvider(ctx, dep, SharedLibraryInfoProvider); ok {
 			bundle.bundledLibNames = append(bundle.bundledLibNames, info.SharedLibrary.Base())
-			deps.SharedLibs = append(deps.SharedLibs, info.DepsSharedLibs...)
+			depsSharedLibsBuilder.Transitive(info.DepsSharedLibs)
 		} else {
 			ctx.ModuleErrorf("bundled library %q must provide .so file", dep)
 		}
@@ -481,9 +483,11 @@ func (bundle *bundleLibraryDecorator) link(ctx ModuleContext,
 		return false
 	})
 
-	deps.SharedLibs, _ = android.FilterPathListPredicate(deps.SharedLibs, func(path android.Path) bool {
-		return android.InList(path.Base(), bundle.bundledLibNames)
-	})
+	deps.SharedLibs, _ = android.FilterPathListPredicate(
+		depsSharedLibsBuilder.Build().ToList(),
+		func(path android.Path) bool {
+			return android.InList(path.Base(), bundle.bundledLibNames)
+		})
 	deps.SharedLibsDeps = append(deps.SharedLibsDeps, deps.SharedLibs...)
 
 	// 3. Collect and Link Transitive Static Libraries (Promoting them to normal StaticLibs)
@@ -1903,7 +1907,7 @@ func (library *libraryDecorator) linkShared(ctx ModuleContext,
 	android.SetProvider(ctx, SharedLibraryInfoProvider, SharedLibraryInfo{
 		TableOfContents:                      android.OptionalPathForPath(tocFile),
 		SharedLibrary:                        finalOutputFile,
-		DepsSharedLibs:                       deps.SharedLibs,
+		DepsSharedLibs:                       depset.New(depset.POSTORDER, deps.SharedLibs, nil),
 		TransitiveStaticLibrariesForOrdering: transitiveStaticLibrariesForOrdering,
 		Target:                               ctx.Target(),
 		IsStubs:                              library.BuildStubs(),
