@@ -1013,12 +1013,11 @@ func (c *config) HostToolPath(ctx PathContext, tool string) Path {
 	return path
 }
 
-// DepsPathsFromHostTool returns the paths of the host tool and its dependencies and order-only dependencies.
-// The first Paths is for the host tool and its dependencies, and the second Paths is for order-only dependencies.
-func (c *config) DepsPathsFromHostTool(ctx PathContext, tool blueprint.HostTool) (paths Paths, orderOnlyPaths Paths, err error) {
+// HostToolAndDepsPathsFromHostTool returns the primary tool executable path, the paths of the host tool and its dependencies, and order-only dependencies.
+func (c *config) HostToolAndDepsPathsFromHostTool(ctx PathContext, tool blueprint.HostTool) (toolPath Path, paths Paths, orderOnlyPaths Paths, err error) {
 	toolName, err := tool.Name(ctx.Config())
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to get host tool name: %v", err)
+		return nil, nil, nil, fmt.Errorf("failed to get host tool name: %v", err)
 	}
 
 	getPath := func(path string) (Path, error) {
@@ -1034,55 +1033,79 @@ func (c *config) DepsPathsFromHostTool(ctx PathContext, tool blueprint.HostTool)
 		return PathForSource(ctx, path), nil
 	}
 
-	_, deps, orderOnlys, _ := tool.GetValueAndDeps(ctx.Config())
+	val, deps, orderOnlys, _ := tool.GetValueAndDeps(ctx.Config())
+	if val != "" {
+		toolPath, err = getPath(val)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+	}
 
 	for _, dep := range deps {
 		path, err := getPath(dep)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		paths = append(paths, path)
 	}
 	for _, orderOnly := range orderOnlys {
 		path, err := getPath(orderOnly)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		orderOnlyPaths = append(orderOnlyPaths, path)
 	}
-	return paths, orderOnlyPaths, nil
+	return toolPath, paths, orderOnlyPaths, nil
 }
 
-// DepsPathsFromHostToolName returns the paths of the host tool and its dependencies and order-only dependencies.
+// DepsPathsFromHostTool returns the paths of the host tool and its dependencies and order-only dependencies.
 // The first Paths is for the host tool and its dependencies, and the second Paths is for order-only dependencies.
+func (c *config) DepsPathsFromHostTool(ctx PathContext, tool blueprint.HostTool) (paths Paths, orderOnlyPaths Paths, err error) {
+	_, paths, orderOnlyPaths, err = c.HostToolAndDepsPathsFromHostTool(ctx, tool)
+	return paths, orderOnlyPaths, err
+}
+
+// HostToolAndDepsPathsFromHostToolName returns the primary tool executable path, the paths of the host tool and its dependencies, and order-only dependencies.
 // found is true if the tool was found.
-func (c *config) DepsPathsFromHostToolName(ctx ModuleContext, toolName string) (paths Paths, orderOnlyPaths Paths, found bool) {
+func (c *config) HostToolAndDepsPathsFromHostToolName(ctx ModuleContext, toolName string) (toolPath Path, paths Paths, orderOnlyPaths Paths, found bool) {
 	// 1. Check if the tool is a "special" tool, toybox or other prebuilt
 	if tool, ok := GetSpecialHostTool(toolName); ok {
-		deps, orderOnlys, err := c.DepsPathsFromHostTool(ctx, tool)
+		toolPath, deps, orderOnlys, err := c.HostToolAndDepsPathsFromHostTool(ctx, tool)
 		if err != nil {
 			ctx.ModuleErrorf("%s", err)
-			return nil, nil, false
+			return nil, nil, nil, false
 		}
-		return deps, orderOnlys, true
+		return toolPath, deps, orderOnlys, true
 	}
 
 	// 2. Check if the tool is a path interposer tool
 	if isPathInterposerTool(toolName) {
-		return pathInterposerToolDeps(ctx, toolName), pathInterposerToolOrderOnlys(ctx, toolName), true
+		return PathForArbitraryOutput(ctx, ".path", toolName), pathInterposerToolDeps(ctx, toolName), pathInterposerToolOrderOnlys(ctx, toolName), true
 	}
 
 	// 3. Check if the tool is a host tool
 	ctx.VisitDirectDepsProxyWithTag(HostToolDepTag, func(dep ModuleProxy) {
 		if dep.Name() == toolName {
 			commonModuleInfo := OtherModuleProviderOrDefault(ctx, dep, CommonModuleInfoProvider)
-			paths = append(paths, InstallPaths(commonModuleInfo.InstallFiles.TransitiveInstallFiles.ToList()).Paths()...)
+			transitiveInstalls := InstallPaths(commonModuleInfo.InstallFiles.TransitiveInstallFiles.ToList()).Paths()
+			if len(transitiveInstalls) > 0 {
+				toolPath = transitiveInstalls[0]
+			}
+			paths = append(paths, transitiveInstalls...)
 			paths = append(paths, commonModuleInfo.RuntimeHostToolDeps...)
 			orderOnlyPaths = append(orderOnlyPaths, commonModuleInfo.RuntimeHostToolOrderOnlys...)
 			found = true
 		}
 	})
 
+	return toolPath, paths, orderOnlyPaths, found
+}
+
+// DepsPathsFromHostToolName returns the paths of the host tool and its dependencies and order-only dependencies.
+// The first Paths is for the host tool and its dependencies, and the second Paths is for order-only dependencies.
+// found is true if the tool was found.
+func (c *config) DepsPathsFromHostToolName(ctx ModuleContext, toolName string) (paths Paths, orderOnlyPaths Paths, found bool) {
+	_, paths, orderOnlyPaths, found = c.HostToolAndDepsPathsFromHostToolName(ctx, toolName)
 	return paths, orderOnlyPaths, found
 }
 
