@@ -116,7 +116,7 @@ type BindgenProperties struct {
 	Handle_static_inline *bool
 
 	// If set, the handle_static_inline generated c file will #include the wrapper file with only
-	// its basename, as opposed to the full path from the top of the tree.
+	// its basename, as opposed to the full path from the top of the tree. Defaults to true.
 	Relative_include *bool
 
 	// module name of the corresponding cc_library_static which includes the static_inline wrapper
@@ -196,6 +196,10 @@ func (b *bindgenDecorator) GenerateSource(ctx ModuleContext, deps PathDeps) andr
 	if b.Properties.Relative_include != nil && !Bool(b.Properties.Handle_static_inline) {
 		ctx.PropertyErrorf("relative_include",
 			"requires declaring handle_static_inline.")
+	}
+
+	if !proptools.BoolDefault(b.Properties.Relative_include, true) {
+		ctx.PropertyErrorf("relative_include", "relative_include must be true or unset now.")
 	}
 
 	implicits = append(implicits, deps.depGeneratedHeaders...)
@@ -291,9 +295,7 @@ func (b *bindgenDecorator) GenerateSource(ctx ModuleContext, deps PathDeps) andr
 		f := android.PathForModuleOut(ctx, b.getStem(ctx)+".c")
 		implicitOutputs = append(implicitOutputs, f)
 		bindgenFlags = append(bindgenFlags, []string{"--experimental", "--wrap-static-fns", "--wrap-static-fns-path=" + f.String()}...)
-		if Bool(b.Properties.Relative_include) {
-			outputStaticFnsFile = android.OptionalPathForPath(f)
-		}
+		outputStaticFnsFile = android.OptionalPathForPath(f)
 	}
 
 	// cat reads from stdin if its command line is empty,
