@@ -788,6 +788,10 @@ func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, no
 
 		ccCmd = "${config.ClangBin}/" + ccCmd
 
+		implicits := make(android.Paths, 0, len(moduleFlags.Deps)+1)
+		implicits = append(implicits, moduleFlags.Deps...)
+		implicits = append(implicits, clangToolchainDepsPhonyForCcRules(ctx))
+
 		if flags.clangVerify {
 			postCmd = " && touch " + objFile.String()
 		}
@@ -809,7 +813,7 @@ func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, no
 			Output:          objFile,
 			ImplicitOutputs: implicitOutputs,
 			Input:           srcFile,
-			Implicits:       moduleFlags.Deps,
+			Implicits:       implicits,
 			OrderOnly:       orderOnlys,
 			Args: map[string]string{
 				"cFlags":  sharedModuleFlags,
@@ -1105,6 +1109,18 @@ func transformObjToDynamicBinary(ctx android.ModuleContext,
 		OrderOnly:       slices.Concat(orderOnlyDeps, ldFlags.OrderOnlys),
 		Validations:     validations,
 		Args:            args,
+	})
+}
+
+func clangToolchainDepsPhonyForCcRules(ctx android.ModuleContext) android.Path {
+	clangPath := config.ClangPathString(ctx)
+	return ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
+		Name: "clangToolchainDepsPhonyForCcRules",
+		Globs: []string{
+			filepath.Join(clangPath, "bin/*"),
+			filepath.Join(clangPath, "include/**/*"),
+			filepath.Join(clangPath, "lib/clang/*/include/**/*"),
+		},
 	})
 }
 
