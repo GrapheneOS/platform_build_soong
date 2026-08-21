@@ -47,6 +47,7 @@ var PrepareForTestWithApexBuildComponents = android.GroupFixturePreparers(
 	android.PrepareForTestWithHostTools(
 		"apex_compression_tool",
 		"cat",
+		"construct_context",
 		"cp",
 		"deapexer",
 		"debugfs",

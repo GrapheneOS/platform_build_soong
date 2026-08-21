@@ -510,7 +510,7 @@ func RegisterToolDeps(ctx android.BottomUpMutatorContext) {
 	}
 	v := target.Variations()
 	ctx.AddFarVariationDependencies(v, Dex2oatDepTag, dex2oatBin)
-	ctx.AddHostToolDependencies("profman")
+	ctx.AddHostToolDependencies("profman", "construct_context")
 }
 
 func IsDex2oatNeeded(ctx android.PathContext) bool {
