@@ -54,6 +54,7 @@ var PrepareForTestWithJavaBuildComponents = android.GroupFixturePreparers(
 		"aidl",
 		"aprotoc",
 		"check_profile",
+		"construct_context",
 		"cp_if_changed",
 		"dep_fixer",
 		"dir_to_depfile",
@@ -168,6 +169,7 @@ var prepareForTestWithJavaDefaultModulesBaseWithoutFakeDex2oatd = android.GroupF
 	dexpreopt.PrepareForTestWithDexpreoptCompatLibs,
 	android.PrepareForTestWithHostTools(
 		"check_boot_jars",
+		"construct_context",
 		"conv_classpaths_proto",
 		"dex2oat",
 		"dexdeps",
