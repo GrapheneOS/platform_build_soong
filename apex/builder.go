@@ -203,19 +203,6 @@ var (
 		Description: "app bundle",
 	}, "abi", "config")
 
-	diffApexContentRule = pctx.StaticRule("diffApexContentRule", blueprint.RuleParams{
-		Command2: blueprint.NewCommand(
-			`(`, android.Diff, ` --unchanged-group-format='' \`,
-			`--changed-group-format='%<' \`,
-			`${image_content_file} ${allowed_files_file} || (`,
-			android.Echo, ` "New unexpected files were added to ${apex_module_name}." `,
-			` "To fix the build run following command:" && `,
-			android.Echo, ` "system/apex/tools/update_allowed_list.sh ${allowed_files_file} ${image_content_file}" && `,
-			`exit 1)) && `, android.Touch, ` ${out}`,
-		),
-		Description: "Diff ${image_content_file} and ${allowed_files_file}",
-	}, "image_content_file", "allowed_files_file", "apex_module_name")
-
 	generateAPIsUsedbyApexRule = pctx.StaticRule("generateAPIsUsedbyApexRule", blueprint.RuleParams{
 		Command2: blueprint.NewCommand(
 			android.Rm, ` -rf ${out}.image && `, android.Mkdir, ` -p ${out}.image && `,
@@ -674,7 +661,6 @@ func (a *apexBundle) buildApex(ctx android.ModuleContext) {
 	// TODO(jiyong): use the RuleBuilder
 	var copyCommands []string
 	var implicitInputs []android.Path
-	var apexValidations []android.Path
 	rmCmd, _, _, _ := android.Rm.GetValueAndDeps(ctx.Config())
 	mkdirCmd, _, _, _ := android.Mkdir.GetValueAndDeps(ctx.Config())
 	lnCmd, _, _, _ := android.Ln.GetValueAndDeps(ctx.Config())
@@ -757,51 +743,6 @@ func (a *apexBundle) buildApex(ctx android.ModuleContext) {
 		var installs []string
 		installs = append(installs, android.SortedKeys(installMapSet)...)
 		ctx.SetLicenseInstallMap(installs)
-	}
-
-	////////////////////////////////////////////////////////////////////////////////////////////
-	// Step 1.a: Write the list of files in this APEX to a txt file and compare it against
-	// the allowed list given via the allowed_files property. Build fails when the two lists
-	// differ.
-	//
-	// TODO(jiyong): consider removing this. Nobody other than com.android.apex.cts.shim.* seems
-	// to be using this at this moment. Furthermore, this looks very similar to what
-	// buildInstalledFilesFile does. At least, move this to somewhere else so that this doesn't
-	// hurt readability.
-	if a.overridableProperties.Allowed_files != nil {
-		// Build content.txt
-		var contentLines []string
-		contentLines = append(contentLines, "./apex_manifest.pb")
-		minSdkVersion := a.minSdkVersion(ctx)
-		if minSdkVersion.EqualTo(android.SdkVersion_Android10) {
-			contentLines = append(contentLines, "./apex_manifest.json")
-		}
-		for _, fi := range a.filesInfo {
-			contentLines = append(contentLines, "./"+fi.path())
-		}
-		sort.Strings(contentLines)
-
-		imageContentFile := android.PathForModuleOut(ctx, "content.txt")
-		android.WriteFileRule(ctx, imageContentFile, strings.Join(contentLines, "\n"))
-
-		// Compare content.txt against allowed_files.
-		allowedFilesFile := android.PathForModuleSrc(ctx, proptools.String(a.overridableProperties.Allowed_files))
-		phonyOutput := android.PathForModuleOut(ctx, a.Name()+"-diff-phony-output")
-		ctx.Build(pctx, android.BuildParams{
-			Rule: diffApexContentRule,
-			Implicits: []android.Path{
-				allowedFilesFile,
-				imageContentFile,
-			},
-			Output:      phonyOutput,
-			Description: "diff apex image content",
-			Args: map[string]string{
-				"allowed_files_file": allowedFilesFile.String(),
-				"image_content_file": imageContentFile.String(),
-				"apex_module_name":   a.Name(),
-			},
-		})
-		apexValidations = append(apexValidations, phonyOutput)
 	}
 
 	unsignedOutputFile := android.PathForModuleOut(ctx, a.Name()+suffix+".unsigned")
@@ -944,7 +885,6 @@ func (a *apexBundle) buildApex(ctx android.ModuleContext) {
 			Implicits:      implicitInputs,
 			Output:         unsignedOutputFile,
 			ImplicitOutput: imageZipOut,
-			Validations:    apexValidations,
 			Description:    "apex",
 			Args: map[string]string{
 				"tool_path":        outHostBinDir + ":" + prebuiltSdkToolsBinDir,
@@ -964,7 +904,6 @@ func (a *apexBundle) buildApex(ctx android.ModuleContext) {
 			Implicits:      implicitInputs,
 			Output:         unsignedOutputFile,
 			ImplicitOutput: imageZipOut,
-			Validations:    apexValidations,
 			Description:    "apex",
 			Args: map[string]string{
 				"tool_path":        outHostBinDir + ":" + prebuiltSdkToolsBinDir,
