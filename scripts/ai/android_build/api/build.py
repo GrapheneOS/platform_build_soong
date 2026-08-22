@@ -93,16 +93,12 @@ def parse_build_error_proto(binary_content: bytes, temp_dir: Optional[Path] = No
     # 2. Parse general build error messages
     for msg in build_error.error_messages:
         msg_clean = msg.strip()
-        # Skip redundant Ninja status/summary messages
-        if msg_clean.startswith("ninja:"):
+        # Skip redundant non-error Ninja status notices
+        if msg_clean.startswith("ninja: no work") or msg_clean == "ninja:":
             continue
         structured_failures.append(BuildFailure(message=msg_clean))
 
-    if structured_failures:
-        return structured_failures
-
-    # Fallback if the list is empty
-    return [BuildFailure(message="Build failed with no action errors or general messages in protobuf.")]
+    return structured_failures
 
 def get_lock_file_path(ctx: BuildContext) -> Path:
     """Returns the absolute path to the out/.lock file for the given BuildContext."""
@@ -144,9 +140,21 @@ def check_build_lock(ctx: BuildContext) -> None:
     finally:
         f.close()
 
-def _execute_build_command(ctx: BuildContext, targets: list[str], enforce_no_reanalysis: bool = False, progress_callback: Optional[ProgressCallbackType] = None) -> int:
+def _clean_stale_error_files(ctx: BuildContext) -> None:
+    """Removes stale build_error and error.log files before starting a build."""
+    env = ctx.env
+    android_build_top = env.get('ANDROID_BUILD_TOP', "")
+    out_dir = env.get("OUT_DIR", "out")
+    if not android_build_top:
+        return
+    for name in ("build_error", "error.log"):
+        p = Path(android_build_top) / out_dir / name
+        p.unlink(missing_ok=True)
+
+def _execute_build_command(ctx: BuildContext, targets: list[str], enforce_no_reanalysis: bool = False, progress_callback: Optional[ProgressCallbackType] = None) -> tuple[int, str]:
     """Helper to run a single Soong build command."""
     check_build_lock(ctx)
+    _clean_stale_error_files(ctx)
     env = ctx.env
     android_build_top = env.get('ANDROID_BUILD_TOP')
     if not android_build_top:
@@ -163,21 +171,32 @@ def _execute_build_command(ctx: BuildContext, targets: list[str], enforce_no_rea
         env=env,
         cwd=android_build_top,
         stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
         encoding='utf-8',
-        text=True
+        text=True,
+        errors='replace'
     )
 
-    return process.wait()
+    _, stderr = process.communicate()
+    stderr_str = stderr if isinstance(stderr, str) else ""
+    return process.returncode, stderr_str
 
-def _create_failed_result(ctx: BuildContext, exit_code: int) -> BuildResult:
+def _extract_fallback_errors(ctx: BuildContext, stderr: Optional[str] = None) -> list[BuildFailure]:
+    """Extracts fallback error details from stderr when build_error proto has no action errors."""
+    if stderr and stderr.strip():
+        clean_stderr = strip_ansi_codes(stderr.strip())
+        return [BuildFailure(message=clean_stderr)]
+
+    return [BuildFailure(message="Build failed with no action errors or general messages in protobuf.")]
+
+def _create_failed_result(ctx: BuildContext, exit_code: int, stderr: Optional[str] = None) -> BuildResult:
     """Helper to parse logs and create a failure result."""
     env = ctx.env
     android_build_top = env.get('ANDROID_BUILD_TOP', "")
     out_dir = env.get("OUT_DIR", "out")
     build_error_path = Path(android_build_top) / out_dir / "build_error"
 
-    failure_details: list[BuildFailure] = [BuildFailure(message="No out/build_error protobuf found.")]
+    failure_details: list[BuildFailure] = []
 
     # Create a unique temp directory for this build's commands
     temp_dir = None
@@ -194,6 +213,10 @@ def _create_failed_result(ctx: BuildContext, exit_code: int) -> BuildResult:
                 failure_details = parse_build_error_proto(f.read(), temp_dir=temp_dir)
         except Exception as e:
             failure_details = [BuildFailure(message=f"Failed to read out/build_error protobuf: {e}")]
+
+    # Fallback to stderr if no meaningful protobuf error was parsed
+    if not failure_details:
+        failure_details = _extract_fallback_errors(ctx, stderr)
 
     return BuildResult(success=False, exit_code=exit_code, failure_details=failure_details)
 
@@ -213,15 +236,14 @@ def build_targets(ctx: BuildContext, targets: list[str], clean: bool = False, en
     """
     # Step 1: Installclean if requested
     if clean:
-        exit_code = _execute_build_command(ctx, ["installclean"], enforce_no_reanalysis=False, progress_callback=None)
+        exit_code, stderr = _execute_build_command(ctx, ["installclean"], enforce_no_reanalysis=False, progress_callback=None)
         if exit_code != 0:
-            return _create_failed_result(ctx, exit_code)
+            return _create_failed_result(ctx, exit_code, stderr)
 
     # Step 2: Main Build
-    exit_code = _execute_build_command(ctx, targets, enforce_no_reanalysis=enforce_no_reanalysis, progress_callback=progress_callback)
+    exit_code, stderr = _execute_build_command(ctx, targets, enforce_no_reanalysis=enforce_no_reanalysis, progress_callback=progress_callback)
 
     if exit_code == 0:
         return BuildResult(success=True, exit_code=0)
 
-    return _create_failed_result(ctx, exit_code)
-
+    return _create_failed_result(ctx, exit_code, stderr)
