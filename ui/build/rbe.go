@@ -251,9 +251,10 @@ func createSisoConfigDir(ctx Context, config Config, value string) string {
 	return confDir
 }
 
+var sisoCredsHelperPath string
+
 // Create a script for siso to get credentials.
-// Siso will invoke ${SISO_CREDENTIAL_HELPER} with "get", so put the actual credhelper command
-// invocation in `soong-convert-command`.
+// Siso will invoke ${SISO_CREDENTIAL_HELPER} with "get".
 func createSisoCredsHelper(ctx Context, config Config) (string, error) {
 	var helperPath string
 	var helperArgs string
@@ -286,9 +287,10 @@ func createSisoCredsHelper(ctx Context, config Config) (string, error) {
 	helperArgs = strings.TrimSpace(helperArgs)
 	args := []string{helperPath, helperArgs, "--cache_dir", cacheDir, "-bazel_compat"}
 	os.MkdirAll(cacheDir, 0744)
-	cmdFile := filepath.Join(cacheDir, "soong-convert-command")
-	err := os.WriteFile(cmdFile, []byte(strings.Join(args, " ")), 0666)
-	return "build/soong/scripts/siso-creds-helper.py", err
+	sisoCredsHelperPath = filepath.Join(cacheDir, "soong-convert-command")
+	cmdStr := fmt.Sprintf("#!/bin/bash\n%s\n", strings.Join(args, " "))
+	err := os.WriteFile(sisoCredsHelperPath, []byte(cmdStr), 0777)
+	return sisoCredsHelperPath, err
 }
 
 func startRBEproxy(ctx Context, config Config) *daemon {
@@ -706,7 +708,7 @@ func startSisoCredsHelperDaemon(ctx Context, config Config) *daemon {
 			isFirstRun := true
 			ctx.Printf("Starting SisoCredsHelperDaemon\n")
 			for {
-				cmd := Command(ctx, config, nil, "siso-creds-helper daemon", "build/soong/scripts/siso-creds-helper.py", "get")
+				cmd := Command(ctx, config, nil, "siso-creds-helper daemon", sisoCredsHelperPath, "get")
 				output, err := cmd.CombinedOutput()
 				if err != nil {
 					if isFirstRun {
