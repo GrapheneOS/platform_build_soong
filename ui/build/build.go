@@ -357,6 +357,8 @@ func Build(ctx Context, config Config) {
 			defer e.End()
 			bonsai.RunGenerator(ctx, config)
 		}()
+		// We may need RBEproxy to be running for this step to complete.  Fortunately, it will
+		// block waiting for the proxy to finish initializing.
 		runSoong(ctx, config, what&RunBuildTests != 0)
 	}
 
@@ -432,7 +434,13 @@ func startDaemons(ctx Context, config Config, daemons *daemonSlice) {
 		if config.StartReproxy() {
 			daemons.add(startReproxy(ctx, config))
 		} else if config.StartRBEproxy() {
-			daemons.add(startRBEproxy(ctx, config))
+			// Get the proxy socketaddr now. If we need to talk to the proxy while bootstrapping
+			// soong_build, Siso will block on the unix socket if it hasn't quite started yet.
+			addr, err := getRBEproxySocket(config)
+			if err != nil {
+				ctx.Fatalf("Failed to get RBE proxy socket: %v", err)
+			}
+			daemons.add(startRBEproxy(ctx, config, addr))
 			daemons.add(startSisoCollector(ctx, config))
 		} else if config.UseCredentialsHelper() {
 			daemons.add(startSisoCredsHelperDaemon(ctx, config))
