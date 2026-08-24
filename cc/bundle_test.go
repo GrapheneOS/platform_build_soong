@@ -712,6 +712,138 @@ func TestBundleLibrary_BundlingTargetSpecific(t *testing.T) {
 	}
 }
 
+func TestBundleLibrary_BundlingMultilibFirst(t *testing.T) {
+	t.Parallel()
+	ctx := testCc(t, `
+		cc_library_bundle {
+			name: "libbundle",
+			root_modules: ["libfoo", "libbaz"],
+			multilib: {
+				first: {
+					root_modules: ["libbar"],
+					exclude_root_modules: ["libbaz"],
+				},
+			},
+		}
+
+		cc_library {
+			name: "libfoo",
+			srcs: ["foo.c"],
+		}
+
+		cc_library {
+			name: "libbar",
+			srcs: ["bar.c"],
+			compile_multilib: "first",
+		}
+
+		cc_library {
+			name: "libbaz",
+			srcs: ["baz.c"],
+		}
+	`)
+
+	{
+		libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+		assertHasSymlinkOutput(t, ctx, libbundle.Module(), "lib64/libfoo.so", "libbundle.so")
+		assertHasSymlinkOutput(t, ctx, libbundle.Module(), "lib64/libbar.so", "libbundle.so")
+		assertHasNoOutput(t, ctx, libbundle.Module(), "lib64/libbaz.so")
+	}
+	{
+		libbundle := ctx.ModuleForTests(t, "libbundle", "android_arm_armv7-a-neon_shared")
+		assertHasSymlinkOutput(t, ctx, libbundle.Module(), "lib/libfoo.so", "libbundle.so")
+		assertHasNoOutput(t, ctx, libbundle.Module(), "lib/libbar.so")
+		assertHasSymlinkOutput(t, ctx, libbundle.Module(), "lib/libbaz.so", "libbundle.so")
+	}
+}
+
+func TestBundleLibrary_BundlingMultilibPrefer32(t *testing.T) {
+	t.Parallel()
+	bp := `
+		cc_library_bundle {
+			name: "libbundle",
+			root_modules: ["libfoo"],
+			multilib: {
+				prefer32: {
+					root_modules: ["libbar"],
+				},
+			},
+		}
+
+		cc_library {
+			name: "libfoo",
+			srcs: ["foo.c"],
+		}
+
+		cc_library {
+			name: "libbar",
+			srcs: ["bar.c"],
+			compile_multilib: "prefer32",
+		}
+	`
+
+	// Dual 64-bit + 32-bit targets
+	{
+		ctx := testCc(t, bp)
+		libbundle64 := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+		assertHasSymlinkOutput(t, ctx, libbundle64.Module(), "lib64/libfoo.so", "libbundle.so")
+		assertHasNoOutput(t, ctx, libbundle64.Module(), "lib64/libbar.so")
+
+		libbundle32 := ctx.ModuleForTests(t, "libbundle", "android_arm_armv7-a-neon_shared")
+		assertHasSymlinkOutput(t, ctx, libbundle32.Module(), "lib/libfoo.so", "libbundle.so")
+		assertHasSymlinkOutput(t, ctx, libbundle32.Module(), "lib/libbar.so", "libbundle.so")
+	}
+
+	// Dual 64-bit + 32-bit targets, IgnorePrefer32
+	{
+		ctx := android.GroupFixturePreparers(
+			prepareForCcTest,
+			android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+				variables.IgnorePrefer32OnDevice = true
+			}),
+		).RunTestWithBp(t, bp)
+		libbundle64 := ctx.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+		assertHasSymlinkOutput(t, ctx, libbundle64.Module(), "lib64/libfoo.so", "libbundle.so")
+		assertHasSymlinkOutput(t, ctx, libbundle64.Module(), "lib64/libbar.so", "libbundle.so")
+
+		libbundle32 := ctx.ModuleForTests(t, "libbundle", "android_arm_armv7-a-neon_shared")
+		assertHasSymlinkOutput(t, ctx, libbundle32.Module(), "lib/libfoo.so", "libbundle.so")
+		assertHasNoOutput(t, ctx, libbundle32.Module(), "lib/libbar.so")
+	}
+
+	// 32-bit only target
+	{
+		result32Only := android.GroupFixturePreparers(
+			prepareForCcTest,
+			android.FixtureModifyConfig(func(config android.Config) {
+				config.Targets[android.Android] = []android.Target{
+					{Os: android.Android, Arch: android.Arch{ArchType: android.Arm, ArchVariant: "armv7-a-neon", Abi: []string{"armeabi-v7a"}}},
+				}
+			}),
+		).RunTestWithBp(t, bp)
+
+		libbundle := result32Only.ModuleForTests(t, "libbundle", "android_arm_armv7-a-neon_shared")
+		assertHasSymlinkOutput(t, result32Only, libbundle.Module(), "lib/libfoo.so", "libbundle.so")
+		assertHasSymlinkOutput(t, result32Only, libbundle.Module(), "lib/libbar.so", "libbundle.so")
+	}
+
+	// 64-bit only target
+	{
+		result64Only := android.GroupFixturePreparers(
+			prepareForCcTest,
+			android.FixtureModifyConfig(func(config android.Config) {
+				config.Targets[android.Android] = []android.Target{
+					{Os: android.Android, Arch: android.Arch{ArchType: android.Arm64, ArchVariant: "armv8-a", Abi: []string{"arm64-v8a"}}},
+				}
+			}),
+		).RunTestWithBp(t, bp)
+
+		libbundle := result64Only.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+		assertHasSymlinkOutput(t, result64Only, libbundle.Module(), "lib64/libfoo.so", "libbundle.so")
+		assertHasSymlinkOutput(t, result64Only, libbundle.Module(), "lib64/libbar.so", "libbundle.so")
+	}
+}
+
 func TestBundleLibrary_ExcludeApexDeps(t *testing.T) {
 	t.Parallel()
 	//               libbundle
