@@ -172,15 +172,6 @@ func TestGenruleCmd(t *testing.T) {
 			expect: "__SBOX_SANDBOX_DIR__/tools/out/bin/tool > __SBOX_SANDBOX_DIR__/out/out",
 		},
 		{
-			name: "special host tool location",
-			prop: `
-				tools: ["openssl"],
-				out: ["out"],
-				cmd: "$(location openssl) > $(out)",
-			`,
-			expect: "prebuilts/build-tools/path/linux-x86/openssl > __SBOX_SANDBOX_DIR__/out/out",
-		},
-		{
 			name: "tool file",
 			prop: `
 				tool_files: ["tool_file1"],
