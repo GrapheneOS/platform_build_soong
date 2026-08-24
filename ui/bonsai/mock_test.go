@@ -25,8 +25,7 @@ type mockConfig struct {
 	logsDir          string
 }
 
-func (m *mockConfig) DistDir() string            { return "" }
-func (m *mockConfig) OutDir() string             { return m.outDir }
+func (m *mockConfig) OutDir() string            { return m.outDir }
 func (m *mockConfig) Dist() bool                 { return m.dist }
 func (m *mockConfig) LogsDir() string            { return m.logsDir }
 func (m *mockConfig) TestMappingFiles() []string { return m.testMappingFiles }

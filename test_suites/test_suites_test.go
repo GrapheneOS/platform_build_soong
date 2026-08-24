@@ -15,8 +15,10 @@
 package testsuites
 
 import (
-	"android/soong/android"
+	"strings"
 	"testing"
+
+	"android/soong/android"
 )
 
 func TestBuildTestList(t *testing.T) {
@@ -105,4 +107,67 @@ func (f *fake_module) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 
 func (f *fake_module) TestSuites() []string {
 	return f.props.Test_suites
+}
+
+func TestLoadBonsaiFilter_Disabled(t *testing.T) {
+	// 1. Inactive/empty filter
+	filter := loadBonsaiFilterFromData("")
+	if filter.enabled || filter.isPruned("CtsCameraTestCases") {
+		t.Errorf("Expected empty filter to be disabled and prune nothing")
+	}
+
+	// 2. #DISABLED sentinel
+	filter = loadBonsaiFilterFromData("#DISABLED\n")
+	if filter.enabled || filter.isPruned("CtsCameraTestCases") {
+		t.Errorf("Expected #DISABLED filter to be disabled and prune nothing")
+	}
+}
+
+func TestLoadBonsaiFilter_Denylist(t *testing.T) {
+	filter := loadBonsaiFilterFromData("#MODE:DENYLIST\nUnselectedTest\nAnotherUnselectedTest\n")
+	if !filter.enabled {
+		t.Fatalf("Expected filter to be enabled")
+	}
+	if !filter.isDenylist {
+		t.Errorf("Expected isDenylist to be true")
+	}
+
+	// Unselected test in denylist should be pruned
+	if !filter.isPruned("UnselectedTest") {
+		t.Errorf("Expected UnselectedTest to be pruned in denylist mode")
+	}
+
+	// Selected test not in denylist should NOT be pruned
+	if filter.isPruned("SelectedTest") {
+		t.Errorf("Expected SelectedTest NOT to be pruned in denylist mode")
+	}
+}
+
+func TestLoadBonsaiFilter_Allowlist(t *testing.T) {
+	filter := loadBonsaiFilterFromData("#MODE:ALLOWLIST\nSelectedTest\n")
+	if !filter.enabled {
+		t.Fatalf("Expected filter to be enabled")
+	}
+	if filter.isDenylist {
+		t.Errorf("Expected isDenylist to be false in allowlist mode")
+	}
+
+	// Selected test in allowlist should NOT be pruned
+	if filter.isPruned("SelectedTest") {
+		t.Errorf("Expected SelectedTest NOT to be pruned in allowlist mode")
+	}
+
+	// Unselected test not in allowlist should be pruned
+	if !filter.isPruned("UnselectedTest") {
+		t.Errorf("Expected UnselectedTest to be pruned in allowlist mode")
+	}
+}
+
+func TestPlaceholderConfigContent(t *testing.T) {
+	if !strings.Contains(placeholderConfigContent, "com.android.tradefed.testtype.StubTest") {
+		t.Errorf("placeholderConfigContent missing StubTest class definition, got: %s", placeholderConfigContent)
+	}
+	if !strings.Contains(placeholderConfigContent, "<configuration") {
+		t.Errorf("placeholderConfigContent missing <configuration> root, got: %s", placeholderConfigContent)
+	}
 }

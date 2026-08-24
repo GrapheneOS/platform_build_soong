@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 type testMappingItem struct {
@@ -58,10 +59,13 @@ func parseTestMappingFile(ctx Context, filePath string, targetGroups, extractedT
 					parseTestMappingFile(ctx, filepath.Join(imp.Path, "TEST_MAPPING"), targetGroups, extractedTests, visitedMappings)
 				}
 			}
-		} else if targetGroups[key] {
+		} else if targetGroups == nil || targetGroups[key] {
 			for _, t := range items {
-				if name := extractBaseModuleName(t.Name); name != "" {
-					extractedTests[name] = true
+				if baseName := extractBaseModuleName(t.Name); baseName != "" {
+					extractedTests[baseName] = true
+				}
+				if rawName := cleanToken(t.Name); rawName != "" && !strings.ContainsAny(rawName, " #/:") {
+					extractedTests[stripContainer(rawName)] = true
 				}
 			}
 		}
