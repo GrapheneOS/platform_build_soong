@@ -452,6 +452,7 @@ var extractAssetsRule = pctx.AndroidStaticRule("extractAssets",
 		Command2: blueprint.NewCommand(
 			android.Zip2zip, ` -i ${in} -o ${out} "assets/**/*"`,
 		),
+		Remote: blueprint.RemoteEnabledDevBuilds,
 	})
 
 type aaptBuildActionOptions struct {
@@ -856,6 +857,7 @@ var resourceProcessorBusyBox = pctx.AndroidStaticRule("resourceProcessorBusyBox"
 		Rspfile:        "${out}.args",
 		RspfileContent: "--primaryRTxt ${rTxt} --primaryManifest ${manifest} --classJarOutput ${out}.tmp ${args}",
 		Restat:         true,
+		Remote:         blueprint.RemoteEnabledDevBuilds,
 	}, "rTxt", "manifest", "args")
 
 // resourceProcessorBusyBoxGenerateBinaryR converts the R.txt file produced by aapt2 into R.class files
@@ -1468,6 +1470,7 @@ var extractJNI = pctx.AndroidStaticRule("extractJNI",
 			android.SoongZip, ` -o $out -L 0 -P 'lib/${archString}' `,
 			`-C $outDir/jni/${archString} $$(`, android.Echo, ` $$jni_files | `, android.Xargs, ` -n1 `, android.Printf, ` " -f %s")`,
 		),
+		Remote: blueprint.RemoteEnabledDevBuilds,
 	},
 	"outDir", "archString")
 
@@ -1484,6 +1487,7 @@ var unzipAAR = pctx.AndroidStaticRule("unzipAAR",
 			android.Ls, ` $outDir/classes.jar 2> /dev/null) $$(`,
 			android.Ls, ` $outDir/libs/*.jar 2> /dev/null)`,
 		),
+		Remote: blueprint.RemoteEnabledDevBuilds,
 	},
 	"outDir", "combinedClassesJar", "assetsPackage")
 
