@@ -556,6 +556,7 @@ type sharedLibForSymlink struct {
 
 // Gather shared library dependencies of host tests that are not installed algonside the test.
 // These common dependencies are installed in testcases/lib[64]/ (to reduce duplication).
+// Host-cross variants are excluded from the results.
 func gatherCommonHostSharedLibsForSymlinks(ctx android.SingletonContext, suite string) map[string][]sharedLibForSymlink {
 	hostOut32And64 := android.PathForHostInstall(ctx, "lib").String()
 	moduleNameToCommonHostSharedLibs := make(map[string][]sharedLibForSymlink)
@@ -563,6 +564,9 @@ func gatherCommonHostSharedLibsForSymlinks(ctx android.SingletonContext, suite s
 		commonInfo := android.OtherModuleProviderOrDefault(ctx, m, android.CommonModuleInfoProvider)
 		testInfo := android.OtherModuleProviderOrDefault(ctx, m, android.TestSuiteInfoProvider)
 		if commonInfo.SkipInstall || !commonInfo.Host || !android.InList(suite, testInfo.TestSuites) {
+			return
+		}
+		if commonInfo.Target.HostCross {
 			return
 		}
 		installFilesProvider := android.GetInstallFilesCommon(commonInfo)
@@ -808,7 +812,11 @@ func packageTestSuite(
 				var symlinkTargetPrefix string
 				arch := common.target.Arch.ArchType.String()
 				symlink = android.PathForHostInstall(ctx, "testcases", moduleName, arch, "shared_libs", common.path.Base())
-				if common.target.Arch.ArchType.Multilib == "lib64" {
+				commonModuleOn64Host := common.target.Arch.ArchType.Multilib == "" &&
+					ctx.Config().BuildOSTarget.Arch.ArchType.Multilib == "lib64"
+				if common.target.Arch.ArchType.Multilib == "lib64" ||
+					// common variant (e.g. java_test_host)
+					commonModuleOn64Host {
 					symlinkTargetPrefix = "../../../lib64"
 					libInTestCase = android.PathForHostInstall(ctx, "testcases", "lib64", common.path.Base())
 				} else {
