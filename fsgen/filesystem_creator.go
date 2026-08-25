@@ -1088,6 +1088,9 @@ func partitionSpecificFsProps(ctx android.EarlyModuleContext, partitions allGene
 					panic(fmt.Sprintf("Partition size must be an int, got %s", vars.BoardPartitionSize))
 				}
 				fsProps.Partition_size = &parsed
+				// Disable avb for android_esp partition since avb is performed by the bootloader
+				// and android_esp is the partition which contains the bootloader
+				fsProps.Use_avb = nil
 			}
 		}
 	case "userdata":
