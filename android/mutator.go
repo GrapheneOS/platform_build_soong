@@ -72,8 +72,8 @@ type registerMutatorsContext struct {
 type RegisterMutatorsContext interface {
 	BottomUp(name string, m BottomUpMutator) MutatorHandle
 	BottomUpBlueprint(name string, m blueprint.BottomUpMutator) MutatorHandle
-	Transition(name string, m VariationTransitionMutator) TransitionMutatorHandle
-	InfoBasedTransition(name string, m androidTransitionMutator) TransitionMutatorHandle
+	Transition(name string, m VariationTransitionMutator)
+	InfoBasedTransition(name string, m androidTransitionMutator)
 }
 
 type RegisterMutatorFunc func(RegisterMutatorsContext)
@@ -394,7 +394,7 @@ func (x *registerMutatorsContext) BottomUpBlueprint(name string, m blueprint.Bot
 	return mutator
 }
 
-func (x *registerMutatorsContext) Transition(name string, m VariationTransitionMutator) TransitionMutatorHandle {
+func (x *registerMutatorsContext) Transition(name string, m VariationTransitionMutator) {
 	atm := &androidTransitionMutatorAdapter{
 		finalPhase: x.finalPhase,
 		mutator:    variationTransitionMutatorAdapter{m},
@@ -405,10 +405,9 @@ func (x *registerMutatorsContext) Transition(name string, m VariationTransitionM
 		transitionMutator: atm,
 	}
 	x.mutators = append(x.mutators, mutator)
-	return mutator
 }
 
-func (x *registerMutatorsContext) InfoBasedTransition(name string, m androidTransitionMutator) TransitionMutatorHandle {
+func (x *registerMutatorsContext) InfoBasedTransition(name string, m androidTransitionMutator) {
 	atm := &androidTransitionMutatorAdapter{
 		finalPhase: x.finalPhase,
 		mutator:    m,
@@ -419,7 +418,6 @@ func (x *registerMutatorsContext) InfoBasedTransition(name string, m androidTran
 		transitionMutator: atm,
 	}
 	x.mutators = append(x.mutators, mutator)
-	return mutator
 }
 
 func (x *registerMutatorsContext) mutatorName(name string) string {
@@ -436,10 +434,7 @@ func (mutator *mutator) register(ctx *Context) {
 	if mutator.bottomUpMutator != nil {
 		handle = blueprintCtx.RegisterBottomUpMutator(mutator.name, mutator.bottomUpMutator)
 	} else if mutator.transitionMutator != nil {
-		handle := blueprintCtx.RegisterTransitionMutator(mutator.name, mutator.transitionMutator)
-		if mutator.neverFar {
-			handle.NeverFar()
-		}
+		blueprintCtx.RegisterTransitionMutator(mutator.name, mutator.transitionMutator)
 	}
 
 	// Forward booleans set on the MutatorHandle to the blueprint.MutatorHandle.
@@ -508,14 +503,6 @@ type MutatorHandle interface {
 	SkipRerunOnDemand() MutatorHandle
 }
 
-type TransitionMutatorHandle interface {
-	// NeverFar causes the variations created by this mutator to never be ignored when adding
-	// far variation dependencies. Normally, far variation dependencies ignore all the variants
-	// of the source module, and only use the variants explicitly requested by the
-	// AddFarVariationDependencies call.
-	NeverFar() MutatorHandle
-}
-
 func (mutator *mutator) Parallel() MutatorHandle {
 	return mutator
 }
@@ -547,11 +534,6 @@ func (mutator *mutator) MutatesDependencies() MutatorHandle {
 
 func (mutator *mutator) MutatesGlobalState() MutatorHandle {
 	mutator.mutatesGlobalState = true
-	return mutator
-}
-
-func (mutator *mutator) NeverFar() MutatorHandle {
-	mutator.neverFar = true
 	return mutator
 }
 

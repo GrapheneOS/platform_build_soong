@@ -28,6 +28,7 @@ func init() {
 
 var PrepareForTestWithNoticeXmlBuildComponents = android.GroupFixturePreparers(
 	android.FixtureRegisterWithContext(RegisterNoticeXmlBuildComponents),
+	android.PrepareForTestWithHostTools("gen_notice_xml"),
 )
 
 var PrepareForTestWithNoticeXml = android.GroupFixturePreparers(
@@ -75,6 +76,10 @@ type noticeXmlProperties struct {
 
 func (nx *NoticeXmlModule) UseGenericConfig() bool {
 	return false
+}
+
+func (nx *NoticeXmlModule) DepsMutator(ctx android.BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("gen_notice_xml")
 }
 
 func (nx *NoticeXmlModule) GenerateAndroidBuildActions(ctx android.ModuleContext) {

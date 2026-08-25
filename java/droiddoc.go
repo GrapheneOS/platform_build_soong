@@ -661,7 +661,7 @@ func (d *Droiddoc) DepsMutator(ctx android.BottomUpMutatorContext) {
 	if Bool(d.properties.Dokka_enabled) {
 		ctx.AddHostToolDependencies("dokka")
 	} else {
-		ctx.AddHostToolDependencies("soong_javac_wrapper")
+		ctx.AddHostToolDependencies("soong_javac_wrapper", "doclava", "jsilver")
 	}
 }
 

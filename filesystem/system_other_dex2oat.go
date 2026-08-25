@@ -129,6 +129,7 @@ func (m *systemOtherDex2oatImage) DepsMutator(ctx android.BottomUpMutatorContext
 		"soong_zip",
 		"zipsync",
 		"fec",
+		"fs_config",
 	)
 	m.AddDeps(ctx, dependencyTag)
 }

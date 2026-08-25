@@ -92,7 +92,7 @@ func (m *systemOtherImage) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 	ctx.AddDependency(ctx.Module(), systemImageDependencyTag, *m.properties.System_image)
 	ctx.AddDependency(ctx.Module(), dexpreoptDependencyTag, m.properties.Preinstall_dexpreopt_files_from...)
-	ctx.AddHostToolDependencies("build_image", "fec", "fileslist")
+	ctx.AddHostToolDependencies("build_image", "fec", "fileslist", "fs_config")
 	m.AddDeps(ctx, dependencyTag)
 }
 

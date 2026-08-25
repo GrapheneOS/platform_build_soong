@@ -47,6 +47,10 @@ func AvbpubkeyModuleFactory() android.Module {
 	return module
 }
 
+func (m *AvbpubkeyModule) DepsMutator(ctx android.BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("avbtool")
+}
+
 var avbPubKeyRule = pctx.AndroidStaticRule("avbpubkey",
 	blueprint.RuleParams{
 		Command2: blueprint.NewCommand(avbtool, ` extract_public_key --key ${in} --output ${out}.tmp`+
