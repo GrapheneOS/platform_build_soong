@@ -535,7 +535,10 @@ var kspProcessingRule = pctx.AndroidStaticRule("ksp",
 				`${config.SoongZipCmd} -jar -write_if_changed -o $out -C $kspDir/out/java -D $kspDir/out/java && `+
 				`${config.SoongZipCmd} -jar -write_if_changed -o $kotlinSrcJarOutputFile -C $kspDir/out/kotlin -D $kspDir/out/kotlin && `+
 				`${config.SoongZipCmd} -jar -write_if_changed -o $resJarOutputFile -C $kspDir/out/resources -D $kspDir/out/resources && `+
-				`${config.SoongZipCmd} -jar -write_if_changed -o $classJarOutputFile -C $kspDir/out/classes -D $kspDir/out/classes`,
+				`${config.SoongZipCmd} -jar -write_if_changed -o $classJarOutputFile -C $kspDir/out/classes -D $kspDir/out/classes && `+
+				// These are temporary files. Keeping them causes them to be recognized by two-phase-caching, and since there
+				// are so many files, it overloads it.
+				`rm -rf $kspDir/out $srcJarDir`,
 		)...),
 		CommandDeps: []string{
 			"${config.GenKotlinBuildFileCmd}",
@@ -569,6 +572,7 @@ var kspProcessingRule = pctx.AndroidStaticRule("ksp",
 		RspfileContent: `$in`,
 		Restat:         true,
 		Remote:         blueprint.RemoteEnabledDevBuilds,
+		RemotePlatform: blueprint.RemotePlatformJava16,
 	},
 	"kotlincFlags", "kspProcessorPath", "kotlinJvmTarget",
 	"classpath", "fcp", "srcJars", "commonSrcFilesArg", "srcJarDir", "kspDir",
