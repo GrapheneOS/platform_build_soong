@@ -1144,6 +1144,14 @@ var (
 	LlndkHeaderLibTag     = dependencyTag{name: "llndk_header_lib"}
 )
 
+func IsDataBinDepTag(depTag blueprint.DependencyTag) bool {
+	return depTag == dataBinDepTag
+}
+
+func IsDataLibDepTag(depTag blueprint.DependencyTag) bool {
+	return depTag == dataLibDepTag
+}
+
 func IsExplicitImplSharedDepTag(depTag blueprint.DependencyTag) bool {
 	ccLibDepTag, ok := depTag.(libraryDependencyTag)
 	return ok && ccLibDepTag.shared() && ccLibDepTag.explicitlyImpl

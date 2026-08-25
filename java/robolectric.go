@@ -288,8 +288,15 @@ func (r *robolectricTest) GenerateAndroidBuildActions(ctx android.ModuleContext)
 		moduleInfoJSON.CompatibilitySuites = append(moduleInfoJSON.CompatibilitySuites, "null-suite")
 	}
 
+	var testData []android.DataPath
+	for _, data := range r.data {
+		testData = append(testData, android.DataPath{SrcPath: data})
+	}
+
 	android.SetProvider(ctx, android.TestSuiteInfoProvider, android.TestSuiteInfo{
-		TestSuites: r.TestSuites(),
+		TestSuites:  r.TestSuites(),
+		ConfigFile:  r.testConfig,
+		NonArchData: testData,
 	})
 
 	ctx.SetTestModuleInfo(&android.TestModuleInformation{

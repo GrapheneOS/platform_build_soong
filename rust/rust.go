@@ -1724,6 +1724,16 @@ func IsRlibDepTag(depTag blueprint.DependencyTag) bool {
 	return ok && tag == rlibDepTag
 }
 
+func IsDataBinDepTag(depTag blueprint.DependencyTag) bool {
+	tag, ok := depTag.(dependencyTag)
+	return ok && tag == dataBinDepTag
+}
+
+func IsDataLibDepTag(depTag blueprint.DependencyTag) bool {
+	tag, ok := depTag.(dependencyTag)
+	return ok && tag == dataLibDepTag
+}
+
 type autoDep struct {
 	variation string
 	depTag    dependencyTag

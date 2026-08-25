@@ -451,7 +451,9 @@ targetResourceApk=%s
 	moduleInfoJSON.CompatibilitySuites = []string{"general-tests", "ravenwood-tests"}
 
 	android.SetProvider(ctx, android.TestSuiteInfoProvider, android.TestSuiteInfo{
-		TestSuites: r.TestSuites(),
+		TestSuites:  r.TestSuites(),
+		ConfigFile:  r.testConfig,
+		NonArchData: testData,
 	})
 }
 
