@@ -1548,7 +1548,7 @@ func (m *ModuleBase) PartitionTag(config DeviceConfig) string {
 		partition = "debug_ramdisk"
 	} else if m.InstallInTestHarnessRamdisk() {
 		partition = "test_harness_ramdisk"
-	} else if m.InstallInAndroidEsp() {
+	} else if m.module.InstallInAndroidEsp() {
 		partition = "android_esp"
 	}
 	return partition
