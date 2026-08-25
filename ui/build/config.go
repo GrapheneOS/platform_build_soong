@@ -1355,15 +1355,15 @@ func (c *configImpl) TraceSiso() bool {
 // Two phase caching
 
 func (c *configImpl) EnableTwoPhaseCaching() bool {
-	return c.Environment().IsEnvTrue("SOONG_TWO_PHASE_CACHING") && c.UseRBEproxy()
+	return c.Environment().IsEnvTrue("SOONG_TWO_PHASE_CACHING") && c.UseNativeREAPI()
 }
 
 func (c *configImpl) EnableGenerateTwoPhaseCaching() bool {
-	return c.Environment().IsEnvTrue("SOONG_GEN_TWO_PHASE_CACHING") && c.EnableTwoPhaseCaching() && c.UseRBEproxy()
+	return c.Environment().IsEnvTrue("SOONG_GEN_TWO_PHASE_CACHING") && c.EnableTwoPhaseCaching() && c.UseNativeREAPI()
 }
 
 func (c *configImpl) SisoActionSalt() string {
-	if !c.UseRBEproxy() {
+	if !c.UseNativeREAPI() {
 		return ""
 	}
 	salt, _ := c.Environment().Get("SOONG_SISO_ACTION_SALT")
@@ -1994,6 +1994,10 @@ func (c *configImpl) SetNeedCredentialsHelper(value bool) {
 
 func (c *configImpl) UseCredentialsHelper() bool {
 	return c.needCredentialsHelper
+}
+
+func (c *configImpl) UseNativeREAPI() bool {
+	return c.UseRBE() && !c.UseRewrapper()
 }
 
 func (c *configImpl) UseRBEproxy() bool {
