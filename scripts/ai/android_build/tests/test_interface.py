@@ -18,7 +18,7 @@ import os
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 
 # Add the SDK root to sys.path for absolute imports
 sdk_root = Path(__file__).resolve().parent.parent
@@ -41,6 +41,42 @@ class TestInterface(unittest.TestCase):
         self.assertEqual(response.get("status"), "error")
         self.assertIn("Target configuration missing", response.get("message", ""))
         self.assertNotIn("configuration", response, "Configuration dict should not be included when ctx is None")
+
+    def test_check_env_consistency_non_reanalysis_error(self) -> None:
+        """Verify non-reanalysis errors during _check_env_consistency raise ToolError without configuration change prompt."""
+        from interface.defs import _check_env_consistency
+        from api.build import BuildResult, BuildFailure
+        from interface.errors import ToolError
+
+        with patch("api.build.build_targets") as mock_build:
+            mock_build.return_value = BuildResult(
+                success=False,
+                exit_code=1,
+                failure_details=[BuildFailure(message="Android.bp:10:1: syntax error")]
+            )
+            mock_ctx = MagicMock()
+            with self.assertRaises(ToolError) as cm:
+                _check_env_consistency(mock_ctx, confirm_env_change=False)
+            self.assertIn("Environment consistency check failed", str(cm.exception))
+            self.assertNotIn("Configuration change detected", str(cm.exception))
+
+    def test_build_reanalysis_error(self) -> None:
+        """Verify run_build raises ToolError on reanalysis required."""
+        from interface.defs import run_build, BuildArgs
+        from api.build import BuildResult, BuildFailure
+        from interface.errors import ToolError
+
+        with patch("api.build.build_targets") as mock_build:
+            mock_build.return_value = BuildResult(
+                success=False,
+                exit_code=1,
+                failure_details=[BuildFailure(message="Reanalysis will run due to changes in build graph.\nRerun the tool with 'confirm_env_change=True' if this is intended.")]
+            )
+            args = BuildArgs(targets=["nothing"], confirm_env_change=False)
+            mock_ctx = MagicMock()
+            with self.assertRaises(ToolError) as cm:
+                run_build(mock_ctx, args)
+            self.assertIn("Configuration change detected", str(cm.exception))
 
     def test_cli_no_args(self) -> None:
         """Verify cli.main() prints help and exits with status 1 when no subcommand is given."""
