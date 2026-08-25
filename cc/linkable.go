@@ -410,7 +410,7 @@ type SharedLibraryInfo struct {
 	// should be obtained from static analogue
 	TransitiveStaticLibrariesForOrdering depset.DepSet[android.Path]
 
-	DepsSharedLibs android.Paths
+	DepsSharedLibs depset.DepSet[android.Path]
 
 	// ImplFromApex is true if the library is provided by an APEX. If this is a stub variant,
 	// it means the implementation of the library is in an APEX.

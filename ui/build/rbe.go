@@ -251,9 +251,10 @@ func createSisoConfigDir(ctx Context, config Config, value string) string {
 	return confDir
 }
 
+var sisoCredsHelperPath string
+
 // Create a script for siso to get credentials.
-// Siso will invoke ${SISO_CREDENTIAL_HELPER} with "get", so put the actual credhelper command
-// invocation in `soong-convert-command`.
+// Siso will invoke ${SISO_CREDENTIAL_HELPER} with "get".
 func createSisoCredsHelper(ctx Context, config Config) (string, error) {
 	var helperPath string
 	var helperArgs string
@@ -286,30 +287,27 @@ func createSisoCredsHelper(ctx Context, config Config) (string, error) {
 	helperArgs = strings.TrimSpace(helperArgs)
 	args := []string{helperPath, helperArgs, "--cache_dir", cacheDir, "-bazel_compat"}
 	os.MkdirAll(cacheDir, 0744)
-	cmdFile := filepath.Join(cacheDir, "soong-convert-command")
-	err := os.WriteFile(cmdFile, []byte(strings.Join(args, " ")), 0666)
-	return "build/soong/scripts/siso-creds-helper.py", err
+	sisoCredsHelperPath = filepath.Join(cacheDir, "soong-convert-command")
+	cmdStr := fmt.Sprintf("#!/bin/bash\n%s\n", strings.Join(args, " "))
+	err := os.WriteFile(sisoCredsHelperPath, []byte(cmdStr), 0777)
+	return sisoCredsHelperPath, err
 }
 
-func startRBEproxy(ctx Context, config Config) *daemon {
-	var (
-		cmd          *Cmd
-		rbeProxyAddr *paths.SocketAddr
-	)
+func startRBEproxy(ctx Context, config Config, rbeProxyAddr *paths.SocketAddr) *daemon {
+	if rbeProxyAddr != nil {
+		config.environ.Set("RBE_PROXY_ADDR", "unix://"+rbeProxyAddr.Name)
+	}
+
+	var cmd *Cmd
 
 	startProxy := func() error {
 		ctx.Status.Status("Starting rbe...")
 
 		executable := config.SisoBin()
-		addr, err := getRBEproxySocket(config)
-		if err != nil {
-			return err
-		}
-		rbeProxyAddr = addr
 
 		args := []string{
 			"proxy",
-			"--addr", fmt.Sprintf("unix://%s", addr.Name),
+			"--addr", fmt.Sprintf("unix://%s", rbeProxyAddr.Name),
 		}
 		if instance, ok := config.environ.Get("RBE_instance"); ok {
 			args = append(args, "--reapi_instance", instance)
@@ -350,9 +348,6 @@ func startRBEproxy(ctx Context, config Config) *daemon {
 		ensureRunning: func(config Config) error {
 			if err := waitForStart(); err != nil {
 				return err
-			}
-			if rbeProxyAddr != nil {
-				config.environ.Set("RBE_PROXY_ADDR", "unix://"+rbeProxyAddr.Name)
 			}
 			return nil
 		},
@@ -706,7 +701,7 @@ func startSisoCredsHelperDaemon(ctx Context, config Config) *daemon {
 			isFirstRun := true
 			ctx.Printf("Starting SisoCredsHelperDaemon\n")
 			for {
-				cmd := Command(ctx, config, nil, "siso-creds-helper daemon", "build/soong/scripts/siso-creds-helper.py", "get")
+				cmd := Command(ctx, config, nil, "siso-creds-helper daemon", sisoCredsHelperPath, "get")
 				output, err := cmd.CombinedOutput()
 				if err != nil {
 					if isFirstRun {
