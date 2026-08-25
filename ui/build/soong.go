@@ -808,7 +808,7 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 				if config.Environment().IsEnvTrue("SOONG_SISO_NETWORK") {
 					ninjaArgs = append(ninjaArgs, "--block_action_network_access")
 				}
-				if config.UseRBE() {
+				if config.UseRBE() && !config.environ.IsFalse("SOONG_BOOTSTRAP_WITH_RBE") {
 					ninjaArgs = append(ninjaArgs, "--write_reclient_metrics_logs")
 					if config.UseRBEproxy() {
 						ctx.Verbosef("with rbeproxy\n")
