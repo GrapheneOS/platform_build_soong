@@ -32,7 +32,7 @@ bootstrap_go_package {
     ],
     srcs: [
         "libbpf_prog.go",
-        "libbpf_prog_enc.go",
+        "libbpf_enc.go",
     ],
     testSrcs: [
         "libbpf_prog_test.go",
