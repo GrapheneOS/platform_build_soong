@@ -421,11 +421,6 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 		ret.incrementalBuildActionsExplicitlySet = true
 	}
 
-	if ret.ninjaCommand == NINJA_NINJAGO || ret.EnableTwoPhaseCaching() {
-		ret.incrementalBuildActions = false
-		ret.incrementalBuildActionsExplicitlySet = true
-	}
-
 	if value, ok := ret.environ.Get("SOONG_PARTIAL_ANALYSIS"); ok {
 		ret.partialAnalysisTargets = value
 	} else if ret.environ.IsEnvTrue("SOONG_ATTEMPT_PARTIAL_ANALYSIS") {
