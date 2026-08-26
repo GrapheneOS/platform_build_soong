@@ -669,6 +669,10 @@ func IsJniDepTag(depTag blueprint.DependencyTag) bool {
 	return depTag == jniLibTag || depTag == jniInstallTag
 }
 
+func IsDataBinDepTag(depTag blueprint.DependencyTag) bool {
+	return depTag == dataNativeBinsTag || depTag == dataDeviceBinsTag
+}
+
 func IsOptionalUsesLibraryDepTag(depTag blueprint.DependencyTag) bool {
 	if tag, ok := depTag.(usesLibraryDependencyTag); ok {
 		return tag.optional
