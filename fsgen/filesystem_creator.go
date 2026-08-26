@@ -771,6 +771,20 @@ func (f *filesystemCreator) createDeviceModule(
 			Dst: proptools.StringPtr("SIGNED_PREBUILTS/ap-ec-fw-signed.zip"),
 		})
 	}
+	if ctx.DeviceConfig().BuildingOtaRecoveryImage() {
+		if modName := generatedModuleName(ctx.Config(), "ota_recovery_container_image"); modName != "" {
+			targetFilesExtras = append(targetFilesExtras, filesystem.TargetFilesExtraProp{
+				Src: proptools.StringPtr(":" + modName),
+				Dst: proptools.StringPtr("IMAGES/ota_recovery_container.img"),
+			})
+		}
+		if modName := generatedModuleName(ctx.Config(), "ota_recovery_vbmeta_image"); modName != "" {
+			targetFilesExtras = append(targetFilesExtras, filesystem.TargetFilesExtraProp{
+				Src: proptools.StringPtr(":" + modName),
+				Dst: proptools.StringPtr("IMAGES/ota_recovery_vbmeta.img"),
+			})
+		}
+	}
 
 	deviceProps := &filesystem.DeviceProperties{
 		Main_device:                          proptools.BoolPtr(true),
