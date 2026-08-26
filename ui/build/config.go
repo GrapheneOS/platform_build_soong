@@ -1105,6 +1105,9 @@ func buildConfig(config Config) *smpb.BuildConfig {
 	if value, ok := config.environ.Get("SISO_TAP_COMMAND"); ok {
 		ensure().SisoTapCommand = proto.String(value)
 	}
+	if value, ok := config.environ.Get("SOONG_BOOTSTRAP_WITH_RBE"); ok {
+		ensure().SoongBootstrapWithRbe = proto.String(value)
+	}
 
 	c := &smpb.BuildConfig{
 		UseRbe:                       proto.Bool(config.UseRBE()),

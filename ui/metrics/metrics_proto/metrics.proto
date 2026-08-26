@@ -248,6 +248,9 @@ message SoongEnvVars {
 
   // SISO_TAP_COMMAND
   optional string siso_tap_command = 15;
+
+  // SOONG_BOOTSTRAP_WITH_RBE
+  optional string soong_bootstrap_with_rbe = 16;
 }
 
 message SystemResourceInfo {
