@@ -1120,6 +1120,7 @@ func clangToolchainDepsPhonyForCcRules(ctx android.ModuleContext) android.Path {
 			filepath.Join(clangPath, "bin/*"),
 			filepath.Join(clangPath, "include/**/*"),
 			filepath.Join(clangPath, "lib/clang/*/include/**/*"),
+			filepath.Join(clangPath, "android_libc++/*/*/include/**/*"),
 		},
 	})
 }
