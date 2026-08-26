@@ -351,14 +351,16 @@ func Build(ctx Context, config Config) {
 	// the packaging step. Also, the kati suffix is used for the combined ninja file.
 	genKatiSuffix(ctx, config)
 
+	// When USE_RBEPROXY=false and SOONG_BOOTSTRAP_WITH_RBE, "creshelper" needs to have finished
+	// its initialization before we run soong_build.
+	daemons.ensureRunning(ctx, config)
+
 	if what&RunSoong != 0 {
 		func() {
 			e := ctx.BeginTrace(metrics.Total, "bonsai_generator")
 			defer e.End()
 			bonsai.RunGenerator(ctx, config)
 		}()
-		// We may need RBEproxy to be running for this step to complete.  Fortunately, it will
-		// block waiting for the proxy to finish initializing.
 		runSoong(ctx, config, what&RunBuildTests != 0)
 	}
 
@@ -385,8 +387,6 @@ func Build(ctx Context, config Config) {
 	if what&RunBuildTests != 0 {
 		testForDanglingRules(ctx, config)
 	}
-
-	daemons.ensureRunning(ctx, config)
 
 	if what&RunNinja != 0 {
 		if what&RunKati != 0 {
