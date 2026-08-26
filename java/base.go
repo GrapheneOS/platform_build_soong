@@ -101,10 +101,6 @@ type CommonProperties struct {
 	// Whether this target supports compilation with the kotlin-incremental-client.
 	Kotlin_incremental *bool
 
-	// If set to true, explicitly enables Kotlin compilation and dependency handling for this module
-	// even if no .kt files are directly listed in srcs (for example, when Kotlin sources are provided inside .srcjar files).
-	Has_kotlin *bool
-
 	// Which annotation processor to use when working with kotlin: kapt or ksp. Defaults to false.
 	Enable_ksp *bool
 
@@ -1040,7 +1036,7 @@ func (j *Module) deps(ctx android.BottomUpMutatorContext) {
 		protoDeps(ctx, &j.protoProperties)
 	}
 
-	if j.needsKotlinDeps(ctx) {
+	if j.hasSrcExt(ctx, ".kt") {
 		// TODO(ccross): move this to a mutator pass that can tell if generated sources contain
 		// Kotlin files
 		tag := staticLibTag
@@ -1095,27 +1091,6 @@ func hasSrcExt(srcs []string, ext string) bool {
 
 func (j *Module) hasSrcExt(ctx android.ConfigurableEvaluatorContext, ext string) bool {
 	return hasSrcExt(j.properties.Srcs.GetOrDefault(j.ConfigurableEvaluator(ctx), nil), ext)
-}
-
-// hasExplicitKotlinSources returns true if Kotlin is explicitly enabled via module properties
-// (has_kotlin, common_srcs, or kotlin proto.type) rather than inferred from .kt files in srcs.
-func (j *Module) hasExplicitKotlinSources() bool {
-	return len(j.properties.Common_srcs) > 0 ||
-		proptools.Bool(j.properties.Has_kotlin) ||
-		strings.HasPrefix(proptools.String(j.protoProperties.Proto.Type), "kotlin")
-}
-
-// needsKotlinDeps returns true if Kotlin runtime dependencies (stdlib, coroutines) should be linked.
-// Evaluated during DepsMutator before globs in srcs are expanded.
-func (j *Module) needsKotlinDeps(ctx android.ConfigurableEvaluatorContext) bool {
-	return j.hasSrcExt(ctx, ".kt") || j.hasExplicitKotlinSources()
-}
-
-// shouldCompileKotlin returns true if kotlinc/kapt should run on the resolved source files.
-// Unlike needsKotlinDeps, this checks resolved srcFiles rather than raw property globs (hasSrcExt)
-// so that unmatched patterns like "src/**/*.kt" in pure Java modules do not trigger kotlinc.
-func (j *Module) shouldCompileKotlin(ctx android.ModuleContext, srcFiles android.Paths) bool {
-	return srcFiles.HasExt(".kt") || j.hasExplicitKotlinSources()
 }
 
 func (j *Module) individualAidlFlags(ctx android.ModuleContext, aidlFile android.Path) string {
@@ -1475,7 +1450,7 @@ func (j *Module) collectJavacFlags(
 		flags = j.setupRoomSchemaProcessing(ctx, flags)
 	}
 
-	if !j.shouldCompileKotlin(ctx, srcFiles) || !j.useKsp() {
+	if !srcFiles.HasExt(".kt") || !j.useKsp() {
 		for _, apFlag := range j.properties.Annotation_processor_flags {
 			javacFlags = append(javacFlags, "-A"+apFlag)
 		}
@@ -1546,7 +1521,7 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 		j.properties.Exclude_srcs.GetOrDefault(ctx, nil))
 	j.sourceExtensions = []string{}
 	for _, ext := range []string{".kt", ".proto", ".aidl", ".java", ".logtags"} {
-		if hasSrcExt(srcFiles.Strings(), ext) || (ext == ".kt" && j.hasExplicitKotlinSources()) {
+		if hasSrcExt(srcFiles.Strings(), ext) {
 			j.sourceExtensions = append(j.sourceExtensions, ext)
 		}
 	}
@@ -1630,7 +1605,7 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 
 	// If compiling headers then compile them and skip the rest
 	if proptools.Bool(j.properties.Headers_only) {
-		if j.shouldCompileKotlin(ctx, srcFiles) {
+		if srcFiles.HasExt(".kt") {
 			ctx.ModuleErrorf("Compiling headers_only with .kt not supported")
 		}
 		if ctx.Config().IsEnvFalse("TURBINE_ENABLED") || disableTurbine {
@@ -1710,7 +1685,7 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
 		crossModuleHeaderJars = android.Paths{}
 	}
 
-	if j.shouldCompileKotlin(ctx, srcFiles) {
+	if srcFiles.HasExt(".kt") {
 		// When using kotlin+kapt, turbine is used to generate annotation processor sources.
 		// For ksp, all annotation processing is handled by ksp directory.
 		// In either case, annotation processors that generate API are run, so we can later use
