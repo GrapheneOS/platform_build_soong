@@ -16,6 +16,7 @@ var (
 	recoveryMediaDep       = desktopRecoveryImageDep{name: "recovery_media"}
 	recoveryMediaRcDep     = desktopRecoveryImageDep{name: "recovery_media_rc"}
 	cgptDep                = desktopRecoveryImageDep{name: "cgpt"}
+	dmctlDep               = desktopRecoveryImageDep{name: "dmctl"}
 	partitionCommonDep     = desktopRecoveryImageDep{name: "partition_common"}
 	partitionScriptDep     = desktopRecoveryImageDep{name: "partition_script"}
 	partitionCommonCgptDep = desktopRecoveryImageDep{name: "partition_common_cgpt"}
@@ -51,6 +52,7 @@ func (p *desktopRecoveryImage) DepsMutator(ctx android.BottomUpMutatorContext) {
 		ctx.AddHostToolDependencies("desktop_recovery_kernel_builder")
 		ctx.AddDependency(ctx.Module(), recoveryMediaDep, "recovery_media")
 		ctx.AddDependency(ctx.Module(), recoveryMediaRcDep, "recovery_media_init_rc_config")
+		ctx.AddDependency(ctx.Module(), dmctlDep, "dmctl")
 
 		vendorVariations := append(ctx.Target().Variations(), blueprint.Variation{
 			Mutator:   "image",
@@ -156,6 +158,7 @@ func (p *desktopRecoveryImage) GenerateAndroidBuildActions(ctx android.ModuleCon
 		recoveryMediaBin := getDepOutput("recovery_media", recoveryMediaDep)
 		recoveryMediaRc := getDepOutput("recovery_media_init_rc_config", recoveryMediaRcDep)
 		cgpt := getDepOutput("cgpt", cgptDep)
+		dmctl := getDepOutput("dmctl", dmctlDep)
 		partitionCommon := getDepOutput("partition-common-device", partitionCommonDep)
 		partitionScript := getDepOutput("partition-script-device", partitionScriptDep)
 		partitionCommonCgpt := getDepOutput("partition-common-cgpt-device", partitionCommonCgptDep)
@@ -167,6 +170,7 @@ func (p *desktopRecoveryImage) GenerateAndroidBuildActions(ctx android.ModuleCon
 		cmd.FlagWithInput("--recovery_media_bin=", recoveryMediaBin).
 			FlagWithInput("--recovery_media_rc=", recoveryMediaRc).
 			FlagWithInput("--cgpt=", cgpt).
+			FlagWithInput("--dmctl=", dmctl).
 			FlagWithInput("--partition_common=", partitionCommon).
 			FlagWithInput("--partition_script=", partitionScript).
 			FlagWithInput("--partition_common_cgpt=", partitionCommonCgpt)

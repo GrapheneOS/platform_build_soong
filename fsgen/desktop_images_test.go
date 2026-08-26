@@ -97,6 +97,10 @@ var desktopImagesTestPreparer = android.GroupFixturePreparers(
 				srcs: ["cgpt"],
 			}
 			filegroup {
+				name: "dmctl",
+				srcs: ["dmctl"],
+			}
+			filegroup {
 				name: "partition-common-device",
 				srcs: ["partition-common.sh"],
 			}
@@ -112,6 +116,7 @@ var desktopImagesTestPreparer = android.GroupFixturePreparers(
 		"device/google/desktop/common/recovery_media/recovery_media":           nil,
 		"device/google/desktop/common/recovery_media/recovery_media.rc":        nil,
 		"device/google/desktop/common/recovery_media/cgpt":                     nil,
+		"device/google/desktop/common/recovery_media/dmctl":                    nil,
 		"device/google/desktop/common/recovery_media/partition-common.sh":      nil,
 		"device/google/desktop/common/recovery_media/partition-script.sh":      nil,
 		"device/google/desktop/common/recovery_media/partition-common-cgpt.sh": nil,
