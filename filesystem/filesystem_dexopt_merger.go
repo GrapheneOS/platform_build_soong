@@ -77,7 +77,7 @@ func (m *dexoptMerger) DepsMutator(ctx android.BottomUpMutatorContext) {
 		android.ExtractSourcesDeps(ctx, []string{*m.properties.Dexopt_artifacts_zip})
 	}
 
-	ctx.AddHostToolDependencies("fsck.erofs", "build_image", "fec", "zipsync", "avbtool", "avb_openssl", "fileslist")
+	ctx.AddHostToolDependencies("fsck.erofs", "build_image", "fec", "zipsync", "avbtool", "avb_openssl", "fileslist", "fs_config")
 }
 
 func (m *dexoptMerger) GenerateAndroidBuildActions(ctx android.ModuleContext) {

@@ -423,6 +423,9 @@ func TestPlatformBootclasspathDependencies(t *testing.T) {
 		// The boot jars package check rule.
 		"platform:check_boot_jars",
 
+		// The tool that extracts non-SDK API information.
+		"platform:class2nonsdklist",
+
 		// The rule that generates the lists of hidden API flags.
 		"platform:generate_hiddenapi_lists",
 
@@ -593,6 +596,9 @@ func TestPlatformBootclasspath_AlwaysUsePrebuiltSdks(t *testing.T) {
 
 		// The boot jars package check rule.
 		"platform:check_boot_jars",
+
+		// The tool that extracts non-SDK API information.
+		"platform:class2nonsdklist",
 
 		// The rule that generates the lists of hidden API flags.
 		"platform:generate_hiddenapi_lists",

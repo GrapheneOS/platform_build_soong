@@ -138,7 +138,6 @@ type mutator struct {
 	usesCreateModule        bool
 	mutatesDependencies     bool
 	mutatesGlobalState      bool
-	neverFar                bool
 	prePartial              bool
 	skipRerunOnDemand       bool
 }
