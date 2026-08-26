@@ -30,7 +30,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -757,8 +756,7 @@ func (c *soongApiSingleton) exportRecords(ctx android.SingletonContext, records 
 
 		var jsonData []byte
 		if ctx.Config().HasDeviceProduct() {
-			config1Path := absolutePath(android.PathForOutput(ctx, "soong_api", product, fileName).String())
-			data, err := os.ReadFile(absolutePath(config1Path))
+			data, err := android.ReadFile(ctx, android.PathForOutput(ctx, "soong_api", product, fileName).String())
 			if err != nil {
 				results[idx] = jsonResult{err: fmt.Errorf("failed to read config-1.json: %w", err)}
 				return
@@ -879,7 +877,9 @@ func (c *soongApiSingleton) exportRecords(ctx android.SingletonContext, records 
 	zipPath := android.PathForOutput(ctx, "soong_api", product, "soong_api.zip")
 
 	// Write the final merged zip buffer to disk
-	WriteContentToFile(zipPath, finalZipBuf.String())
+	if err := android.WriteFile(ctx, zipPath.String(), finalZipBuf.Bytes()); err != nil {
+		ctx.Errorf("Failed to write %s: %s", zipPath, err)
+	}
 
 	ctx.DistForGoal("droid", zipPath)
 
@@ -927,39 +927,6 @@ func pathsToStrings[T android.Path](paths []T) []string {
 		ret[i] = p.String()
 	}
 	return ret
-}
-
-// WriteContentToFile writes content to the given Path no matter what the file exist.
-func WriteContentToFile(path android.Path, content string) {
-	// 1. Convert Path to an absolute path string (e.g., "/usr/local/xxx/git_main/out/soong/soong_api/...")
-	filePath := absolutePath(path.String())
-
-	// 2. Get the directory path
-	dir := filepath.Dir(filePath)
-
-	// 3. Create the directory if it doesn't exist
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		panic(fmt.Errorf("failed to create directory %q: %w", dir, err))
-	}
-
-	// 4. Create the file
-	f, err := os.Create(filePath)
-	if err != nil {
-		panic(fmt.Errorf("failed to create file %q: %w", filePath, err))
-	}
-	defer f.Close()
-
-	// 5. Write content
-	if _, err := io.WriteString(f, content); err != nil {
-		panic(fmt.Errorf("failed to write content to %q: %w", filePath, err))
-	}
-}
-
-func absolutePath(path string) string {
-	if filepath.IsAbs(path) {
-		return path
-	}
-	return filepath.Join(android.AbsSrcDirForExistingUseCases(), path)
 }
 
 func physicalFQN(dir, name string) string {

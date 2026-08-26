@@ -16,7 +16,6 @@ package testsuites
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -593,11 +592,8 @@ type bonsaiFilterInfo struct {
 }
 
 func loadBonsaiFilter(ctx android.SingletonContext) *bonsaiFilterInfo {
-	relFilterFile := filepath.Join(ctx.Config().OutDir(), "bonsai_filter.txt")
-	ctx.AddNinjaFileDeps(relFilterFile)
-
-	filterFile := filepath.Join(android.AbsSrcDirForExistingUseCases(), relFilterFile)
-	data, err := os.ReadFile(filterFile)
+	filterFile := filepath.Join(ctx.Config().OutDir(), "bonsai_filter.txt")
+	data, err := android.ReadFile(ctx, filterFile)
 	if err != nil {
 		ctx.Errorf("failed to read bonsai filter at %s: %v", filterFile, err)
 		return &bonsaiFilterInfo{}
