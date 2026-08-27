@@ -514,7 +514,24 @@ func (f *filesystem) DepsMutator(ctx android.BottomUpMutatorContext) {
 		ctx.AddHostToolDependencies("aconfig")
 	}
 
-	ctx.AddHostToolDependencies("conv_linker_config", "soong_zip", "sbox", "sefcontext_compile", "fileslist", "apexd_host", "checkvintf", "merge_sysconfig", "zipsync", "build_image", "host_init_verifier", "mkbootfs", "lz4", "avbtool", "fec", "avb_openssl")
+	ctx.AddHostToolDependencies(
+		"apexd_host",
+		"avb_openssl",
+		"avbtool",
+		"build_image",
+		"checkvintf",
+		"conv_linker_config",
+		"fec",
+		"fileslist",
+		"host_init_verifier",
+		"lz4",
+		"merge_sysconfig",
+		"mkbootfs",
+		"sbox",
+		"sefcontext_compile",
+		"soong_zip",
+		"zipsync",
+	)
 	if f.properties.Fsverity.Inputs.GetOrDefault(ctx, nil) != nil {
 		ctx.AddHostToolDependencies("aapt2", "apksigner", "fsverity_metadata_generator", "fsverity_manifest_generator", "fsverity")
 	}
@@ -1186,7 +1203,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	kernelModuleSrcDestPairs := []string{}
 	ctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
 		if pkmi, ok := android.OtherModuleProvider(ctx, dep, android.PrebuiltKernelModulesComplianceMetadataProvider); ok {
-			for i, _ := range pkmi.Srcs {
+			for i := range pkmi.Srcs {
 				kernelModuleSrcDestPairs = append(kernelModuleSrcDestPairs, pkmi.Srcs[i]+"::"+pkmi.Dests[i])
 			}
 		}
@@ -2371,7 +2388,7 @@ var _ android.AndroidMkEntriesProvider = (*filesystem)(nil)
 
 // Implements android.AndroidMkEntriesProvider
 func (f *filesystem) AndroidMkEntries() []android.AndroidMkEntries {
-	return []android.AndroidMkEntries{android.AndroidMkEntries{
+	return []android.AndroidMkEntries{{
 		Class:      "ETC",
 		OutputFile: android.OptionalPathForPath(f.output),
 		ExtraEntries: []android.AndroidMkExtraEntriesFunc{
