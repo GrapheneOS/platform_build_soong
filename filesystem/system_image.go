@@ -18,6 +18,7 @@ import (
 	"android/soong/android"
 	"android/soong/cc"
 	"android/soong/linkerconfig"
+	"path/filepath"
 
 	"strings"
 
@@ -66,7 +67,8 @@ func (s *systemImage) BuildLinkerConfigFile(
 		intermediateOutput := android.PathForModuleOut(ctx, "linker.config.pb")
 		linkerconfig.BuildLinkerConfig(ctx, android.PathsForModuleSrc(ctx, s.filesystem.properties.Linker_config.Linker_config_srcs), provideModules, requireModules, intermediateOutput)
 		// Copy to staging directory without declaring output to prevent Siso directory ownership conflicts.
-		builder.Command().Text("cp").Input(intermediateOutput).Text(output.String())
+		builder.Command().BuiltTool("mkdir").Flag("-p").Text(filepath.Dir(output.String()))
+		builder.Command().BuiltTool("cp").Input(intermediateOutput).Text(output.String())
 
 		installPath := android.PathForModuleInPartitionInstall(ctx, s.PartitionType(), "etc", "linker.config.pb")
 		*fullInstallPaths = append(*fullInstallPaths, FullInstallPathInfo{
@@ -115,7 +117,8 @@ func (s *systemImage) BuildLinkerConfigFile(
 		// but that variable appears to have no usages.
 
 		// Copy to staging directory without declaring output to prevent Siso directory ownership conflicts.
-		builder.Command().Text("cp").Input(intermediateOutput).Text(output.String())
+		builder.Command().BuiltTool("mkdir").Flag("-p").Text(filepath.Dir(output.String()))
+		builder.Command().BuiltTool("cp").Input(intermediateOutput).Text(output.String())
 
 		installPath := android.PathForModuleInPartitionInstall(ctx, s.PartitionType(), "etc", "linker.config.pb")
 		*fullInstallPaths = append(*fullInstallPaths, FullInstallPathInfo{
