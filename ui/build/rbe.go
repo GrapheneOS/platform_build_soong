@@ -16,10 +16,13 @@ package build
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -156,7 +159,80 @@ func checkRBERequirements(ctx Context, config Config) error {
 			return fmt.Errorf("unable to create logs dir (%v) for RBE: %w", config.rbeProxyLogsDir(), err)
 		}
 	}
+
+	if config.ninjaCommand == NINJA_SISO && config.UseABFS() && config.ABFSEndpoint() != "" {
+		abfsConfig, err := getABFSRBEConfig(ctx, config)
+		if err != nil {
+			return fmt.Errorf("failed to get abfs rbe config: %w", err)
+		}
+		if service, ok := config.environ.Get("RBE_service"); ok {
+			if service != abfsConfig.RBERemote {
+				return fmt.Errorf("RBE_service=%q mismatch with abfs rbe-remote: %q", service, abfsConfig.RBERemote)
+			}
+		}
+		if instance, ok := config.environ.Get("RBE_instance"); ok {
+			if instance != abfsConfig.RBEInstance {
+				return fmt.Errorf("RBE_instance=%q mismatch with abfs rbe-instance: %q", instance, abfsConfig.RBEInstance)
+			}
+		} else {
+			return fmt.Errorf("no RBE_instance")
+		}
+	}
 	return nil
+}
+
+type abfsRBEConfig struct {
+	RBEInstance string
+	RBERemote   string
+}
+
+func getABFSRBEConfig(ctx context.Context, config Config) (abfsRBEConfig, error) {
+	abfsBox := config.PrebuiltBuildTool("abfsbox")
+	cmd := exec.CommandContext(ctx, abfsBox, "cacheman-config", ".")
+	buf, err := cmd.CombinedOutput()
+	if err != nil || bytes.Contains(buf, []byte("Usage: abfsbox")) {
+		// fallback to .abfs.mount-details.
+		// Note: ok for the vast majority of cases, but the config in
+		// the mount-details is not guaranteed to match the config of
+		// the running cacheman process.
+		buf, err := os.ReadFile(".abfs.mount-details")
+		if err != nil {
+			return abfsRBEConfig{}, fmt.Errorf("failed to get abfs mount-details: %w", err)
+		}
+		var abfsMountDetail struct {
+			Config struct {
+				RBEInstance string
+				RBERemote   string
+			}
+		}
+		err = json.Unmarshal(buf, &abfsMountDetail)
+		if err != nil {
+			return abfsRBEConfig{}, fmt.Errorf("failed to unmarshal .abfs.mount-details: %w", err)
+		}
+		return abfsRBEConfig{
+			RBEInstance: abfsMountDetail.Config.RBEInstance,
+			RBERemote:   abfsMountDetail.Config.RBERemote,
+		}, nil
+	}
+	var rbeInstance, rbeRemote string
+	for line := range bytes.Lines(buf) {
+		key, value, ok := bytes.Cut(line, []byte(":"))
+		if !ok {
+			continue
+		}
+		key = bytes.TrimSpace(key)
+		value = bytes.TrimSpace(value)
+		switch string(key) {
+		case "rbe-instance":
+			rbeInstance = string(value)
+		case "rbe-remote":
+			rbeRemote = string(value)
+		}
+	}
+	return abfsRBEConfig{
+		RBEInstance: rbeInstance,
+		RBERemote:   rbeRemote,
+	}, nil
 }
 
 var DEFAULT_SISO_CONFIG_DIR = "build/soong/siso_config"
