@@ -159,13 +159,6 @@ type SoongApiModuleRecord struct {
 
 	////////// Test Configuration Properties //////////
 
-	// Test Suites and Direct Test Assets (1-Hop Only)
-	TestSuites []string `json:"test_suites,omitempty"`
-	TestData   []string `json:"test_data,omitempty"`
-	TestConfig string   `json:"test_config,omitempty"`
-	IsUnitTest bool     `json:"is_unit_test,omitempty"`
-	DataBins   []string `json:"data_bins,omitempty"`
-
 	// Test Configuration Properties (Flat & Generic)
 	TestImports       []string                                 `json:"test_imports,omitempty"`
 	TestFilePatterns  []string                                 `json:"test_file_patterns,omitempty"`
@@ -347,21 +340,7 @@ func (c *soongApiSingleton) fillTestMetadata(ctx android.SingletonContext, m and
 		record.TopLevelTarget = common.TestModuleInfo.TopLevelTarget
 	}
 
-	// 2. Direct test metadata from TestSuiteInfoProvider
-	if testSuiteInfo, ok := android.OtherModuleProvider(ctx, m, android.TestSuiteInfoProvider); ok {
-		record.TestSuites = testSuiteInfo.TestSuites
-		record.TestData = append(record.TestData, dataPathsToStrings(testSuiteInfo.Data)...)
-		record.TestData = append(record.TestData, dataPathsToStrings(testSuiteInfo.NonArchData)...)
-		if len(testSuiteInfo.Data) == 0 && len(testSuiteInfo.NonArchData) == 0 {
-			record.TestData = append(record.TestData, pathsToStrings(testSuiteInfo.CompatibilitySupportFiles)...)
-		}
-		if testSuiteInfo.ConfigFile != nil {
-			record.TestConfig = testSuiteInfo.ConfigFile.String()
-		}
-		record.IsUnitTest = testSuiteInfo.IsUnitTest
-	}
-
-	// 3. Extract properties from test configuration modules
+	// 2. Extract properties from test configuration modules
 	// Properties from test_trigger
 	if trigger, ok := android.OtherModuleProvider(ctx, m, testconfigs.TestTriggerProvider); ok {
 		record.TestImports = trigger.Imports
@@ -450,9 +429,6 @@ func (c *soongApiSingleton) fillLanguageMetadata(ctx android.SingletonContext, m
 		depFQN := physicalFQN(ctx.ModuleDir(dep), depName)
 
 		if isJava {
-			if java.IsDataBinDepTag(tag) || java.IsJniDepTag(tag) {
-				record.DataBins = append(record.DataBins, depFQN)
-			}
 			if depJavaInfo, ok := android.OtherModuleProvider(ctx, dep, java.JavaInfoProvider); ok {
 				implJars := depJavaInfo.ImplementationJars.Strings()
 				resJars := depJavaInfo.ResourceJars.Strings()
@@ -477,9 +453,6 @@ func (c *soongApiSingleton) fillLanguageMetadata(ctx android.SingletonContext, m
 			}
 
 			if isCc {
-				if cc.IsDataBinDepTag(tag) || cc.IsDataLibDepTag(tag) {
-					record.DataBins = append(record.DataBins, depFQN)
-				}
 				if cc.IsWholeStaticDepTag(tag) {
 					record.WholeStaticLibs = append(record.WholeStaticLibs, depFQN)
 					record.WholeStaticLibFiles = append(record.WholeStaticLibFiles, depFiles...)
@@ -498,9 +471,6 @@ func (c *soongApiSingleton) fillLanguageMetadata(ctx android.SingletonContext, m
 			}
 
 			if isRust {
-				if rust.IsDataBinDepTag(tag) || rust.IsDataLibDepTag(tag) {
-					record.DataBins = append(record.DataBins, depFQN)
-				}
 				if cc.IsWholeStaticDepTag(tag) {
 					record.WholeStaticLibs = append(record.WholeStaticLibs, depFQN)
 					record.WholeStaticLibFiles = append(record.WholeStaticLibFiles, depFiles...)
@@ -676,8 +646,6 @@ func (c *soongApiSingleton) cleanupRecord(record *SoongApiModuleRecord) {
 	record.HeaderLibs = android.FirstUniqueStrings(record.HeaderLibs)
 	record.SrcModuleDeps = android.FirstUniqueStrings(record.SrcModuleDeps)
 	record.KotlinCommonSrcFiles = android.FirstUniqueStrings(record.KotlinCommonSrcFiles)
-	record.TestSuites = android.FirstUniqueStrings(record.TestSuites)
-	record.DataBins = android.FirstUniqueStrings(record.DataBins)
 }
 
 // exportRecords serializes the metadata and sets up the build rules for the zip and database.
@@ -961,18 +929,6 @@ func pathsToStrings[T android.Path](paths []T) []string {
 	return ret
 }
 
-func dataPathsToStrings(paths []android.DataPath) []string {
-	if len(paths) == 0 {
-		return nil
-	}
-	ret := make([]string, 0, len(paths))
-	for _, p := range paths {
-		if p.SrcPath != nil {
-			ret = append(ret, p.SrcPath.String())
-		}
-	}
-	return ret
-}
 func physicalFQN(dir, name string) string {
 	if dir == "" || dir == "." {
 		return name
