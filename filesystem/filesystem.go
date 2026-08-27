@@ -514,7 +514,24 @@ func (f *filesystem) DepsMutator(ctx android.BottomUpMutatorContext) {
 		ctx.AddHostToolDependencies("aconfig")
 	}
 
-	ctx.AddHostToolDependencies("conv_linker_config", "soong_zip", "sbox", "sefcontext_compile", "fileslist", "apexd_host", "checkvintf", "merge_sysconfig", "zipsync", "build_image", "host_init_verifier", "mkbootfs", "lz4", "avbtool", "fec", "avb_openssl")
+	ctx.AddHostToolDependencies(
+		"apexd_host",
+		"avb_openssl",
+		"avbtool",
+		"build_image",
+		"checkvintf",
+		"conv_linker_config",
+		"fec",
+		"fileslist",
+		"host_init_verifier",
+		"lz4",
+		"merge_sysconfig",
+		"mkbootfs",
+		"sbox",
+		"sefcontext_compile",
+		"soong_zip",
+		"zipsync",
+	)
 	if f.properties.Fsverity.Inputs.GetOrDefault(ctx, nil) != nil {
 		ctx.AddHostToolDependencies("aapt2", "apksigner", "fsverity_metadata_generator", "fsverity_manifest_generator", "fsverity")
 	}
@@ -1186,7 +1203,7 @@ func (f *filesystem) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	kernelModuleSrcDestPairs := []string{}
 	ctx.VisitDirectDepsProxy(func(dep android.ModuleProxy) {
 		if pkmi, ok := android.OtherModuleProvider(ctx, dep, android.PrebuiltKernelModulesComplianceMetadataProvider); ok {
-			for i, _ := range pkmi.Srcs {
+			for i := range pkmi.Srcs {
 				kernelModuleSrcDestPairs = append(kernelModuleSrcDestPairs, pkmi.Srcs[i]+"::"+pkmi.Dests[i])
 			}
 		}
@@ -1314,8 +1331,8 @@ func (f *filesystem) buildDexpreoptExcludeList(
 
 	installEtcDir := dir.Join(ctx, "etc")
 	installConfigPath := installEtcDir.JoinFile(ctx, "dexpreopt_config.json")
-	builder.Command().Text("mkdir -p").Text(installEtcDir.String())
-	builder.Command().Text("cp").Input(configFile).Text(installConfigPath.String())
+	builder.Command().BuiltTool("mkdir").Flag("-p").Text(installEtcDir.String())
+	builder.Command().BuiltTool("cp").Input(configFile).Text(installConfigPath.String())
 
 	partition := f.PartitionType()
 	fullInstallPath := android.PathForModuleInPartitionInstall(ctx, partition).Join(ctx, "etc/dexpreopt_config.json")
@@ -1512,7 +1529,7 @@ func (f *filesystem) buildNonDepsFiles(
 	// create dirs and symlinks
 	for _, dir := range f.properties.Dirs.GetOrDefault(ctx, nil) {
 		// OutputPath.Join verifies dir
-		builder.Command().Text("mkdir -p").Text(rootDir.Join(ctx, dir).String())
+		builder.Command().BuiltTool("mkdir").Flag("-p").Text(rootDir.Join(ctx, dir).String())
 		// Only add the fullInstallPath logic for files in the rebased dir. The root dir
 		// is harder to install to.
 		if strings.HasPrefix(dir, rebasedPrefix) {
@@ -1569,8 +1586,8 @@ func (f *filesystem) buildNonDepsFiles(
 
 	// https://cs.android.com/android/platform/superproject/main/+/main:build/make/core/Makefile;l=2835;drc=b186569ef00ff2f2a1fab28aedc75ebc32bcd67b
 	if f.partitionName() == "recovery" {
-		builder.Command().Text("mkdir -p").Text(rootDir.Join(ctx, "root/linkerconfig").String())
-		builder.Command().Text("touch").Text(rootDir.JoinFile(ctx, "root/linkerconfig/ld.config.txt").String())
+		builder.Command().BuiltTool("mkdir").Flag("-p").Text(rootDir.Join(ctx, "root/linkerconfig").String())
+		builder.Command().BuiltTool("touch").Text(rootDir.JoinFile(ctx, "root/linkerconfig/ld.config.txt").String())
 	}
 }
 
@@ -2221,8 +2238,8 @@ func (f *filesystem) buildEventLogtagsFile(
 
 	etcPath := rebasedDir.Join(ctx, "etc")
 	eventLogtagsPath := etcPath.JoinFile(ctx, "event-log-tags")
-	builder.Command().Text("mkdir").Flag("-p").Text(etcPath.String())
-	builder.Command().Text("cp").Input(android.MergedLogtagsPath(ctx)).Text(eventLogtagsPath.String())
+	builder.Command().BuiltTool("mkdir").Flag("-p").Text(etcPath.String())
+	builder.Command().BuiltTool("cp").Input(android.MergedLogtagsPath(ctx)).Text(eventLogtagsPath.String())
 
 	installPath := android.PathForModuleInPartitionInstall(ctx, f.PartitionType(), "etc", "event-log-tags")
 	*fullInstallPaths = append(*fullInstallPaths, FullInstallPathInfo{
@@ -2246,7 +2263,7 @@ func (f *filesystem) buildSysconfigFiles(
 	}
 
 	etcSysconfigPath := rebasedDir.Join(ctx, "etc", "sysconfig")
-	builder.Command().Text("mkdir").Flag("-p").Text(etcSysconfigPath.String())
+	builder.Command().BuiltTool("mkdir").Flag("-p").Text(etcSysconfigPath.String())
 
 	// We currently restrict the merging feature to preinstalled-packages-*.xml allowlist
 	// files rather than all sysconfig XML files.
@@ -2266,7 +2283,7 @@ func (f *filesystem) buildSysconfigFiles(
 		BuiltTool("merge_sysconfig").
 		Output(intermediateOutput).
 		Inputs(sysconfigInputs)
-	builder.Command().Text("cp").Input(intermediateOutput).Text(outputPath.String())
+	builder.Command().BuiltTool("cp").Input(intermediateOutput).Text(outputPath.String())
 
 	installPath := android.PathForModuleInPartitionInstall(ctx, f.PartitionType(), "etc", "sysconfig", filename)
 	*fullInstallPaths = append(*fullInstallPaths, FullInstallPathInfo{
@@ -2295,7 +2312,7 @@ func (f *filesystem) BuildLinkerConfigFile(
 	output := rebasedDir.JoinFile(ctx, "etc", "linker.config.pb")
 	// Copy to staging directory without declaring output to prevent Siso directory ownership conflicts
 	// (see detailed explanation in buildSysconfigFiles above).
-	builder.Command().Text("cp").Input(intermediateOutput).Text(output.String())
+	builder.Command().BuiltTool("cp").Input(intermediateOutput).Text(output.String())
 
 	installPath := android.PathForModuleInPartitionInstall(ctx, f.PartitionType(), "etc", "linker.config.pb")
 	*fullInstallPaths = append(*fullInstallPaths, FullInstallPathInfo{
@@ -2329,7 +2346,7 @@ func (f *filesystem) assembleVintfs(
 		pathPrefix = "system"
 	}
 	vintfInStagingDir := rebasedDir.Join(ctx, pathPrefix, "etc", "vintf", "manifest")
-	builder.Command().Text("mkdir").Flag("-p").Text(vintfInStagingDir.String())
+	builder.Command().BuiltTool("mkdir").Flag("-p").Text(vintfInStagingDir.String())
 
 	for _, vintf := range f.UniqueVintfFragmentsPaths {
 		soongAssembledVintf := android.PathForModuleOut(ctx, "assemble_vintf", vintf.Base())
@@ -2341,7 +2358,7 @@ func (f *filesystem) assembleVintfs(
 		soongAssembledVintfInStagingDir := vintfInStagingDir.JoinFile(ctx, vintf.Base())
 		// Copy to staging directory without declaring output to prevent Siso directory ownership conflicts
 		// (see detailed explanation in buildSysconfigFiles above).
-		builder.Command().Text("cp").Input(soongAssembledVintf).Text(soongAssembledVintfInStagingDir.String())
+		builder.Command().BuiltTool("cp").Input(soongAssembledVintf).Text(soongAssembledVintfInStagingDir.String())
 		f.appendToEntry(ctx, soongAssembledVintfInStagingDir)
 
 		installPath := android.PathForModuleInPartitionInstall(ctx, f.PartitionType(), pathPrefix, "etc", "vintf", "manifest", vintf.Base())
@@ -2371,7 +2388,7 @@ var _ android.AndroidMkEntriesProvider = (*filesystem)(nil)
 
 // Implements android.AndroidMkEntriesProvider
 func (f *filesystem) AndroidMkEntries() []android.AndroidMkEntries {
-	return []android.AndroidMkEntries{android.AndroidMkEntries{
+	return []android.AndroidMkEntries{{
 		Class:      "ETC",
 		OutputFile: android.OptionalPathForPath(f.output),
 		ExtraEntries: []android.AndroidMkExtraEntriesFunc{

@@ -421,11 +421,6 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 		ret.incrementalBuildActionsExplicitlySet = true
 	}
 
-	if ret.ninjaCommand == NINJA_NINJAGO || ret.EnableTwoPhaseCaching() {
-		ret.incrementalBuildActions = false
-		ret.incrementalBuildActionsExplicitlySet = true
-	}
-
 	if value, ok := ret.environ.Get("SOONG_PARTIAL_ANALYSIS"); ok {
 		ret.partialAnalysisTargets = value
 	} else if ret.environ.IsEnvTrue("SOONG_ATTEMPT_PARTIAL_ANALYSIS") {
@@ -1105,6 +1100,9 @@ func buildConfig(config Config) *smpb.BuildConfig {
 	if value, ok := config.environ.Get("SISO_TAP_COMMAND"); ok {
 		ensure().SisoTapCommand = proto.String(value)
 	}
+	if value, ok := config.environ.Get("SOONG_BOOTSTRAP_WITH_RBE"); ok {
+		ensure().SoongBootstrapWithRbe = proto.String(value)
+	}
 
 	c := &smpb.BuildConfig{
 		UseRbe:                       proto.Bool(config.UseRBE()),
@@ -1355,15 +1353,15 @@ func (c *configImpl) TraceSiso() bool {
 // Two phase caching
 
 func (c *configImpl) EnableTwoPhaseCaching() bool {
-	return c.Environment().IsEnvTrue("SOONG_TWO_PHASE_CACHING") && c.UseRBEproxy()
+	return c.Environment().IsEnvTrue("SOONG_TWO_PHASE_CACHING") && c.UseNativeREAPI()
 }
 
 func (c *configImpl) EnableGenerateTwoPhaseCaching() bool {
-	return c.Environment().IsEnvTrue("SOONG_GEN_TWO_PHASE_CACHING") && c.EnableTwoPhaseCaching() && c.UseRBEproxy()
+	return c.Environment().IsEnvTrue("SOONG_GEN_TWO_PHASE_CACHING") && c.EnableTwoPhaseCaching() && c.UseNativeREAPI()
 }
 
 func (c *configImpl) SisoActionSalt() string {
-	if !c.UseRBEproxy() {
+	if !c.UseNativeREAPI() {
 		return ""
 	}
 	salt, _ := c.Environment().Get("SOONG_SISO_ACTION_SALT")
@@ -1994,6 +1992,10 @@ func (c *configImpl) SetNeedCredentialsHelper(value bool) {
 
 func (c *configImpl) UseCredentialsHelper() bool {
 	return c.needCredentialsHelper
+}
+
+func (c *configImpl) UseNativeREAPI() bool {
+	return c.UseRBE() && !c.UseRewrapper()
 }
 
 func (c *configImpl) UseRBEproxy() bool {

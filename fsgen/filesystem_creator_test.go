@@ -168,7 +168,9 @@ func TestFileSystemCreatorAndroidEspImageProps(t *testing.T) {
 		android.PrepareForTestWithAllowMissingDependencies,
 		filesystem.PrepareForTestWithFilesystemBuildComponents,
 		prepareForTestWithFsgenBuildComponents,
+		etc.PrepareForTestWithPrebuiltEtc,
 		android.FixtureModifyConfig(func(config android.Config) {
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductPackagesSet = createProductPackagesSet([]string{"bootloader_esp"})
 			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.PartitionQualifiedVariables =
 				map[string]android.PartitionQualifiedVariablesType{
 					"android_esp": {
@@ -186,7 +188,13 @@ func TestFileSystemCreatorAndroidEspImageProps(t *testing.T) {
 			}
 			`),
 		}),
-	).RunTest(t)
+	).RunTestWithBp(t, `
+	prebuilt_esp_file {
+		name: "bootloader_esp",
+		src: "boot.efi",
+		sub_dir: "EFI/BOOT",
+	}
+	`)
 
 	module := result.ModuleForTests(t, "test_product_generated_android_esp_image", "android_common").Module()
 	var fsProps filesystem.FilesystemProperties
@@ -207,6 +215,14 @@ func TestFileSystemCreatorAndroidEspImageProps(t *testing.T) {
 		"Property expected to match the product variable 'BOARD_ANDROID_ESPIMAGE_PARTITION_SIZE'",
 		16777216,
 		int(*fsProps.Partition_size),
+	)
+
+	resolvedDeps := result.TestContext.Config().Get(fsGenStateOnceKey).(*FsGenState).fsDeps["android_esp"]
+	android.AssertBoolEquals(
+		t,
+		"Expected prebuilt_esp_file 'bootloader_esp' to be included in android_esp fsDeps",
+		true,
+		(*resolvedDeps)["bootloader_esp"] != nil,
 	)
 }
 
@@ -860,7 +876,23 @@ func TestCrossPartitionRequiredModules(t *testing.T) {
 		android.PrepareForTestWithNamespace,
 		phony.PrepareForTestWithPhony,
 		etc.PrepareForTestWithPrebuiltEtc,
-		android.PrepareForTestWithHostTools("conv_linker_config", "aconfig", "soong_zip", "sbox", "sefcontext_compile", "fileslist", "apexd_host", "checkvintf", "merge_sysconfig", "build_image", "host_init_verifier", "mkbootfs", "lz4", "avbtool", "fec"),
+		android.PrepareForTestWithHostTools(
+			"aconfig",
+			"apexd_host",
+			"avbtool",
+			"build_image",
+			"checkvintf",
+			"conv_linker_config",
+			"fec",
+			"fileslist",
+			"host_init_verifier",
+			"lz4",
+			"merge_sysconfig",
+			"mkbootfs",
+			"sbox",
+			"sefcontext_compile",
+			"soong_zip",
+		),
 		android.FixtureMergeMockFs(android.MockFS{
 			"external/avb/test/data/testkey_rsa4096.pem": nil,
 			"mynamespace/default-permissions.xml":        nil,
@@ -938,7 +970,23 @@ func TestBuildingSystemOtherImage(t *testing.T) {
 		java.PrepareForTestWithJavaBuildComponents,
 		prepareMockRamdiksNodeList,
 		prepareForTestWithDefaultSystemDeps,
-		android.PrepareForTestWithHostTools("conv_linker_config", "aconfig", "soong_zip", "sbox", "sefcontext_compile", "fileslist", "apexd_host", "checkvintf", "merge_sysconfig", "build_image", "host_init_verifier", "mkbootfs", "lz4", "avbtool", "fec"),
+		android.PrepareForTestWithHostTools(
+			"aconfig",
+			"apexd_host",
+			"avbtool",
+			"build_image",
+			"checkvintf",
+			"conv_linker_config",
+			"fec",
+			"fileslist",
+			"host_init_verifier",
+			"lz4",
+			"merge_sysconfig",
+			"mkbootfs",
+			"sbox",
+			"sefcontext_compile",
+			"soong_zip",
+		),
 		android.FixtureMergeMockFs(android.MockFS{
 			"external/avb/test/data/testkey_rsa4096.pem": nil,
 			"build/soong/fsgen/Android.bp": []byte(`
@@ -998,7 +1046,23 @@ func TestBuildingSystemOtherImageWithBuildTimeDexopt(t *testing.T) {
 		java.PrepareForTestWithJavaBuildComponents,
 		prepareMockRamdiksNodeList,
 		prepareForTestWithDefaultSystemDeps,
-		android.PrepareForTestWithHostTools("conv_linker_config", "aconfig", "soong_zip", "sbox", "sefcontext_compile", "fileslist", "apexd_host", "checkvintf", "merge_sysconfig", "build_image", "host_init_verifier", "mkbootfs", "lz4", "avbtool", "fec"),
+		android.PrepareForTestWithHostTools(
+			"aconfig",
+			"apexd_host",
+			"avbtool",
+			"build_image",
+			"checkvintf",
+			"conv_linker_config",
+			"fec",
+			"fileslist",
+			"host_init_verifier",
+			"lz4",
+			"merge_sysconfig",
+			"mkbootfs",
+			"sbox",
+			"sefcontext_compile",
+			"soong_zip",
+		),
 		android.FixtureMergeMockFs(android.MockFS{
 			"external/avb/test/data/testkey_rsa4096.pem": nil,
 			"build/soong/fsgen/Android.bp": []byte(`
@@ -1059,7 +1123,23 @@ func TestOverriddenDepsAreAddedToFilesystemModuleOverriddenDeps(t *testing.T) {
 		java.PrepareForTestWithJavaBuildComponents,
 		prepareMockRamdiksNodeList,
 		prepareForTestWithDefaultSystemDeps,
-		android.PrepareForTestWithHostTools("conv_linker_config", "aconfig", "soong_zip", "sbox", "sefcontext_compile", "fileslist", "apexd_host", "checkvintf", "merge_sysconfig", "build_image", "host_init_verifier", "mkbootfs", "lz4", "avbtool", "fec"),
+		android.PrepareForTestWithHostTools(
+			"aconfig",
+			"apexd_host",
+			"avbtool",
+			"build_image",
+			"checkvintf",
+			"conv_linker_config",
+			"fec",
+			"fileslist",
+			"host_init_verifier",
+			"lz4",
+			"merge_sysconfig",
+			"mkbootfs",
+			"sbox",
+			"sefcontext_compile",
+			"soong_zip",
+		),
 		android.FixtureMergeMockFs(android.MockFS{
 			"external/avb/test/data/testkey_rsa4096.pem": nil,
 			"build/soong/fsgen/Android.bp": []byte(`

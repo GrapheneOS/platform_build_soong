@@ -1018,7 +1018,19 @@ func (a *apexBundle) DepsMutator(ctx android.BottomUpMutatorContext) {
 		ctx.AddDependency(ctx.Module(), android.AcDepTag, "all_apex_contributions")
 	}
 
-	ctx.AddHostToolDependencies("zipsync", "apex_compression_tool", "gen_apex_symbols", "dexdeps", "soong_zip", "lint_strict_updatability_checks", "textnotice", "htmlnotice", "xmlnotice", "sbox", "dep_fixer")
+	ctx.AddHostToolDependencies(
+		"apex_compression_tool",
+		"dep_fixer",
+		"dexdeps",
+		"gen_apex_symbols",
+		"htmlnotice",
+		"lint_strict_updatability_checks",
+		"sbox",
+		"soong_zip",
+		"textnotice",
+		"xmlnotice",
+		"zipsync",
+	)
 }
 
 type allApexCertsDependencyTag struct {
