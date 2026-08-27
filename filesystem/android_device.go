@@ -403,7 +403,42 @@ func (a *androidDevice) DepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 
 	a.hostInitVerifierCheckDepsMutator(ctx)
-	ctx.AddHostToolDependencies("merge_zips", "soong_zip", "symbols_map", "check_partition_sizes", "file_list_diff", "check_radio_versions", "apex-ls", "apex_sepolicy_tests", "extract_kernel", "lz4", "img_from_target_files", "build_super_image", "zip2zip", "lpmake", "treble_labeling_tests", "aapt2", "generate-self-extracting-archive", "zipsync", "fontchain_linter", "find_shareduid_violation", "apexd_host", "checkvintf", "ota_from_target_files", "delta_generator", "simg2img", "signapk", "acp", "apexd_host", "add_img_to_target_files", "dep_fixer", "sbox", "mkbootimg", "mkfs.erofs", "fs_config", "mtools")
+	ctx.AddHostToolDependencies(
+		"aapt2",
+		"acp",
+		"add_img_to_target_files",
+		"apex-ls",
+		"apex_sepolicy_tests",
+		"apexd_host",
+		"build_super_image",
+		"check_partition_sizes",
+		"check_radio_versions",
+		"checkvintf",
+		"delta_generator",
+		"dep_fixer",
+		"extract_kernel",
+		"file_list_diff",
+		"find_shareduid_violation",
+		"fontchain_linter",
+		"fs_config",
+		"generate-self-extracting-archive",
+		"img_from_target_files",
+		"lpmake",
+		"lz4",
+		"merge_zips",
+		"mkbootimg",
+		"mkfs.erofs",
+		"mtools",
+		"ota_from_target_files",
+		"sbox",
+		"signapk",
+		"simg2img",
+		"soong_zip",
+		"symbols_map",
+		"treble_labeling_tests",
+		"zip2zip",
+		"zipsync",
+	)
 }
 
 func (a *androidDevice) addDepsForTargetFilesMetadata(ctx android.BottomUpMutatorContext) {
@@ -984,22 +1019,22 @@ func (a *androidDevice) buildTargetFilesZip(ctx android.ModuleContext, allInstal
 	builder.Command().BuiltTool("rm").Flag("-rf").Text(targetFilesDir.String())
 	builder.Command().BuiltTool("mkdir").Flag("-p").Text(targetFilesDir.String())
 	toCopy := []targetFilesZipCopy{
-		targetFilesZipCopy{a.partitionProps.System_partition_name, "SYSTEM"},
-		targetFilesZipCopy{a.partitionProps.System_ext_partition_name, "SYSTEM_EXT"},
-		targetFilesZipCopy{a.partitionProps.System_other_partition_name, "SYSTEM_OTHER"},
-		targetFilesZipCopy{a.partitionProps.Product_partition_name, "PRODUCT"},
-		targetFilesZipCopy{a.partitionProps.Vendor_partition_name, "VENDOR"},
-		targetFilesZipCopy{a.partitionProps.Odm_partition_name, "ODM"},
-		targetFilesZipCopy{a.partitionProps.System_dlkm_partition_name, "SYSTEM_DLKM"},
-		targetFilesZipCopy{a.partitionProps.Vendor_dlkm_partition_name, "VENDOR_DLKM"},
-		targetFilesZipCopy{a.partitionProps.Odm_dlkm_partition_name, "ODM_DLKM"},
-		targetFilesZipCopy{a.partitionProps.Init_boot_partition_name, "BOOT/RAMDISK"},
-		targetFilesZipCopy{a.partitionProps.Init_boot_partition_name, "INIT_BOOT/RAMDISK"},
-		targetFilesZipCopy{a.partitionProps.Ramdisk_partition_name, "BOOT/RAMDISK"}, // For products without init_boot
-		targetFilesZipCopy{a.partitionProps.Vendor_boot_partition_name, "VENDOR_BOOT/RAMDISK"},
-		targetFilesZipCopy{a.partitionProps.Vendor_kernel_boot_partition_name, "VENDOR_KERNEL_BOOT/RAMDISK"},
-		targetFilesZipCopy{a.partitionProps.Userdata_partition_name, "DATA"},
-		targetFilesZipCopy{a.partitionProps.Esp_partition_name, "ANDROID_ESP"},
+		{a.partitionProps.System_partition_name, "SYSTEM"},
+		{a.partitionProps.System_ext_partition_name, "SYSTEM_EXT"},
+		{a.partitionProps.System_other_partition_name, "SYSTEM_OTHER"},
+		{a.partitionProps.Product_partition_name, "PRODUCT"},
+		{a.partitionProps.Vendor_partition_name, "VENDOR"},
+		{a.partitionProps.Odm_partition_name, "ODM"},
+		{a.partitionProps.System_dlkm_partition_name, "SYSTEM_DLKM"},
+		{a.partitionProps.Vendor_dlkm_partition_name, "VENDOR_DLKM"},
+		{a.partitionProps.Odm_dlkm_partition_name, "ODM_DLKM"},
+		{a.partitionProps.Init_boot_partition_name, "BOOT/RAMDISK"},
+		{a.partitionProps.Init_boot_partition_name, "INIT_BOOT/RAMDISK"},
+		{a.partitionProps.Ramdisk_partition_name, "BOOT/RAMDISK"}, // For products without init_boot
+		{a.partitionProps.Vendor_boot_partition_name, "VENDOR_BOOT/RAMDISK"},
+		{a.partitionProps.Vendor_kernel_boot_partition_name, "VENDOR_KERNEL_BOOT/RAMDISK"},
+		{a.partitionProps.Userdata_partition_name, "DATA"},
+		{a.partitionProps.Esp_partition_name, "ANDROID_ESP"},
 	}
 
 	filesystemsToCopy := []targetFilesystemZipCopy{}
