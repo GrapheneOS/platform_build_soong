@@ -729,13 +729,6 @@ func maybeCoerceEnvForABFS() {
 		return
 	}
 
-	// Disable SOONG_PARTIAL_COMPILE for determinism.
-	os.Setenv("SOONG_PARTIAL_COMPILE", "false")
-	os.Setenv("SOONG_USE_PARTIAL_COMPILE", "false")
-
-	// Disable Incremental Analysis
-	os.Setenv("SOONG_INCREMENTAL_ANALYSIS", "false")
-
 	if build.OsEnvironment().IsEnvTrue("USE_RBE_ON_ABFS") {
 		os.Setenv("SOONG_NINJA", "siso")
 		os.Setenv("USE_RBE", "true")
@@ -757,12 +750,6 @@ func maybeCoerceEnvForTwoPhaseCaching() {
 	if !build.OsEnvironment().IsEnvTrue("SOONG_TWO_PHASE_CACHING") {
 		return
 	}
-	// Disable SOONG_PARTIAL_COMPILE for determinism.
-	os.Setenv("SOONG_PARTIAL_COMPILE", "false")
-	os.Setenv("SOONG_USE_PARTIAL_COMPILE", "false")
-
-	// Disable Incremental Analysis
-	os.Setenv("SOONG_INCREMENTAL_ANALYSIS", "false")
 	coerceEnv("deterministic-builder")
 }
 
@@ -770,6 +757,13 @@ func coerceEnv(name string) {
 	os.Setenv("BUILD_HOSTNAME", name) // Static hostname for cache hit
 	os.Setenv("BUILD_DATETIME", "1")  // Static datetime for cache hit
 	os.Setenv("BUILD_USERNAME", name) // Static username for cache hit
+
+	// Disable SOONG_PARTIAL_COMPILE for determinism.
+	os.Setenv("SOONG_PARTIAL_COMPILE", "false")
+	os.Setenv("SOONG_USE_PARTIAL_COMPILE", "false")
+
+	// Disable Incremental Analysis
+	os.Setenv("SOONG_INCREMENTAL_ANALYSIS", "false")
 
 	//TODO(b/516737232) Use non-default locale if user specifies it
 	defaultLocale := "en_US.UTF-8"
