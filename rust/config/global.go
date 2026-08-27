@@ -82,8 +82,8 @@ var (
 		"-ldl",
 		"-lpthread",
 		"-lm",
-		"-lgcc_s",
 		"-Wl,--compress-debug-sections=zstd",
+		"-nostdlib++",
 	}
 
 	deviceGlobalRustFlags = []string{

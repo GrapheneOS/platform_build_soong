@@ -45,8 +45,6 @@ var (
 		"-Wl,-z,now",
 		"-Wl,--no-undefined-version",
 
-		"--gcc-toolchain=${LinuxGccRoot}",
-
 		"-Wl,--compress-debug-sections=zstd",
 
 		"-Wl,--build-id=md5",
@@ -54,6 +52,9 @@ var (
 
 	linuxGlibcLdflags = []string{
 		"--sysroot ${LinuxGccRoot}/sysroot",
+		"--rtlib=compiler-rt",
+		"-l:libunwind.a",
+		"-Wl,--exclude-libs=libunwind.a",
 	}
 
 	linuxMuslLdflags = []string{
@@ -78,8 +79,6 @@ var (
 	linuxAvailableLibraries = addPrefix([]string{
 		"c",
 		"dl",
-		"gcc",
-		"gcc_s",
 		"m",
 		"ncurses",
 		"pthread",
@@ -114,7 +113,6 @@ func LinuxCFlags(ctx ToolchainFlagsContext) FlagsWithDeps {
 			"-D_FORTIFY_SOURCE=3",
 			"-fstack-protector",
 
-			"--gcc-toolchain=" + linuxGccRoot,
 			"-fstack-protector-strong",
 		},
 		Deps: android.Paths{depsPhony},
@@ -127,16 +125,11 @@ func LinuxX86Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 		Name: "linuxX86LdFlagsDeps",
 		Globs: []string{
 			filepath.Join(linuxGccRoot, "sysroot/usr/lib32/*"),
-			filepath.Join(linuxGccRoot, "lib/gcc", linuxGccTriple, linuxGccVersion, "32", "*"),
-			filepath.Join(linuxGccRoot, linuxGccTriple, "lib32", "*"),
 		},
 	})
 	return FlagsWithDeps{
 		Flags: []string{
 			"-m32",
-			"-B" + linuxGccRoot + "/lib/gcc/" + linuxGccTriple + "/" + linuxGccVersion + "/32",
-			"-L" + linuxGccRoot + "/lib/gcc/" + linuxGccTriple + "/" + linuxGccVersion + "/32",
-			"-L" + linuxGccRoot + "/" + linuxGccTriple + "/lib32",
 		},
 		Deps: android.Paths{depsPhony},
 	}
@@ -148,16 +141,11 @@ func LinuxX8664Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
 		Name: "linuxX8664LdFlagsDeps",
 		Globs: []string{
 			filepath.Join(linuxGccRoot, "sysroot/usr/lib/*"),
-			filepath.Join(linuxGccRoot, "lib/gcc", linuxGccTriple, linuxGccVersion, "*"),
-			filepath.Join(linuxGccRoot, linuxGccTriple, "lib64", "*"),
 		},
 	})
 	return FlagsWithDeps{
 		Flags: []string{
 			"-m64",
-			"-B" + linuxGccRoot + "/lib/gcc/" + linuxGccTriple + "/" + linuxGccVersion,
-			"-L" + linuxGccRoot + "/lib/gcc/" + linuxGccTriple + "/" + linuxGccVersion,
-			"-L" + linuxGccRoot + "/" + linuxGccTriple + "/lib64",
 		},
 		Deps: android.Paths{depsPhony},
 	}
