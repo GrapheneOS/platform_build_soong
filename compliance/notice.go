@@ -42,16 +42,14 @@ func RegisterNoticeXmlBuildComponents(ctx android.RegistrationContext) {
 var (
 	pctx = android.NewPackageContext("android/soong/compliance")
 
-	genNoticeXml   = pctx.HostTool("gen_notice_xml")
-	soongApiServer = pctx.HostTool("soong_api_server")
+	genNoticeXml = pctx.HostTool("gen_notice_xml")
 
 	// Command to generate NOTICE.xml.gz for a partition
 	genNoticeXmlRule = pctx.AndroidStaticRule("genNoticeXmlRule", blueprint.RuleParams{
 		Command2: blueprint.NewCommand(
 			android.Rm, " -rf ${out} && ",
-			genNoticeXml, " --output_file ${out} --metadata ${in} --partition ${partition} --product_out ${productOut} --soong_out ${soongOut} --server_path ", soongApiServer, " --snapi",
+			genNoticeXml, " --output_file ${out} --metadata ${in} --partition ${partition} --product_out ${productOut} --soong_out ${soongOut}",
 		),
-		CommandDepsTools: []blueprint.HostTool{soongApiServer},
 	}, "partition", "productOut", "soongOut")
 )
 
@@ -93,10 +91,10 @@ func (nx *NoticeXmlModule) GenerateAndroidBuildActions(ctx android.ModuleContext
 	implicits := []android.Path{buildFingerprintFile, android.AllComplianceFilesPhony(ctx)}
 
 	output := android.PathForModuleOut(ctx, "NOTICE.xml.gz")
-	soongApiDb := android.PathForOutput(ctx, "soong_api", ctx.Config().DeviceProduct(), "soong_api.db")
+	metadataDb := android.PathForOutput(ctx, "compliance-metadata", ctx.Config().DeviceProduct(), "compliance-metadata.db")
 	ctx.Build(pctx, android.BuildParams{
 		Rule:      genNoticeXmlRule,
-		Input:     soongApiDb,
+		Input:     metadataDb,
 		Implicits: implicits,
 		Output:    output,
 		Args: map[string]string{
