@@ -2366,10 +2366,10 @@ func (c *configImpl) N2Bin() string {
 func (c *configImpl) SisoBin() string {
 	// TODO(b/374176257): remove this once Siso is built from source.
 	return filepath.Join("prebuilts/siso", c.HostPrebuiltTag(), "siso")
+}
 
-	path := c.PrebuiltBuildTool("siso")
-	// Use musl instead of glibc because glibc on the build server is old and has bugs
-	return strings.ReplaceAll(path, "/linux-x86/", "/linux_musl-x86/")
+func (c *configImpl) SisoTapBin() string {
+	return filepath.Join("prebuilts/siso", c.HostPrebuiltTag(), "siso-tap")
 }
 
 func (c *configImpl) PrebuiltBuildTool(name string) string {

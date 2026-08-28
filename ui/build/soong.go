@@ -843,8 +843,11 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 					}
 					if config.EnableGenerateTwoPhaseCaching() {
 						ninjaArgs = append(ninjaArgs, "--re_cache_enable_write=true")
-						tap, _ := config.environ.Get("SISO_TAP_COMMAND")
-						ninjaEnv.Set("SISO_TAP_COMMAND", tap)
+						tapCommand, ok := config.environ.Get("SISO_TAP_COMMAND")
+						if !ok {
+							tapCommand = config.SisoTapBin()
+						}
+						ninjaEnv.Set("SISO_TAP_COMMAND", tapCommand)
 					}
 					if salt := config.SisoActionSalt(); salt != "" {
 						ninjaArgs = append(ninjaArgs, "--action_salt", salt)

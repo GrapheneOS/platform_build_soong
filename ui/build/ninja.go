@@ -304,6 +304,13 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
 			sisoExperiments = append(sisoExperiments, expsValue)
 		}
 		cmd.Environment.Set("SISO_EXPERIMENTS", strings.Join(sisoExperiments, ","))
+		if config.EnableGenerateTwoPhaseCaching() {
+			tapCommand, ok := config.environ.Get("SISO_TAP_COMMAND")
+			if !ok {
+				tapCommand = config.SisoTapBin()
+			}
+			cmd.Environment.Set("SISO_TAP_COMMAND", tapCommand)
+		}
 	}
 
 	// Allow both NINJA_ARGS and NINJA_EXTRA_ARGS, since both have been
