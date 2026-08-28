@@ -51,13 +51,13 @@ func LinuxToolchainRustFlags(ctx ToolchainFlagsContext) cc_config.FlagsWithDeps 
 	depsPhony := ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
 		Name: "linuxToolchainRustDeps",
 		Globs: []string{
-			filepath.Join(LinuxGccRoot(), "sysroot/usr/lib/**/*"),
+			filepath.Join(LinuxGlibcRoot(), "sysroot/usr/lib/**/*"),
 		},
 	})
 	return cc_config.FlagsWithDeps{
 		Flags: []string{
 			// These flags are no strictly necessary but included so RBE can discover dependencies.
-			"-L${cc_config.LinuxGccRoot}/sysroot/usr/lib",
+			"-L${cc_config.LinuxGlibcRoot}/sysroot/usr/lib",
 		},
 		Deps: android.Paths{depsPhony},
 	}
@@ -69,7 +69,7 @@ func LinuxRustGlibcLinkFlags(ctx ToolchainFlagsContext) cc_config.FlagsWithDeps 
 	// sysroot that are necessary, and deps are tracked there.
 	return cc_config.FlagsWithDeps{
 		Flags: []string{
-			"--sysroot ${cc_config.LinuxGccRoot}/sysroot",
+			"--sysroot ${cc_config.LinuxGlibcRoot}/sysroot",
 			"--rtlib=compiler-rt",
 			"-l:libunwind.a",
 			"-Wl,--exclude-libs=libunwind.a",
