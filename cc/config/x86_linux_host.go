@@ -15,22 +15,15 @@
 package config
 
 import (
-	"fmt"
 	"path/filepath"
 	"strings"
 
 	"android/soong/android"
 )
 
-const (
-	linuxGccVersion   = "4.8.3"
-	linuxGccTriple    = "x86_64-linux"
-	linuxGlibcVersion = "2.17"
-)
-
 var (
 	linuxGlibcCflags = []string{
-		"--sysroot ${LinuxGccRoot}/sysroot",
+		"--sysroot ${LinuxGlibcRoot}/sysroot",
 	}
 
 	linuxMuslCflags = []string{
@@ -45,15 +38,16 @@ var (
 		"-Wl,-z,now",
 		"-Wl,--no-undefined-version",
 
-		"--gcc-toolchain=${LinuxGccRoot}",
-
 		"-Wl,--compress-debug-sections=zstd",
 
 		"-Wl,--build-id=md5",
 	}
 
 	linuxGlibcLdflags = []string{
-		"--sysroot ${LinuxGccRoot}/sysroot",
+		"--sysroot ${LinuxGlibcRoot}/sysroot",
+		"--rtlib=compiler-rt",
+		"-l:libunwind.a",
+		"-Wl,--exclude-libs=libunwind.a",
 	}
 
 	linuxMuslLdflags = []string{
@@ -78,8 +72,6 @@ var (
 	linuxAvailableLibraries = addPrefix([]string{
 		"c",
 		"dl",
-		"gcc",
-		"gcc_s",
 		"m",
 		"ncurses",
 		"pthread",
@@ -96,11 +88,11 @@ var (
 )
 
 func LinuxCFlags(ctx ToolchainFlagsContext) FlagsWithDeps {
-	linuxGccRoot := LinuxGccRoot()
+	linuxGlibcRoot := LinuxGlibcRoot()
 	depsPhony := ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
-		Name: "linuxGccRootCFlagsDeps",
+		Name: "linuxGlibcRootCFlagsDeps",
 		Globs: []string{
-			filepath.Join(linuxGccRoot, "sysroot/usr/include/**/*.h"),
+			filepath.Join(linuxGlibcRoot, "sysroot/usr/include/**/*.h"),
 		},
 	})
 	return FlagsWithDeps{
@@ -114,7 +106,6 @@ func LinuxCFlags(ctx ToolchainFlagsContext) FlagsWithDeps {
 			"-D_FORTIFY_SOURCE=3",
 			"-fstack-protector",
 
-			"--gcc-toolchain=" + linuxGccRoot,
 			"-fstack-protector-strong",
 		},
 		Deps: android.Paths{depsPhony},
@@ -122,55 +113,40 @@ func LinuxCFlags(ctx ToolchainFlagsContext) FlagsWithDeps {
 }
 
 func LinuxX86Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
-	linuxGccRoot := LinuxGccRoot()
+	linuxGlibcRoot := LinuxGlibcRoot()
 	depsPhony := ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
 		Name: "linuxX86LdFlagsDeps",
 		Globs: []string{
-			filepath.Join(linuxGccRoot, "sysroot/usr/lib32/*"),
-			filepath.Join(linuxGccRoot, "lib/gcc", linuxGccTriple, linuxGccVersion, "32", "*"),
-			filepath.Join(linuxGccRoot, linuxGccTriple, "lib32", "*"),
+			filepath.Join(linuxGlibcRoot, "sysroot/usr/lib32/*"),
 		},
 	})
 	return FlagsWithDeps{
 		Flags: []string{
 			"-m32",
-			"-B" + linuxGccRoot + "/lib/gcc/" + linuxGccTriple + "/" + linuxGccVersion + "/32",
-			"-L" + linuxGccRoot + "/lib/gcc/" + linuxGccTriple + "/" + linuxGccVersion + "/32",
-			"-L" + linuxGccRoot + "/" + linuxGccTriple + "/lib32",
 		},
 		Deps: android.Paths{depsPhony},
 	}
 }
 
 func LinuxX8664Ldflags(ctx ToolchainFlagsContext) FlagsWithDeps {
-	linuxGccRoot := LinuxGccRoot()
+	linuxGlibcRoot := LinuxGlibcRoot()
 	depsPhony := ctx.CreateNinjaPhonyOnce(android.CNPOArgs{
 		Name: "linuxX8664LdFlagsDeps",
 		Globs: []string{
-			filepath.Join(linuxGccRoot, "sysroot/usr/lib/*"),
-			filepath.Join(linuxGccRoot, "lib/gcc", linuxGccTriple, linuxGccVersion, "*"),
-			filepath.Join(linuxGccRoot, linuxGccTriple, "lib64", "*"),
+			filepath.Join(linuxGlibcRoot, "sysroot/usr/lib/*"),
 		},
 	})
 	return FlagsWithDeps{
 		Flags: []string{
 			"-m64",
-			"-B" + linuxGccRoot + "/lib/gcc/" + linuxGccTriple + "/" + linuxGccVersion,
-			"-L" + linuxGccRoot + "/lib/gcc/" + linuxGccTriple + "/" + linuxGccVersion,
-			"-L" + linuxGccRoot + "/" + linuxGccTriple + "/lib64",
 		},
 		Deps: android.Paths{depsPhony},
 	}
 }
 
 func init() {
-	pctx.StaticVariable("LinuxGccVersion", linuxGccVersion)
-	pctx.StaticVariable("LinuxGlibcVersion", linuxGlibcVersion)
-
-	pctx.SourcePathVariable("LinuxGccRoot", LinuxGccRoot())
-	pctx.SourcePathVariable("NullGccRoot", NullGccRoot())
-
-	pctx.StaticVariable("LinuxGccTriple", linuxGccTriple)
+	pctx.SourcePathVariable("LinuxGlibcRoot", LinuxGlibcRoot())
+	pctx.SourcePathVariable("NullGccRoot", NullLibcRoot())
 
 	pctx.StaticVariable("LinuxLdflags", strings.Join(linuxLdflags, " "))
 	pctx.StaticVariable("LinuxGlibcCflags", strings.Join(linuxGlibcCflags, " "))
@@ -423,22 +399,10 @@ func init() {
 // outside of the workspace, resulting in errors with Siso.  By choosing a
 // location within the workspace but outside of ${OUT_DIR}, the build cannot
 // add anything inside of the sysroot. b/508262840
-func NullGccRoot() string {
+func NullLibcRoot() string {
 	return "prebuilts/gcc/linux-x86/host/NULL"
 }
 
-func LinuxGccRoot() string {
-	shortVersion := linuxGlibcVersion
-	if p := strings.Split(linuxGccVersion, "."); len(p) > 2 {
-		shortVersion = strings.Join(p[:2], ".")
-	}
-	return fmt.Sprintf("prebuilts/gcc/linux-x86/host/x86_64-linux-glibc%s-%s", linuxGlibcVersion, shortVersion)
-}
-
-func LinuxGccVersion() string {
-	return linuxGccVersion
-}
-
-func LinuxGccTriple() string {
-	return linuxGccTriple
+func LinuxGlibcRoot() string {
+	return "prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8"
 }

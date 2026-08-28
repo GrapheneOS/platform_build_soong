@@ -59,9 +59,8 @@ var (
 				`    --package ${package}`,
 				`    --cache ${in}`,
 				`    --out ${gendir}`,
-				`    ${lazy_init_flag}`,
 			),
-		}, "gendir", "mode", "package", "lazy_init_flag")
+		}, "gendir", "mode", "package")
 
 	// For rust_aconfig_library: Generate Rust library
 	rustRule = pctx.AndroidStaticRule("rust_aconfig_library",

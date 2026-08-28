@@ -82,8 +82,8 @@ var (
 		"-ldl",
 		"-lpthread",
 		"-lm",
-		"-lgcc_s",
 		"-Wl,--compress-debug-sections=zstd",
+		"-nostdlib++",
 	}
 
 	deviceGlobalRustFlags = []string{
@@ -208,14 +208,6 @@ func GetRustVersion(ctx android.PathContext) string {
 	panic("Invalid GetRustPrebuiltsVersion: " + ver)
 }
 
-func LinuxGccRoot() string {
-	return cc_config.LinuxGccRoot()
-}
-
-func LinuxGccVersion() string {
-	return cc_config.LinuxGccVersion()
-}
-
-func LinuxGccTriple() string {
-	return cc_config.LinuxGccTriple()
+func LinuxGlibcRoot() string {
+	return cc_config.LinuxGlibcRoot()
 }

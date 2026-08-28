@@ -260,9 +260,6 @@ var (
 	CpIfChanged     = pctx.HostTool("cp_if_changed")
 	Zip2zip         = pctx.HostTool("zip2zip")
 
-	// TODO(b/475013705): Check in prebuilt diff and use that instead
-	Diff = pctx.PathInterposerTool("diff")
-
 	bashHostToolFunc = func(isSh bool) func(ctx PathContext) blueprint.HostToolParams {
 		symlinkName := "bash"
 		if isSh {
@@ -329,6 +326,7 @@ var (
 	Bzip2   = pctx.HostToolFunc(prebuiltSymlinkHostTool("bzip2", "bzip2"))
 	Xz      = pctx.HostToolFunc(prebuiltSymlinkHostTool("xz", "xz"))
 	Xzcat   = pctx.HostToolFunc(prebuiltSymlinkHostTool("xzcat", "xz"))
+	Diff    = pctx.HostToolFunc(prebuiltSymlinkHostTool("diff", "diff"))
 )
 
 var commonToyboxSymlinks = map[string]blueprint.HostTool{
@@ -405,6 +403,7 @@ var specialHostTools = map[string]blueprint.HostTool{
 	"awk":     Awk,
 	"bash":    Bash,
 	"bzip2":   Bzip2,
+	"diff":    Diff,
 	"openssl": Openssl,
 	"python":  Python,
 	"python3": Python3,

@@ -459,8 +459,6 @@ func (compiler *baseCompiler) cfgFlags(ctx ModuleContext, flags Flags) Flags {
 	return flags
 }
 
-var gccSOnceKey = android.NewOnceKey("gcc_s_once")
-
 func CommonDefaultFlags(ctx android.ModuleContext, toolchain config.Toolchain, flags Flags) Flags {
 	flags.GlobalRustFlags = flags.GlobalRustFlags.AppendNoDeps(config.GlobalRustFlags...)
 	flags.GlobalRustFlags = flags.GlobalRustFlags.Append(toolchain.ToolchainRustFlags(ctx))

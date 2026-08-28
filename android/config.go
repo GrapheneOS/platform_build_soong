@@ -1078,12 +1078,7 @@ func (c *config) HostToolAndDepsPathsFromHostToolName(ctx ModuleContext, toolNam
 		return toolPath, deps, orderOnlys, true
 	}
 
-	// 2. Check if the tool is a path interposer tool
-	if isPathInterposerTool(toolName) {
-		return PathForArbitraryOutput(ctx, ".path", toolName), pathInterposerToolDeps(ctx, toolName), pathInterposerToolOrderOnlys(ctx, toolName), true
-	}
-
-	// 3. Check if the tool is a host tool
+	// 2. Check if the tool is a host tool
 	ctx.VisitDirectDepsProxyWithTag(HostToolDepTag, func(dep ModuleProxy) {
 		if dep.Name() == toolName {
 			commonModuleInfo := OtherModuleProviderOrDefault(ctx, dep, CommonModuleInfoProvider)
@@ -2700,6 +2695,7 @@ var (
 	mainlineApexContributionBuildFlagsToApexNames = map[string]string{
 		"RELEASE_APEX_CONTRIBUTIONS_ADBD":                    "com.android.adbd",
 		"RELEASE_APEX_CONTRIBUTIONS_ADSERVICES":              "com.android.adservices",
+		"RELEASE_APEX_CONTRIBUTIONS_ADSERVICES_TVP":          "",
 		"RELEASE_APEX_CONTRIBUTIONS_APPSEARCH":               "com.android.appsearch",
 		"RELEASE_APEX_CONTRIBUTIONS_ART":                     "com.android.art",
 		"RELEASE_APEX_CONTRIBUTIONS_BLUETOOTH":               "com.android.bt",

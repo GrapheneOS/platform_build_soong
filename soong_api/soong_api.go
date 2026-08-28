@@ -686,7 +686,7 @@ func (c *soongApiSingleton) exportRecords(ctx android.SingletonContext, records 
 		wg.Add(1)
 		go func(idx int, chunk []SoongApiModuleRecord) {
 			defer wg.Done()
-			fileName := fmt.Sprintf("modules-%d.json", idx)
+			fileName := fmt.Sprintf("modules-%03d.json", idx)
 
 			// 1. JSON Serialization
 			jsonData, err := json.Marshal(chunk)

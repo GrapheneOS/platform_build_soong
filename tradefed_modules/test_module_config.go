@@ -453,6 +453,7 @@ func (m *testModuleConfigModule) generateManifestAndConfig(ctx android.ModuleCon
 		TestSuites:                m.tradefedProperties.Test_suites,
 		MainFile:                  m.manifest,
 		MainFileStem:              fmt.Sprintf("UNUSED-%s", *m.Base),
+		TestModuleConfigBase:      proptools.String(m.tradefedProperties.Base),
 		MainFileExt:               mainFileExt,
 		ConfigFile:                m.testConfig,
 		CompatibilitySupportFiles: m.supportFiles.Paths(),

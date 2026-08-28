@@ -15,7 +15,9 @@
 package testsuites
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -70,6 +72,7 @@ func testSuiteFilesFactory() android.Singleton {
 type testSuiteFiles struct{}
 
 func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
+	bonsai := loadBonsaiFilter(ctx)
 	hostOutTestCases := android.PathForHostInstall(ctx, "testcases")
 	// regularInstalledFiles maps from test suite name -> all installed files from all modules
 	// in the suite. These are the regular "installed" files used prevelantly in soong, not specific
@@ -105,6 +108,35 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 		"cts-sdv",
 	}
 
+	var totalModulesEvaluated int
+	prunedModules := make(map[string]bool)
+	retainedModules := make(map[string]bool)
+
+	// First pass: Identify base modules required by retained test_module_config modules.
+	// If a derived test module is retained, its base module must never be pruned.
+	requiredBaseModules := make(map[string]bool)
+	baseMap := make(map[string]string)
+	ctx.VisitAllModuleProxies(func(m android.ModuleProxy) {
+		if tsm, ok := android.OtherModuleProvider(ctx, m, android.TestSuiteInfoProvider); ok {
+			if tsm.TestModuleConfigBase != "" {
+				baseMap[m.Name()] = tsm.TestModuleConfigBase
+				if !bonsai.isPruned(m.Name()) {
+					requiredBaseModules[tsm.TestModuleConfigBase] = true
+				}
+			}
+		}
+	})
+	// Transitively propagate base module requirements for chained test_module_config definitions.
+	for changed := true; changed; {
+		changed = false
+		for mod, base := range baseMap {
+			if requiredBaseModules[mod] && !requiredBaseModules[base] {
+				requiredBaseModules[base] = true
+				changed = true
+			}
+		}
+	}
+
 	ctx.VisitAllModuleProxies(func(m android.ModuleProxy) {
 		commonInfo := android.OtherModuleProviderOrDefault(ctx, m, android.CommonModuleInfoProvider)
 		var makeName string
@@ -118,7 +150,16 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 		}
 
 		if tsm, ok := android.OtherModuleProvider(ctx, m, android.TestSuiteInfoProvider); ok {
+			totalModulesEvaluated++
 			installFilesProvider := android.GetInstallFilesCommon(commonInfo)
+
+			isBaseRequired := requiredBaseModules[m.Name()]
+
+			if !isBaseRequired && bonsai.isPruned(m.Name()) {
+				prunedModules[m.Name()] = true
+				return
+			}
+			retainedModules[m.Name()] = true
 
 			for _, testSuite := range tsm.TestSuites {
 				regularInstalledFiles[testSuite] = append(regularInstalledFiles[testSuite], installFilesProvider.InstallFiles...)
@@ -292,8 +333,24 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 	ctx.Phony("ravenwood-tests", ravenwoodZip, ravenwoodListZip)
 	ctx.DistForGoal("ravenwood-tests", ravenwoodZip, ravenwoodListZip)
 
+	generatedPlaceholders := make(map[string]bool)
+	var prunedMacroSuites []string
+	var emptySuitesWithPlaceholder []string
 	for _, testSuiteConfig := range allTestSuiteConfigs {
-		files := allTestSuiteInstalls[testSuiteConfig.name]
+		if bonsai.isSuitePruned(testSuiteConfig.name) {
+			prunedMacroSuites = append(prunedMacroSuites, testSuiteConfig.name)
+			continue
+		}
+		files := slices.Clone(allTestSuiteInstalls[testSuiteConfig.name])
+		if len(files) == 0 && bonsai.enabled {
+			emptySuitesWithPlaceholder = append(emptySuitesWithPlaceholder, testSuiteConfig.name)
+			targetDst := android.PathForHostInstall(ctx, "testcases", testSuiteConfig.name, "placeholder.config")
+			if !generatedPlaceholders[targetDst.String()] {
+				generatePlaceholderConfig(ctx, targetDst)
+				generatedPlaceholders[targetDst.String()] = true
+			}
+			files = append(files, targetDst)
+		}
 		sharedLibs := testInstalledSharedLibs[testSuiteConfig.name]
 		packageTestSuite(ctx, testSuiteModules[testSuiteConfig.name], files, sharedLibs, testSuiteConfig, hostSharedLibs[testSuiteConfig.name], seenSymlinks)
 	}
@@ -303,11 +360,39 @@ func (t *testSuiteFiles) GenerateBuildActions(ctx android.SingletonContext) {
 		if suite.SourceSuite != "" {
 			sourceSuite = suite.SourceSuite
 		}
-		buildCompatibilitySuitePackage(ctx, suite, slices.Clone(allTestSuiteInstalls[sourceSuite]), testSuiteModules[sourceSuite], slices.Clone(testInstalledSharedLibs[sourceSuite]), sourceSuite, compatSubdirs[sourceSuite])
+		if bonsai.isSuitePruned(sourceSuite) && bonsai.isSuitePruned(suite.Name) {
+			prunedMacroSuites = append(prunedMacroSuites, suite.Name)
+			continue
+		}
+		files := slices.Clone(allTestSuiteInstalls[sourceSuite])
+		if len(files) == 0 && bonsai.enabled {
+			emptySuitesWithPlaceholder = append(emptySuitesWithPlaceholder, suite.Name)
+			subdir := compatSubdirs[sourceSuite]
+			if subdir == "" {
+				subdir = fmt.Sprintf("android-%s", sourceSuite)
+			}
+			targetDst := android.PathForHostInstall(ctx, sourceSuite, subdir, "testcases", "placeholder.config")
+			if !generatedPlaceholders[targetDst.String()] {
+				generatePlaceholderConfig(ctx, targetDst)
+				generatedPlaceholders[targetDst.String()] = true
+			}
+			files = append(files, targetDst)
+		}
+		buildCompatibilitySuitePackage(ctx, suite, files, testSuiteModules[sourceSuite], slices.Clone(testInstalledSharedLibs[sourceSuite]), sourceSuite, compatSubdirs[sourceSuite])
 		if suite.Name == "cts" {
 			generateCtsCoverageReports(ctx, allTestSuiteSrcs)
 		}
 	}
+
+	reportGoals := []string{"test_suites"}
+	for _, config := range allTestSuiteConfigs {
+		reportGoals = append(reportGoals, config.name)
+	}
+	for _, suite := range allCompatibilitySuitePackages {
+		reportGoals = append(reportGoals, suite.Name)
+	}
+
+	writeBonsaiPruningReport(ctx, bonsai, totalModulesEvaluated, prunedModules, retainedModules, prunedMacroSuites, emptySuitesWithPlaceholder, reportGoals)
 }
 
 type apiReportType int
@@ -331,6 +416,9 @@ func (a apiReportType) String() string {
 // The cts test suite will generate reports with "cts-api-map". It needs test suite dependencies
 // and api.xml files to analyze jar files. Finally dist the report as build goal "cts-api-coverage".
 func generateCtsCoverageReports(ctx android.SingletonContext, allTestSuiteSrcs map[string]android.Paths) {
+	if len(allTestSuiteSrcs["cts"]) == 0 {
+		return
+	}
 	hostOutApiMap := android.PathForHostInstall(ctx, "cts-api-map")
 	allApiMapFile := make(map[string]android.InstallPath)
 	ctsReportModules := []string{"cts", "cts-v-host"}
@@ -556,17 +644,17 @@ type sharedLibForSymlink struct {
 // Gather shared library dependencies of host tests that are not installed algonside the test.
 // These common dependencies are installed in testcases/lib[64]/ (to reduce duplication).
 // Host-cross variants are excluded from the results.
-func gatherCommonHostSharedLibsForSymlinks(ctx android.SingletonContext, suite string) map[string][]sharedLibForSymlink {
+func gatherCommonHostSharedLibsForSymlinks(ctx android.SingletonContext, suite string, modules []android.ModuleProxy) map[string][]sharedLibForSymlink {
 	hostOut32And64 := android.PathForHostInstall(ctx, "lib").String()
 	moduleNameToCommonHostSharedLibs := make(map[string][]sharedLibForSymlink)
-	ctx.VisitAllModuleProxies(func(m android.ModuleProxy) {
+	for _, m := range modules {
 		commonInfo := android.OtherModuleProviderOrDefault(ctx, m, android.CommonModuleInfoProvider)
 		testInfo := android.OtherModuleProviderOrDefault(ctx, m, android.TestSuiteInfoProvider)
 		if commonInfo.SkipInstall || !commonInfo.Host || !android.InList(suite, testInfo.TestSuites) {
-			return
+			continue
 		}
 		if commonInfo.Target.HostCross {
-			return
+			continue
 		}
 		installFilesProvider := android.GetInstallFilesCommon(commonInfo)
 		for _, transitive := range installFilesProvider.TransitiveInstallFiles.ToList() {
@@ -579,35 +667,52 @@ func gatherCommonHostSharedLibsForSymlinks(ctx android.SingletonContext, suite s
 				})
 			}
 		}
-	})
+	}
 	return moduleNameToCommonHostSharedLibs
 }
 
 const (
-	bonsaiSentinelDisabled  = "#DISABLED"
-	bonsaiSentinelDenylist  = "#MODE:DENYLIST"
-	bonsaiSentinelAllowlist = "#MODE:ALLOWLIST"
+	bonsaiSentinelDisabled         = "#DISABLED"
+	bonsaiSentinelDenylist         = "#MODE:DENYLIST"
+	bonsaiSentinelAllowlist        = "#MODE:ALLOWLIST"
+	bonsaiSentinelReferencedSuites = "#REFERENCED_SUITES:"
 )
 
 type bonsaiFilterInfo struct {
-	enabled    bool
-	isDenylist bool
-	modules    map[string]bool
+	enabled          bool
+	isDenylist       bool
+	modules          map[string]bool
+	referencedSuites map[string]bool
 }
 
-func loadBonsaiFilter(ctx android.SingletonContext) *bonsaiFilterInfo {
-	filterFile := filepath.Join(ctx.Config().OutDir(), "bonsai_filter.txt")
-	data, err := android.ReadFile(ctx, filterFile)
-	if err != nil {
-		ctx.Errorf("failed to read bonsai filter at %s: %v", filterFile, err)
-		return &bonsaiFilterInfo{}
-	}
+var bonsaiFilterOnceKey = android.NewOnceKey("BonsaiFilter")
 
-	return loadBonsaiFilterFromData(string(data))
+func loadBonsaiFilter(ctx android.SingletonContext) *bonsaiFilterInfo {
+	return ctx.Config().Once(bonsaiFilterOnceKey, func() interface{} {
+		filterFile := filepath.Join(ctx.Config().OutDir(), "bonsai_filter.txt")
+		data, err := android.ReadFile(ctx, filterFile)
+		if err != nil {
+			if !os.IsNotExist(err) {
+				ctx.Errorf("failed to read bonsai filter at %s: %v", filterFile, err)
+			}
+			return &bonsaiFilterInfo{}
+		}
+
+		return loadBonsaiFilterFromData(string(data))
+	}).(*bonsaiFilterInfo)
+}
+
+func SetTestBonsaiFilter(config android.Config, content string) {
+	config.Once(bonsaiFilterOnceKey, func() interface{} {
+		return loadBonsaiFilterFromData(content)
+	})
 }
 
 func loadBonsaiFilterFromData(data string) *bonsaiFilterInfo {
-	info := &bonsaiFilterInfo{modules: make(map[string]bool)}
+	info := &bonsaiFilterInfo{
+		modules:          make(map[string]bool),
+		referencedSuites: make(map[string]bool),
+	}
 	for _, line := range strings.Split(data, "\n") {
 		line = strings.TrimSpace(line)
 		switch {
@@ -619,6 +724,13 @@ func loadBonsaiFilterFromData(data string) *bonsaiFilterInfo {
 		case line == bonsaiSentinelAllowlist:
 			info.enabled = true
 			info.isDenylist = false
+		case strings.HasPrefix(line, bonsaiSentinelReferencedSuites):
+			suites := strings.TrimPrefix(line, bonsaiSentinelReferencedSuites)
+			for _, s := range strings.Split(suites, ",") {
+				if s = strings.TrimSpace(s); s != "" {
+					info.referencedSuites[s] = true
+				}
+			}
 		case strings.HasPrefix(line, "#"):
 			continue
 		default:
@@ -630,6 +742,62 @@ func loadBonsaiFilterFromData(data string) *bonsaiFilterInfo {
 	return info
 }
 
+type bonsaiPruningReport struct {
+	BonsaiEnabled              bool     `json:"bonsai_enabled"`
+	FilterMode                 string   `json:"filter_mode"`
+	TotalModulesEvaluated      int      `json:"total_modules_evaluated"`
+	PrunedModulesCount         int      `json:"pruned_modules_count"`
+	RetainedModulesCount       int      `json:"retained_modules_count"`
+	PrunedModules              []string `json:"pruned_modules,omitempty"`
+	PrunedMacroSuites          []string `json:"pruned_macro_suites,omitempty"`
+	EmptySuitesWithPlaceholder []string `json:"empty_suites_with_placeholder,omitempty"`
+}
+
+func writeBonsaiPruningReport(
+	ctx android.SingletonContext,
+	bonsai *bonsaiFilterInfo,
+	totalEvaluated int,
+	prunedModules map[string]bool,
+	retainedModules map[string]bool,
+	prunedMacroSuites []string,
+	emptySuites []string,
+	reportGoals []string) {
+
+	if !bonsai.enabled && totalEvaluated == 0 {
+		return
+	}
+
+	mode := "NONE"
+	if bonsai.enabled {
+		if bonsai.isDenylist {
+			mode = "DENYLIST"
+		} else {
+			mode = "ALLOWLIST"
+		}
+	}
+
+	report := bonsaiPruningReport{
+		BonsaiEnabled:              bonsai.enabled,
+		FilterMode:                 mode,
+		TotalModulesEvaluated:      totalEvaluated,
+		PrunedModulesCount:         len(prunedModules),
+		RetainedModulesCount:       len(retainedModules),
+		PrunedModules:              android.SortedKeys(prunedModules),
+		PrunedMacroSuites:          android.SortedUniqueStrings(prunedMacroSuites),
+		EmptySuitesWithPlaceholder: android.SortedUniqueStrings(emptySuites),
+	}
+
+	data, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		return
+	}
+
+	reportPath := android.PathForIntermediates(ctx, "bonsai_pruning_report.json")
+	android.WriteFileRuleVerbatim(ctx, reportPath, string(data))
+
+	ctx.DistForGoalsWithFilename(android.SortedUniqueStrings(reportGoals), reportPath, "bonsai_pruning_report.json")
+}
+
 func (b *bonsaiFilterInfo) isPruned(moduleName string) bool {
 	if b == nil || !b.enabled {
 		return false
@@ -638,6 +806,16 @@ func (b *bonsaiFilterInfo) isPruned(moduleName string) bool {
 		return b.modules[moduleName]
 	}
 	return !b.modules[moduleName]
+}
+
+func (b *bonsaiFilterInfo) isSuitePruned(suiteName string) bool {
+	if b == nil || !b.enabled || len(b.referencedSuites) == 0 {
+		return false
+	}
+	if suiteName == "general-tests" {
+		return false
+	}
+	return !b.referencedSuites[suiteName]
 }
 
 // TODO(b/549906615): Remove placeholder.config generation once Tradefed gracefully handles empty test suites.
@@ -797,7 +975,7 @@ func packageTestSuite(
 	}
 
 	if suiteConfig.includeCommonHostSharedLibsSymlinksInMainZip {
-		commonHostSharedLibsForSymlinks := gatherCommonHostSharedLibsForSymlinks(ctx, suiteConfig.name)
+		commonHostSharedLibsForSymlinks := gatherCommonHostSharedLibsForSymlinks(ctx, suiteConfig.name, modules)
 		for _, moduleName := range android.SortedKeys(commonHostSharedLibsForSymlinks) {
 			var symlinksForModuleTarget []android.Path
 			for _, common := range commonHostSharedLibsForSymlinks[moduleName] {

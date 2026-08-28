@@ -3612,7 +3612,7 @@ func (c *Module) DepsMutator(actx android.BottomUpMutatorContext) {
 		depTag := libraryDependencyTag{Kind: staticLibraryDependency, staticUnwinder: true}
 		actx.AddVariationDependencies([]blueprint.Variation{
 			{Mutator: "link", Variation: "static"},
-		}, depTag, staticUnwinder(actx))
+		}, depTag, "libunwind")
 	}
 
 	// shared lib names without the #version suffix

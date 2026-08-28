@@ -45,9 +45,6 @@ type CcAconfigLibraryProperties struct {
 	// "force-read-only": to generate force-read-only mode version of the library
 	// an error will be thrown if the mode is not supported
 	Mode *string
-
-	// whether to use lazy initialization for the C++ flag provider
-	Lazy_init *bool
 }
 
 type CcAconfigLibraryCallbacks struct {
@@ -151,20 +148,6 @@ func (this *CcAconfigLibraryCallbacks) GeneratorBuildActions(ctx cc.ModuleContex
 		ctx.PropertyErrorf("mode", "%q is not a supported mode", mode)
 	}
 
-	// Determine if lazy initialization should be enabled for the C++ flag provider.
-	// When lazy initialization is enabled, flag providers are instantiated on first flag access
-	// instead of executing static initializers during library load (.init_array), eliminating
-	// boot time regressions and private dirty memory overhead.
-	lazyInit := proptools.BoolDefault(this.properties.Lazy_init, false)
-	if !lazyInit && mode == "production" && ctx.Config().GetBuildFlagBool("RELEASE_ACONFIG_CPP_LAZY_INIT") {
-		lazyInit = true
-	}
-
-	lazyInitFlag := ""
-	if lazyInit {
-		lazyInitFlag = "--lazy-init"
-	}
-
 	ctx.Build(pctx, android.BuildParams{
 		Rule:  cppRule,
 		Input: declarations.IntermediateCacheOutputPath,
@@ -174,10 +157,9 @@ func (this *CcAconfigLibraryCallbacks) GeneratorBuildActions(ctx cc.ModuleContex
 		},
 		Description: "cc_aconfig_library",
 		Args: map[string]string{
-			"gendir":         this.generatedDir.String(),
-			"mode":           mode,
-			"package":        declarations.Package,
-			"lazy_init_flag": lazyInitFlag,
+			"gendir":  this.generatedDir.String(),
+			"mode":    mode,
+			"package": declarations.Package,
 		},
 	})
 
