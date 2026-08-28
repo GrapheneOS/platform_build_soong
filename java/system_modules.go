@@ -53,7 +53,7 @@ func RegisterSystemModulesBuildComponents(ctx android.RegistrationContext) {
 var (
 	jarsTosystemModules = pctx.AndroidStaticRule("jarsTosystemModules", blueprint.RuleParams{
 		Command2: blueprint.NewCommand(
-			android.Rm, ` -rf ${outDir} ${workDir} && `,
+			android.Rm, ` -rf ${baseOutDir}/* ${workDir}/* && `,
 			android.Mkdir, ` -p ${workDir}/jmod && `,
 			`${moduleInfoJavaPath} java.base $in > ${workDir}/module-info.java && `,
 			config.JavacCmdTool, ` --system=none --patch-module=java.base=${classpath} ${workDir}/module-info.java && `,
@@ -69,7 +69,8 @@ var (
 			// when the jdk.internal.module is absent from java.base (as it is here).
 			`${config.JlinkCmd} --module-path ${workDir}/jmod --add-modules java.base --output ${outDir} `,
 			`  --disable-plugin system-modules && `,
-			android.Rm, ` -rf ${workDir} && `,
+			android.Rm, ` -rf ${workDir}/* && `,
+			android.Touch, ` ${workDirStamp} ${baseOutDirStamp} && `,
 			android.Cp, ` ${config.JrtFsJar} ${outDir}/lib/`,
 		),
 		CommandDeps: []string{
@@ -86,7 +87,7 @@ var (
 			android.ZipInfo,
 		},
 	},
-		"classpath", "outDir", "workDir")
+		"classpath", "outDir", "workDir", "workDirStamp", "baseOutDir", "baseOutDirStamp")
 
 	// Dependency tag that causes the added dependencies to be added as java_header_libs
 	// to the sdk/module_exports/snapshot. Dependencies that are added automatically via this tag are
@@ -95,14 +96,20 @@ var (
 )
 
 func TransformJarsToSystemModules(ctx android.ModuleContext, jars android.Paths) (android.Path, android.Paths) {
-	outDir := android.PathForModuleOut(ctx, "system")
+	// The baseOutDir and the stamp files are so that ninja with landlock
+	// sandboxing considers these directories writable.
+	baseOutDir := android.PathForModuleOut(ctx, "jarsToSystemModulesOut")
+	baseOutDirStamp := baseOutDir.Join(ctx, "stamp.txt")
+	outDir := baseOutDir.Join(ctx, "system")
 	workDir := android.PathForModuleOut(ctx, "modules")
-	outputFile := android.PathForModuleOut(ctx, "system/lib/modules")
+	workDirStamp := workDir.Join(ctx, "stamp.txt")
 	outputs := android.WritablePaths{
-		outputFile,
-		android.PathForModuleOut(ctx, "system/lib/jrt-fs.jar"),
-		android.PathForModuleOut(ctx, "system/release"),
+		outDir.Join(ctx, "lib/modules"),
+		outDir.Join(ctx, "lib/jrt-fs.jar"),
+		outDir.Join(ctx, "release"),
 	}
+
+	allOutputs := append(outputs, baseOutDirStamp, workDirStamp)
 
 	// Dynamic shared libraries required by jarsTosystemModules to execute inside the sandbox.
 	jarsTosystemModulesImplicitsDir := filepath.Join("prebuilts/build-tools", ctx.Config().PrebuiltOS(), "lib64")
@@ -120,13 +127,16 @@ func TransformJarsToSystemModules(ctx android.ModuleContext, jars android.Paths)
 	ctx.Build(pctx, android.BuildParams{
 		Rule:        jarsTosystemModules,
 		Description: "system modules",
-		Outputs:     outputs,
+		Outputs:     allOutputs,
 		Inputs:      jars,
 		Implicit:    jarsTosystemModulesImplicitsPhony,
 		Args: map[string]string{
-			"classpath": strings.Join(jars.Strings(), ":"),
-			"workDir":   workDir.String(),
-			"outDir":    outDir.String(),
+			"classpath":       strings.Join(jars.Strings(), ":"),
+			"workDir":         workDir.String(),
+			"workDirStamp":    workDirStamp.String(),
+			"outDir":          outDir.String(),
+			"baseOutDir":      baseOutDir.String(),
+			"baseOutDirStamp": baseOutDirStamp.String(),
 		},
 	})
 

@@ -419,7 +419,8 @@ func createJavaHostTool(ctx android.PathContext, name string, jh string) bluepri
 	if ok {
 		var expectedContents strings.Builder
 		for _, dep := range deps {
-			expectedContents.WriteString("../" + dep)
+			expectedContents.WriteString("../")
+			expectedContents.WriteString(dep)
 			expectedContents.WriteString("\n")
 			depsPaths = append(depsPaths, filepath.Join(jh, dep))
 		}
@@ -430,6 +431,10 @@ func createJavaHostTool(ctx android.PathContext, name string, jh string) bluepri
 			panic(fmt.Errorf("%s does not match expected contents\n", remoteToolchainInputsFile))
 		}
 	}
+
+	// This file is not necessary, but you get "Failed to open shared archive file"
+	// warnings in sandboxed builds without it.
+	depsPaths = append(depsPaths, filepath.Join(jh, "lib/server/classes.jsa"))
 
 	return blueprint.HostToolParams{
 		Name:  name,

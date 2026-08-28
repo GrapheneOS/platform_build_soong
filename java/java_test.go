@@ -3711,5 +3711,5 @@ func TestApiLibraryUnbundledBuildJava9(t *testing.T) {
 	m := result.ModuleForTests(t, "foo.stubs.from-text", "android_common")
 	javac := m.Rule("javac")
 	android.AssertStringDoesContain(t, "javac command system modules", javac.Args["bootClasspath"],
-		`--system=out/soong/.intermediates/prebuilts/sdk/sdk_public_30_system_modules/android_common/system`)
+		`--system=out/soong/.intermediates/prebuilts/sdk/sdk_public_30_system_modules/android_common/jarsToSystemModulesOut/system`)
 }
