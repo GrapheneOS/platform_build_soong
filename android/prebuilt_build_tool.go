@@ -102,6 +102,8 @@ func (t *prebuiltBuildTool) GenerateAndroidBuildActions(ctx ModuleContext) {
 	SetProvider(ctx, PrebuiltSourceInfoProvider, PrebuiltSourceInfo{
 		Srcs: toolSrcs,
 	})
+
+	ctx.SetOutputFiles(toolSrcs, "")
 }
 
 func (t *prebuiltBuildTool) MakeVars(ctx MakeVarsModuleContext) []ModuleMakeVarsValue {
@@ -124,7 +126,7 @@ func NewPrebuiltBuildTool() Module {
 	module := &prebuiltBuildTool{}
 	module.AddProperties(&module.properties)
 	InitSingleSourcePrebuiltModule(module, &module.properties, "Src")
-	InitAndroidArchModule(module, HostSupportedNoCross, MultilibFirst)
+	InitAndroidArchModule(module, HostSupported, MultilibFirst)
 	InitDefaultableModule(module)
 
 	return module
