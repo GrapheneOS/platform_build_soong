@@ -80,12 +80,6 @@ func (afdo *afdo) flags(ctx ModuleContext, flags Flags) Flags {
 		return flags
 	}
 
-	if c, ok := ctx.Module().(*Module); ok {
-		if c.bundleStatic() {
-			return flags
-		}
-	}
-
 	if afdo.Properties.Afdo || afdo.Properties.AfdoDep {
 		// Emit additional debug info for AutoFDO
 		flags.Local.CFlags = flags.Local.CFlags.PrependNoDeps("-fdebug-info-for-profiling")
@@ -167,7 +161,7 @@ func afdoPropagateViaDepTag(tag blueprint.DependencyTag) bool {
 	if isLibTag {
 		return libTag.static()
 	} else {
-		return tag == objDepTag || tag == reuseObjTag || tag == staticVariantTag
+		return tag == objDepTag || tag == reuseObjTag || tag == staticVariantTag || tag == bundleDepTag
 	}
 }
 
@@ -230,7 +224,7 @@ func (a *afdoTransitionMutator) Mutate(ctx android.BottomUpMutatorContext, varia
 		if variation == "" {
 			// The empty variation is either a module that has enabled AFDO for itself, or the non-AFDO
 			// variant of a dependency.
-			if m.afdo.afdoEnabled() && !m.staticLibrary() && !m.Host() {
+			if m.afdo.afdoEnabled() && !m.staticLibrary() && !m.bundleStatic() && !m.Host() {
 				m.afdo.addDep(ctx, ctx.ModuleName())
 			}
 		} else {

@@ -600,6 +600,56 @@ func TestBundleLibrary_AfdoDisabled(t *testing.T) {
 	}
 }
 
+func TestBundleLibrary_AfdoEnabled(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		PrepareForTestWithFdoProfile,
+		prepareForCcTest,
+		android.FixtureAddTextFile("fdo_profiles_package/libbundle.afdo", ""),
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.AfdoProfiles = []string{
+				"libbundle://fdo_profiles_package:libbundle_afdo",
+			}
+		}),
+		android.FixtureMergeEnv(map[string]string{
+			"SOONG_GENERATE_AFDO_PROFILES": "true",
+		}),
+		android.MockFS{
+			"fdo_profiles_package/Android.bp": []byte(`
+				fdo_profile {
+					name: "libbundle_afdo",
+					profile: "libbundle.afdo",
+				}
+			`),
+		}.AddToFixture(),
+	).RunTestWithBp(t, `
+		cc_library_bundle {
+			name: "libbundle",
+			bundled_libs: ["libfoo"],
+			afdo: true,
+		}
+
+		cc_library {
+			name: "libfoo",
+			srcs: ["foo.c"],
+			system_shared_libs: [],
+		}
+	`)
+
+	libbundle := result.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+	libfooSharedBundleAfdo := result.ModuleForTests(t, "libfoo", "android_arm64_armv8-a_shared_bundle_afdo-libbundle")
+	libfooStaticAfdo := result.ModuleForTests(t, "libfoo", "android_arm64_armv8-a_static_afdo-libbundle")
+
+	android.AssertHasDirectDep(t, result, libbundle.Module(), libfooSharedBundleAfdo.Module())
+	android.AssertHasDirectDep(t, result, libfooSharedBundleAfdo.Module(), libfooStaticAfdo.Module())
+
+	// libfoo(static) should receive -fprofile-sample-use from libbundle.afdo
+	cflagsBundled := libfooStaticAfdo.Output("obj/foo.o").Args["cFlags"]
+	if !strings.Contains(cflagsBundled, "-fprofile-sample-use=fdo_profiles_package/libbundle.afdo") {
+		t.Errorf("expected AFDO to be enabled for bundled library variant, but cflags did not contain -fprofile-sample-use: %q", cflagsBundled)
+	}
+}
+
 func TestBundleLibrary_SharedOnly(t *testing.T) {
 	t.Parallel()
 	bp := `
