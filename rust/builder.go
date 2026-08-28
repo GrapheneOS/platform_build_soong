@@ -42,6 +42,9 @@ var (
 			Rspfile:        "${out}.clang.rsp",
 			RspfileContent: "${crtBegin} ${earlyLinkFlags} ${linkFlags} ${crtEnd}",
 			Remote:         blueprint.RemoteEnabled,
+			// Some rust actions were OOM'ing on the standard builders, use java16 for the increased memory
+			// moreso than the cores. However on eng builds with codegen-units=16 the cores also help.
+			RemotePlatform: blueprint.RemotePlatformJava16,
 		},
 		"rustcFlags", "linkerScriptFlags", "earlyLinkFlags", "linkFlags", "libFlags", "crtBegin", "crtEnd", "emitType", "envVars", "soongSrcsFile")
 
