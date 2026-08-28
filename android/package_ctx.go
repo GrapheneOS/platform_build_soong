@@ -21,8 +21,6 @@ import (
 
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/proptools"
-
-	"android/soong/ui/build/paths"
 )
 
 // PackageContext is a wrapper for blueprint.PackageContext that adds
@@ -343,38 +341,4 @@ func (p PackageContext) PrebuiltClangToolsBin(name string, prebuiltDeps []string
 			Deps:  deps,
 		}
 	})
-}
-
-var pathInterposerToolDeps = func(ctx PathContext, name string) Paths {
-	return Paths{
-		PathForArbitraryOutput(ctx, ".path", name),
-		PathForArbitraryOutput(ctx, ".path_interposer"),
-	}
-}
-
-var pathInterposerToolOrderOnlys = func(ctx PathContext, name string) Paths {
-	return Paths{
-		PathForArbitraryOutput(ctx, ".path_interposer_origpath"),
-	}
-}
-
-func (p PackageContext) PathInterposerTool(name string) blueprint.HostTool {
-	return p.HostToolFunc(func(ctx PathContext) blueprint.HostToolParams {
-		return blueprint.HostToolParams{
-			Name:       name,
-			Value:      PathForArbitraryOutput(ctx, ".path", name).String(),
-			Deps:       pathInterposerToolDeps(ctx, name).Strings(),
-			OrderOnlys: pathInterposerToolOrderOnlys(ctx, name).Strings(),
-		}
-	})
-}
-
-func isPathInterposerTool(toolName string) bool {
-	if toolName != "diff" {
-		// Diff is the only remaining path interposer tool we need, and it
-		// will be removed as well once some bugs are fixed in the toybox version.
-		return false
-	}
-	val, ok := paths.Configuration[toolName]
-	return ok && InList(val, []paths.PathConfig{paths.Allowed, paths.LinuxOnlyPrebuilt})
 }
