@@ -343,7 +343,6 @@ func (c *Cmd) wrapSandbox() {
 	if c.config.Environment().IsEnvTrue("SOONG_SISO_NETWORK") && c.config.NinjaCommand() == NINJA_SISO {
 		// We are delegating control of the networking jail to Siso.
 		sandboxArgs = append(sandboxArgs, "-N")
-		sandboxArgs = append(sandboxArgs, "-R", "/etc/resolv.conf")
 	} else if c.Sandbox.AllowBuildBrokenUsesNetwork && c.config.BuildBrokenUsesNetwork() {
 		c.ctx.Printf("AllowBuildBrokenUsesNetwork: %v", c.Sandbox.AllowBuildBrokenUsesNetwork)
 		c.ctx.Printf("BuildBrokenUsesNetwork: %v", c.config.BuildBrokenUsesNetwork())
