@@ -387,6 +387,52 @@ func TestBundleLibrary_DependencyAmongBundledLibs(t *testing.T) {
 	// No error expected
 }
 
+func TestBundleLibrary_KatiWithoutSoongSystemImage(t *testing.T) {
+	t.Parallel()
+	bp := `
+		cc_library {
+			name: "libfoo",
+			srcs: ["foo.c"],
+		}
+
+		cc_library_bundle {
+			name: "libbundle",
+			root_modules: ["libroot"],
+		}
+
+		cc_library {
+			name: "libroot",
+			srcs: ["root.c"],
+			shared_libs: ["libfoo"],
+		}
+	`
+
+	// Case 1: Kati is enabled, but Soong system image is not used (e.g. brya / Make-based packaging).
+	// The bundle should not collect any modules for bundling.
+	resultKatiMake := android.GroupFixturePreparers(
+		prepareForCcTest,
+		android.FixtureModifyConfig(android.SetKatiEnabledForTests),
+	).RunTestWithBp(t, bp)
+
+	bundleKatiMake := resultKatiMake.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+	assertNotLinked(t, bundleKatiMake, "libfoo.a")
+	assertHasNoOutput(t, resultKatiMake, bundleKatiMake.Module(), "libfoo.so")
+
+	// Case 2: Kati is enabled, AND Soong system image is used (e.g. cuttlefish / aosp_cf).
+	// The bundle should collect root modules and bundled dependencies, and install symlinks normally.
+	resultSoongImage := android.GroupFixturePreparers(
+		prepareForCcTest,
+		android.FixtureModifyConfig(android.SetKatiEnabledForTests),
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.UseSoongSystemImage = BoolPtr(true)
+		}),
+	).RunTestWithBp(t, bp)
+
+	bundleSoongImage := resultSoongImage.ModuleForTests(t, "libbundle", "android_arm64_armv8-a_shared")
+	assertLinked(t, bundleSoongImage, "libfoo.a")
+	assertHasSymlinkOutput(t, resultSoongImage, bundleSoongImage.Module(), "lib64/libfoo.so", "libbundle.so")
+}
+
 func TestBundleLibrary_NativeBridgeNotSupported(t *testing.T) {
 	t.Parallel()
 	android.GroupFixturePreparers(
