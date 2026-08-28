@@ -100,10 +100,15 @@ var (
 	// Used by gensrcs when there is more than 1 shard to merge the outputs
 	// of each shard into a zip file.
 	gensrcsMerge = pctx.AndroidStaticRule("gensrcsMerge", blueprint.RuleParams{
-		Command2:       blueprint.NewCommand(android.SoongZip, " -o ${tmpZip} @${tmpZip}.rsp && ", android.ZipSync, " -d ${genDir} ${tmpZip}"),
-		Rspfile:        "${tmpZip}.rsp",
+		Command2: blueprint.NewCommand(
+			android.SoongZip, " -o ${tmpZip} @${genDir}.rsp && ",
+			android.ZipSync, " -d ${genDir} ${tmpZip} && ",
+			android.Rm, " ${tmpZip} && ",
+			android.Touch, " ${stampFile}",
+		),
+		Rspfile:        "${genDir}.rsp",
 		RspfileContent: "${zipArgs}",
-	}, "tmpZip", "genDir", "zipArgs")
+	}, "tmpZip", "stampFile", "genDir", "zipArgs")
 )
 
 func init() {
@@ -860,16 +865,19 @@ func (g *Module) generateCommonBuildActions(ctx android.ModuleContext) {
 
 	if len(copyFrom) > 0 {
 		// Create a rule that zips all the per-shard directories into a single zip and then
-		// uses zipsync to unzip it into the final directory.
+		// uses zipsync to unzip it into the final directory. The stamp file is just so
+		// that landlock sandboxing considers the directory writable.
+		stampFile := android.PathForModuleGen(ctx, g.subDir+"_stamp.txt")
 		ctx.Build(pctx, android.BuildParams{
 			Rule:        gensrcsMerge,
 			Implicits:   copyFrom,
-			Outputs:     outputFiles,
+			Outputs:     append(outputFiles, stampFile),
 			Description: "merge shards",
 			Args: map[string]string{
-				"zipArgs": zipArgs.String(),
-				"tmpZip":  android.PathForModuleGen(ctx, g.subDir+".zip").String(),
-				"genDir":  android.PathForModuleGen(ctx, g.subDir).String(),
+				"zipArgs":   zipArgs.String(),
+				"stampFile": stampFile.String(),
+				"tmpZip":    android.PathForModuleGen(ctx, g.subDir+".zip").String(),
+				"genDir":    android.PathForModuleGen(ctx, g.subDir).String(),
 			},
 		})
 	}
