@@ -17,7 +17,6 @@ package android
 import (
 	"fmt"
 	"path/filepath"
-	"slices"
 	"sort"
 
 	"github.com/google/blueprint"
@@ -777,25 +776,15 @@ func (p *PackagingBase) CopySpecsToDirs(ctx ModuleContext, builder *RuleBuilder,
 		return entries
 	}
 
+	seenDir := make(map[string]bool)
+
 	dirs := make([]WritableDirectoryPath, 0, len(dirsToSpecs))
-	for dir := range dirsToSpecs {
+	for dir, _ := range dirsToSpecs {
 		dirs = append(dirs, dir)
 	}
 	sort.Slice(dirs, func(i, j int) bool {
 		return dirs[i].String() < dirs[j].String()
 	})
-
-	type destDirInfo struct {
-		destDir      string
-		batchCopies  Paths
-		singleCopies []PackagingSpec
-		symlinks     []PackagingSpec
-		executables  []string
-		extraZips    []PackagingSpec
-	}
-
-	destDirsMap := make(map[string]*destDirInfo)
-	var destDirOrder []string
 
 	for _, dir := range dirs {
 		specs := dirsToSpecs[dir]
@@ -804,83 +793,27 @@ func (p *PackagingBase) CopySpecsToDirs(ctx ModuleContext, builder *RuleBuilder,
 			destPath := filepath.Join(dir.String(), ps.relPathInPackage)
 			destDir := filepath.Dir(destPath)
 			entries = append(entries, ps.relPathInPackage)
-
-			info, ok := destDirsMap[destDir]
-			if !ok {
-				info = &destDirInfo{destDir: destDir}
-				destDirsMap[destDir] = info
-				destDirOrder = append(destDirOrder, destDir)
+			if _, ok := seenDir[destDir]; !ok {
+				seenDir[destDir] = true
+				builder.Command().BuiltTool("mkdir").Textf(" -p %s", destDir)
 			}
-
-			if ps.symlinkTarget != "" {
-				info.symlinks = append(info.symlinks, ps)
-			} else if filepath.Base(ps.srcPath.String()) == ps.FileName() {
-				info.batchCopies = append(info.batchCopies, ps.srcPath)
+			if ps.symlinkTarget == "" {
+				cmd := builder.Command().BuiltTool("cp").Text(ctx.Config().CpPreserveSymlinksFlags())
+				if preserveTimestamps {
+					cmd.Flag("-p")
+				}
+				cmd.Input(ps.srcPath).Text(destPath)
 			} else {
-				info.singleCopies = append(info.singleCopies, ps)
+				builder.Command().BuiltTool("ln").Textf(" -sf %s %s", ps.symlinkTarget, destPath)
 			}
-
 			if ps.executable {
-				info.executables = append(info.executables, destPath)
+				builder.Command().BuiltTool("chmod").Textf(" a+x %s", destPath)
 			}
 			if ps.extraZip.Valid() {
-				info.extraZips = append(info.extraZips, ps)
+				builder.Command().BuiltTool("zipsync").
+					Textf("--keep-existing-files -d '%s'", destDir).
+					Input(ps.extraZip.Path())
 			}
-		}
-	}
-
-	sort.Strings(destDirOrder)
-
-	// 1. Batch mkdir -p for all unique destination directories
-	for chunk := range slices.Chunk(destDirOrder, 100) {
-		cmd := builder.Command().BuiltTool("mkdir").Flag("-p")
-		for _, d := range chunk {
-			cmd.Text(d)
-		}
-	}
-
-	// 2. For each destination directory, emit coalesced copy and other commands
-	for _, destDir := range destDirOrder {
-		info := destDirsMap[destDir]
-
-		// Batch copy regular files where src basename matches destination filename
-		for chunk := range slices.Chunk(info.batchCopies, 200) {
-			cmd := builder.Command().BuiltTool("cp").Text(ctx.Config().CpPreserveSymlinksFlags())
-			if preserveTimestamps {
-				cmd.Flag("-p")
-			}
-			cmd.FlagWithArg("-t ", destDir).Inputs(chunk)
-		}
-
-		// Single copy for renamed files
-		for _, ps := range info.singleCopies {
-			cmd := builder.Command().BuiltTool("cp").Text(ctx.Config().CpPreserveSymlinksFlags())
-			if preserveTimestamps {
-				cmd.Flag("-p")
-			}
-			destPath := filepath.Join(destDir, ps.FileName())
-			cmd.Input(ps.srcPath).Text(destPath)
-		}
-
-		// Symlinks
-		for _, ps := range info.symlinks {
-			destPath := filepath.Join(destDir, ps.FileName())
-			builder.Command().BuiltTool("ln").Flag("-sf").Text(ps.symlinkTarget).Text(destPath)
-		}
-
-		// Batch chmod for executables
-		for chunk := range slices.Chunk(info.executables, 200) {
-			cmd := builder.Command().BuiltTool("chmod").Text("a+x")
-			for _, exePath := range chunk {
-				cmd.Text(exePath)
-			}
-		}
-
-		// Extra zips
-		for _, ps := range info.extraZips {
-			builder.Command().BuiltTool("zipsync").
-				Textf("--keep-existing-files -d '%s'", destDir).
-				Input(ps.extraZip.Path())
 		}
 	}
 
