@@ -1567,13 +1567,6 @@ func (c *RuleBuilderCommand) builtToolImpl(tool string, implicit bool) *RuleBuil
 		return c
 	}
 
-	if isPathInterposerTool(tool) {
-		addTool(PathForArbitraryOutput(ctx, ".path", tool))
-		c.ImplicitTool(PathForArbitraryOutput(ctx, ".path_interposer"))
-		c.OrderOnly(PathForArbitraryOutput(ctx, ".path_interposer_origpath"))
-		return c
-	}
-
 	addTool(ctx.Config().HostToolPath(ctx, tool))
 
 	transitiveInstallFiles := c.getToolTransitiveDeps(tool).Paths()

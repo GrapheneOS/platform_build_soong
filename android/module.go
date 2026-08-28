@@ -1095,8 +1095,8 @@ func (m *ModuleBase) baseDepsMutator(ctx BottomUpMutatorContext) {
 
 	if ctx.Host() {
 		for _, tool := range m.baseProperties.Runtime_host_tool_deps {
-			// filter out any tools that are toybox tools or path interposer tools
-			if _, ok := GetSpecialHostTool(tool); ok || isPathInterposerTool(tool) {
+			// filter out any prebuilt or toybox tools
+			if _, ok := GetSpecialHostTool(tool); ok {
 				continue
 			}
 			ctx.AddHostToolDependencies(tool)
