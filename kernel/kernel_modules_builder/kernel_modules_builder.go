@@ -80,7 +80,15 @@ func main() {
 	}
 
 	if len(srcs16k) > 0 {
-		args = append(args, "-P", "16k-mode")
+		load16kFile := filepath.Join(outDir, "16k_modules.load")
+		var load16kContents strings.Builder
+		for _, mod := range srcs16k {
+			load16kContents.WriteString(filepath.Base(mod))
+			load16kContents.WriteString("\n")
+		}
+		must(os.WriteFile(load16kFile, []byte(load16kContents.String()), 0o644))
+
+		args = append(args, "-P", "16k-mode", "-e", "modules.load", "-f", load16kFile)
 		for _, mod := range srcs16k {
 			args = append(args, "-f", mod)
 		}

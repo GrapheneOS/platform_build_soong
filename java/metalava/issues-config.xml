@@ -40,5 +40,8 @@
 
     <!-- Prohibit hiding override of API method. -->
     <issue name="HidingApiMethodOverride" severity="error"/>
+
+    <!-- Treat malformed doc references as errors -->
+    <issue name="MalformedDocReference" severity="error"/>
   </issues>
 </config>

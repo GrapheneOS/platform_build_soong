@@ -372,6 +372,11 @@ var bundleExcludeRootDepTag = bundleRootDependencyTag{name: "exclude"}
 // linkerDeps of bundleLibraryDecorator adds the dependency from the bundle lib to the root modules.
 // Later, bundleDepsMutator traverse the transitive shared library dependencies from the root modules.
 func (bundle *bundleLibraryDecorator) linkerDeps(ctx DepsContext, deps Deps) Deps {
+	// Bundle doesn't work with make yet.
+	if !ctx.Config().UseSoongSystemImage() && ctx.Config().KatiEnabled() {
+		return bundle.libraryDecorator.linkerDeps(ctx, deps)
+	}
+
 	variations := append(ctx.Target().Variations(), ctx.Module().ImageVariation())
 	includeRoots := bundle.BundleProperties.Root_modules.GetOrDefault(ctx, nil)
 	excludeRoots := bundle.BundleProperties.Exclude_root_modules.GetOrDefault(ctx, nil)
@@ -535,6 +540,13 @@ func (bundle *bundleLibraryDecorator) link(ctx ModuleContext,
 
 // Installs the bundle along with the symlinks to the bundled libraries.
 func (bundle *bundleLibraryDecorator) install(ctx ModuleContext, file android.Path) {
+	// Skip install if bundle is empty.
+	if len(bundle.bundledLibNames) == 0 {
+		if c, ok := ctx.Module().(*Module); ok {
+			c.SkipInstall()
+		}
+		return
+	}
 	// Bundled libraries are overridden by the symlinks that point to the bundle
 	for _, symlink := range bundle.bundledLibNames {
 		ctx.PackageAbsoluteSymlinkWithHighPriority(bundle.baseInstaller.installDir(ctx), symlink, file.Base())
@@ -606,6 +618,10 @@ func bundleDepsMutator(ctx android.BottomUpMutatorContext) {
 	}
 	if c, ok := ctx.Module().(*Module); ok && c.ImageVariation().Variation == android.CoreVariation {
 		if b, ok := c.linker.(*bundleLibraryDecorator); ok {
+			// Bundle doesn't work with make yet.
+			if !ctx.Config().UseSoongSystemImage() && ctx.Config().KatiEnabled() {
+				return
+			}
 			// Calculate final bundle dependencies:
 			//   + Explicitly added bundled_libs
 			//   + Transitive shared_libs aggregated from root_modules
