@@ -1672,7 +1672,8 @@ func TestSystemOtherDex2oatDeps(t *testing.T) {
 
 	mod := result.ModuleForTests(t, "my_system_other_dex2oat", "android_common")
 	stagingRule := mod.Rule("create_system_other_staging")
-	android.AssertStringDoesContain(t, "staging rule should copy deps to staging dir", stagingRule.RuleParams.Command, "out/soong/.intermediates/my_system_other_dex2oat/android_common/merge/system_other/bin/foo")
+	android.AssertStringDoesContain(t, "staging rule should copy deps to staging dir", stagingRule.RuleParams.Command, "-t out/soong/.intermediates/my_system_other_dex2oat/android_common/merge/system_other/bin")
+	android.AssertStringDoesContain(t, "staging rule should include foo binary", stagingRule.RuleParams.Command, "out/soong/.intermediates/foo/android_arm64_armv8-a/foo")
 }
 
 func TestOtaRecoveryRamdiskVintfInstalls(t *testing.T) {
