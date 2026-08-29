@@ -357,7 +357,7 @@ func (f *filesystemCreator) createOtaRecoveryModules(ctx android.LoadHookContext
 		Pvmfw          *string
 		Dtbo           *string
 	}{
-		Stem:           proptools.StringPtr("ota_recovery_container.img"),
+		Stem:           proptools.StringPtr("ota_recovery.img"),
 		Boot:           proptools.StringPtr(generatedModuleName(ctx.Config(), "ota_recovery_boot_image")),
 		Init_boot:      proptools.StringPtr(initBootName),
 		Vendor_boot:    proptools.StringPtr(generatedModuleName(ctx.Config(), "ota_recovery_vendor_boot_image")),
