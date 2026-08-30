@@ -1137,14 +1137,33 @@ func generateDepStruct(deps map[string]*depCandidateProps, highPriorityDeps []st
 // Marking modules such as PRODUCT_PACKAGES mandatory ensures that the global has the correct values in
 // partial analysis.
 func fsPrePartialMutator(ctx android.BottomUpMutatorContext) {
-	if ctx.ModuleName() == "droid" {
-		userRequestedPartialAnalysisTargets := ctx.GetPartialAnalysisTargets()
-		isDroidRequestedByUser := android.InList("droid", userRequestedPartialAnalysisTargets) || // via sentinel
-			android.InList(generatedModuleName(ctx.Config(), "device"), userRequestedPartialAnalysisTargets) // via $product_generated_device
-		if isDroidRequestedByUser {
-			fsGenState := ctx.Config().Get(fsGenStateOnceKey).(*FsGenState)
-			ctx.AppendMandatoryAnalysisTargets(slices.Collect(maps.Keys(fsGenState.depCandidatesMap)))
-			ctx.AppendMandatoryAnalysisTargets(ctx.Config().ProductVariables().ProductHostPackages)
+	userRequestedPartialAnalysisTargets := ctx.GetPartialAnalysisTargets()
+	if len(userRequestedPartialAnalysisTargets) == 0 {
+		return
+	}
+	fsGenState := ctx.Config().Get(fsGenStateOnceKey).(*FsGenState)
+	isDroidRequestedByUser := android.InList("droid", userRequestedPartialAnalysisTargets) // via sentinel
+
+	if ctx.ModuleName() == "droid" && isDroidRequestedByUser {
+		ctx.AppendMandatoryAnalysisTargets(slices.Collect(maps.Keys(fsGenState.depCandidatesMap)))
+		ctx.AppendMandatoryAnalysisTargets(ctx.Config().ProductVariables().ProductHostPackages)
+	}
+
+	if _, inDepCandidates := fsGenState.depCandidatesMap[ctx.ModuleName()]; inDepCandidates && isDroidRequestedByUser {
+		// For override modules, mark the base module as mandatory.
+		// This is necesasry since fsgen uses the partition-tag of the base module
+		// to add the override module to the deps of the appropriate filesystem module (system, vendor, product, ...)
+		if override, ok := ctx.Module().(android.OverrideModule); ok {
+			base := override.GetOverriddenModuleName()
+			if strings.HasPrefix(base, "//") {
+				base = strings.Split(base, ":")[1]
+			}
+			ctx.AppendMandatoryAnalysisTargets([]string{base})
 		}
+		// Mark the required modules as mandatory.
+		// This is necessary so that required modules of `phony` modules do not get skipped by fsgen.
+		ctx.AppendMandatoryAnalysisTargets(ctx.Module().RequiredModuleNames(ctx))
+		ctx.AppendMandatoryAnalysisTargets(ctx.Module().HostRequiredModuleNames())
+		ctx.AppendMandatoryAnalysisTargets(ctx.Module().TargetRequiredModuleNames())
 	}
 }
