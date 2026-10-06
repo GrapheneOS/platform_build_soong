@@ -462,16 +462,7 @@ func (p *bucketProcessor) processBucket(bid string, apks []appInfo) error {
 			p.ctx.Fs.PullFiles([]dexopt_tools_lib.DevicePath{profilePath})
 		}
 
-		compilerFilter := p.defaultCompilerFilter
-		if compilerFilter == "" {
-			compilerFilter = "verify"
-		}
-		if p.speedApps[relPath] {
-			compilerFilter = "speed"
-		} else if hasProfile {
-			compilerFilter = "speed-profile"
-		}
-
+		compilerFilter := "speed"
 		targetSdkVersion := "10000"
 		var sharedLibraryDeps []string
 
