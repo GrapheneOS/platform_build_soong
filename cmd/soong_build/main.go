@@ -274,10 +274,9 @@ func runSoongOnlyBuild(ctx *android.Context) (string, []string) {
 	}
 }
 
-// soong_ui dumps the available environment variables to
-// soong.environment.available . Then soong_build itself is run with an empty
-// environment so that the only way environment variables can be accessed is
-// though this file, and thus ninja can track the dependency on it.
+// soong_ui writes build configuration variables to soong.environment.available
+// so Ninja can track them. Go runtime settings such as GOMEMLIMIT are passed
+// directly in the soong_build process environment.
 func parseAvailableEnv() shared.EnvFileData {
 	if availableEnvFile == "" {
 		fmt.Fprintf(os.Stderr, "--available_env not set\n")

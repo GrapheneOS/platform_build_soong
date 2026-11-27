@@ -324,6 +324,10 @@ func (pb PrimaryBuilderFactory) primaryBuilderInvocation(config Config) bootstra
 
 	commonArgs = append(commonArgs, "-l", filepath.Join(pb.config.FileListDir(), "Android.bp.list"))
 	invocationEnv := make(map[string]string)
+	// The Go runtime reads its memory limit at startup, before soong_build reads --available_env.
+	if limit := config.Environment().GetWithDefault("GOMEMLIMIT", ""); limit != "" {
+		invocationEnv["GOMEMLIMIT"] = limit
+	}
 	if pb.debugPort != "" {
 		//debug mode
 		commonArgs = append(commonArgs, "--delve_listen", pb.debugPort,
