@@ -282,6 +282,12 @@ func (a *aapt) aapt2Flags(ctx android.ModuleContext, sdkContext android.SdkConte
 
 	// Flags specified in Android.bp
 	linkFlags = append(linkFlags, a.aaptProperties.Aaptflags...)
+	if ctx.ModuleName() == "framework-res" {
+		// core/res/Android.bp passes this source-tree path to --stable-ids in aaptflags.
+		if stableIds := ctx.Config().VendorConfig("framework_res").String("stable_ids"); stableIds != "" {
+			linkDeps = append(linkDeps, android.PathForSource(ctx, stableIds))
+		}
+	}
 
 	linkFlags = append(linkFlags, "--enable-compact-entries", "--enable-sparse-encoding")
 
