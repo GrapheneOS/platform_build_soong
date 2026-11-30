@@ -88,7 +88,27 @@ func (m *dexpreoptSystemserverCheck) DepsMutator(ctx android.BottomUpMutatorCont
 		return
 	}
 
-	ctx.AddDependency(ctx.Module(), systemServerJarDepTag, global.AllSystemServerJars(ctx).CopyOfJars()...)
+	jars := global.AllSystemServerJars(ctx).CopyOfJars()
+	for i, jar := range jars {
+		jars[i] = systemServerJarDepName(ctx, jar)
+	}
+	ctx.AddDependency(ctx.Module(), systemServerJarDepTag, jars...)
+}
+
+// Returns the name to use for depending on the module of a system server jar. This module is in the
+// root namespace, but the jar can be defined in another Soong namespace that is exported to Make
+// through PRODUCT_SOONG_NAMESPACES, e.g. a prebuilt jar in the namespace of a device.
+func systemServerJarDepName(ctx android.BottomUpMutatorContext, jar string) string {
+	if ctx.OtherModuleExists(jar) {
+		return jar
+	}
+	for _, namespace := range ctx.Config().ExportedNamespaces() {
+		if name := "//" + namespace + ":" + jar; ctx.OtherModuleExists(name) {
+			return name
+		}
+	}
+	// Let the dependency resolution report the missing module.
+	return jar
 }
 
 func (m *dexpreoptSystemserverCheck) GenerateAndroidBuildActions(ctx android.ModuleContext) {
