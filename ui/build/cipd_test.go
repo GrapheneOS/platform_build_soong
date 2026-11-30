@@ -366,6 +366,7 @@ func TestStartCIPDProxyServer_AuthConfigExecution(t *testing.T) {
 		wantAclCheck       bool
 		wantAuthInfo       bool
 		wantADCFlagInProxy bool
+		wantProxyLogLevel  string
 	}{
 		{
 			name:               "skip_mode",
@@ -378,6 +379,7 @@ func TestStartCIPDProxyServer_AuthConfigExecution(t *testing.T) {
 			authConfig:         CIPD_AUTH_DISABLE,
 			wantAclCheck:       false,
 			wantADCFlagInProxy: false,
+			wantProxyLogLevel:  "error",
 		},
 		{
 			name:               "check_mode_success",
@@ -459,6 +461,14 @@ func TestStartCIPDProxyServer_AuthConfigExecution(t *testing.T) {
 			hasADCFlag := strings.Contains(lastLine, "-application-default-credentials=allow")
 			if hasADCFlag != tt.wantADCFlagInProxy {
 				t.Errorf("proxy call %q has ADC flag: %v, want: %v", lastLine, hasADCFlag, tt.wantADCFlagInProxy)
+			}
+
+			wantLogLevel := tt.wantProxyLogLevel
+			if wantLogLevel == "" {
+				wantLogLevel = "warning"
+			}
+			if !strings.Contains(lastLine, " -log-level "+wantLogLevel+" ") {
+				t.Errorf("proxy call %q does not have log level %q", lastLine, wantLogLevel)
 			}
 		})
 	}

@@ -167,9 +167,16 @@ func startCIPDProxyServer(ctx Context, config Config) *daemon {
 			}
 		}()
 
+		// With auth disabled, the proxy is meant to run in anonymous mode, which
+		// it reports with a pair of warnings on every start.
+		logLevel := "warning"
+		if config.cipdAuthConfig == CIPD_AUTH_DISABLE {
+			logLevel = "error"
+		}
+
 		cipdArgs := []string{
 			"proxy", "-proxy-policy", cipdProxyPolicyPath,
-			"-log-level", "warning",
+			"-log-level", logLevel,
 			"-read-only-cache-dir", absPath(ctx, "cipd_cache"),
 			"-unix-socket", addr.Name,
 		}
