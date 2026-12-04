@@ -704,6 +704,40 @@ func (m *moduleContext) requiresFullInstall() bool {
 	return true
 }
 
+var productCopyFilesDestsOnceKey = NewOnceKey("productCopyFilesDests")
+
+// Returns the destinations of PRODUCT_COPY_FILES, which are relative to PRODUCT_OUT.
+func productCopyFilesDests(config Config) map[string]bool {
+	return config.Once(productCopyFilesDestsOnceKey, func() interface{} {
+		dests := make(map[string]bool)
+		for _, copyFile := range config.productVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductCopyFiles {
+			// The format is src:dest[:owner]
+			if srcDest := strings.Split(copyFile, ":"); len(srcDest) >= 2 {
+				dests[filepath.Clean(srcDest[1])] = true
+			}
+		}
+		return dests
+	}).(map[string]bool)
+}
+
+// Tells whether the given file is installed by a PRODUCT_COPY_FILES entry in a Soong-only build.
+// The modules that are generated for PRODUCT_COPY_FILES take precedence over other modules when
+// the partition images are assembled, and the generated android_device module creates the rule
+// that copies the file to the full install path. Another rule for the same path is a duplicate
+// rule, which fails the whole build even when the module that it comes from isn't part of the
+// product. This is the Soong-only counterpart of PRODUCT_COPY_FILES overriding module install
+// rules in builds with BUILD_BROKEN_DUP_RULES.
+func (m *moduleContext) installedByProductCopyFiles(fullInstallPath InstallPath) bool {
+	if m.config.KatiEnabled() || m.Host() {
+		return false
+	}
+	dests := productCopyFilesDests(m.config)
+	if len(dests) == 0 {
+		return false
+	}
+	return dests[strings.TrimPrefix(InstallPathToOnDevicePath(m, fullInstallPath), "/")]
+}
+
 func (m *moduleContext) InstallFile(installPath InstallPath, name string, srcPath Path,
 	deps ...InstallPath) InstallPath {
 	return m.installFile(installPath, name, srcPath, deps, false, true, true, nil)
@@ -831,7 +865,9 @@ func (m *moduleContext) installFile(installPath InstallPath, name string, srcPat
 		m.module.base().hooks.runInstallHooks(m, srcPath, fullInstallPath, false)
 	}
 
-	if m.requiresFullInstall() {
+	requiresFullInstall := m.requiresFullInstall() && !m.installedByProductCopyFiles(fullInstallPath)
+
+	if requiresFullInstall {
 		deps = append(deps, InstallPaths(m.TransitiveInstallFiles.ToList())...)
 		if m.config.KatiEnabled() {
 			deps = append(deps, m.installedInitRcPaths...)
@@ -904,7 +940,7 @@ func (m *moduleContext) installFile(installPath InstallPath, name string, srcPat
 		m.installFiles = append(m.installFiles, fullInstallPath)
 	}
 
-	m.packageFile(fullInstallPath, srcPath, executable, m.requiresFullInstall(), extraZip)
+	m.packageFile(fullInstallPath, srcPath, executable, requiresFullInstall, extraZip)
 
 	if checkbuild {
 		if srcPath == nil {
