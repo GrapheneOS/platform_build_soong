@@ -870,8 +870,7 @@ func metalavaCmd(ctx android.ModuleContext, rule *android.RuleBuilder, srcs andr
 
 	cmd.BuiltTool("metalava").ImplicitTool(ctx.Config().HostJavaToolPath(ctx, "metalava.jar")).
 		Flag(config.MetalavaVmFlags).
-		Flag(config.MetalavaAddOpens).
-		Flag("-J-XX:+UseParallelGC")
+		Flag(config.MetalavaAddOpens)
 
 	if rule.IsHighMem() {
 		cmd.Flag("-J-Xmx8G")
