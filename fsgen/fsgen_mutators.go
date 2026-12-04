@@ -546,6 +546,23 @@ func collectDepsMutator(mctx android.BottomUpMutatorContext) {
 			appendDepIfAppropriate(mctx, fsGenState.fsDeps[installPartition], installPartition, android.NativeBridgeDisabled, mctx.ModuleName())
 		}
 	}
+	// The vendor and product variants of the modules that have a core variant too are named
+	// <module>.vendor and <module>.product in Make, see cc.GetSubnameProperty(). PRODUCT_PACKAGES
+	// uses these names to install such a variant without a module that depends on it.
+	if linkable, ok := m.(cc.LinkableInterface); ok && imageOk && linkable.HasNonSystemVariants() {
+		if _, ok := fsGenState.depCandidatesMap[mctx.ModuleName()+cc.VendorSuffix]; ok && image.VendorVariantNeeded(mctx) {
+			installPartition := "vendor"
+			if isEligibleForFsDeps(mctx) {
+				appendDepIfAppropriate(mctx, fsGenState.fsDeps[installPartition], installPartition, android.NativeBridgeDisabled, mctx.ModuleName())
+			}
+		}
+		if _, ok := fsGenState.depCandidatesMap[mctx.ModuleName()+cc.ProductSuffix]; ok && image.ProductVariantNeeded(mctx) {
+			installPartition := "product"
+			if isEligibleForFsDeps(mctx) {
+				appendDepIfAppropriate(mctx, fsGenState.fsDeps[installPartition], installPartition, android.NativeBridgeDisabled, mctx.ModuleName())
+			}
+		}
+	}
 
 	// store the map of module to (required,overrides) even if the module is not in PRODUCT_PACKAGES.
 	// the module might be installed transitively.
