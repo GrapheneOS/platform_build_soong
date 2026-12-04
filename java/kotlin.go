@@ -515,7 +515,7 @@ var kspProcessingRule = pctx.AndroidStaticRule("ksp",
 		Command2: blueprint.NewCommand(concat(`mkdir -p "$kspDir/out/java" "$kspDir/out/caches" "$kspDir/out/classes" "$kspDir/out/kotlin" "$kspDir/out/resources" && `,
 			kotlinZipSyncCmd, ` && `+
 				`PATH=${config.JavaToolchain}:$$PATH `+
-				`${config.JvmToolEnv} ${config.KotlinKspClientBinary} `+
+				`${config.JvmToolEnv} ${config.KotlinKspClientBinary} ${config.KspHeapFlags} `+
 				` -jvm-target=$kotlinJvmTarget `+
 				` -project-base-dir=. `+
 				` -module-name=$name `+
