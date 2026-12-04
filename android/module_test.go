@@ -402,6 +402,56 @@ func TestInstall(t *testing.T) {
 	assertOrderOnlys(symlinkRule("foo"))
 }
 
+func TestInstallOverriddenByProductCopyFiles(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires linux")
+	}
+	bp := `
+		deps {
+			name: "foo",
+			deps: ["bar"],
+		}
+
+		deps {
+			name: "bar",
+		}
+	`
+
+	result := GroupFixturePreparers(
+		prepareForModuleTests,
+		PrepareForTestWithArchMutator,
+		FixtureModifyProductVariables(func(variables FixtureProductVariables) {
+			variables.PartitionVarsForSoongMigrationOnlyDoNotUse.ProductCopyFiles = []string{
+				"vendor/prebuilt/bar:system/bar:owner",
+			}
+		}),
+	).RunTestWithBp(t, bp)
+
+	module := func(name string, host bool) TestingModule {
+		variant := "android_common"
+		if host {
+			variant = result.Config.BuildOSCommonTarget.String()
+		}
+		return result.ModuleForTests(t, name, variant)
+	}
+
+	installPath := func(name string) string {
+		return filepath.Join("out/target/product/test_device/system", name)
+	}
+
+	// The device file is installed by PRODUCT_COPY_FILES, the module must not create a second rule
+	// for it.
+	if params := module("bar", false).MaybeOutput(installPath("bar")); params.Rule != nil {
+		t.Errorf("unexpected install rule for %s", installPath("bar"))
+	}
+
+	// Other device files and host files aren't affected.
+	fooInstall := module("foo", false).Output(installPath("foo"))
+	AssertStringListDoesNotContain(t, "foo install rule orderonly dependencies",
+		fooInstall.OrderOnly.Strings(), installPath("bar"))
+	module("bar", true).Output("out/host/linux-x86/bar")
+}
+
 func TestInstallKatiEnabled(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("requires linux")
