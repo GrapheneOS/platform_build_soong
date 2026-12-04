@@ -64,7 +64,7 @@ var nonIncKotlinCmd = concat(android.Rm, ` -rf "$classesDir" "$headerClassesDir"
 		` --out_dir "$classesDir" --srcs "$out.rsp" --srcs "$srcJarDir/list"`+
 		` $commonSrcFilesArg --out "$kotlinBuildFile" && `+
 		`PATH=${config.JavaToolchain}:$$PATH `+
-		`${config.KotlincCmd} ${config.KotlincGlobalFlags} `+
+		`${config.JvmToolEnv} ${config.KotlincCmd} ${config.KotlincGlobalFlags} `+
 		` ${config.KotlincSuppressJDK9Warnings} ${config.KotlincHeapFlags} `+
 		` $kotlincFlags -jvm-target $kotlinJvmTarget $composePluginFlag $kotlincPluginFlags -Xbuild-file=$kotlinBuildFile `+
 		` -kotlin-home $emptyDir `+
@@ -137,7 +137,7 @@ var kotlinIncremental = pctx.AndroidStaticRule("kotlin-incremental", blueprint.R
 			`${config.GenKotlinBuildFileCmd} --classpath "$classpath" $friendPathsArg --name "$name"`+
 			` --out_dir "$classesDir" --srcs "$out.rsp" --srcs "$srcJarDir/list"`+
 			` $commonSrcFilesArg --out "$kotlinBuildFile" && `+
-			`${config.KotlinIncrementalClientBinary} ${config.KotlincGlobalFlags} `+
+			`${config.JvmToolEnv} ${config.KotlinIncrementalClientBinary} ${config.KotlincGlobalFlags} `+
 			` ${config.KotlincSuppressJDK9Warnings} ${config.KotlincHeapFlags} `+
 			` $kotlincFlags $composeEmbeddablePluginFlag $kotlincPluginFlags `+
 			` -jvm-target $kotlinJvmTarget -build-file=$kotlinBuildFile `+
@@ -515,7 +515,7 @@ var kspProcessingRule = pctx.AndroidStaticRule("ksp",
 		Command2: blueprint.NewCommand(concat(`mkdir -p "$kspDir/out/java" "$kspDir/out/caches" "$kspDir/out/classes" "$kspDir/out/kotlin" "$kspDir/out/resources" && `,
 			kotlinZipSyncCmd, ` && `+
 				`PATH=${config.JavaToolchain}:$$PATH `+
-				`${config.KotlinKspClientBinary} `+
+				`${config.JvmToolEnv} ${config.KotlinKspClientBinary} `+
 				` -jvm-target=$kotlinJvmTarget `+
 				` -project-base-dir=. `+
 				` -module-name=$name `+
@@ -595,7 +595,7 @@ var kaptStubs = pctx.AndroidStaticRule("kaptStubs",
 				` $friendPathsArg --name "$name" --srcs "$out.rsp" --srcs `+
 				` "$srcJarDir/list" $commonSrcFilesArg --out "$kotlinBuildFile" && `+
 				`PATH=${config.JavaToolchain}:$$PATH `+
-				`${config.KotlincCmd} ${config.KotlincGlobalFlags}`+
+				`${config.JvmToolEnv} ${config.KotlincCmd} ${config.KotlincGlobalFlags}`+
 				` ${config.KaptSuppressJDK9Warnings}`+
 				` ${config.KotlincSuppressJDK9Warnings} ${config.JavacHeapFlags}`+
 				` $kotlincFlags -Xplugin=${config.KotlinKaptJar}`+

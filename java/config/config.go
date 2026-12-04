@@ -60,6 +60,10 @@ var (
 	}
 )
 
+// JvmToolEnv is set for the JVM tools that use the most memory. Without it glibc makes up to
+// 8 malloc arenas per core for their native allocations, and each arena keeps freed memory.
+const JvmToolEnv = "MALLOC_ARENA_MAX=2"
+
 var (
 	JavacVmFlags    = strings.Join(javacVmFlagsList, " ")
 	MetalavaVmFlags = strings.Join(metalavaVmFlagsList, " ")
@@ -94,6 +98,8 @@ func init() {
 	android.RegisterSpecialHostTool("javac", JavacCmdTool)
 	android.RegisterSpecialHostTool("jar", JarCmdTool)
 	android.RegisterSpecialHostTool("javadoc", JavadocCmdTool)
+
+	pctx.StaticVariable("JvmToolEnv", JvmToolEnv)
 
 	pctx.StaticVariable("JavacHeapSize", "4096M")
 	pctx.StaticVariable("JavacHeapFlags", "-J-Xmx${JavacHeapSize}")

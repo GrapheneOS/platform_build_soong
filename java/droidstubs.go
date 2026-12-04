@@ -865,7 +865,7 @@ func metalavaCmd(ctx android.ModuleContext, rule *android.RuleBuilder, srcs andr
 	rule.Command().BuiltTool("mkdir").Flag("-p").Text(homeDir.String())
 
 	cmd := rule.Command()
-	cmd.FlagWithArg("ANDROID_PREFS_ROOT=", homeDir.String())
+	cmd.FlagWithArg("ANDROID_PREFS_ROOT=", homeDir.String()).Text(config.JvmToolEnv)
 	rule.ToolchainPaths(filepath.Dir(config.JavaCmd(ctx).String()))
 
 	cmd.BuiltTool("metalava").ImplicitTool(ctx.Config().HostJavaToolPath(ctx, "metalava.jar")).
