@@ -78,6 +78,7 @@ var moveDeltaStateFile = concat(android.Mv, ` $newStateFile $priorStateFile && `
 
 var kotlinc = pctx.AndroidStaticRule("kotlinc",
 	blueprint.RuleParams{
+		Pool:     android.HighMemPool,
 		Command2: blueprint.NewCommand(concat(inputDeltaCmd, ` && `, nonIncKotlinCmd, ` && `, moveDeltaStateFile)...),
 		CommandDeps: []string{
 			"${config.FindInputDeltaCmd}",
@@ -125,6 +126,7 @@ var kotlinJarSnapshot = pctx.AndroidStaticRule("kotlin-jar-snapshot", blueprint.
 })
 
 var kotlinIncremental = pctx.AndroidStaticRule("kotlin-incremental", blueprint.RuleParams{
+	Pool: android.HighMemPool,
 	Command2: blueprint.NewCommand(concat( // Incremental
 		inputDeltaCmd+` && `+
 			`. ${config.UsePartialCompileFile} && `+
@@ -509,6 +511,7 @@ var kspIncrementalClean = pctx.AndroidStaticRule("ksp-partialcompileclean",
 
 var kspProcessingRule = pctx.AndroidStaticRule("ksp",
 	blueprint.RuleParams{
+		Pool: android.HighMemPool,
 		Command2: blueprint.NewCommand(concat(`mkdir -p "$kspDir/out/java" "$kspDir/out/caches" "$kspDir/out/classes" "$kspDir/out/kotlin" "$kspDir/out/resources" && `,
 			kotlinZipSyncCmd, ` && `+
 				`PATH=${config.JavaToolchain}:$$PATH `+
@@ -581,6 +584,7 @@ var kspProcessingRule = pctx.AndroidStaticRule("ksp",
 
 var kaptStubs = pctx.AndroidStaticRule("kaptStubs",
 	blueprint.RuleParams{
+		Pool: android.HighMemPool,
 		Command2: blueprint.NewCommand(concat(
 			`rm -rf "$srcJarDir" "$kotlinBuildFile" "$kaptDir" && `+
 				`mkdir -p "$kaptDir/sources" "$kaptDir/classes" && `,

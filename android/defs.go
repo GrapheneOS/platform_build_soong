@@ -173,6 +173,9 @@ var (
 	midmemPool = blueprint.NewBuiltinPool("midmem_pool")
 )
 
+// HighMemPool is the pool of RuleBuilder.HighMem() for rules that are not made with RuleBuilder.
+var HighMemPool = highmemPool
+
 var (
 	initToyboxTool = func(name string) func(PathContext) blueprint.HostToolParams {
 		return func(pc PathContext) blueprint.HostToolParams {
