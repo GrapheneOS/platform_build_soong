@@ -188,6 +188,14 @@ type DeviceProperties struct {
 	// List of files to be added to the update package (img.zip) and target files zip.
 	Additional_update_package_files []string
 
+	// List of prebuilt images to be added to RADIO/ of the target files zip as is. This is the
+	// counterpart of the add-radio-file macro of the Make-based build.
+	Radio_files []string
+
+	// File with the variables for script/generate-release.sh and script/generate-delta.sh, added
+	// to the target files zip as META/env-for-generate-release.sh.
+	Generate_release_env_file string
+
 	// The zip file containing the dexopt symbols.
 	Dexopt_symbols_zip *string `android:"path"`
 
@@ -1232,6 +1240,12 @@ func (a *androidDevice) buildTargetFilesZip(ctx android.ModuleContext, allInstal
 		builder.Command().BuiltTool("mkdir").Flag("-p").Textf("%s/RADIO", targetFilesDir)
 		builder.Command().BuiltTool("cp").Flag("-t").Textf("%s/RADIO", targetFilesDir).Inputs(files)
 	}
+	if len(a.deviceProps.Radio_files) > 0 {
+		builder.Command().BuiltTool("mkdir").Flag("-p").Textf("%s/RADIO", targetFilesDir)
+		for _, file := range a.deviceProps.Radio_files {
+			builder.Command().BuiltTool("cp").Input(android.PathForSource(ctx, file)).Textf(" %s/RADIO/%s", targetFilesDir, filepath.Base(file))
+		}
+	}
 	if a.deviceProps.Pvmfw.Image != nil {
 		pvmfwImg := android.PathForModuleSrc(ctx, proptools.String(a.deviceProps.Pvmfw.Image))
 		builder.Command().BuiltTool("mkdir").Flag("-p").Textf("%s/PREBUILT_IMAGES/", targetFilesDir.String())
@@ -1620,6 +1634,10 @@ func (a *androidDevice) copyMetadataToTargetZip(ctx android.ModuleContext, build
 	builder.Command().BuiltTool("cat").Inputs(installedApexKeys).Textf(" >> %s/META/apexkeys.txt", targetFilesDir.String())
 	// apkcerts.txt
 	builder.Command().BuiltTool("cp").Input(a.apkCertsInfo).Textf(" %s/META/", targetFilesDir.String())
+	if a.deviceProps.Generate_release_env_file != "" {
+		builder.Command().BuiltTool("cp").Input(android.PathForSource(ctx, a.deviceProps.Generate_release_env_file)).
+			Textf(" %s/META/env-for-generate-release.sh", targetFilesDir.String())
+	}
 
 	// Copy fastboot-info.txt
 	if proptools.String(a.deviceProps.FastbootInfo) != "" {

@@ -1430,6 +1430,37 @@ func TestTargetFilesExtras(t *testing.T) {
 	android.AssertStringDoesContain(t, "Did not find copy command for target_files_extras", cmd, "cp bootloader.img out/soong/.intermediates/test_device/android_arm64_armv8-a/target_files_dir/SIGNED_PREBUILTS/bootloader.img")
 }
 
+func TestRadioFilesAndGenerateReleaseEnvFileInTargetFiles(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		fixture,
+		android.FixtureMergeMockFs(android.MockFS{
+			"vendor/foo/firmware/bootloader.img":     nil,
+			"vendor/foo/firmware/radio.img":          nil,
+			"vendor/foo/env-for-generate-release.sh": nil,
+		}),
+	).RunTestWithBp(t, `
+		android_device {
+			name: "test_device",
+			radio_files: [
+				"vendor/foo/firmware/bootloader.img",
+				"vendor/foo/firmware/radio.img",
+			],
+			generate_release_env_file: "vendor/foo/env-for-generate-release.sh",
+		}
+	`)
+
+	device := result.ModuleForTests(t, "test_device", "android_arm64_armv8-a")
+	cmd := device.Rule("target_files_dir").RuleParams.Command
+	targetFilesDir := "out/soong/.intermediates/test_device/android_arm64_armv8-a/target_files_dir"
+	android.AssertStringDoesContain(t, "Did not find copy command for the bootloader image", cmd,
+		"cp vendor/foo/firmware/bootloader.img  "+targetFilesDir+"/RADIO/bootloader.img")
+	android.AssertStringDoesContain(t, "Did not find copy command for the radio image", cmd,
+		"cp vendor/foo/firmware/radio.img  "+targetFilesDir+"/RADIO/radio.img")
+	android.AssertStringDoesContain(t, "Did not find copy command for generate_release_env_file", cmd,
+		"cp vendor/foo/env-for-generate-release.sh  "+targetFilesDir+"/META/env-for-generate-release.sh")
+}
+
 func TestTargetFilesExtras_InvalidDest(t *testing.T) {
 	t.Parallel()
 	android.GroupFixturePreparers(
