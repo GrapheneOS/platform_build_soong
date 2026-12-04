@@ -87,6 +87,9 @@ var (
 		"-J-XX:ReservedCodeCacheSize=128m",
 	}
 	dexerJavaVmFlagsList = []string{
+		// G1 keeps 40 to 70% of the heap free after a marking cycle otherwise.
+		"-JXX:MinHeapFreeRatio=10",
+		"-JXX:MaxHeapFreeRatio=20",
 		`-JXX:OnError="cat hs_err_pid%p.log"`,
 		"-JXX:CICompilerCount=6",
 		"-JXX:+UseDynamicNumberOfGCThreads",

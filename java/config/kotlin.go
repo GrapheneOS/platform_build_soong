@@ -84,7 +84,10 @@ func init() {
 		return strings.Join(suppressWarningsFlags, " ")
 	})
 
-	pctx.StaticVariable("KotlincGlobalFlags", strings.Join([]string{}, " "))
+	pctx.StaticVariable("KotlincGlobalFlags", strings.Join([]string{
+		// G1 otherwise grows the heap after every marking cycle to keep 40% of it free.
+		"-J-XX:MinHeapFreeRatio=10",
+	}, " "))
 	// Use KotlincKytheGlobalFlags to prevent kotlinc version skew issues between android and
 	// g3 kythe indexers.
 	// This is necessary because there might be instances of kotlin code in android
