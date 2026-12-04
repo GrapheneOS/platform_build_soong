@@ -2852,8 +2852,7 @@ func metalavaStubCmd(ctx android.ModuleContext, rule *android.RuleBuilder,
 
 	cmd.BuiltTool("metalava").ImplicitTool(ctx.Config().HostJavaToolPath(ctx, "metalava.jar")).
 		Flag(config.MetalavaVmFlags).
-		Flag("-J--add-opens=java.base/java.util=ALL-UNNAMED").
-		Flag("-J-XX:+UseParallelGC")
+		Flag("-J--add-opens=java.base/java.util=ALL-UNNAMED")
 
 	if rule.IsHighMem() {
 		cmd.Flag("-J-Xmx8G")
