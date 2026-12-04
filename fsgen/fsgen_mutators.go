@@ -447,6 +447,25 @@ func appendDepIfAppropriate(mctx android.BottomUpMutatorContext, deps *multilibD
 	}
 }
 
+// isDepCandidate returns whether PRODUCT_PACKAGES has the name, either as is or with the :32 or :64
+// suffix, which selects the 32-bit or the 64-bit variant of the module, if this variant is the
+// selected one.
+func (s *FsGenState) isDepCandidate(mctx android.BottomUpMutatorContext, name string) bool {
+	if _, ok := s.depCandidatesMap[name]; ok {
+		return true
+	}
+	switch mctx.Target().Arch.ArchType.Multilib {
+	case "lib32":
+		name += ":32"
+	case "lib64":
+		name += ":64"
+	default:
+		return false
+	}
+	_, ok := s.depCandidatesMap[name]
+	return ok
+}
+
 func isEligibleForFsDeps(mctx android.BottomUpMutatorContext) bool {
 	m := mctx.Module()
 	// Only add the module as dependency when:
@@ -502,7 +521,7 @@ func collectDepsMutator(mctx android.BottomUpMutatorContext) {
 		}
 	}
 
-	if _, ok := fsGenState.depCandidatesMap[moduleName]; ok {
+	if fsGenState.isDepCandidate(mctx, moduleName) {
 		installPartition := m.PartitionTag(mctx.DeviceConfig())
 		systemPartitionFalsePositive := installPartition == "system" && android.InList(m.ImageVariation().Variation, []string{
 			// cc/image.go marks some ramdisk and recovery modules as platform.
@@ -534,13 +553,13 @@ func collectDepsMutator(mctx android.BottomUpMutatorContext) {
 			appendDepIfAppropriate(mctx, fsGenState.fsDeps[installPartition], installPartition, android.NativeBridgeEnabled, mctx.ModuleName())
 		}
 	}
-	if _, ok := fsGenState.depCandidatesMap[mctx.ModuleName()+".vendor_ramdisk"]; ok && imageOk && image.VendorRamdiskVariantNeeded(mctx) {
+	if fsGenState.isDepCandidate(mctx, mctx.ModuleName()+".vendor_ramdisk") && imageOk && image.VendorRamdiskVariantNeeded(mctx) {
 		installPartition := "vendor_ramdisk"
 		if isEligibleForFsDeps(mctx) {
 			appendDepIfAppropriate(mctx, fsGenState.fsDeps[installPartition], installPartition, android.NativeBridgeDisabled, mctx.ModuleName())
 		}
 	}
-	if _, ok := fsGenState.depCandidatesMap[mctx.ModuleName()+".recovery"]; ok && imageOk && image.RecoveryVariantNeeded(mctx) {
+	if fsGenState.isDepCandidate(mctx, mctx.ModuleName()+".recovery") && imageOk && image.RecoveryVariantNeeded(mctx) {
 		installPartition := "recovery"
 		if isEligibleForFsDeps(mctx) {
 			appendDepIfAppropriate(mctx, fsGenState.fsDeps[installPartition], installPartition, android.NativeBridgeDisabled, mctx.ModuleName())
@@ -550,13 +569,13 @@ func collectDepsMutator(mctx android.BottomUpMutatorContext) {
 	// <module>.vendor and <module>.product in Make, see cc.GetSubnameProperty(). PRODUCT_PACKAGES
 	// uses these names to install such a variant without a module that depends on it.
 	if linkable, ok := m.(cc.LinkableInterface); ok && imageOk && linkable.HasNonSystemVariants() {
-		if _, ok := fsGenState.depCandidatesMap[mctx.ModuleName()+cc.VendorSuffix]; ok && image.VendorVariantNeeded(mctx) {
+		if fsGenState.isDepCandidate(mctx, mctx.ModuleName()+cc.VendorSuffix) && image.VendorVariantNeeded(mctx) {
 			installPartition := "vendor"
 			if isEligibleForFsDeps(mctx) {
 				appendDepIfAppropriate(mctx, fsGenState.fsDeps[installPartition], installPartition, android.NativeBridgeDisabled, mctx.ModuleName())
 			}
 		}
-		if _, ok := fsGenState.depCandidatesMap[mctx.ModuleName()+cc.ProductSuffix]; ok && image.ProductVariantNeeded(mctx) {
+		if fsGenState.isDepCandidate(mctx, mctx.ModuleName()+cc.ProductSuffix) && image.ProductVariantNeeded(mctx) {
 			installPartition := "product"
 			if isEligibleForFsDeps(mctx) {
 				appendDepIfAppropriate(mctx, fsGenState.fsDeps[installPartition], installPartition, android.NativeBridgeDisabled, mctx.ModuleName())
