@@ -61,6 +61,9 @@ func init() {
 	pctx.StaticVariable("KotlincHeapSize", "8192M")
 	pctx.StaticVariable("KotlincHeapFlags", "-J-Xmx${KotlincHeapSize}")
 
+	pctx.StaticVariable("KspHeapSize", "4096M")
+	pctx.StaticVariable("KspHeapFlags", "-J-Xmx${KspHeapSize}")
+
 	// These flags silence warnings seen when running kotlinc in OpenJDK9+
 	pctx.VariableFunc("KotlincSuppressJDK9Warnings", func(ctx android.PackageVarContext) string {
 		suppressWarningsFlags := []string{
