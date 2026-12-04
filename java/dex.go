@@ -326,7 +326,7 @@ var d8Inc = pctx.AndroidStaticRule("d8Inc",
 			`${config.IncrementalDexInputCmd} ` +
 			`--classesJar $in --dexTarget $out --deps $d8Deps --outputDir $outDir --packageOutputDir $outDir/packages && ` +
 			`PATH=${config.JavaToolchain}:$$PATH ` +
-			`${config.D8Cmd} ${config.D8Flags} $d8Flags --output $outDir --no-dex-input-jar $in --packages $out.rsp --mod-packages $out.inc.rsp --package-output $outDir/packages && ` +
+			`${config.JvmToolEnv} ${config.D8Cmd} ${config.D8Flags} $d8Flags --output $outDir --no-dex-input-jar $in --packages $out.rsp --mod-packages $out.inc.rsp --package-output $outDir/packages && ` +
 			`${config.SoongZipCmd} $zipFlags -o $outDir/classes.dex.jar -C $outDir -f "$outDir/classes*.dex" && ` +
 			`${config.MergeZipsCmd} -D -stripFile "**/*.class" $mergeZipsFlags $out $outDir/classes.dex.jar $in && ` +
 			`if [ -f "$out.input.pc_state.new" ]; then mv "$out.input.pc_state.new" "$out.input.pc_state" && ` +
@@ -369,12 +369,12 @@ var d8IncR8 = pctx.AndroidStaticRule("d8Incr8", blueprint.RuleParams{
 		`   test -n "$${f}" && test ! -f "$${f}" && mkdir -p "$$(dirname "$${f}")" && touch "$${f}" || true; ` +
 		` done && ` +
 		` ${config.IncrementalDexInputCmd} --classesJar $in --dexTarget $out --deps $d8Deps --outputDir $outDir --packageOutputDir $outDir/packages && ` +
-		` ${config.D8Cmd} ${config.D8Flags} $d8Flags --output $outDir --no-dex-input-jar $in --packages $out.rsp --mod-packages $out.inc.rsp --package-output $outDir/packages && ` +
+		` ${config.JvmToolEnv} ${config.D8Cmd} ${config.D8Flags} $d8Flags --output $outDir --no-dex-input-jar $in --packages $out.rsp --mod-packages $out.inc.rsp --package-output $outDir/packages && ` +
 		// outDepfile is expected as an output file but we don't use r8 in this branch
 		` touch ${outDepfile}; ` +
 		`else ` +
 		` rm -rf "$outDir" && mkdir -p "$outDir" && ` +
-		` ${config.R8Cmd} ${config.R8Flags} $r8Flags -injars $in --output $outDir ` +
+		` ${config.JvmToolEnv} ${config.R8Cmd} ${config.R8Flags} $r8Flags -injars $in --output $outDir ` +
 		` --no-data-resources ` +
 		` -printmapping ${outDict} ` +
 		` -printconfiguration ${outConfig} ` +
@@ -409,7 +409,7 @@ var d8 = pctx.AndroidStaticRule("d8",
 		Pool: android.HighMemPool,
 		Command: `rm -rf "$outDir" && mkdir -p "$outDir" && ` +
 			`PATH=${config.JavaToolchain}:$$PATH ` +
-			`${config.D8Cmd} ${config.D8Flags} $d8Flags --output $outDir --no-dex-input-jar $in && ` +
+			`${config.JvmToolEnv} ${config.D8Cmd} ${config.D8Flags} $d8Flags --output $outDir --no-dex-input-jar $in && ` +
 			`${config.SoongZipCmd} $zipFlags -o $outDir/classes.dex.jar -C $outDir -f "$outDir/classes*.dex" && ` +
 			`${config.MergeZipsCmd} -D -stripFile "**/*.class" $mergeZipsFlags $out $outDir/classes.dex.jar $in && ` +
 			`rm -f "$outDir"/classes*.dex "$outDir/classes.dex.jar"`,
@@ -452,9 +452,9 @@ var d8r8 = pctx.AndroidStaticRule("d8r8", blueprint.RuleParams{
 		` for f in "${outConfig}" "${outDict}" "${outUsage}" "${resourcesOutput}"; do ` +
 		`   test -n "$${f}" && test ! -f "$${f}" && mkdir -p "$$(dirname "$${f}")" && touch "$${f}" || true; ` +
 		` done && ` +
-		` ${config.D8Cmd} ${config.D8Flags} $d8Flags --output $outDir --no-dex-input-jar $in; ` +
+		` ${config.JvmToolEnv} ${config.D8Cmd} ${config.D8Flags} $d8Flags --output $outDir --no-dex-input-jar $in; ` +
 		`else ` +
-		` ${config.R8Cmd} ${config.R8Flags} $r8Flags -injars $in --output $outDir ` +
+		` ${config.JvmToolEnv} ${config.R8Cmd} ${config.R8Flags} $r8Flags -injars $in --output $outDir ` +
 		` --no-data-resources ` +
 		` -printmapping ${outDict} ` +
 		` -printconfiguration ${outConfig} ` +
@@ -487,7 +487,7 @@ var r8 = pctx.AndroidStaticRule("r8",
 			`rm -f "$outDict" && rm -f "$outConfig" && rm -rf "${outUsageDir}" && ` +
 			`mkdir -p $$(dirname ${outUsage}) && ` +
 			`PATH=${config.JavaToolchain}:$$PATH ` +
-			`${config.R8Cmd} ${config.R8Flags} $r8Flags -injars $in --output $outDir ` +
+			`${config.JvmToolEnv} ${config.R8Cmd} ${config.R8Flags} $r8Flags -injars $in --output $outDir ` +
 			`--no-data-resources ` +
 			`-printmapping ${outDict} ` +
 			`-printconfiguration ${outConfig} ` +
