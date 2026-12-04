@@ -812,6 +812,8 @@ func (f *filesystemCreator) createDeviceModule(
 		Vendor_exception_paths:               partitionVars.VendorExceptionPaths,
 		Vendor_exception_modules:             partitionVars.VendorExceptionModules,
 		Additional_update_package_files:      partitionVars.AdditionalUpdatePackageFiles,
+		Radio_files:                          partitionVars.RadioFiles,
+		Generate_release_env_file:            partitionVars.GenerateReleaseEnvFile,
 		Target_files_extras:                  targetFilesExtras,
 		Desktop_images:                       desktopImages,
 	}

@@ -737,6 +737,11 @@ type PartitionVariables struct {
 	AbOtaBootloaderPartitions  []string `json:",omitempty"`
 	BoardRadioImagePath        string   `json:",omitempty"`
 	BoardPrebuiltTzswImagePath string   `json:",omitempty"`
+	// Prebuilt images to add to RADIO/ of the target files package as is
+	RadioFiles []string `json:",omitempty"`
+
+	// File with the variables for script/generate-release.sh and script/generate-delta.sh
+	GenerateReleaseEnvFile string `json:",omitempty"`
 
 	// pvmfw stuff
 	BoardUsesPvmfwImage              bool   `json:",omitempty"`
