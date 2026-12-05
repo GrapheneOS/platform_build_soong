@@ -3017,6 +3017,7 @@ func (al *ApiLibrary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	al.kSnapshotFiles = make(map[string]android.Path)
 
 	rule := android.NewRuleBuilder(pctx, ctx).
+		MidMem().
 		Remote(android.RuleBuilderRemoteOptions{
 			Platform: blueprint.RemotePlatformJava16,
 		})

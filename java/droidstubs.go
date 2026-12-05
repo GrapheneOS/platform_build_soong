@@ -1014,6 +1014,9 @@ func (d *Droidstubs) commonMetalavaStubCmd(ctx android.ModuleContext, rule *andr
 	if BoolDefault(d.properties.High_mem, false) {
 		// This metalava run uses lots of memory, restrict the number of metalava jobs that can run in parallel.
 		rule.HighMem()
+	} else {
+		// The other metalava runs are much smaller, but many of them are ready to run at the same time.
+		rule.MidMem()
 	}
 
 	if params.stubConfig.generateStubs {
