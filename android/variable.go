@@ -716,6 +716,8 @@ type PartitionVariables struct {
 	InitBootSecurityPatch             string   `json:",omitempty"`
 	BoardIncludeDtbInBootimg          bool     `json:",omitempty"`
 	InternalKernelCmdline             []string `json:",omitempty"`
+	BoardKernelBase                   string   `json:",omitempty"`
+	BoardKernelPagesize               string   `json:",omitempty"`
 	BoardPrebuiltBootImage            string   `json:",omitempty"`
 	BoardKernelPath16k                string   `json:",omitempty"`
 	BoardPrebuiltDtboImage            string   `json:",omitempty"`

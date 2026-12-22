@@ -1137,6 +1137,12 @@ func (a *androidDevice) buildTargetFilesZip(ctx android.ModuleContext, allInstal
 		if bootImgInfo.Bootconfig != nil {
 			builder.Command().Textf("cp ").Input(bootImgInfo.Bootconfig).Textf(" %s/VENDOR_BOOT/vendor_bootconfig", targetFilesDir)
 		}
+		if bootImgInfo.Base != "" {
+			builder.Command().Textf("echo %s > %s/VENDOR_BOOT/base", proptools.ShellEscape(bootImgInfo.Base), targetFilesDir)
+		}
+		if bootImgInfo.Pagesize != "" {
+			builder.Command().Textf("echo %s > %s/VENDOR_BOOT/pagesize", proptools.ShellEscape(bootImgInfo.Pagesize), targetFilesDir)
+		}
 	}
 	if a.partitionProps.Vendor_kernel_boot_partition_name != nil {
 		bootImg := ctx.GetDirectDepProxyWithTag(proptools.String(a.partitionProps.Vendor_kernel_boot_partition_name), filesystemDepTag)

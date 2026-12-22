@@ -137,12 +137,20 @@ func (r BootimgInfo) Encode(ctx gobtools.EncContext, buf *bytes.Buffer) error {
 	if err = gobtools.EncodeBool(buf, r.IsPrebuilt); err != nil {
 		return err
 	}
+
+	if err = gobtools.EncodeString(buf, r.Base); err != nil {
+		return err
+	}
+
+	if err = gobtools.EncodeString(buf, r.Pagesize); err != nil {
+		return err
+	}
 	return err
 }
 
 func (r BootimgInfo) CustomHash(hasher *proptools.Hasher) error {
 	hasher.WriteString(":filesystem.BootimgInfo")
-	hasher.WriteInt(10)
+	hasher.WriteInt(12)
 	hasher.WriteString(":filesystem.bootImageType")
 	hasher.WriteString(":.int")
 	hasher.WriteUint64(uint64(int(r.Type)))
@@ -300,6 +308,10 @@ func (r BootimgInfo) CustomHash(hasher *proptools.Hasher) error {
 	} else {
 		hasher.WriteByte(0)
 	}
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.Base)
+	hasher.WriteString(":.string")
+	hasher.WriteString(r.Pagesize)
 	return nil
 }
 
@@ -382,6 +394,16 @@ func (r *BootimgInfo) Decode(ctx gobtools.EncContext, buf *bytes.Reader) error {
 	}
 
 	err = gobtools.DecodeBool(buf, &r.IsPrebuilt)
+	if err != nil {
+		return err
+	}
+
+	err = gobtools.DecodeString(buf, &r.Base)
+	if err != nil {
+		return err
+	}
+
+	err = gobtools.DecodeString(buf, &r.Pagesize)
 	if err != nil {
 		return err
 	}

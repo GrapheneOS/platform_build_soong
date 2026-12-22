@@ -209,6 +209,8 @@ func createVendorBootImage(ctx android.LoadHookContext, dtbImg dtbImg) (bool, []
 			Cmdline:                  cmdline,
 			Bootconfig:               vendorBootConfigImg,
 			Stem:                     proptools.StringPtr("vendor_boot.img"),
+			Base:                     proptools.StringPtr(partitionVariables.BoardKernelBase),
+			Pagesize:                 proptools.StringPtr(partitionVariables.BoardKernelPagesize),
 		},
 		&filesystem.CommonBootimgProperties{
 			Boot_image_type:             proptools.StringPtr("vendor_boot"),
@@ -264,6 +266,8 @@ func createVendorBootDebugImage(ctx android.LoadHookContext, dtbImg dtbImg, ramd
 			Cmdline:                  cmdline,
 			Bootconfig:               vendorBootConfigImg,
 			Stem:                     proptools.StringPtr("vendor_boot-debug.img"),
+			Base:                     proptools.StringPtr(partitionVariables.BoardKernelBase),
+			Pagesize:                 proptools.StringPtr(partitionVariables.BoardKernelPagesize),
 		},
 		&filesystem.CommonBootimgProperties{
 			Boot_image_type:             proptools.StringPtr("vendor_boot"),
@@ -319,6 +323,8 @@ func createVendorBootTestHarnessImage(ctx android.LoadHookContext, dtbImg dtbImg
 			Cmdline:                  cmdline,
 			Bootconfig:               vendorBootConfigImg,
 			Stem:                     proptools.StringPtr("vendor_boot-test-harness.img"),
+			Base:                     proptools.StringPtr(partitionVariables.BoardKernelBase),
+			Pagesize:                 proptools.StringPtr(partitionVariables.BoardKernelPagesize),
 		},
 		&filesystem.CommonBootimgProperties{
 			Boot_image_type:             proptools.StringPtr("vendor_boot"),

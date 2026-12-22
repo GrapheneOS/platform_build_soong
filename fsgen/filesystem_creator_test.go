@@ -1758,6 +1758,8 @@ func TestVendorBootWithRecoveryFragment(t *testing.T) {
 			config.TestProductVariables.BoardMoveRecoveryResourcesToVendorBoot = proptools.BoolPtr(true)
 			config.TestProductVariables.BuildingRecoveryImage = proptools.BoolPtr(true)
 			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardBootHeaderVersion = "4"
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardKernelBase = "0x80000000"
+			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.BoardKernelPagesize = "4096"
 			config.TestProductVariables.PartitionVarsForSoongMigrationOnlyDoNotUse.PartitionQualifiedVariables =
 				map[string]android.PartitionQualifiedVariablesType{
 					"recovery": {
@@ -1784,6 +1786,13 @@ func TestVendorBootWithRecoveryFragment(t *testing.T) {
 		"Generated vendor_boot image expected to depend on recovery fragment",
 		true,
 		java.CheckModuleHasDependency(t, result.TestContext, "test_product_generated_vendor_boot_image", "android_arm64_armv8-a", "test_product_generated_recovery_image"),
+	)
+
+	android.AssertStringDoesContain(
+		t,
+		"Generated vendor_boot image expected to use the base address and page size of the board",
+		result.ModuleForTests(t, "test_product_generated_vendor_boot_image", "android_arm64_armv8-a").Rule("build_bootimg").RuleParams.Command,
+		"--base 0x80000000 --pagesize 4096",
 	)
 
 	generatedModuleOverlap := result.ModuleForTests(t, "recovery-device_sample_etc-recovery_root_system_etc_init-0", "android_recovery_common").Module()
