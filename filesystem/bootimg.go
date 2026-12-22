@@ -62,6 +62,12 @@ type BootimgProperties struct {
 	// File that contains bootconfig parameters. This can be set only when `vendor_boot` is true
 	// and `header_version` is greater than or equal to 4.
 	Bootconfig *string `android:"arch_variant,path"`
+
+	// Base address for the load addresses in the image header (BOARD_KERNEL_BASE).
+	Base *string
+
+	// Page size in the image header (BOARD_KERNEL_PAGESIZE).
+	Pagesize *string
 }
 
 // properties common between bootimg and prebuilt_bootimg module types.
@@ -272,6 +278,8 @@ func (b *bootimg) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 		SignedOutput:        b.SignedOutputPath(),
 		PropFileForMiscInfo: b.buildPropFileForMiscInfo(ctx),
 		HeaderVersion:       proptools.String(b.commonProperties.Header_version),
+		Base:                proptools.String(b.properties.Base),
+		Pagesize:            proptools.String(b.properties.Pagesize),
 	})
 
 	var privateKey android.Path
@@ -328,6 +336,8 @@ type BootimgInfo struct {
 	PropFileForMiscInfo android.Path
 	HeaderVersion       string
 	IsPrebuilt          bool
+	Base                string
+	Pagesize            string
 }
 
 // @auto-generate: gob
@@ -428,6 +438,12 @@ func (b *bootimg) buildBootImage(ctx android.ModuleContext, kernel android.Path)
 	}
 
 	cmd.FlagWithArg("--header_version ", headerVersion)
+	if base := proptools.String(b.properties.Base); base != "" {
+		cmd.FlagWithArg("--base ", base)
+	}
+	if pagesize := proptools.String(b.properties.Pagesize); pagesize != "" {
+		cmd.FlagWithArg("--pagesize ", pagesize)
+	}
 
 	ramdiskName := proptools.String(b.properties.Ramdisk_module)
 	if ramdiskName != "" {

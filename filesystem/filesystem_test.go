@@ -1351,6 +1351,36 @@ android_device {
 	android.AssertStringDoesContain(t, "Did not find dlkm in vendor_ramdisk_fragments file used for target_files.zip creation", mkBootimgCmd, "echo dlkm > out/soong/.intermediates/test_device/android_arm64_armv8-a/target_files_dir/VENDOR_BOOT/vendor_ramdisk_fragments")
 }
 
+func TestVendorBootBaseAndPagesize(t *testing.T) {
+	t.Parallel()
+	result := fixture.RunTestWithBp(t, `
+android_filesystem {
+	name: "vendor_ramdisk",
+	type: "compressed_cpio",
+}
+bootimg {
+	name: "vendor_boot",
+	boot_image_type: "vendor_boot",
+	header_version: "4",
+	base: "0x80000000",
+	pagesize: "4096",
+	ramdisk_module: "vendor_ramdisk",
+}
+android_device {
+	name: "test_device",
+	vendor_boot_partition_name: "vendor_boot",
+}
+`)
+
+	mkBootimgCmd := result.ModuleForTests(t, "vendor_boot", "android_arm64_armv8-a").Rule("build_bootimg").RuleParams.Command
+	android.AssertStringDoesContain(t, "mkbootimg command", mkBootimgCmd, "--base 0x80000000 --pagesize 4096")
+
+	targetFilesCmd := result.ModuleForTests(t, "test_device", "android_arm64_armv8-a").Rule("target_files_dir").RuleParams.Command
+	targetFilesDir := "out/soong/.intermediates/test_device/android_arm64_armv8-a/target_files_dir"
+	android.AssertStringDoesContain(t, "target files command", targetFilesCmd, "echo 0x80000000 > "+targetFilesDir+"/VENDOR_BOOT/base")
+	android.AssertStringDoesContain(t, "target files command", targetFilesCmd, "echo 4096 > "+targetFilesDir+"/VENDOR_BOOT/pagesize")
+}
+
 func TestDexpreoptExcludeText(t *testing.T) {
 	t.Parallel()
 
