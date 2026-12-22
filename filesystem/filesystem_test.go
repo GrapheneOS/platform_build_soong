@@ -1742,3 +1742,38 @@ func TestOtaRecoveryRamdiskVintfInstalls(t *testing.T) {
 		"out/target/product/test_device/ota_recovery_ramdisk/system/etc/vintf/manifest/ota_boot_manifest.xml",
 	)
 }
+
+func TestCheckVintfWithMultipleSkus(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		fixture,
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.DeviceManifestSkus = []string{"sku1", "sku2"}
+		}),
+	).RunTestWithBp(t, `
+		android_filesystem {
+			name: "test_vendor_image",
+			partition_type: "vendor",
+			check_vintf: true,
+		}
+		android_filesystem {
+			name: "test_system_image",
+			partition_type: "system",
+		}
+		android_device {
+			name: "test_device",
+			main_device: true,
+			system_partition_name: "test_system_image",
+			vendor_partition_name: "test_vendor_image",
+		}
+	`)
+
+	for _, tc := range []struct{ module, variant, output string }{
+		{"test_vendor_image", "android_common", "check_vintf_vendor.log"},
+		{"test_device", "android_arm64_armv8-a", "check_vintf_compatible"},
+	} {
+		cmd := result.ModuleForTests(t, tc.module, tc.variant).Rule(tc.output).RuleParams.Command
+		android.AssertStringMatches(t, "Commands of the SKUs should be joined with &&", cmd,
+			`vendor\.sku=sku1 .* && exit 1 \) && .*vendor\.sku=sku2 .* && exit 1 \)( |$)`)
+	}
+}
