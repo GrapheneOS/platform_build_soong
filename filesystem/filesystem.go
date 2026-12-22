@@ -2730,7 +2730,7 @@ func (f *filesystem) checkVintf(ctx android.ModuleContext, rebasedDir android.Wr
 			FlagWithArg("--dirmap ", fmt.Sprintf("/apex:%s", extractedApexDir.String())).
 			FlagWithOutput(">> ", checkVintfLog).
 			Flag("2>&1 ").
-			Text(" || ( ").BuiltTool("cat").Text(checkVintfLog.String()).Text(" && exit 1 ); ")
+			Text(" || ( ").BuiltTool("cat").Text(checkVintfLog.String()).Text(" && exit 1 )")
 	} else {
 		// checkvintf against each device sku
 		for _, vendorSku := range deviceSkusForCheckVintf(ctx) {
@@ -2743,7 +2743,7 @@ func (f *filesystem) checkVintf(ctx android.ModuleContext, rebasedDir android.Wr
 				FlagWithArg("--property ", "ro.boot.product.vendor.sku="+vendorSku).
 				FlagWithOutput(">> ", checkVintfLog).
 				Flag("2>&1 ").
-				Text(" || ( ").BuiltTool("cat").Text(checkVintfLog.String()).Text(" && exit 1 ); ")
+				Text(" || ( ").BuiltTool("cat").Text(checkVintfLog.String()).Text(" && exit 1 )")
 		}
 	}
 

@@ -2544,7 +2544,7 @@ func (a *androidDevice) createMonolithicVintfCompatibleLog(ctx android.ModuleCon
 				FlagWithArg("--property ", "ro.boot.product.vendor.sku="+vendorSku).
 				FlagWithOutput(">> ", checkVintfLog).
 				Flag("2>&1 ").
-				Text(" || ( ").BuiltTool("cat").Text(checkVintfLog.String()).Text(" && exit 1 ); ")
+				Text(" || ( ").BuiltTool("cat").Text(checkVintfLog.String()).Text(" && exit 1 )")
 		}
 	}
 
