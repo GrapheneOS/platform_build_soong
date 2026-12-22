@@ -1863,6 +1863,15 @@ func (a *androidDevice) addMiscInfo(ctx android.ModuleContext) android.Path {
 
 	// vintf information
 	builder.Command().Textf("echo vintf_enforce=true >> %s", miscInfo)
+	if skus := ctx.Config().OdmManifestSkus(); len(skus) > 0 {
+		builder.Command().Textf("echo vintf_odm_manifest_skus=%s >> %s", proptools.ShellEscape(strings.Join(skus, " ")), miscInfo)
+	}
+	if len(ctx.Config().OdmManifestFiles()) > 0 {
+		builder.Command().Textf("echo vintf_include_empty_odm_sku=true >> %s", miscInfo)
+	}
+	if skus := ctx.Config().DeviceManifestSkus(); len(skus) > 0 {
+		builder.Command().Textf("echo vintf_vendor_manifest_skus=%s >> %s", proptools.ShellEscape(strings.Join(skus, " ")), miscInfo)
+	}
 	if len(ctx.Config().DeviceManifestFiles()) > 0 {
 		builder.Command().Textf("echo vintf_include_empty_vendor_sku=true >> %s", miscInfo)
 	}

@@ -1777,3 +1777,29 @@ func TestCheckVintfWithMultipleSkus(t *testing.T) {
 			`vendor\.sku=sku1 .* && exit 1 \) && .*vendor\.sku=sku2 .* && exit 1 \)( |$)`)
 	}
 }
+
+func TestVintfSkusInMiscInfo(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(
+		fixture,
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.DeviceManifestSkus = []string{"sku1", "sku2"}
+			variables.OdmManifestSkus = []string{"sku3"}
+			variables.OdmManifestFiles = []string{"odm_manifest.xml"}
+		}),
+	).RunTestWithBp(t, `
+		android_device {
+			name: "test_device",
+		}
+	`)
+
+	cmd := result.ModuleForTests(t, "test_device", "android_arm64_armv8-a").Rule("misc_info").RuleParams.Command
+	for _, entry := range []string{
+		"echo vintf_vendor_manifest_skus=sku1 sku2 >> ",
+		"echo vintf_odm_manifest_skus=sku3 >> ",
+		"echo vintf_include_empty_odm_sku=true >> ",
+	} {
+		android.AssertStringDoesContain(t, "misc_info command", cmd, entry)
+	}
+	android.AssertStringDoesNotContain(t, "misc_info command", cmd, "vintf_include_empty_vendor_sku")
+}
